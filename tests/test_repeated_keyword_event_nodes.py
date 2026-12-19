@@ -51,6 +51,56 @@ class RepeatedNumericKeywordCompilerTests(unittest.TestCase):
         with patch.object(owner,'fixed_keyword_event_effect_node',side_effect=collapsed):
             with self.assertRaises(AssertionError):self.assertEqual(2,len({n.node_id for n in self.lower()}))
 
+    def test_mixed_static_and_numeric_keyword_line_preserves_both_owners(self):
+        from quorune.carddb import CardRecord
+        from quorune.compiler.repeated_keyword_event_nodes import mixed_numeric_keyword_mechanics
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.oracle_ir import compile_oracle_card
+
+        registry = load_default_capability_registry()
+        self.assertEqual(
+            ("flying", "firebending"),
+            mixed_numeric_keyword_mechanics("Flying, firebending 2", ("Flying", "Firebending")),
+        )
+        self.assertEqual(
+            ("trample", "firebending", "haste"),
+            mixed_numeric_keyword_mechanics("Trample, firebending 4, haste", ("Trample", "Firebending", "Haste")),
+        )
+        # Missing declared keyword or malformed clause must remain rejected
+        self.assertIsNone(mixed_numeric_keyword_mechanics("Flying, firebending 2", ("Flying",)))
+        self.assertIsNone(mixed_numeric_keyword_mechanics("Flying, firebending 0", ("Flying", "Firebending")))
+        self.assertIsNone(mixed_numeric_keyword_mechanics("Flying, haste", ("Flying", "Haste")))
+        self.assertIsNone(mixed_numeric_keyword_mechanics("Soulshift 4, soulshift 4", ("Soulshift",)))
+
+        card = CardRecord(
+            oracle_id="test-ran-and-shaw-keywords",
+            name="Ran and Shaw",
+            mana_cost="{3}{R}{R}",
+            mana_value=5.0,
+            type_line="Legendary Creature — Dragon",
+            oracle_text="Flying, firebending 2\n{3}{R}: Dragons you control get +2/+0 until end of turn.",
+            power="4",
+            toughness="4",
+            loyalty=None,
+            defense=None,
+            colors=("R",),
+            color_identity=("R",),
+            keywords=("Flying", "Firebending"),
+            produced_mana=(),
+            layout="normal",
+            released_at="2025-11-21",
+            legalities={"commander": "legal"},
+            faces=(),
+            raw={},
+        )
+        ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        nodes = [n for f in ir.faces for n in f.nodes]
+        caps = {c for n in nodes for c in n.capability_dependencies}
+        self.assertIn("combat.block.flying", caps)
+        self.assertIn("trigger.keyword.firebending.fixed", caps)
+        self.assertEqual(1, sum(n.event == "creature.attacks" for n in nodes))
+
 
 
 

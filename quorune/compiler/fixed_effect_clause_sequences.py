@@ -18,6 +18,11 @@ _DAMAGE_ATTACK_REQUIREMENT = re.compile(
     r"(?P<damage>This artifact deals [1-9][0-9]* damage to target creature\.) "
     r"That creature attacks this turn if able\.?$", re.I,
 )
+_SEQUENTIAL_SACRIFICE = re.compile(
+    r"^(?P<subject>Each (?:player|opponent|other player)) (?P<first>sacrifices [^,]+), "
+    r"then (?P<second>sacrifices .+?)\.?$",
+    re.I,
+)
 
 ClauseCompiler = Callable[[str], CompiledEffectTemplate]
 
@@ -276,8 +281,11 @@ def fixed_effect_clause_sequence_template(
     if damage_life is None:
         damage_life = fixed_damage_life_clauses(text)
     if compiled is None:
-        clauses = (shared["damage"], "Target creature attacks this turn if able.") if shared else (
-            damage_life or _two_sentence_clauses(text, source_name=source_name)
+        seq_sac = _SEQUENTIAL_SACRIFICE.fullmatch(normalized)
+        clauses = (
+            (shared["damage"], "Target creature attacks this turn if able.") if shared
+            else (f"{seq_sac['subject']} {seq_sac['first']}.", f"{seq_sac['subject']} {seq_sac['second']}.") if seq_sac
+            else (damage_life or _two_sentence_clauses(text, source_name=source_name))
         )
         if clauses is None:
             return None
