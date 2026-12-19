@@ -5354,3 +5354,104 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w9_undercover_butler_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.model import CombatState
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        butler_record = {
+            "oracle_id": "7a1d0f9b-88c1-4432-9912-001122334459",
+            "name": "Undercover Butler",
+            "mana_cost": "{1}{U}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Human Rogue",
+            "oracle_text": (
+                "Whenever this creature attacks the player with the most life or tied for most life, "
+                "it can't be blocked this turn."
+            ),
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["U"], "color_identity": ["U"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-03-01",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w9.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [butler_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w9.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                butler_orig = local_db.lookup("Undercover Butler")
+                ir = compile_oracle_card(butler_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, butler_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                for bad in ("least life", "next turn"):
+                    bad_text = butler_orig.oracle_text.replace("most life" if "least" in bad else "this turn", bad)
+                    self.assertNotEqual("exact", compile_oracle_card(replace(butler_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    def run_attack(seed, life_map, defender_seat):
+                        s = self.session(seed)
+                        e = s.engine
+                        register_generated_programs(
+                            local_db, e.semantics, (butler_orig,),
+                            trust_level="trusted", capability_registry=self.registry,
+                            capability_profile="commander_review",
+                            promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                        )
+                        butler = self.add(e, "Undercover Butler", seat="A", ref="butler")
+                        butler.acquired_control_turn_count = -1
+                        for seat, life in life_map.items():
+                            s.state.players[seat].life = life
+                        s.state.started = True
+                        s.state.active_player = "A"
+                        s.state.phase = "combat"
+                        s.state.step = "declare_attackers"
+                        s.state.phase_index = 5
+                        s.state.combat = CombatState()
+                        e._issue_attackers()
+                        self.checkpoint(s)
+                        accepted = s.act("pilot:A", {"action_id": "attack", "attackers": {butler.ref: defender_seat}})
+                        self.assertTrue(accepted.ok, accepted.summary)
+                        return s, e, butler
+
+                    # 1. C (30) is NOT most life when A=40, B=40 -> must NOT trigger.
+                    s1, e1, _ = run_attack(369001, {"A": 40, "B": 40, "C": 30, "D": 20}, "C")
+                    self.assertEqual([], e1.state.stack)
+                    self.replay(s1, load=True)
+
+                    # 2. B (40) is tied for most life with A (40) -> triggers -> unblockable this turn!
+                    s2, e2, b2 = run_attack(369002, {"A": 40, "B": 40, "C": 30, "D": 20}, "B")
+                    self.assertEqual(1, len(e2.state.stack))
+                    self.checkpoint(s2)
+                    self.assertIsNone(self.resolve(s2))
+                    # Verify unblockable restriction actually attached to Butler.
+                    self.assertTrue(any(
+                        any(row.object_id == b2.object_id for row in getattr(effect, "locked_objects", ()))
+                        and "unblockable" in str(getattr(getattr(effect, "restriction", None), "template_id", ""))
+                        for effect in e2.state.continuous_effects
+                    ), e2.state.continuous_effects)
+                    self.replay(s2, load=True)
+
+                    # 3. B (40) is strictly below controller A (50) -> must NOT trigger!
+                    s3, e3, _ = run_attack(369003, {"A": 50, "B": 40, "C": 30, "D": 20}, "B")
+                    self.assertEqual([], e3.state.stack)
+                    self.replay(s3, load=True)
+            finally:
+                local_db.close()
