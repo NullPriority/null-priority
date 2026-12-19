@@ -690,6 +690,31 @@ def _main_phase_landfall_combat_binding(match, *, card_name, compile_binding):
     )
 
 
+def _no_colored_mana_cast_binding(match, *, card_name, compile_binding):
+    if (match["prefix"].casefold() != "whenever a player casts a spell"
+            or match["condition"].casefold() != "no colored mana was spent to cast it"):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or base.event.value != "spell.cast":
+        return None
+    from ..rules.spell_cast_events import NO_COLORED_MANA_SPENT_FIELD
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+    from .fixed_public_event_trigger_bindings import _spec
+    from .qualified_zone_event_bindings import public_binding_from_spec
+
+    spec = _spec(
+        "spell.cast",
+        "player_casts_no_colored_mana_spell",
+        match["body"],
+        "fixed-cast-event-counter-v1",
+        "trigger-event-normalized-spell-cast",
+        condition={"field": NO_COLORED_MANA_SPENT_FIELD, "op": "eq", "value": True},
+    )
+    return public_binding_from_spec(
+        spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+    )
+
+
 def _attachment_death_subtype_binding(match, *, card_name, compile_binding):
     if match["prefix"].casefold() != "when enchanted creature dies":
         return None
@@ -914,6 +939,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return entry_combat
     if land_combat := _main_phase_landfall_combat_binding(match, card_name=card_name, compile_binding=compile_binding):
         return land_combat
+    if no_colored := _no_colored_mana_cast_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return no_colored
     if death := _attachment_death_subtype_binding(match, card_name=card_name, compile_binding=compile_binding):
         return death
     if death := _self_death_return_intervening_binding(match, card_name=card_name):

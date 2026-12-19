@@ -1611,3 +1611,183 @@ class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.nonmana_activation_copy.native.native_opponent_battlefield_nonmana_activation_damage",
                    return_value=False):
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
+    def test_p1_w5_immolation_shaman_and_void_mirror_replay(self):
+        import json, tempfile
+        from pathlib import Path
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.spell_cast_events import SpellCastEvent, SpellCastEventError
+        from quorune.semantics import SemanticRegistry
+
+        shaman_rec = {
+            "oracle_id": "4e1c0f82-9a10-4b21-8c33-112233445571",
+            "name": "Immolation Shaman",
+            "mana_cost": "{1}{R}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Lizard Shaman",
+            "oracle_text": (
+                "Whenever an opponent activates an ability of an artifact, creature, or land that isn't a mana ability, "
+                "this creature deals 1 damage to that player.\n"
+                "{3}{R}{R}: This creature gets +3/+3 and gains menace until end of turn."
+            ),
+            "power": "1", "toughness": "3", "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2019-01-25",
+        }
+        mirror_rec = {
+            "oracle_id": "9b2a4d11-7e30-4f88-a101-223344556672",
+            "name": "Void Mirror",
+            "mana_cost": "{2}",
+            "cmc": 2.0,
+            "type_line": "Artifact",
+            "oracle_text": "Whenever a player casts a spell, if no colored mana was spent to cast it, counter that spell.",
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": [], "color_identity": [], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2021-06-18",
+        }
+        zero_spell = {
+            "oracle_id": "11111111-2222-3333-4444-555555550001",
+            "name": "Fixture Zero Relic",
+            "mana_cost": "{0}",
+            "cmc": 0.0,
+            "type_line": "Artifact",
+            "oracle_text": "",
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": [], "color_identity": [], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2021-06-18",
+        }
+        red_spell = {
+            "oracle_id": "11111111-2222-3333-4444-555555550002",
+            "name": "Fixture Red Relic",
+            "mana_cost": "{R}",
+            "cmc": 1.0,
+            "type_line": "Artifact",
+            "oracle_text": "",
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2021-06-18",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w5.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [shaman_rec, mirror_rec, zero_spell, red_spell], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w5.sqlite3"
+            from test_fixed_counter_event_triggers import ROOT, build_fixture_database
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/runic-armasaur-cards.json",
+                ROOT / "tests/fixtures/harsh-mentor-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Immolation Shaman", "Void Mirror"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                # Fail-closed negative checks.
+                shaman_orig = local_db.lookup("Immolation Shaman")
+                bad_shaman = replace(shaman_orig, oracle_text=shaman_orig.oracle_text.replace("1 damage", "3 damage"))
+                self.assertNotEqual("exact", compile_oracle_card(bad_shaman, capability_registry=self.registry).status)
+                mirror_orig = local_db.lookup("Void Mirror")
+                bad_mirror = replace(mirror_orig, oracle_text=mirror_orig.oracle_text.replace("no colored mana", "only colored mana"))
+                self.assertNotEqual("exact", compile_oracle_card(bad_mirror, capability_registry=self.registry).status)
+                with self.assertRaises(SpellCastEventError):
+                    SpellCastEvent(
+                        schema_version=7, card_ref="c", object_id="o", logical_object_id="o@0",
+                        controller="A", origin="hand", stack_ref="S1", types=("artifact",),
+                        mana_value=0.0, owner="A", active_player="A", caster_spell_number=1,
+                        kicked=False, has_x_cost=False, has_adventure=False, keywords=(),
+                        phase="precombat_main", targets=(), creature_target_controllers=(),
+                        mana_spent_total=0, no_colored_mana_spent=False,
+                    )
+
+                with patch.object(self, "db", local_db):
+                    # --- Immolation Shaman live behavioral test (1 damage, mana=0, self=0, replay OK) ---
+                    game = self.session(60220901)
+                    register_generated_programs(
+                        local_db, game.engine.semantics, (shaman_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    shaman = self.add(game.engine, "Immolation Shaman", ref="shaman-observer")
+                    source = self.add(game.engine, "Mind Stone", seat="B", ref="shaman-source")
+                    mana = self.add(game.engine, "Llanowar Elves", seat="B", ref="shaman-mana")
+                    own = self.add(game.engine, "Prodigal Pyromancer", seat="A", ref="shaman-own")
+                    for card in (source, mana, own):
+                        card.acquired_control_turn_count = -1
+                    self.prepare(game, active="B", actor="B", mana={"C": 1})
+                    self.checkpoint(game)
+                    self.activate(game, "B", mana, mana=True)
+                    self.assertEqual(0, self.trigger_count(game, shaman))
+                    self.activate(game, "A", own, targets=["B"])
+                    self.assertEqual(0, self.trigger_count(game, shaman))
+                    self.resolve_top(game)
+                    life_before = game.state.players["B"].life
+                    self.activate(game, "B", source, targets=())
+                    self.assertEqual(1, self.trigger_count(game, shaman))
+                    game = self.replay(game, load=True)
+                    self.resolve_top(game)
+                    self.assertEqual(life_before - 1, game.state.players["B"].life)
+                    self.replay(game, load=True)
+
+                    # --- Void Mirror live behavioral test (colored survives, {0} and {C} countered, replay OK) ---
+                    mg = self.session(60220902)
+                    register_generated_programs(
+                        local_db, mg.engine.semantics, (mirror_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    mirror = self.add(mg.engine, "Void Mirror", seat="A", ref="void-mirror")
+                    free_card = self.add(mg.engine, "Fixture Zero Relic", seat="B", zone="hand", ref="zero-relic")
+                    colorless_card = self.add(mg.engine, "Fixture Zero Relic", seat="B", zone="hand", ref="colorless-relic")
+                    colored_card = self.add(mg.engine, "Fixture Red Relic", seat="B", zone="hand", ref="red-relic")
+                    self.prepare(mg, active="B", actor="B", mana={"R": 1})
+                    self.checkpoint(mg)
+                    def cast_card(session, seat, card_obj):
+                        actions = session.state.pending_decision.payload_by_actor[seat]["legal"]["actions"]
+                        entry = next(
+                            row for row in actions
+                            if row.get("action") == "cast" and row.get("card") == card_obj.ref
+                        )
+                        res = session.act(f"pilot:{seat}", {"action_id": entry["id"], "targets": [], "pay": "auto"})
+                        self.assertTrue(res.ok, res.summary)
+
+                    # Colored spell ({R}) must NOT trigger Void Mirror and resolves to battlefield.
+                    cast_card(mg, "B", colored_card)
+                    self.assertEqual(0, self.trigger_count(mg, mirror))
+                    self.resolve_top(mg)
+                    self.assertEqual("battlefield", mg.state.cards[colored_card.object_id].zone)
+                    mg = self.replay(mg, load=True)
+                    # Free spell ({0}, zero colored mana spent) triggers Void Mirror and is countered -> graveyard.
+                    cast_card(mg, "B", free_card)
+                    self.assertEqual(1, self.trigger_count(mg, mirror))
+                    self.resolve_top(mg)
+                    self.assertEqual("graveyard", mg.state.cards[free_card.object_id].zone)
+                    mg = self.replay(mg, load=True)
+                    # Mind Stone ({2}) cast with {C}{C} (no colored mana) triggers Void Mirror and is countered.
+                    mind_stone = self.add(mg.engine, "Mind Stone", seat="B", zone="hand", ref="mind-stone-cast")
+                    self.prepare(mg, active="B", actor="B", mana={"C": 2})
+                    self.checkpoint(mg)
+                    cast_card(mg, "B", mind_stone)
+                    self.assertEqual(1, self.trigger_count(mg, mirror))
+                    self.resolve_top(mg)
+                    self.assertEqual("graveyard", mg.state.cards[mind_stone.object_id].zone)
+                    self.replay(mg, load=True)
+            finally:
+                local_db.close()

@@ -1095,6 +1095,19 @@ def _dispatch_cast_events(
     paired_kicker = PairedKickerPaid.from_dict(paid_pieces) if paid_pieces is not None else None
     ordinary_fingerprint = (thaw_json(proposal.details)["selected_cost_option"].get("kicker_fingerprint")
                             if paired_kicker is None else None)
+    from ..spell_cast_events import NO_COLORED_MANA_SPENT_FIELD
+    no_colored = (
+        True
+        if not item.mana_colors_spent and any(
+            getattr(p, "event", None) == "spell.cast"
+            and isinstance(getattr(p, "event_condition", None), Mapping)
+            and p.event_condition.get("field") == NO_COLORED_MANA_SPENT_FIELD
+            for src in _ordered_event_sources(host, None)
+            if src.zone == "battlefield" and not src.phased_out
+            for p in host.semantics.programs_for_oracle(src.oracle_id)
+        )
+        else None
+    )
     cast_event = SpellCastEvent(
         schema_version=10 if ordinary_fingerprint else 9 if paired_kicker is not None else 8 if card_fact else 7,
         kicker_fingerprint=ordinary_fingerprint,
@@ -1123,6 +1136,7 @@ def _dispatch_cast_events(
         creature_target_controllers=cast_creature_target_controllers(host, item),
         mana_spent_total=item.context.get('mana_spent_total'),
         treasure_mana_spent=treasure_spent,
+        no_colored_mana_spent=no_colored,
         **card_fact,
     )
     if program is not None and any(needs_own_main_phase_cast_fact(effect) for effect in program.effects):
