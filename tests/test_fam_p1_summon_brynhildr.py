@@ -36,6 +36,8 @@ def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -
                 entry["status"] = "implemented"
     tpl_exile = next(c for c in raw["capabilities"] if c["id"] == "permanent.exile.effect")
     tpl_delay = next(c for c in raw["capabilities"] if c["id"] == "trigger.delayed.next_creature_cast_entry_counter")
+    sb_ids = {BRYNHILDR_CH1_CAPABILITY, BRYNHILDR_CH23_CAPABILITY}
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in sb_ids]
     raw["capabilities"].extend([
         {
             **tpl_exile,
@@ -106,8 +108,17 @@ class FamP1SummonBrynhildrTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_p1_summon_brynhildr_fails_closed_under_default_registry(self):
         rec = self.db.lookup("Summon: Brynhildr", fuzzy=False)
-        ir = compile_oracle_card(
+        default_ir = compile_oracle_card(
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        sb_ids = {BRYNHILDR_CH1_CAPABILITY, BRYNHILDR_CH23_CAPABILITY}
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in sb_ids]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            rec, capability_registry=stripped, capability_profile="commander_duel",
         )
         self.assertNotEqual("exact", ir.status)
         self.assertEqual(2, len(ir.material_residuals))

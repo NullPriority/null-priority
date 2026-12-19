@@ -76,11 +76,18 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
         self.fail(f"Did not satisfy predicate (at {game.state.phase}/{game.state.step})")
 
     def test_fam_tail_p1_fire_lord_ozai_attack_compiles_exact_and_reduces_residuals(self):
-        # Fire Lord Ozai: attack trigger exact, only {6}: activated ability remains (res 2 -> 1).
+        # Fire Lord Ozai is now exact under default registry; stripping free_one leaves only {6}: residual.
+        from quorune.opponent_library_exile_model import FREE_ONE_TURN_PLAY_CAPABILITY
         ozai = self.db.lookup("Fire Lord Ozai", fuzzy=False)
-        ozai_ir = compile_oracle_card(ozai, capability_registry=self.registry, capability_profile="commander_review")
+        full_ir = compile_oracle_card(ozai, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", full_ir.status, full_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != FREE_ONE_TURN_PLAY_CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        ozai_ir = compile_oracle_card(ozai, capability_registry=stripped, capability_profile="commander_review")
         self.assertEqual(1, len(ozai_ir.material_residuals))
-        self.assertEqual("effect", ozai_ir.material_residuals[0].kind)
+        self.assertEqual("dependency_contract", ozai_ir.material_residuals[0].kind)
         triggers = [n for f in ozai_ir.faces for n in f.nodes if n.kind == "triggered_ability"]
         self.assertEqual(1, len(triggers))
         self.assertTrue(triggers[0].exact)

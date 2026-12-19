@@ -183,7 +183,15 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
             engine.state.players[seat].zones[zone].append(card.object_id)
         return card
 
-    def test_default_fails_closed_and_extended_compiles_exact(self):
+    def test_wave13_default_fails_closed_and_extended_compiles_exact(self):
+        raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        excluded = {CK_CAP, MFB_CAP, ZJ_CAP}
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "caps.json"
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            stripped = CapabilityRegistry.from_path(path)
+            stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         for name, expected_cap in (
             ("Chef's Kiss", CK_CAP),
             ("Murmurs from Beyond", MFB_CAP),
@@ -191,8 +199,12 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
         ):
             with self.subTest(card=name):
                 rec = self.pinned_db.lookup(name, fuzzy=False)
-                denied = compile_oracle_card(
+                default_ir = compile_oracle_card(
                     rec, capability_registry=self.default_registry, capability_profile="commander_review",
+                )
+                self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+                denied = compile_oracle_card(
+                    rec, capability_registry=stripped, capability_profile="commander_review",
                 )
                 self.assertNotEqual("exact", denied.status)
                 self.assertIn(

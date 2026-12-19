@@ -52,6 +52,7 @@ def _synthetic_krrik_registry(default_registry):
             "blockers": [],
         }
     )
+    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != BLACK_PHYREXIAN_LIFE_CAPABILITY]
     raw["capabilities"].append(template_row)
     synth = CapabilityRegistry(raw)
     synth.mark_evidence_verified(default_registry.evidence_fingerprint)
@@ -119,11 +120,22 @@ class FamilyStaticP1KrrikTests(InheritedNativeFixture, unittest.TestCase):
             capability_registry=self.default_registry,
             capability_profile="commander_review",
         )
-        self.assertNotEqual("exact", default_ir.status, "Default registry must keep K'rrik fail-closed")
-        for program in generated_programs(
-            self.db, rec, capability_registry=self.default_registry, capability_profile="commander_review",
-        ):
-            self.assertNotIn(BLACK_PHYREXIAN_LIFE_HANDLER, {d.get("handler_id") for d in program.handlers})
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != BLACK_PHYREXIAN_LIFE_CAPABILITY]
+        stripped_reg = CapabilityRegistry(raw)
+        stripped_reg.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        with _with_synth_registry(stripped_reg):
+            stripped_ir = compile_oracle_card(
+                rec,
+                capability_registry=stripped_reg,
+                capability_profile="commander_review",
+            )
+            self.assertNotEqual("exact", stripped_ir.status, "Stripped registry must keep K'rrik fail-closed")
+            for program in generated_programs(
+                self.db, rec, capability_registry=stripped_reg, capability_profile="commander_review",
+            ):
+                self.assertNotIn(BLACK_PHYREXIAN_LIFE_HANDLER, {d.get("handler_id") for d in program.handlers})
 
         with _with_synth_registry(self.synth_registry):
             synth_ir = compile_oracle_card(
