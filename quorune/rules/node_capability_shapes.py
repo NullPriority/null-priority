@@ -895,6 +895,32 @@ def fixed_target_characteristics_node_capabilities(
     }.issubset(mechanics) or not 1 <= len(effects) <= 3:
         return ()
     schema = dict(target_schema or {})
+    if len(effects) == 2 and (
+        effects[0].get("op") == "modify_stats_until_end_of_turn"
+        and set(effects[0]) == {"op", "cards", "power", "toughness"}
+        and effects[0].get("cards") == "$targets"
+        and type(effects[0].get("power")) is int
+        and type(effects[0].get("toughness")) is int
+        and (effects[0].get("power") != 0 or effects[0].get("toughness") != 0)
+        and effects[1].get("op") == "grant_declaration_restriction_until_end_of_turn"
+        and set(effects[1]) == {"op", "cards", "restriction"}
+        and effects[1].get("cards") == "$targets"
+        and effects[1].get("restriction") in TEMPORARY_DECLARATION_RESTRICTION_KINDS
+    ):
+        single = single_target_schema_from_declaration_group(schema)
+        if single is not None and direct_permanent_target_schema_is_closed(single) and (
+            "creature" in single.get("types_all", ()) or single.get("types_any") == ["creature"]
+        ):
+            required = {"cr-115-targets", "cr-611-continuous-effects", *temporary_declaration_restriction(str(effects[1]["restriction"])).mechanics}
+            if required.issubset(mechanics):
+                return (
+                    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                    "combat.declaration.typed_components",
+                    "continuous.resolution.declaration_rules_until_end_of_turn",
+                    *direct_target_predicate_capabilities(single),
+                    "target.revalidate_resolution",
+                )
+        return ()
     if not direct_permanent_target_schema_is_closed(schema):
         return ()
     DirectPermanentTargetSpec.from_target_schema(schema)

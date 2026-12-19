@@ -461,7 +461,10 @@ def fixed_library_search_node_capabilities(
 
     from .exiled_target_search_shapes import exiled_target_search_node_capabilities
     from .targeted_library_exile import targeted_library_exile_node_capabilities
-    from .search_random_discard import private_search_random_discard_node_capabilities
+    from .search_random_discard import (
+        private_search_random_discard_node_capabilities,
+        search_shuffle_then_random_discard_node_capabilities,
+    )
     from .dragon_graveyard_search_copy import dragon_graveyard_copy_search_node_capabilities
 
     from .targeted_search_round import target_pair_search_node_capabilities, target_player_search_node_capabilities
@@ -488,6 +491,10 @@ def fixed_library_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):
         return private_search
+    if search_then_discard := search_shuffle_then_random_discard_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+    ):
+        return search_then_discard
     if combined := exiled_target_search_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids):
         return combined
     targeted = targeted_library_exile_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)

@@ -30,6 +30,36 @@ def private_search_random_discard_effects():
     )
 
 
+def search_shuffle_then_random_discard_effects():
+    from ..library_search_model import FixedCountedLibrarySearchTemplate
+    from ..replacement.immutable import FrozenMap
+
+    search = FixedCountedLibrarySearchTemplate(
+        count=1, optional_count=False, selector=FrozenMap({}), destination="hand", reveal=False,
+    )
+    return (
+        search.effect(),
+        {"op": RANDOM_DISCARD_OPERATION, "actor": "$controller", "players": ["$controller"], "count": 1},
+    )
+
+
+def search_shuffle_then_random_discard_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from ..library_search_model import FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID
+
+    mechanics = {str(value).casefold() for value in mechanic_ids}
+    if (
+        target_schema is not None
+        or not {FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID, RANDOM_DISCARD_MECHANIC}.issubset(mechanics)
+        or tuple(thaw_value(effects)) != search_shuffle_then_random_discard_effects()
+    ):
+        return ()
+    if not random_discard_node_capabilities(
+        effects=(thaw_value(effects[1]),), target_schema=None, mechanic_ids=(RANDOM_DISCARD_MECHANIC,),
+    ):
+        return ()
+    return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, RANDOM_DISCARD_CAPABILITY)
+
+
 def private_search_random_discard_node_capabilities(*, effects, target_schema, mechanic_ids):
     if PRIVATE_SEARCH_RANDOM_DISCARD_MECHANIC not in mechanic_ids or target_schema is not None:
         return ()

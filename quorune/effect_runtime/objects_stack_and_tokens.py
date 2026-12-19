@@ -1058,6 +1058,27 @@ def _apply_modify_stats_until_end_of_turn(
     reason: str,
 ) -> Any:
     op = operation
+    if "cards" in effect:
+        if "card" in effect:
+            raise GameRuleError("Temporary stat modification requires card or cards, not both")
+        refs = effect["cards"]
+        if (
+            not isinstance(refs, list)
+            or len(refs) > 6
+            or any(type(ref) is not str or not ref for ref in refs)
+            or len(set(refs)) != len(refs)
+        ):
+            raise GameRuleError("Temporary stat modification target group is malformed")
+        return [
+            _apply_modify_stats_until_end_of_turn(
+                host,
+                {**{k: v for k, v in effect.items() if k != "cards"}, "card": ref},
+                actor=actor,
+                operation=operation,
+                reason=reason,
+            )
+            for ref in refs
+        ]
     card = host._resolve_object(
         actor,
         str(effect["card"]),

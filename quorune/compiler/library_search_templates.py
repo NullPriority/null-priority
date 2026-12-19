@@ -351,17 +351,31 @@ def _counted_search_selector(match, *, destination):
 
 
 def private_search_random_discard_effect_template(text: str):
-    if " ".join(text.split()).casefold() != (
+    normalized = " ".join(text.split()).casefold()
+    if normalized == (
         "search your library for a card, put that card into your hand, discard a card at random, then shuffle."
     ):
-        return None
-    from ..library_search_model import PRIVATE_SEARCH_RANDOM_DISCARD_MECHANIC
-    from ..rules.search_random_discard import private_search_random_discard_effects
+        from ..library_search_model import PRIVATE_SEARCH_RANDOM_DISCARD_MECHANIC
+        from ..rules.search_random_discard import private_search_random_discard_effects
 
-    return (
-        "private-library-search-random-discard-v1", private_search_random_discard_effects(), None,
-        (PRIVATE_SEARCH_RANDOM_DISCARD_MECHANIC,),
-    )
+        return (
+            "private-library-search-random-discard-v1", private_search_random_discard_effects(), None,
+            (PRIVATE_SEARCH_RANDOM_DISCARD_MECHANIC,),
+        )
+    if normalized == (
+        "search your library for a card, put it into your hand, shuffle, then discard a card at random."
+    ):
+        from ..library_search_model import FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID
+        from ..random_discard import RANDOM_DISCARD_MECHANIC
+        from ..rules.search_random_discard import search_shuffle_then_random_discard_effects
+
+        return (
+            "private-library-search-shuffle-then-random-discard-v1",
+            search_shuffle_then_random_discard_effects(),
+            None,
+            (FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID, RANDOM_DISCARD_MECHANIC),
+        )
+    return None
 
 
 def fixed_counted_library_search_effect_template(
