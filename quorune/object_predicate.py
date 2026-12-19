@@ -824,6 +824,14 @@ def validate_chosen_damage_source_predicate(
         )
     if (
         spec.subtypes_any
+        or spec.types_any
+        or spec.excluded_controllers
+        or spec.minimum_color_count is not None
+        or spec.commander is not None
+        or spec.numeric_characteristic is not None
+        or spec.mana_value_max is not None
+        or spec.permanent_mana_value_max is not None
+        or spec.controlled_by_nonowner
         or spec.colorless is not None
         or spec.state_predicate is not None
         or spec.keywords_none
