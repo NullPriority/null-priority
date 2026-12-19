@@ -248,11 +248,16 @@ def _parsed_candidate(
             recipient = match.group("recipient")
             if index == 1:
                 recipient = "to " + recipient
+            source_subject = (
+                "This permanent"
+                if match.group("source").casefold() == "it"
+                else match.group("source")
+            )
             return (
                 "damage",
                 match.group("quantity"),
                 _coefficient(match.groupdict().get("coefficient")),
-                f"{match.group('source')} deals 2 damage "
+                f"{source_subject} deals 2 damage "
                 f"{recipient}.",
                 index < 2,
             )

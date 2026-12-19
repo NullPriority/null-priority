@@ -125,12 +125,13 @@ def fixed_public_history_condition(text, *, source_pattern=None):
         amount=fixed_number(death['n'])
         if amount>1 and not death['more']:return None
         return _condition('creature_died','controller' if death['actor']==' under your control' else 'opponents' if death['actor'] else 'any_player',amount)
-    entry=re.fullmatch(rf'(?P<n>{_N})(?P<more> or more)? (?P<types>artifacts?|battles?|creatures?|enchantments?|lands?|planeswalkers?|nonland permanents?|permanents?) entered(?: the battlefield)? under your control this turn',text)
+    entry=re.fullmatch(rf'(?P<n>{_N})(?P<more> or more)? (?P<types>artifacts?|battles?|creatures?|enchantments?|lands?|planeswalkers?|nonland permanents?|permanents?) entered(?: the battlefield)? under (?P<actor>your|an opponent\'s) control this turn',text)
     if entry:
         amount=fixed_number(entry['n'])
         if amount>1 and not entry['more']:return None
         kind=entry['types'].removesuffix('s')
-        return _condition('permanent_entered',amount=amount,types_all=() if 'permanent' in kind else (kind,),excluded_types=('land',) if kind=='nonland permanent' else ())
+        relation='opponents' if entry['actor']!="your" else 'controller'
+        return _condition('permanent_entered',relation=relation,amount=amount,types_all=() if 'permanent' in kind else (kind,),excluded_types=('land',) if kind=='nonland permanent' else ())
     sacrifice=re.fullmatch(rf'you sacrificed (?P<n>{_N})(?P<more> or more)? (?P<types>permanents?|creatures?|artifacts?|lands?) this turn',text)
     if sacrifice:
         amount=fixed_number(sacrifice['n'])
