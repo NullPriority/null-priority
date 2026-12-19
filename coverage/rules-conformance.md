@@ -14,18 +14,18 @@ maintenance: "generated"
 - Total case records: 3331
 - Executable semantic passes: 740
 - Executable semantic failures: 0
-- Blocked: 1458
+- Blocked: 857
 - Skipped: 0
-- Unreviewed: 402
-- Definition-only: 731
-- Inventory-only: 558
+- Unreviewed: 1473
+- Definition-only: 512
+- Inventory-only: 1473
 - Current snapshot complete: false
 
 Status detail:
 
-- `blocked`: 1458
-- `definition_only`: 731
-- `passing`: 740
-- `unreviewed`: 402
+- `blocked`: 857
+- `definition_only`: 512
+- `passing`: 489
+- `unreviewed`: 1473
 
 Inventory-only records prove source linkage and case existence; they do not prove that the engine implements the rule.
