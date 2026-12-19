@@ -493,7 +493,7 @@ def prepare_counter_placement_specs(
     try:
         permissions = collect_counter_permissions(host, sources=sources, source_zones=source_zones)
         from .team import TeamLedger
-        ledger = TeamLedger.read(host.state)
+        ledger = TeamLedger.read(getattr(host, "state", None))
         events = tuple(apply_counter_permissions(event, permissions, ledger=ledger)
                        for event in events)
     except ValueError as exc:

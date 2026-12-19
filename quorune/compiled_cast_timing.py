@@ -131,7 +131,7 @@ def compiled_self_cast_restriction_reason(host, actor, card, *, face_name=None):
                     return "self_cast_condition"
                 continue
             if not host._fixed_public_state_condition_holds(
-                    replace(card, controller=actor), condition, require_available=True):
+                    _prospective_flash_spell(card, actor, None), condition, require_available=True):
                 return 'self_cast_condition'
     return None
 

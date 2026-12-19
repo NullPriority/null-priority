@@ -198,7 +198,9 @@ class TargetedSpellCostRuntimeTests(unittest.TestCase):
                 for seat in 'AB':
                     oid=session.state.players[seat].zones['command'][0]
                     if seat=='B':
+                        from quorune.model import IdentitySnapshot
                         record=self.db.lookup('Isamaru, Hound of Konda');card=session.state.cards[oid];card.oracle_id=record.oracle_id;card.printed_name=record.name
+                        if card.initial_identity is not None:card.initial_identity=IdentitySnapshot.capture(record)
                     session.engine.move_card(oid,'battlefield',controller='A',log=False)
                     commanders.append(session.state.cards[oid])
                 # The foreign-owned commander is taxed by its current controller's Esior.
