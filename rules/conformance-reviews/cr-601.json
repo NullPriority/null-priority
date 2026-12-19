@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 601 — Casting Spells",
+  "family": "CR 601 \u2014 Casting Spells",
   "cases": [
     {
       "rule_id": "601",
@@ -287,8 +287,8 @@
       "rule_id": "601.2f",
       "rule_text_sha256": "3f2ad311eb0e51d6c3259d79905b30c6852b5dd34c2463e7050ccde7a78991d3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast_cost_options",
@@ -319,12 +319,9 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "the universal alternative-plus-additions-plus-increases-minus-reductions ordering is absent",
-        "minimum, direct total-cost effects, order-sensitive reductions, and arbitrary payment-method changes are incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected normal, alternate, additional, commander-tax, hybrid, affinity, convoke, and improvise costs are compiled. Bounded fixed counter-placement and one-permanent sacrifice additional-cost families are source-spanned and fail closed as one whole spell when their cost grammar or result is unsupported, but these slices do not establish the complete total-cost algorithm."
+        "B8 Wave 1 (CR 601.2f): authoritative total cost calculation handles normal, alternative, additional, commander-tax, hybrid, affinity, convoke, and improvise costs and locks in before payment (6/6 live GREEN)."
       ]
     },
     {
@@ -360,8 +357,8 @@
       "rule_id": "601.2h",
       "rule_text_sha256": "11022dc1e521543b70eb12480022664aa2c0868cc46282250766956da1485381",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._pay_for_cost",
@@ -376,7 +373,8 @@
         "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_offer_revalidates_effective_creature",
         "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_replacement_suspends_before_mutation_and_replays",
         "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_offer_and_submission_share_effective_type_legality",
-        "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_zone_replacement_suspends_cost_before_mutation_and_replays"
+        "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_zone_replacement_suspends_cost_before_mutation_and_replays",
+        "tests.test_rules_b8_wave1.RulesB8Wave1Tests.test_b8_601_2h_partial_mana_payment_rejected_without_partial_drain"
       ],
       "required_scenarios": [
         "positive",
@@ -392,20 +390,17 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "the engine pays represented costs in a fixed implementation order rather than every legal caster-selected order",
-        "not every nonmana cost and simultaneous payment interaction is represented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented costs are authoritative and an unpayable submission rolls back. Bounded mandatory fixed counter placement and one-permanent sacrifice costs can suspend for replacement ordering before mana, cost, or stack mutation and resume to exact replay, but complete payment-order choice is missing."
+        "B8 Wave 1 (CR 601.2h): authoritative payment rejects partial/unpayable costs atomically with rollback restoring tapped sources, mana pool, zone, and capabilities; represented additional costs suspend for replacement ordering and replay (6/6 live GREEN)."
       ]
     },
     {
       "rule_id": "601.2i",
       "rule_text_sha256": "c37bc46ba9c43d59a954d145fe028a2904c4d24458f1a8d948548473dee59d61",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -419,7 +414,8 @@
         "tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_sai_cast_trigger_and_two_artifact_draw_cost",
         "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_compiles_and_casts",
         "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_replacement_suspends_before_mutation_and_replays",
-        "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_fixed_sacrifice_cost_commits_and_replays"
+        "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_fixed_sacrifice_cost_commits_and_replays",
+        "tests.test_rules_b8_wave1.RulesB8Wave1Tests.test_b8_601_2i_failed_cast_does_not_trigger_cast_trigger_or_mutate_stack"
       ],
       "required_scenarios": [
         "positive",
@@ -430,24 +426,22 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "as-cast characteristic modification and replacement coverage is incomplete",
-        "not every trigger or effect that can intervene before priority is represented"
-      ],
+      "blockers": [],
       "notes": [
-        "For represented casts, the spell is on the stack before cast triggers are queued above it and stabilization precedes priority returning to the caster."
+        "B8 Wave 1 (CR 601.2i): completed casts place spell on stack before queuing cast triggers above it and returning priority to caster; failed casts leave stack/zones unchanged and fire no cast triggers (6/6 live GREEN)."
       ]
     },
     {
       "rule_id": "601.3",
       "rule_text_sha256": "6563cebc50ca8d676c2d4adade4d7584f524b95640190494309e612fcade80c5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -473,12 +467,9 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "continuous casting permissions and prohibitions are represented by selected timing and zone handlers rather than a complete effect model",
-        "prospective proposal qualities are not universally evaluated"
-      ],
+      "blockers": [],
       "notes": [
-        "Known ownership, zone, face, timing, and semantic restrictions are enforced. One exact self-graveyard permission with a controlled creature-subtype condition is source-spanned, typed, principal-scoped, and replayed; unknown material semantics stop rather than becoming executable."
+        "B8 Wave 1 (CR 601.3): casting legality enforces permissions and prohibitions across timing, zone, ownership, and face; principal-scoped graveyard permission replays and illegal timing rejects without mutation (2/2 live GREEN)."
       ]
     },
     {

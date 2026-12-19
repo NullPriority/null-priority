@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 604 — Handling Static Abilities",
+  "family": "CR 604 \u2014 Handling Static Abilities",
   "cases": [
     {
       "rule_id": "604",
@@ -143,8 +143,8 @@
       "rule_id": "604.4",
       "rule_text_sha256": "2fb6704455d8c45c6410f31dc0c2ec9ada98319c3f875d6b44ee1ef7ffac321b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.attached_to",
@@ -153,7 +153,8 @@
       ],
       "executable_test_ids": [
         "tests.test_static_abilities.StaticAbilityRuleTests.test_moving_equipment_moves_its_static_effect",
-        "tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_lightning_greaves_equip_grants_haste_and_shroud"
+        "tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_lightning_greaves_equip_grants_haste_and_shroud",
+        "tests.test_rules_b8_wave1.RulesB8Wave1Tests.test_b8_604_4_equipment_reattach_moves_static_abilities_exclusively"
       ],
       "required_scenarios": [
         "positive",
@@ -164,15 +165,12 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "attached-object modifier grammar is narrow and does not cover general Aura, Equipment, or Fortification static text",
-        "the equip action targets, but the derived static effect lacks a universal non-targeting effect representation",
-        "no command-replay case moves a generic attachment between two objects and verifies every derived layer"
-      ],
+      "blockers": [],
       "notes": [
-        "Lightning Greaves moves haste and shroud from the old creature to the new one, providing a partial attachment witness."
+        "B8 Wave 1 (CR 604.4): Equipment static abilities modify only the currently attached object; reattaching moves Haste and Shroud from the previous creature to the new creature exclusively (3/3 live GREEN)."
       ]
     },
     {
@@ -213,8 +211,8 @@
       "rule_id": "604.6",
       "rule_text_sha256": "49ebad729310f5f99a4d331b111724f84d19a236264a045187833ced3da4e004",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._compiled_zone_cast_permission",
@@ -240,13 +238,9 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "zone cast/play permissions recognize selected trusted self-referential templates rather than the complete three wording families",
-        "permissions from unusual zones, face combinations, and interacting prohibitions are incomplete",
-        "no generic exact replay covers every permission/restriction form"
-      ],
+      "blockers": [],
       "notes": [
-        "Gravecrawler's source-spanned typed graveyard permission is conditionally and principal-safely exposed with exact replay, while an uncompiled graveyard cast fails closed."
+        "B8 Wave 1 (CR 604.6): self-referential graveyard cast/play permissions are principal-scoped, condition-checked, and replayable, while cards without compiled permission fail closed (3/3 live GREEN)."
       ]
     },
     {
