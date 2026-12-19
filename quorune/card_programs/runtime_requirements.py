@@ -115,6 +115,7 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.end_step_sacrifice_reveal_lesser import program_dependencies as end_step_sacrifice_reveal_lesser_dependencies
     from ..rules.noncreature_cast_collection_sacrifice import program_dependencies as noncreature_cast_collection_sacrifice_dependencies
     from ..rules.draw_step_exile_land_or_free_cast import program_dependencies as draw_step_exile_land_or_free_cast_dependencies
+    from ..rules.linked_exile_counter_reanimate import program_dependencies as linked_exile_counter_reanimate_dependencies
     from ..rules.keep_three_sacrifice import keep_three_sacrifice_runtime_dependencies
     from ..rules.counter_marked_keep import keep_counter_runtime_dependencies
     from ..rules.colored_permanent_sacrifice import all_colored_sacrifice_program_dependencies
@@ -187,6 +188,7 @@ def _affected_player_choice_runtime_requirements(program):
         (end_step_sacrifice_reveal_lesser_dependencies, "end_step_sacrifice_reveal_lesser"),
         (noncreature_cast_collection_sacrifice_dependencies, "noncreature_cast_collection_sacrifice"),
         (draw_step_exile_land_or_free_cast_dependencies, "draw_step_exile_land_or_free_cast"),
+        (linked_exile_counter_reanimate_dependencies, "linked_exile_counter_reanimate"),
         (keep_three_sacrifice_runtime_dependencies, "keep_three_sacrifice"),
         (keep_counter_runtime_dependencies, "counter_marked_keep"),
         (ordered_type_sacrifice_program_dependencies, "ordered_type_sacrifice"),
