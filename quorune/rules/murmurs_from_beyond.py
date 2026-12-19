@@ -1,0 +1,47 @@
+"""Murmurs from Beyond: reveal top 3, opponent picks 1 -> graveyard, rest -> hand."""
+
+from __future__ import annotations
+
+from ..rules.influence import opponents_for
+
+
+CAPABILITY = "library.reveal_top_opponent_chooses_one_graveyard"
+OPERATION = "murmurs_from_beyond_split"
+MECHANIC = "reveal-top-opponent-chooses-one-graveyard"
+HANDLER_ID = "choice.library.murmurs-from-beyond-split.v1"
+DEPENDENCIES = (
+    CAPABILITY,
+    "zone.change.destination_replacement",
+)
+
+
+def effect_spec(*, count: int = 3) -> dict[str, object]:
+    return {
+        "op": OPERATION,
+        "schema_version": 1,
+        "player": "$controller",
+        "controller": "$controller",
+        "count": count,
+        "stage": "start",
+    }
+
+
+def opponents_list(query, controller: str) -> tuple[str, ...]:
+    team_groups = getattr(query, "team_groups", None)
+    if team_groups:
+        return opponents_for(query.active_seats, controller, tuple(tuple(g) for g in team_groups))
+    return tuple(seat for seat in query.active_seats if seat != controller)
+
+
+def reveal_top_cards(host, *, controller: str, count: int) -> tuple[str, ...]:
+    """Reveal up to the top count cards of controller's library publicly and return their refs."""
+    library = host.state.players[controller].zones["library"]
+    top_ids = list(reversed(library[-count:])) if count > 0 and library else []
+    refs: list[str] = []
+    for oid in top_ids:
+        card = host.state.cards.get(oid)
+        if card is not None and card.zone == "library":
+            card.known_to = list(host.active_seats)
+            card.revealed_to = list(host.active_seats)
+            refs.append(card.ref)
+    return tuple(refs)
