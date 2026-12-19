@@ -203,6 +203,14 @@ def _loss_summary(result: LifeBatchResult, players: Sequence[str]) -> str:
     )
 
 
+def _reported_life(host: LifeEffectHost, seat: str) -> int:
+    # Known departed recipients are skipped for non-cost effects; report their
+    # stored life total instead of requiring them to still be active.
+    if seat not in host.state.active_seats():
+        return int(host.state.players[seat].life)
+    return _current_life(host, seat)
+
+
 def _apply_artifact_life_batch(host, effect, *, actor, reason):
     from ..rules.artifact_destruction_life import artifact_life_changes
 
@@ -214,7 +222,7 @@ def _apply_artifact_life_batch(host, effect, *, actor, reason):
     host._log(actor, "effect.life", "The affected artifact controllers gained life.",
               {"requested_deltas": {change.player: change.amount for change in changes}, **result.to_dict()},
               importance=2, changed_players=list(result.changed_players))
-    return {change.player: _current_life(host, change.player) for change in changes}
+    return {change.player: _reported_life(host, change.player) for change in changes}
 
 
 def _apply_selected_life(host, effect, *, actor, reason, field, source_ref=None):
@@ -239,7 +247,7 @@ def _apply_selected_life(host, effect, *, actor, reason, field, source_ref=None)
         {"players": list(players), "requested_delta": delta, **result.to_dict()},
         importance=1, changed_players=list(result.changed_players),
     )
-    return {player: _current_life(host, player) for player in players}
+    return {player: _reported_life(host, player) for player in players}
 
 
 def _opponents(host: LifeEffectHost, actor: str, seats: Sequence[str]) -> tuple[str, ...]:
@@ -329,7 +337,7 @@ def _apply_life(
         importance=1,
         changed_players=list(result.changed_players),
     )
-    return _current_life(host, seat)
+    return _reported_life(host, seat)
 
 
 def _apply_per_player_query_loss(host,effect,*,actor,reason):
@@ -412,7 +420,7 @@ def _apply_lose_life(
         importance=1,
         changed_players=list(result.changed_players),
     )
-    return _current_life(host, seat)
+    return _reported_life(host, seat)
 
 
 def _apply_lose_life_each_opponent(
@@ -490,7 +498,7 @@ def _apply_lose_life_equal_mana_value(
         importance=1,
         changed_players=list(result.changed_players),
     )
-    return _current_life(host, seat)
+    return _reported_life(host, seat)
 
 
 def _apply_drain_opponent(

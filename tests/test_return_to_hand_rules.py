@@ -530,10 +530,18 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
         assert_stale_rejected()
-        with patch.object(
-            return_module,
-            "validate_return_to_hand_plan",
-            lambda _host, _plan: None,
+        from quorune.rules import single_object_zone_transition as transition_module
+        with (
+            patch.object(
+                return_module,
+                "validate_return_to_hand_plan",
+                lambda _host, _plan: None,
+            ),
+            patch.object(
+                transition_module,
+                "validate_single_object_zone_transition_plan",
+                lambda _host, _plan: None,
+            ),
         ):
             with self.assertRaises(AssertionError):
                 assert_stale_rejected()

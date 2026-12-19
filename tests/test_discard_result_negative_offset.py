@@ -191,6 +191,8 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
     def test_actual_draw_limit_keeps_discard_counts_and_other_players_draws(self):
         s=self.session(715040);self.hands(s,{'A':3,'B':3,'C':1,'D':3})
         limiter=self.add(s.engine,'Narset, Parter of Veils',seat='B')
+        limiter.counters['loyalty']=5
+        limiter.annotations['loyalty_initialized']=True
         source=self.add(s.engine,'Dark Deal',zone='hand');self.assert_closed(s,source);self.assert_closed(s,limiter)
         self.prepare(s,mana={'C':2,'B':1});self.checkpoint(s);self.cast(s,'A',source)
         self.assertIsNone(self.resolve(s))

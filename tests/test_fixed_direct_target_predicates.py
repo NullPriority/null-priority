@@ -658,12 +658,23 @@ class FixedDirectTargetRuntimeTests(unittest.TestCase):
                 ],
             )
         )
+        effect_program = SemanticProgram(
+            key="fixture:characteristic-target-exile-effect",
+            label="Characteristic-target exile replacement",
+            oracle_id=source.oracle_id,
+            ability_id="trigger:front:characteristic-target-exile",
+            effects=template.effects,
+            target_schema=schema,
+            trust_level="provisional",
+        )
+        engine.semantics.put(effect_program)
         item = StackItem(
             stack_id="characteristic-target-exile-replacement",
             ref="S-characteristic-target-exile-replacement",
             kind="triggered_ability",
             controller="B",
             label="Characteristic-target exile replacement",
+            semantic_key=effect_program.key,
             targets=selected,
             visibility=list(engine.seats),
             context={
@@ -677,6 +688,8 @@ class FixedDirectTargetRuntimeTests(unittest.TestCase):
         )
         engine.state.stack.append(item)
 
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         with patch.object(
             type(engine),
             "semantic_program_is_current_trusted",
