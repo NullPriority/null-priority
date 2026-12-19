@@ -113,6 +113,7 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.sacrifice_reveal_creature_demon import program_dependencies as sacrifice_reveal_creature_demon_dependencies
     from ..rules.opponent_upkeep_impulse_draw_replacement import program_dependencies as opponent_upkeep_impulse_draw_replacement_dependencies
     from ..rules.end_step_sacrifice_reveal_lesser import program_dependencies as end_step_sacrifice_reveal_lesser_dependencies
+    from ..rules.noncreature_cast_collection_sacrifice import program_dependencies as noncreature_cast_collection_sacrifice_dependencies
     from ..rules.keep_three_sacrifice import keep_three_sacrifice_runtime_dependencies
     from ..rules.counter_marked_keep import keep_counter_runtime_dependencies
     from ..rules.colored_permanent_sacrifice import all_colored_sacrifice_program_dependencies
@@ -183,6 +184,7 @@ def _affected_player_choice_runtime_requirements(program):
         (sacrifice_reveal_creature_demon_dependencies, "sacrifice_reveal_creature_demon"),
         (opponent_upkeep_impulse_draw_replacement_dependencies, "opponent_upkeep_impulse_draw_replacement"),
         (end_step_sacrifice_reveal_lesser_dependencies, "end_step_sacrifice_reveal_lesser"),
+        (noncreature_cast_collection_sacrifice_dependencies, "noncreature_cast_collection_sacrifice"),
         (keep_three_sacrifice_runtime_dependencies, "keep_three_sacrifice"),
         (keep_counter_runtime_dependencies, "counter_marked_keep"),
         (ordered_type_sacrifice_program_dependencies, "ordered_type_sacrifice"),
