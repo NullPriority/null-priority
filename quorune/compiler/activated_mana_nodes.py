@@ -736,6 +736,7 @@ def _has_closed_activation_result_sequence(effects, mechanics) -> bool:
                 "emblem-then-tapped-land-type-search",
                 "fixed-draw-then-command-emblem",
                 "fixed-extra-turn-after-current",
+                "fixed-scheduled-turn-skip",
                 "fixed-end-turn-exile-and-cleanup",
                 "fixed-resolution-public-condition",
                 "closed-effect-program", "fixed-target-hand-inspection", "temporary-target-interaction", "linked-exile-return",
@@ -1362,10 +1363,18 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
 
     material = _activated_effect_material(ability, source_name=card_name)
     from .event_optional_draw_results import activated_table_draw_life_template
+    from .scheduled_turn_skip_templates import self_destroy_then_turn_skip_template
     from .token_creation_reflexive_templates import guarded_loyalty_token_damage
 
     if draw_life := activated_table_draw_life_template(ability, material, public_timing=public_timing):
         template, effects, targets, mechanics = draw_life
+        return ability, template, effects, targets, mechanics, ()
+    if (
+        ability.zones == ("battlefield",)
+        and not ability.mana_ability
+        and (destroy_skip := self_destroy_then_turn_skip_template(material, type_line=type_line))
+    ):
+        template, effects, targets, mechanics = destroy_skip
         return ability, template, effects, targets, mechanics, ()
     guarded = guarded_loyalty_token_damage(
         material, ability, source_name=card_name,
