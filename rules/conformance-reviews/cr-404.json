@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 404 — Graveyard",
+  "family": "CR 404 \u2014 Graveyard",
   "cases": [
     {
       "rule_id": "404",
@@ -109,17 +109,24 @@
       "rule_id": "404.3",
       "rule_text_sha256": "c13e78b640d4e60d606dc8c5c2d25f10194cfc464d87d28c9e81aa390f17e7d1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._move_cards_simultaneously",
-        "CommanderEngine.move_card",
-        "DecisionGroup",
-        "quorune.permissions.CapabilityManager"
+        "CommanderEngine._issue_graveyard_arrival_order",
+        "CommanderEngine._complete_graveyard_arrival_order",
+        "CommanderEngine._dispatch_completed_decision",
+        "quorune.rules.graveyard_arrival_order.validate_prepared_graveyard_orders",
+        "quorune.graveyard_arrival_order_model.GraveyardArrivalOrders"
       ],
       "executable_test_ids": [
-        "tests.test_graveyard_rules.GraveyardRuleTests.test_simultaneous_same_owner_order_is_still_caller_determined"
+        "tests.test_graveyard_rules.GraveyardRuleTests.test_simultaneous_same_owner_order_is_still_caller_determined",
+        "tests.test_rules_core3_404_508.Core3Rules404And508Tests.test_404_3_same_owner_simultaneous_order_prompts_commits_both_orders_and_replays",
+        "tests.test_rules_core3_404_508.Core3Rules404And508Tests.test_404_3_multi_owner_apnap_private_order_collection_and_replay",
+        "tests.test_rules_core3_404_508.Core3Rules404And508Tests.test_404_3_single_card_token_and_replacement_redirect_skip_prompt",
+        "tests.test_rules_core3_404_508.Core3Rules404And508Tests.test_404_3_rejects_wrong_actor_duplicate_missing_and_extra_refs_atomically",
+        "tests.test_rules_core3_404_508.Core3Rules404And508Tests.test_404_3_legacy_default_keeps_caller_order_and_require_flag_raises"
       ],
       "required_scenarios": [
         "positive",
@@ -129,17 +136,17 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "same_owner_simultaneous_graveyard_order_choice_missing",
-        "multi_owner_apnap_private_order_collection_missing",
-        "generic_simultaneous_move_continuation_missing",
-        "graveyard_order_choice_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "The simultaneous-move primitive snapshots all objects before mutation and assigns a shared timestamp, but same-owner graveyard order is currently inherited from the caller's object sequence. The characterization test proves that no owner decision is issued. Until a resumable, owner-scoped ordering choice is available across state actions and resolving effects, this rule remains blocked and the graveyard mechanic remains untrusted."
-      ]
+        "CommanderEngine._move_cards_simultaneously now forwards graveyard_orders/require_graveyard_order and supports prompt_graveyard_order=True for generic resumable CR 404.3 ordering via graveyard.order DecisionGroup. Single-card moves, token+card moves, and replacement-redirected moves skip prompting; multi-owner simultaneous arrivals collect owner-private bottom-to-top orders in APNAP order without leaking prior owners' choices, reject malformed/wrong-actor submissions atomically, commit with one shared zone_timestamp, and replay deterministically with verify=True. Legacy callers keep default caller-order compatibility and require_graveyard_order=True continues raising GraveyardArrivalChoiceRequired."
+      ],
+      "review_file": "rules/conformance-reviews/cr-404.json"
     }
   ]
 }
