@@ -1178,6 +1178,47 @@ def _dispatch_completed_activation_triggers(host, proposal, item, program, abili
     publish_nonmana_activation_copy_occurrence(
         host, item, source_types=creature_activation.nonmana_source_types if creature_activation else (),
     )
+    from ..unbound_flourishing import (
+        COPY_MARKER_FIELD,
+        COPY_X_OPERATION,
+        MECHANIC as UNBOUND_MECHANIC,
+        UNBOUND_NAME,
+        unbound_flourishing_activation_trigger_descriptors,
+    )
+
+    uf_descriptors = unbound_flourishing_activation_trigger_descriptors(
+        host, item=item, ability=ability,
+    )
+    if uf_descriptors:
+        cards_by_ref = {
+            str(getattr(card, "ref", "")): card
+            for card in getattr(getattr(host, "state", None), "cards", {}).values()
+        }
+        uf_triggers: list[StackItem] = []
+        for desc in uf_descriptors:
+            src_card = cards_by_ref.get(desc.get("source_ref", ""))
+            ref = host._next_ref("S")
+            uf_triggers.append(
+                StackItem(
+                    stack_id=host._stable_runtime_id("stack", ref),
+                    ref=ref,
+                    kind="triggered_ability",
+                    controller=desc["controller"],
+                    label=f"{UNBOUND_NAME} — copy {item.label}",
+                    source_object_id=(
+                        src_card.object_id if src_card is not None else item.source_object_id
+                    ),
+                    semantic_key=f"{UNBOUND_MECHANIC}:copy_ability",
+                    visibility=list(host.seats),
+                    context={
+                        "op": COPY_X_OPERATION,
+                        COPY_MARKER_FIELD: 1,
+                        "unbound_flourishing_descriptor": copy.deepcopy(desc),
+                        "stack": item.ref,
+                    },
+                )
+            )
+        enqueue_trigger_batch(host, uf_triggers)
     from ..creature_ability_activation import publish_loyalty_ability_activation
 
     publish_loyalty_ability_activation(host, item, ability)
