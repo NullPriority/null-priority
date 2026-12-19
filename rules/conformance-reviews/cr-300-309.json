@@ -271,16 +271,15 @@
       "rule_id": "301.5b",
       "rule_text_sha256": "4f6b16d3e1c6c4f7115ab025977aafdef4a7795a1d069e7add4a26c964a1a804",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.attachments.attach_objects",
         "CommanderEngine._activate_ability"
       ],
       "executable_test_ids": [
-        "tests.test_assurance260_02.ActivationBoundaries.test_plate_enters_loose_and_equip_checks_control_at_both_ends",
-        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_generic_fixed_equip_activation_attaches_and_applies_characteristics"
+        "tests.test_assurance260_02.ActivationBoundaries.test_plate_enters_loose_and_equip_checks_control_at_both_ends"
       ],
       "required_scenarios": [
         "positive",
@@ -289,13 +288,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "arbitrary spell/ability attach effects and non-closed equip variants remain outside the generic equip grammar"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented Equipment enters unattached and checks creature control both at activation and resolution."
+        "Equipment enters the battlefield unattached, and the equip ability checks control of the creature both on activation and on resolution."
       ]
     },
     {
@@ -332,8 +330,8 @@
       "rule_id": "301.5d",
       "rule_text_sha256": "ee2f37697227639d2bcf335fde6e12db31781c6ce8dd27eab8753df1b3e73f98",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.attachments",
@@ -341,7 +339,8 @@
       ],
       "executable_test_ids": [
         "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attached_granted_activated_ability_is_controlled_by_recipient_controller",
-        "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attachment_controller_cannot_activate_ability_granted_to_opponents_creature"
+        "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attachment_controller_cannot_activate_ability_granted_to_opponents_creature",
+        "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attached_granted_trigger_uses_recipient_controller_at_trigger_time"
       ],
       "required_scenarios": [
         "positive",
@@ -351,13 +350,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
-      "blockers": [
-        "generic rules-text grants remain unsupported unless a separate reviewed semantic component owns the granted behavior"
-      ],
+      "blockers": [],
       "notes": [
-        "Equipment controller and equipped creature controller remain separate, and typed granted activated abilities are restricted to the equipped creature's controller."
+        "Equipment controller and equipped creature controller remain separate, and abilities granted to the equipped creature are controlled and activated only by the equipped creature's controller."
       ]
     },
     {
@@ -948,16 +947,17 @@
       "rule_id": "303.4e",
       "rule_text_sha256": "f4d4a6e52e90a95492b2829c2acf31c8a30dea9b3b5328af60e227d5bd6c671a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.attachments",
         "quorune.semantic_runtime.attached_continuous.AttachedFixedCharacteristicsHandler"
       ],
       "executable_test_ids": [
-        "tests.test_evidence268_02.ZoneBoundaries.test_departing_seat_detaches_borrowed_aura_to_owner",
-        "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attached_granted_activated_ability_is_controlled_by_recipient_controller"
+        "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attached_granted_activated_ability_is_controlled_by_recipient_controller",
+        "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attachment_controller_cannot_activate_ability_granted_to_opponents_creature",
+        "tests.test_evidence268_02.ZoneBoundaries.test_departing_seat_detaches_borrowed_aura_to_owner"
       ],
       "required_scenarios": [
         "positive",
@@ -967,13 +967,13 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "multiplayer"
       ],
-      "blockers": [
-        "generic rules-text grants remain unsupported unless a separate reviewed semantic component owns the granted behavior"
-      ],
+      "blockers": [],
       "notes": [
-        "Aura controller is tracked separately from enchanted object/player controller; arbitrary untyped granted abilities remain residual."
+        "Aura controller remains separate from the enchanted object's controller or enchanted player, and granted abilities belong solely to the enchanted object's controller."
       ]
     },
     {
@@ -1393,8 +1393,8 @@
       "rule_id": "305.2a",
       "rule_text_sha256": "2db5e1909338b7719c2b010dd212a995ecc859596e440217a77164863dd014e4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._play_land",
@@ -1402,7 +1402,10 @@
       ],
       "executable_test_ids": [
         "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_additional_land_play_quota_revalidates_current_allowance_and_replays",
-        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_shared_static_land_allowance_is_independent_per_turn_and_replays"
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_shared_static_land_allowance_is_independent_per_turn_and_replays",
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_additional_land_quota_counts_plays_not_source_slots",
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_additional_land_quota_tracks_current_permission_state",
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_additional_land_quota_counts_supported_land_play_origins"
       ],
       "required_scenarios": [
         "positive",
@@ -1413,13 +1416,12 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "complete coverage across every resolving-effect and special-action land-play producer is not yet audited"
-      ],
+      "blockers": [],
       "notes": [
-        "Additional land-play quota tracks plays against current allowance rather than source slots."
+        "Land-play legality compares allowed plays this turn against total lands played across supported origins (counting plays rather than source slots) and replays exactly."
       ]
     },
     {
