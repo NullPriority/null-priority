@@ -47,7 +47,7 @@ class RuntimeRange(TestCase):
         for mode, seat in ((Attack.LEFT, "B"), (Attack.RIGHT, "D")):
             host = self.start(mode)
             walkers = [{"id": "w" + s, "controller": s} for s in "BCD"]
-            battles = [{"id": "b" + s, "protector": s} for s in "BCD"]
+            battles = [{"id": "b" + s, "controller": s, "protector": s} for s in "BCD"]
             self.assertEqual(attack_declaration_targets(host, "A", walkers, battles),
                              [seat, "w" + seat, "b" + seat])
             self.assertEqual(attack_declaration_targets(host, "B", walkers, battles), [])

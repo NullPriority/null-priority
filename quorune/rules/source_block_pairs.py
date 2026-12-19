@@ -84,14 +84,24 @@ def pair_identity_matches(identity, card):
 def source_block_pair_prohibits(state, attacker, blocker):
     if any(card.zone != 'battlefield' or card.phased_out for card in (attacker, blocker)):
         return False
-    return any(isinstance(rule, ResolvedSourceBlockPair) and not rule.required and pair_identity_matches(rule.attacker, attacker)
-        and pair_identity_matches(rule.blocker, blocker) for rule in state.continuous_effects or ())
+    from ..maximum_hand_size import collect_game_rule_effects
+
+    return any(
+        entry.kind == "source_block_pair"
+        and not entry.spec.required
+        and pair_identity_matches(entry.spec.attacker, attacker)
+        and pair_identity_matches(entry.spec.blocker, blocker)
+        for entry in collect_game_rule_effects(state.continuous_effects or ())
+    )
 
 
 def active_required_block_pairs(state):
-    for rule in state.continuous_effects or ():
-        if not isinstance(rule, ResolvedSourceBlockPair) or not rule.required:
+    from ..maximum_hand_size import collect_game_rule_effects
+
+    for entry in collect_game_rule_effects(state.continuous_effects or ()):
+        if entry.kind != "source_block_pair" or not entry.spec.required:
             continue
+        rule = entry.spec
         attacker, blocker = (state.cards.get(identity.object_id) for identity in (rule.attacker, rule.blocker))
         if (attacker is not None and blocker is not None and attacker.object_id in state.combat.attackers
                 and all(card.zone == "battlefield" and not card.phased_out for card in (attacker, blocker))

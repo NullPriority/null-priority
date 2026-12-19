@@ -65,7 +65,8 @@ class LocationTests(TestCase):
 
         game = ResultIntegrationTests().engine(True)
         walkers = ({"id": s.lower(), "controller": s} for s in ("B", "D"))
-        battles = [{"id": "near", "protector": "F"}, {"id": "far", "protector": "D"}]
+        battles = [{"id": "near", "controller": "F", "protector": "F"},
+                   {"id": "far", "controller": "D", "protector": "D"}]
         self.assertEqual(["B", "F", "b", "near"],
                          attack_declaration_targets(game, "A", walkers, battles))
 
