@@ -800,6 +800,23 @@ def _fixed_phase_out_template(text, *, card_name, source_is_permanent):
         target = direct_permanent_target_spec("target creature")
         return ("fixed-target-counter-then-phase-out-v1", counter_then_phase_out_effects(),
                 target.to_target_schema(), ("cr-122-counters", "cr-115-targets", PHASE_OUT_MECHANIC))
+    if source_is_permanent is True:
+        source_pat = SourceReferenceSpec(card_name).regex_pattern
+        if re.fullmatch(
+            rf"Untap target creature you control\. It phases out until "
+            rf"(?:this (?:artifact|creature|enchantment|permanent)|{source_pat}) leaves the battlefield\.",
+            normalized, re.I,
+        ):
+            from ..replacement.immutable import thaw_value
+            from ..rules.battlefield_phase_hold import (
+                ACTIVATED_BATTLEFIELD_PHASE_HOLD_SCHEMA, BATTLEFIELD_PHASE_HOLD_MECHANIC,
+                activated_battlefield_phase_hold_effects,
+            )
+
+            return ("activated-untap-phase-out-until-source-departs-v1",
+                    activated_battlefield_phase_hold_effects(),
+                    thaw_value(ACTIVATED_BATTLEFIELD_PHASE_HOLD_SCHEMA),
+                    ("tap-and-untap", PHASE_OUT_MECHANIC, BATTLEFIELD_PHASE_HOLD_MECHANIC, "cr-115-targets"))
     match = re.fullmatch(r"(?P<subject>.+?) phases out\.?", normalized, re.I)
     if match is None:
         return None

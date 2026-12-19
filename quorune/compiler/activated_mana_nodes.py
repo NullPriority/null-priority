@@ -977,6 +977,20 @@ def _shape_based_activation_gate(effects, active_zone, capability_profile, capab
             required, capability_registry=capability_registry, capability_profile=capability_profile,
         )
 
+    from ..phasing_model import ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT
+    from ..rules.battlefield_phase_hold import (
+        BATTLEFIELD_PHASE_HOLD_CAPABILITY, activated_battlefield_phase_hold_capabilities,
+    )
+
+    if (active_zone == "battlefield" and len(effects) == 2
+            and effects[1].get("subject") == ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT):
+        required = activated_battlefield_phase_hold_capabilities(effects, target_schema, cost_schema=cost_schema)
+        if not required:
+            return DependencyGate(blockers=(f"capability:{BATTLEFIELD_PHASE_HOLD_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+
     capability_shaped_effect = (
         (
             len(effects) == 1
