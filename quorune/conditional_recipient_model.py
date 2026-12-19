@@ -28,6 +28,24 @@ def attached_creature_no_other_creatures_condition():
     )
 
 
+def attached_creature_another_creature_condition():
+    """Require the attached creature's controller to control another creature."""
+    from .characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+    from .object_predicate import ObjectQuerySpec
+
+    return FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
+        amount=1,
+        quantity=CharacteristicQuantitySpec(
+            CharacteristicQuantityScope.CONTROLLER_ZONE,
+            query=ObjectQuerySpec(zones=('battlefield',), types_all=('creature',)),
+            exclude_source=True,
+        ),
+        schema_version=2,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ConditionalRecipientSpec:
     role: str
