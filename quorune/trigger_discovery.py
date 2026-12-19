@@ -234,6 +234,10 @@ def _entry_condition_actual(host, field, condition, *, source, context):
 
     if field == GRAVEYARD_COPY_CONDITION:
         return graveyard_copy_condition_actual(condition, context, source)
+    if field == "other_creatures_on_battlefield_at_least":
+        from .rules.event_subscriptions import other_creatures_on_battlefield_at_least_holds
+
+        return other_creatures_on_battlefield_at_least_holds(host, condition, context, controller=source.controller)
     if field in {'unpaid_creature_entry_group_has_first_member', 'source_entry_cast_by_controller',
                  'entrant_cast_by_controller_from_nonhand', ENTRY_HASTE_CONDITION}:
         from .rules.entry_cast_information import entry_condition_actual

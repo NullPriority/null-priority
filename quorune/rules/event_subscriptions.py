@@ -1338,6 +1338,9 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             return recheck_original_entry_haste(host, program, context)
         except (KeyError, TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    if (isinstance(program.event_condition, Mapping)
+            and program.event_condition.get("field") == "other_creatures_on_battlefield_at_least"):
+        return other_creatures_on_battlefield_at_least_holds(host, program.event_condition, context, controller=controller)
     if "cast_from_nonhand_entry_intervening" in program.coverage:
         from .entry_cast_information import nonhand_entrant_was_cast_by
 
@@ -1360,6 +1363,24 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
     return None
+
+
+def other_creatures_on_battlefield_at_least_holds(host, condition, context, *, controller):
+    from ..errors import GameRuleError
+    from ..object_query import query_objects
+    from .qualified_destruction import OTHER_CREATURES_SET
+
+    if (not isinstance(condition, Mapping)
+            or set(condition) != {"field", "op", "value", "minimum"}
+            or condition["field"] != "other_creatures_on_battlefield_at_least"
+            or condition["op"] != "eq" or condition["value"] is not True
+            or type(condition["minimum"]) is not int or condition["minimum"] < 1):
+        raise GameRuleError("Other-creatures entry condition requires a positive integer minimum")
+    entrant_id = context.get("card_object_identity") or context.get("logical_object_id")
+    if type(entrant_id) is not str or not entrant_id:
+        raise GameRuleError("Other-creatures entry condition lost the entering creature identity")
+    rows = query_objects(host.affected_permanent_object_rows(controller), OTHER_CREATURES_SET.query)
+    return sum(row.logical_object_id != entrant_id for row in rows) >= condition["minimum"]
 
 
 __all__ = [
