@@ -940,6 +940,10 @@ def _apply_protection_from_everything_until_next_turn(
 ) -> Any:
     from ..errors import GameRuleError
     from ..rules.targeted_opponent_protection import PROTECTION_VERSION, validate_resolving_opponent_protection
+    from ..semantic_runtime.player_target_protection import (
+        PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY,
+        PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP,
+    )
 
     seat = str(effect.get("player") or actor)
     host._require_seat(seat, in_game=True)
@@ -968,9 +972,9 @@ def _apply_protection_from_everything_until_next_turn(
             validate(host, effect, actor=actor)
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
-    host.state.players[seat].stats[
-        "protection_from_everything_until_next_turn"
-    ] = True
+    stats = host.state.players[seat].stats
+    stats[PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY] = True
+    stats[PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP] = host._next_zone_timestamp()
     host._log(
         actor,
         "player.protection",

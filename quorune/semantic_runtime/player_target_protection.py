@@ -10,7 +10,7 @@ from typing import Any, Mapping
 from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, StaticComponentSpec, ability_fragment_to_dict
 from ..linked_card_type import ANNOTATION, PROTECTION_HANDLER, bound_card_type
 from ..all_player_turn_rule_model import AllPlayerTurnRule, ResolvedAllPlayerTurnRule
-from ..qualified_hexproof import TURN_PLAYER_COLOR_HEXPROOF, color_hexproof_keywords
+from ..qualified_hexproof import HEXPROOF_COLORS, TURN_PLAYER_COLOR_HEXPROOF, color_hexproof_keywords
 from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
 from ..turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from .component_registry import exact_fields
@@ -20,6 +20,9 @@ PLAYER_TARGET_PROTECTION_HANDLER_ID='ability.static.controller-player-target-pro
 PLAYER_TARGET_PROTECTION_CAPABILITY_ID='target.player.static_hexproof_shroud'
 CONTROLLER_TURN_PLAYER_HEXPROOF_HANDLER_ID = "ability.static.controller-turn-player-hexproof.v1"
 CONTROLLER_TURN_PLAYER_HEXPROOF_CONDITION = FixedPublicStateConditionSpec(FixedPublicStateConditionKind.CONTROLLER_TURN)
+TURN_PLAYER_COLOR_HEXPROOF_TIMESTAMPS = "player_hexproof_from_colors_until_end_timestamps"
+PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY = "protection_from_everything_until_next_turn"
+PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP = "protection_from_everything_until_next_turn_timestamp"
 
 _SOURCE_ORDER_STAT = 0
 _SOURCE_ORDER_JOURNAL = 1
@@ -83,6 +86,20 @@ def _fragment_timestamp(source, fragment) -> int:
         return grant_timestamp
     zone_timestamp = getattr(source, "zone_timestamp", 0)
     return zone_timestamp if type(zone_timestamp) is int and zone_timestamp >= 0 else 0
+
+
+def _stat_timestamp(stats: Mapping[str, Any], key: str) -> int:
+    value = stats.get(key)
+    return value if type(value) is int and value >= 0 else 0
+
+
+def _color_hexproof_timestamp(stats: Mapping[str, Any], color: str) -> int:
+    raw = stats.get(TURN_PLAYER_COLOR_HEXPROOF_TIMESTAMPS)
+    if isinstance(raw, Mapping):
+        value = raw.get(color)
+        if type(value) is int and value >= 0:
+            return value
+    return 0
 
 
 def _canonical_fragment_key(fragment: Mapping[str, Any]) -> str:
@@ -166,8 +183,9 @@ def evaluate_player_continuous_effects(
     stats = getattr(player, "stats", {}) or {}
     if include_keywords:
         for index, keyword in enumerate(color_hexproof_keywords(stats.get(TURN_PLAYER_COLOR_HEXPROOF, ()))):
+            color = HEXPROOF_COLORS[keyword.removeprefix("hexproof from ")]
             entries.append(PlayerContinuousEffectEntry(
-                timestamp=0,
+                timestamp=_color_hexproof_timestamp(stats, color),
                 source_order=_SOURCE_ORDER_STAT,
                 effect_id=f"stat:{seat}:{TURN_PLAYER_COLOR_HEXPROOF}:{keyword}",
                 source_id=f"player:{seat}",
@@ -176,11 +194,11 @@ def evaluate_player_continuous_effects(
                 payload=keyword,
                 sublayer_order=index,
             ))
-    if include_protection and stats.get("protection_from_everything_until_next_turn"):
+    if include_protection and stats.get(PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY):
         entries.append(PlayerContinuousEffectEntry(
-            timestamp=0,
+            timestamp=_stat_timestamp(stats, PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP),
             source_order=_SOURCE_ORDER_STAT,
-            effect_id=f"stat:{seat}:protection_from_everything_until_next_turn",
+            effect_id=f"stat:{seat}:{PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY}",
             source_id=f"player:{seat}",
             player=seat,
             kind=PlayerContinuousEffectKind.PROTECTION_FRAGMENT,

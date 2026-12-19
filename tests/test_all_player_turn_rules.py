@@ -387,7 +387,14 @@ class GiftCardNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn("hexproof", current_player_target_keywords(game.engine, "B"))
 
         witness()
-        with patch.object(player_target_protection, "has_player_turn_rule", return_value=False):
+        original_evaluate = player_target_protection.evaluate_player_continuous_effects
+        with patch.object(
+            player_target_protection,
+            "evaluate_player_continuous_effects",
+            side_effect=lambda host, seat, **kwargs: original_evaluate(
+                host, seat, **{**kwargs, "include_journal": False}
+            ),
+        ):
             with self.assertRaises(AssertionError):
                 witness()
 

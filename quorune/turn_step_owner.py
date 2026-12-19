@@ -820,9 +820,18 @@ class TurnStepOwner:
                 previous_active_player=previous_active_player,
             )
 
+        from .semantic_runtime.player_target_protection import (
+            PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY,
+            PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP,
+        )
+
         player = self.state.players[entry.player]
         player.stats.pop(
-            "protection_from_everything_until_next_turn",
+            PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY,
+            None,
+        )
+        player.stats.pop(
+            PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP,
             None,
         )
         lifetime = read_turn_control_lifetime_version(player.stats, NEXT_TURN_CONTROL_LIFETIME_VERSION_FIELD)
@@ -1263,10 +1272,12 @@ class TurnStepOwner:
         self._expire_card_cleanup_state()
         from .qualified_hexproof import TURN_PLAYER_COLOR_HEXPROOF
         from .mana_provenance import RETAIN_RED_MANA_UNTIL_CLEANUP
+        from .semantic_runtime.player_target_protection import TURN_PLAYER_COLOR_HEXPROOF_TIMESTAMPS
 
         for player in self.state.players.values():
             expire_temporary_cast_ability_grants(player.stats)
             player.stats.pop(TURN_PLAYER_COLOR_HEXPROOF, None)
+            player.stats.pop(TURN_PLAYER_COLOR_HEXPROOF_TIMESTAMPS, None)
             player.stats.pop(RETAIN_RED_MANA_UNTIL_CLEANUP, None)
             player.stats.pop("next_spell_uncounterable", None)
             player.stats.pop(
