@@ -16,6 +16,7 @@ ATTACKING_HAND_RETURN_DEPENDENCIES = (
 )
 SOURCE_GRAVEYARD_ATTACKING_ENTRY_MECHANIC = "source-graveyard-attacking-entry"
 SOURCE_GRAVEYARD_IDENTITY = "$context.source_logical_object_id"
+GRANT_VAMPIRE_EXILE_FIELD = "granted_no_legendary_vampire_exile"
 _MOVE_FIELDS = {"op", "card", "from", "destination", "controller", "tapped", "attacking_entry"}
 _RUNTIME_FIELDS = {"_replacement_selections", "_runtime_source", "_aura_target_ref"}
 
@@ -175,6 +176,16 @@ def validate_attacking_entry_move(move, *, actor, compiled=False, selected=False
             DelayedAttackingHandReturn.from_dict(move.get("followup"))
     elif not compiled and origin == "graveyard" and move.get("card") is not None:
         fields = fields | {"target_snapshot"}
+    if GRANT_VAMPIRE_EXILE_FIELD in move:
+        if origin != "graveyard" or source_bound:
+            raise ValueError("Granted exile trigger requires a targeted graveyard attacking entry")
+        from ..ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_from_dict
+        from ..state_trigger_model import STATE_TRIGGER_EVENT
+
+        grant = ability_fragment_from_dict(move[GRANT_VAMPIRE_EXILE_FIELD])
+        if not isinstance(grant, GrantedTriggeredAbilitySpec) or grant.event != STATE_TRIGGER_EVENT:
+            raise ValueError("Granted exile trigger requires a public state trigger event")
+        fields = fields | {GRANT_VAMPIRE_EXILE_FIELD}
     allowed = fields if compiled or not selected else fields | _RUNTIME_FIELDS
     if (not fields <= set(move) <= allowed or origin not in ("hand", "graveyard")
         or compiled and origin != "graveyard" or move["op"] != "move"
@@ -357,7 +368,8 @@ def apply_attacking_entry_move(host, effect, *, actor, reason):
     attacking_entries = {card.object_id: recipient} if recipient is not None else None
     counters = attacking_entry_counters(effect, actor)
     return_subject = card.zone_change_counter if effect.get("schema_version") == ATTACKING_HAND_RETURN_VERSION else None
-    if return_subject is not None:
+    grant_vampire_exile = effect.get(GRANT_VAMPIRE_EXILE_FIELD)
+    if return_subject is not None or grant_vampire_exile is not None:
         from ..continuous_effect_state import ResolutionEffectSource
 
         try:
@@ -370,6 +382,25 @@ def apply_attacking_entry_move(host, effect, *, actor, reason):
         aura_target_refs={card.object_id: effect["_aura_target_ref"]} if effect.get("_aura_target_ref") is not None else None,
         replacement_selections=tuple(effect.get("_replacement_selections", ())), attacking_entries=attacking_entries,
         effect_entry_counters={card.object_id: counters} if counters else None)
+    if grant_vampire_exile is not None:
+        entered = host.state.cards.get(card.object_id)
+        if entered is not None and entered.zone == "battlefield":
+            from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
+            from ..continuous_effect_state import (
+                ResolutionContinuousComponent, create_resolution_continuous_effect_components,
+            )
+
+            create_resolution_continuous_effect_components(
+                host,
+                source=return_source,
+                targets=(entered,),
+                components=(ResolutionContinuousComponent(
+                    Layer.ABILITY,
+                    "6",
+                    (ContinuousOperation("add_ability_fragment", dict(grant_vampire_exile)),),
+                ),),
+                duration=ContinuousEffectDuration.ZONE_OBJECT,
+            )
     if return_subject is not None:
         from .reanimation_followup import commit_battlefield_entry_followup
 

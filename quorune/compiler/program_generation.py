@@ -1162,9 +1162,14 @@ def _is_closed_effect_program(program: SemanticProgram) -> bool:
 
     from ..rules.paired_token_creators import is_closed_paired_token_program
 
+    from ..rules.turn_controlled_graveyard_exile_return import is_closed_cosmic_intervention_program
     from ..rules.unpaid_creature_entry import is_closed_graveyard_copy_program
 
-    if is_closed_paired_token_program(program) or is_closed_graveyard_copy_program(program):
+    if (
+        is_closed_paired_token_program(program)
+        or is_closed_graveyard_copy_program(program)
+        or is_closed_cosmic_intervention_program(program)
+    ):
         return True
     from ..rules.linked_exile_play import LINKED_EXILE_PLAY_FIELD, linked_exile_play_dependencies
 

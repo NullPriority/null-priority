@@ -137,3 +137,59 @@ def compile_replacement_shield_effect(
     if lowered["kind"] == "spell_unblocked_attacker_damage_redirect":
         effect["target"] = "$target.0"
     return effect
+
+
+def cosmic_intervention_spell_node(
+    *,
+    node_id,
+    line,
+    material_line,
+    span,
+    type_line,
+    capability_registry,
+    capability_profile,
+):
+    """Lower Cosmic Intervention's instant/sorcery replacement-and-delayed-return clause."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..characteristic_evaluation import type_parts
+    from ..effect_runtime.replacement_shields import REPLACEMENT_SHIELD_OP_FIELD
+    from .ir_model import OracleNode
+
+    normalized = " ".join(material_line.split())
+    if _COSMIC_INTERVENTION_RE.fullmatch(normalized) is None or capability_registry is None:
+        return None
+    card_types = set(type_parts(str(type_line or ""))[0])
+    if not card_types.intersection({"instant", "sorcery"}):
+        return None
+    closure = capability_registry.closure(COSMIC_INTERVENTION_DEPENDENCIES, profile=capability_profile)
+    if not closure.trusted or closure.blockers:
+        return None
+    effect = {
+        "op": "move_if_in_zone",
+        REPLACEMENT_SHIELD_OP_FIELD: {
+            "kind": "turn_controlled_graveyard_exile_return",
+            "schema_version": 1,
+        },
+    }
+    return OracleNode(
+        node_id=node_id,
+        kind="spell_ability",
+        text=line,
+        span=span,
+        active_zone="stack",
+        event="resolve",
+        effects=(effect,),
+        lowerable=True,
+        exact=True,
+        template_id="spell-turn-controlled-graveyard-exile-return-v1",
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=(
+            "cr-603-handling-triggered-abilities",
+            "cr-614-replacement-effects",
+            "replacement-shield",
+        ),
+        capability_dependencies=COSMIC_INTERVENTION_DEPENDENCIES,
+        capability_closure=closure.reachable,
+        capability_profile=closure.profile,
+        capability_fingerprint=closure.fingerprint,
+    )

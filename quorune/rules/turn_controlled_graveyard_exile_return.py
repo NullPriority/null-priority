@@ -23,6 +23,27 @@ COSMIC_INTERVENTION_DEPENDENCIES = (
 )
 
 
+def is_closed_cosmic_intervention_program(program) -> bool:
+    """Return True iff `program` is an exact, capability-closed Cosmic Intervention spell effect."""
+    return (
+        program.event == "resolve"
+        and program.active_zone == "stack"
+        and program.target_schema is None
+        and program.cost_schema is None
+        and program.event_condition is None
+        and not program.handlers
+        and len(program.effects) == 1
+        and dict(program.effects[0]) == {
+            "op": "move_if_in_zone",
+            "replacement_shield_v1": {
+                "kind": "turn_controlled_graveyard_exile_return",
+                "schema_version": 1,
+            },
+        }
+        and set(COSMIC_INTERVENTION_DEPENDENCIES).issubset(program.capability_dependencies)
+    )
+
+
 def turn_controlled_graveyard_exile_return_effect(
     shield: ResolvedTurnControlledGraveyardExileReturn,
     subject,

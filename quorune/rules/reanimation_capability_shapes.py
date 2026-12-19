@@ -171,6 +171,7 @@ def fixed_target_reanimation_node_capabilities(
     if len(effects) == 1 and "attacking_card_entry" in effects[0]:
         from .attacking_card_entry import (
             ATTACKING_CARD_ENTRY_CAPABILITY,
+            GRANT_VAMPIRE_EXILE_FIELD,
             SOURCE_GRAVEYARD_ATTACKING_ENTRY_MECHANIC,
             validate_attacking_entry_choice,
         )
@@ -189,7 +190,15 @@ def fixed_target_reanimation_node_capabilities(
             return ()
         base = {"op": REANIMATE_OPERATION, "card": move["card"], "controller": move["controller"], "tapped": True}
         required = fixed_target_reanimation_node_capabilities(effects=(base,), target_schema=target_schema, mechanic_ids=mechanics)
-        return (*required, ATTACKING_CARD_ENTRY_CAPABILITY, "target.revalidate_resolution") if required else ()
+        if not required:
+            return ()
+        extra = ()
+        if GRANT_VAMPIRE_EXILE_FIELD in move:
+            from ..state_trigger_model import NO_LEGENDARY_VAMPIRE_EXILE_VERSION, PublicStateTriggerSpec, no_legendary_vampire_condition
+
+            state_spec = PublicStateTriggerSpec(no_legendary_vampire_condition(), NO_LEGENDARY_VAMPIRE_EXILE_VERSION)
+            extra = (*state_spec.capabilities, "permanent.exile.effect")
+        return tuple(dict.fromkeys((*required, ATTACKING_CARD_ENTRY_CAPABILITY, "target.revalidate_resolution", *extra)))
     if len(effects) == 1 and effects[0].get('op') == REANIMATE_OPERATION and effects[0].get('schema_version') in REANIMATION_FOLLOWUP_VERSIONS:
         return _reanimation_followup_capabilities(effects[0], target_schema=target_schema, mechanics=mechanics)
     from .entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_FIELD, death_enchantment_return_capabilities
