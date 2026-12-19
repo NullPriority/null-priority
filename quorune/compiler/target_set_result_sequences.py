@@ -121,7 +121,31 @@ def _optional_counter_keyword_sequence(text):
     return "shared-target-set-result-sequence-v1", effects, schema, mechanics
 
 
+def _optional_counter_monarch_sequence(text):
+    match = re.fullmatch(
+        r"(?P<counter>Put (?:a|an|one) .+ counter on up to one target [^.]+\.)\s+You become the monarch\.",
+        " ".join(text.strip().split()),
+        re.I,
+    )
+    if match is None:
+        return None
+    counter = quantified_counter_target_template(match["counter"])
+    if counter is None or counter[2] is None or type(counter[2].get("up_to")) is not int:
+        return None
+    monarch = {"op": "become_monarch", "player": "$controller"}
+    from ..rules.target_set_result_sequences import target_set_result_sequence_capabilities
+
+    effects = (*counter[1], monarch)
+    schema = counter[2]
+    mechanics = tuple(dict.fromkeys((TARGET_SET_SEQUENCE_MECHANIC, *counter[3], "cr-725-the-monarch")))
+    if not target_set_result_sequence_capabilities(effects=effects, target_schema=schema, mechanic_ids=mechanics):
+        return None
+    return "shared-target-set-result-sequence-v1", effects, schema, mechanics
+
+
 def target_set_result_sequence_template(text,*,compile_independent):
+    if monarch := _optional_counter_monarch_sequence(text):
+        return monarch
     if optional := _optional_counter_keyword_sequence(text):
         return optional
     characteristic=_characteristic_prefix_sequence(text,compile_independent=compile_independent)
