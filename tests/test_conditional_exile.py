@@ -1135,3 +1135,104 @@ class ConditionalExileOriginalActionTests(unittest.TestCase):
         self.assertEqual('exile',session.state.cards[second_target.object_id].zone)
         self.assertEqual(1,len(source_conditional_bindings(session.state.cards[second.object_id])))
         self.replay(session,load=True)
+
+    def test_silkwrap_mana_value_three_or_less_exile_and_return_replay(self):
+        from dataclasses import replace
+        from pathlib import Path
+        import tempfile
+        from common import ROOT
+        from scripts.build_test_database import build_fixture_database
+        from quorune.carddb import CardDatabase
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.record import authoritative_state_hash
+
+        fixture_cards = [
+            {
+                "oracle_id": "909becbc-1d84-4e94-b589-e58438569403",
+                "name": "Silkwrap",
+                "mana_cost": "{1}{W}", "cmc": 2.0,
+                "type_line": "Enchantment",
+                "oracle_text": (
+                    "When this enchantment enters, exile target creature with mana value 3 or less "
+                    "an opponent controls until this enchantment leaves the battlefield. "
+                    "(That creature returns under its owner's control.)"
+                ),
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-12-10",
+            },
+            {
+                "oracle_id": "fixture:silkwrap-big-creature",
+                "name": "Test Expensive Beast",
+                "mana_cost": "{4}{G}", "cmc": 5.0,
+                "type_line": "Creature — Beast",
+                "oracle_text": "",
+                "power": "5", "toughness": "5", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "silkwrap.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Silkwrap witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "silkwrap.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/conditional-exile-cards.json",
+                fixture,
+            ], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Silkwrap", fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(rec, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                # Negative: invalid mana value phrasing fails closed.
+                bad = replace(rec, oracle_text=rec.oracle_text.replace("with mana value 3 or less", "with power X or less"))
+                self.assertNotEqual("exact", compile_oracle_card(bad, **options).status)
+
+                saved = self.db
+                try:
+                    self.db = db
+                    session = self.session(6100399)
+                    engine = session.engine
+                    source = self.add(engine, "Silkwrap", zone="hand", ref="silk-a")
+                    small = self.add(engine, "Generic Bound Body", seat="B", ref="silk-small")
+                    big = self.add(engine, "Test Expensive Beast", seat="B", ref="silk-big")
+                    own = self.add(engine, "Generic Bound Body", seat="A", ref="silk-own")
+                    removal = self.add(engine, "Disenchant", zone="hand", ref="silk-removal")
+                    self.add(engine, "Generic Bound Plains", ref="silk-land-1")
+                    self.add(engine, "Generic Bound Plains", ref="silk-land-2")
+                    prog = compile_best_available_card_program(db, rec, semantic_registry=engine.semantics, **options)
+                    bound = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(bound["strict_capability_ready"], bound)
+                    self.assertEqual("capability_closed", bound["trust_basis"])
+                    action = self.ready(session, source, {"W": 1, "C": 1})
+                    self.checkpoint(session)
+                    self.assertTrue(session.act("pilot:A", {"action_id": action["id"], "pay": "auto"}).ok)
+                    self.assertEqual("semantic.target", self.resolve(session).kind)
+                    for invalid in (big, own):
+                        before = authoritative_state_hash(session.state)
+                        self.assertFalse(session.act("pilot:A", {"action_id": "choose", "targets": [invalid.ref]}).ok)
+                        self.assertEqual(before, authoritative_state_hash(session.state))
+                    self.assertTrue(session.act("pilot:A", {"action_id": "choose", "targets": [small.ref]}).ok)
+                    self.resolve(session)
+                    self.assertEqual("exile", session.state.cards[small.object_id].zone)
+                    session = self.replay(session, load=True)
+                    actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    cast = next(row for row in actions if row.get("card") == removal.ref)
+                    self.assertTrue(session.act("pilot:A", {"action_id": cast["id"], "targets": [source.ref], "pay": "auto"}).ok)
+                    self.resolve(session)
+                    self.assertEqual("battlefield", session.state.cards[small.object_id].zone)
+                    self.assertEqual("B", session.state.cards[small.object_id].controller)
+                    self.replay(session, load=True)
+                finally:
+                    self.db = saved
+            finally:
+                db.close()

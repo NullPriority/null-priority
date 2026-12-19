@@ -1706,7 +1706,16 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
                 return source_removal, False
     if _allow_optional:
         from .binding_optional_results import binding_aware_optional_result
-        optional = _source_bound_optional_trigger_result(binding, body, card_name=card_name) or binding_aware_optional_result(body, compile_child=lambda text: binding_effect_template(binding,text,card_name=card_name,effect_template=effect_template,_allow_payment=_allow_payment,source_counter_variants=source_counter_variants,_allow_optional=False))
+        optional = _source_bound_optional_trigger_result(binding, body, card_name=card_name) or binding_aware_optional_result(
+            body,
+            allow_source_it_deal=(
+                (binding.event.value, binding.variant) in {
+                    ("damage.dealt.self", "source_combat_damage_player"),
+                    ("creature.becomes_blocked", "this_creature_becomes_blocked"),
+                }
+            ),
+            compile_child=lambda text: binding_effect_template(binding,text,card_name=card_name,effect_template=effect_template,_allow_payment=_allow_payment,source_counter_variants=source_counter_variants,_allow_optional=False),
+        )
         if optional is not None:return optional
     from ..expend_model import EXPEND_CAPABILITY
     if EXPEND_CAPABILITY in binding.explicit_capabilities:

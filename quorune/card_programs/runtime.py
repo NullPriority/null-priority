@@ -304,7 +304,9 @@ class _FixedPublicStateSnapshotResolver:
                     and (row.effective_power if numeric.characteristic is TargetNumericCharacteristic.POWER
                         else row.effective_toughness) is None for row in rows):
                 return None
-            return sum(object_matches_query(row, condition.predicate) for row in rows if row is not None)
+            predicate = (replace(condition.predicate, exclude_ref=source.ref)
+                if condition.predicate.exclude_ref == '$source.zone_object' else condition.predicate)
+            return sum(object_matches_query(row, predicate) for row in rows if row is not None)
         if condition.kind is FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST:
             return self._public_fact_quantity(source, condition)
         if self.quantity_resolver is None or condition.quantity is None:
@@ -356,6 +358,10 @@ class _FixedPublicStateSnapshotResolver:
             return int(any(card.zone == 'battlefield' and not card.phased_out
                 and card.is_commander and card.owner == source.controller and card.controller == source.controller
                 for card in self.state.cards.values()))
+        if fact is FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER:
+            from ..ring_state import player_controls_ring_bearer
+
+            return int(not player_controls_ring_bearer(self.state, source.controller))
         if fact is FixedPublicStateFact.CONTROLLER_TOKENS_CREATED_THIS_TURN:
             from ..turn_history import committed_token_count
 

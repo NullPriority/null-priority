@@ -1229,3 +1229,82 @@ class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.
                 self.assertEqual(0, self.trigger_count(game, kediss))
                 self.assertEqual([40, 40], [game.state.players[seat].life for seat in "CD"])
                 self.replay(game, load=True)
+
+    def test_nested_ghoul_source_deals_damage_creates_zombie_token_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+
+        cards = [
+            {
+                "oracle_id": "fixture:nested-ghoul",
+                "name": "Nested Ghoul",
+                "mana_cost": "{3}{B}{B}", "cmc": 5.0,
+                "type_line": "Creature — Phyrexian Zombie",
+                "oracle_text": "Whenever a source deals damage to this creature, create a 2/2 black Phyrexian Zombie creature token.",
+                "power": "4", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["B"], "color_identity": ["B"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2011-02-04",
+            },
+            {
+                "oracle_id": "fixture:test-ping-creature",
+                "name": "Test Ping Creature",
+                "mana_cost": "{R}", "cmc": 1.0,
+                "type_line": "Instant",
+                "oracle_text": "Test Ping Creature deals 1 damage to target creature.",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["R"], "color_identity": ["R"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "nested_ghoul.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Nested Ghoul witness", "cards": cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "nested_ghoul.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Nested Ghoul", fuzzy=False)
+                ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                # Negative: different permanent / non-source wording does not match source_dealt_damage.
+                bad = replace(rec, oracle_text="Whenever a source deals damage to another creature you control, create a 2/2 black Phyrexian Zombie creature token.")
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(bad, capability_registry=self.registry, capability_profile="commander_review").status,
+                )
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Nested Ghoul witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    s = self.session(94828020)
+                    ghoul = self.add(s.engine, "Nested Ghoul", seat="A", ref="ghoul-a")
+                    ping = self.add(s.engine, "Test Ping Creature", seat="B", zone="hand", ref="ping-b")
+                    self.assert_closed(s, ghoul)
+                    self.assert_closed(s, ping)
+                    self.prepare(s, mana={"R": 1}, actor="B", active="B")
+                    self.checkpoint(s)
+                    self.cast(s, "B", ping, [ghoul.ref])
+                    s = self.replay(s, load=True)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(1, s.state.cards[ghoul.object_id].marked_damage)
+                    tokens = [
+                        c for c in s.state.cards.values()
+                        if c.zone == "battlefield" and c.owner == "A" and c.object_kind == "token"
+                    ]
+                    self.assertEqual(1, len(tokens))
+                    self.assertEqual((2, 2), tuple(s.engine._numeric_stat(tokens[0].object_id, stat) for stat in ("power", "toughness")))
+                    self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()

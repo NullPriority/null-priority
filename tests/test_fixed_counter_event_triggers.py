@@ -4470,3 +4470,499 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
         with patch.object(owner,'_SCHEDULED_TRIGGER',re.compile(r'(?!)')):
             with self.assertRaises(AssertionError):
                 self.test_original_hulking_raptor_first_main_mana_is_triggered_and_excludes_second_phase()
+
+    def test_fam_trigger_w2_vogar_and_long_feng_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        vogar_record = {
+            "oracle_id": "1d704c2f-cd24-4a04-a51a-da7984dcd358",
+            "name": "Vogar, Necropolis Tyrant",
+            "mana_cost": "{3}{B}{B}",
+            "cmc": 5.0,
+            "type_line": "Legendary Creature \u2014 Zombie Giant",
+            "oracle_text": (
+                "Menace\n"
+                "Whenever another creature dies during your turn, put a +1/+1 counter on Vogar.\n"
+                "When Vogar dies, draw a card for each +1/+1 counter on it."
+            ),
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": ["Menace"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-10-14",
+        }
+        long_feng_record = {
+            "oracle_id": "9bf9fe83-b0df-4ef8-ac54-c0d223d4e410",
+            "name": "Long Feng, Grand Secretariat",
+            "mana_cost": "{1}{B/G}{B/G}",
+            "cmc": 3.0,
+            "type_line": "Legendary Creature \u2014 Human Advisor",
+            "oracle_text": (
+                "Whenever another creature you control or a land you control is put into a graveyard "
+                "from the battlefield, put a +1/+1 counter on target creature you control."
+            ),
+            "power": "2", "toughness": "3", "loyalty": None, "defense": None,
+            "colors": ["B", "G"], "color_identity": ["B", "G"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2025-11-21",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "vogar-long-feng.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [vogar_record, long_feng_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "vogar-long-feng.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Vogar, Necropolis Tyrant", "Long Feng, Grand Secretariat"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                # Fail-closed negative checks for unsupported during-your-turn modifiers.
+                vogar_orig = local_db.lookup("Vogar, Necropolis Tyrant")
+                for bad in (
+                    "Whenever a creature you control dies during your turn",
+                    "Whenever a nontoken creature dies during your turn",
+                ):
+                    malformed = replace(
+                        vogar_orig,
+                        oracle_text=vogar_orig.oracle_text.replace("Whenever another creature dies during your turn", bad),
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(malformed, capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def move_to_gy(session, *oids):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        for oid in oids:
+                            eng.move_card(oid, "graveyard", semantic_events=True)
+                        eng.pump()
+
+                    # --- Vogar live behavioral test ---
+                    vs = self.session(362901)
+                    ve = vs.engine
+                    register_generated_programs(
+                        local_db, ve.semantics, (vogar_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    vogar = self.add(ve, "Vogar, Necropolis Tyrant")
+                    victim_b = self.add(ve, "Generic Bound Body", seat="B", ref="victim-b")
+                    victim_a = self.add(ve, "Generic Bound Body", seat="A", ref="victim-a")
+                    # Opponent B's turn: creature dying must NOT trigger Vogar.
+                    self.boundary(vs, "B", main_step)
+                    move_to_gy(vs, victim_b.object_id)
+                    self.assertEqual([], ve.state.stack)
+                    self.assertEqual({}, vogar.counters)
+                    # Controller A's turn: another creature dying DOES trigger Vogar.
+                    self.boundary(vs, "A", main_step)
+                    move_to_gy(vs, victim_a.object_id)
+                    self.assertEqual(1, len(ve.state.stack))
+                    self.checkpoint(vs)
+                    self.assertIsNone(self.resolve(vs))
+                    self.assertEqual({"+1/+1": 1}, vogar.counters)
+                    self.replay(vs, load=True)
+                    # Vogar itself dying does NOT trigger its +1/+1 ability; it triggers its draw-1 ability.
+                    hand_before = len(ve.state.players["A"].zones["hand"])
+                    move_to_gy(vs, vogar.object_id)
+                    self.assertEqual(1, len(ve.state.stack))
+                    self.checkpoint(vs)
+                    self.assertIsNone(self.resolve(vs))
+                    self.assertEqual(hand_before + 1, len(ve.state.players["A"].zones["hand"]))
+                    self.replay(vs, load=True)
+
+                    # --- Long Feng live behavioral test ---
+                    ls = self.session(362902)
+                    le = ls.engine
+                    long_orig = local_db.lookup("Long Feng, Grand Secretariat")
+                    register_generated_programs(
+                        local_db, le.semantics, (long_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    lf = self.add(le, "Long Feng, Grand Secretariat")
+                    opp_body = self.add(le, "Generic Bound Body", seat="B", ref="opp-body")
+                    opp_land = self.add(le, "Generic Bound Plains", seat="B", ref="opp-land")
+                    own_body = self.add(le, "Generic Bound Body", seat="A", ref="own-body")
+                    own_land = self.add(le, "Generic Bound Plains", seat="A", ref="own-land")
+                    # Opponent's creature and land dying must NOT trigger Long Feng.
+                    self.boundary(ls, "A", main_step)
+                    move_to_gy(ls, opp_body.object_id, opp_land.object_id)
+                    self.assertEqual([], le.state.stack)
+                    # Own non-source creature dying triggers Long Feng -> target lf -> +1/+1 counter.
+                    move_to_gy(ls, own_body.object_id)
+                    self.assertEqual(1, len(le.state.stack))
+                    self.checkpoint(ls)
+                    if le.state.pending_decision and le.state.pending_decision.kind == "semantic.target":
+                        res = ls.act("pilot:A", {"action_id": "choose", "targets": [lf.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertIsNone(self.resolve(ls))
+                    self.assertEqual({"+1/+1": 1}, lf.counters)
+                    self.replay(ls, load=True)
+                    # Own land put into graveyard triggers Long Feng -> target lf -> 2nd +1/+1 counter.
+                    move_to_gy(ls, own_land.object_id)
+                    self.assertEqual(1, len(le.state.stack))
+                    self.checkpoint(ls)
+                    if le.state.pending_decision and le.state.pending_decision.kind == "semantic.target":
+                        res = ls.act("pilot:A", {"action_id": "choose", "targets": [lf.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertIsNone(self.resolve(ls))
+                    self.assertEqual({"+1/+1": 2}, lf.counters)
+                    self.replay(ls, load=True)
+                    # Long Feng itself dying does NOT trigger itself.
+                    move_to_gy(ls, lf.object_id)
+                    self.assertEqual([], le.state.stack)
+            finally:
+                local_db.close()
+
+    def test_fam_trigger_w3_endless_evil_and_starfleet_security_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        endless_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b901",
+            "name": "Endless Evil",
+            "mana_cost": "{2}{U}",
+            "cmc": 3.0,
+            "type_line": "Enchantment \u2014 Aura",
+            "oracle_text": (
+                "Enchant creature you control\n"
+                "At the beginning of your upkeep, create a token that's a copy of enchanted creature, except the token is 1/1.\n"
+                "When enchanted creature dies, if that creature was a Horror, return this card to its owner's hand."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["U"], "color_identity": ["U"], "keywords": ["Enchant"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-06-10",
+        }
+        starfleet_record = {
+            "oracle_id": "5f0d92a4-8c42-4b67-a1e9-8f3c6a91d202",
+            "name": "Starfleet Security",
+            "mana_cost": "{1}{R}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Human Officer",
+            "oracle_text": (
+                "Haste\n"
+                "When this creature dies during your turn, investigate. "
+                "(Create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")"
+            ),
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Haste"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-08-01",
+        }
+        horror_record = {
+            "oracle_id": "9a1c3f11-44f2-4a99-8c12-112233445566",
+            "name": "Fixture Bound Horror",
+            "mana_cost": "{1}{B}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Horror",
+            "oracle_text": "",
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-06-10",
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "w3-cards.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [endless_record, starfleet_record, horror_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "w3-cards.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Endless Evil", "Starfleet Security"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                endless_orig = local_db.lookup("Endless Evil")
+                starfleet_orig = local_db.lookup("Starfleet Security")
+                # Fail-closed negative checks.
+                for bad in (
+                    "When enchanted creature dies, if that creature was an Horror, return this card to its owner's hand.",
+                    "When enchanted creature dies, if that creature was a Notarealsubtype, return this card to its owner's hand.",
+                ):
+                    malformed = replace(
+                        endless_orig,
+                        oracle_text=endless_orig.oracle_text.replace(
+                            "When enchanted creature dies, if that creature was a Horror, return this card to its owner's hand.",
+                            bad,
+                        ),
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(malformed, capability_registry=self.registry).status, bad)
+                malformed_sf = replace(
+                    starfleet_orig,
+                    oracle_text="Haste\nWhen this creature enters during your turn, investigate.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(malformed_sf, capability_registry=self.registry).status)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def move_to_gy(session, *oids):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        for oid in oids:
+                            eng.move_card(oid, "graveyard", semantic_events=True)
+                        eng.pump()
+
+                    def clue_count(eng, seat="A"):
+                        return sum(
+                            1 for oid in eng.state.players[seat].zones["battlefield"]
+                            if eng.state.cards[oid].printed_name == "Clue Token"
+                        )
+
+                    # --- Endless Evil live behavioral test (non-Horror vs Horror) ---
+                    es = self.session(363001)
+                    ee = es.engine
+                    register_generated_programs(
+                        local_db, ee.semantics, (endless_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(es, "A", main_step)
+                    human = self.add(ee, "Generic Bound Body", seat="A", ref="human-host")
+                    aura_non = self.add(ee, "Endless Evil", seat="A", ref="endless-non")
+                    aura_non.attached_to = human.object_id
+                    human.attachments.append(aura_non.object_id)
+                    move_to_gy(es, human.object_id)
+                    self.assertEqual([], ee.state.stack)
+                    self.assertEqual("graveyard", aura_non.zone)
+
+                    horror = self.add(ee, "Fixture Bound Horror", seat="A", ref="horror-host")
+                    aura_yes = self.add(ee, "Endless Evil", seat="A", ref="endless-yes")
+                    aura_yes.attached_to = horror.object_id
+                    horror.attachments.append(aura_yes.object_id)
+                    move_to_gy(es, horror.object_id)
+                    self.assertEqual(1, len(ee.state.stack))
+                    self.checkpoint(es)
+                    self.assertIsNone(self.resolve(es))
+                    self.assertEqual("hand", aura_yes.zone)
+                    self.replay(es, load=True)
+
+                    # --- Starfleet Security live behavioral test (off-turn vs on-turn) ---
+                    ss = self.session(363002)
+                    se = ss.engine
+                    register_generated_programs(
+                        local_db, se.semantics, (starfleet_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    sf_off = self.add(se, "Starfleet Security", seat="A", ref="sf-off")
+                    sf_on = self.add(se, "Starfleet Security", seat="A", ref="sf-on")
+                    self.boundary(ss, "B", main_step)
+                    move_to_gy(ss, sf_off.object_id)
+                    self.assertEqual([], se.state.stack)
+                    self.assertEqual(0, clue_count(se))
+
+                    self.boundary(ss, "A", main_step)
+                    move_to_gy(ss, sf_on.object_id)
+                    self.assertEqual(1, len(se.state.stack))
+                    self.checkpoint(ss)
+                    self.assertIsNone(self.resolve(ss))
+                    self.assertEqual(1, clue_count(se))
+                    self.replay(ss, load=True)
+            finally:
+                local_db.close()
+
+    def test_fam_trigger_w4_nested_ghoul_and_dunedain_rangers_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.ring_state import player_controls_ring_bearer
+        from quorune.semantics import SemanticRegistry
+
+        ghoul_record = {
+            "oracle_id": "c7f19f83-6a1b-4449-9b48-3c8a5e0a3101",
+            "name": "Nested Ghoul",
+            "mana_cost": "{3}{B}{B}",
+            "cmc": 5.0,
+            "type_line": "Creature \u2014 Phyrexian Zombie Warrior",
+            "oracle_text": "Whenever a source deals damage to this creature, create a 2/2 black Phyrexian Zombie creature token.",
+            "power": "4", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2011-02-04",
+        }
+        rangers_record = {
+            "oracle_id": "a9d0b1e2-1357-4c9a-9f88-223344556677",
+            "name": "D\u00fanedain Rangers",
+            "mana_cost": "{3}{G}",
+            "cmc": 4.0,
+            "type_line": "Creature \u2014 Human Ranger",
+            "oracle_text": "Landfall \u2014 Whenever a land you control enters, if you don't control a Ring-bearer, the Ring tempts you.",
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["G"], "color_identity": ["G"], "keywords": ["Landfall"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2023-06-23",
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "w4-cards.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [ghoul_record, rangers_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "w4-cards.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Nested Ghoul", "D\u00fanedain Rangers"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                ghoul_orig = local_db.lookup("Nested Ghoul")
+                rangers_orig = local_db.lookup("D\u00fanedain Rangers")
+                # Negative fail-closed checks.
+                bad_ghoul = replace(
+                    ghoul_orig,
+                    oracle_text="Whenever a source deals damage to this creature, that source's controller mills that many cards.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(bad_ghoul, capability_registry=self.registry).status)
+                bad_rangers = replace(
+                    rangers_orig,
+                    oracle_text="Landfall \u2014 Whenever a land you control enters, if you control a Ring-bearer, the Ring tempts you.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(bad_rangers, capability_registry=self.registry).status)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    # --- Nested Ghoul live behavioral test ---
+                    gs = self.session(364001)
+                    ge = gs.engine
+                    register_generated_programs(
+                        local_db, ge.semantics, (ghoul_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(gs, "A", main_step)
+                    ghoul = self.add(ge, "Nested Ghoul", seat="A", ref="nested-ghoul")
+                    dealer = self.add(ge, "Generic Bound Body", seat="B", ref="damage-source")
+                    bf_before = len(ge.state.players["A"].zones["battlefield"])
+                    ge.permissions.invalidate_current()
+                    ge.state.pending_decision = None
+                    ge.state.priority_player = None
+                    from quorune.effect_runtime.damage_life_and_turns import _apply_damage
+                    _apply_damage(
+                        ge,
+                        {"op": "damage", "source": dealer.ref, "target": ghoul.ref, "amount": 1},
+                        actor="B",
+                        operation="damage",
+                        reason="test damage",
+                    )
+                    ge.pump()
+                    self.assertEqual(1, len(ge.state.stack))
+                    self.checkpoint(gs)
+                    self.assertIsNone(self.resolve(gs))
+                    self.assertEqual(bf_before + 1, len(ge.state.players["A"].zones["battlefield"]))
+                    created = [
+                        ge.state.cards[oid]
+                        for oid in ge.state.players["A"].zones["battlefield"]
+                        if oid not in {ghoul.object_id}
+                    ]
+                    self.assertEqual(1, len(created))
+                    self.assertIn("Zombie", created[0].printed_name)
+                    self.replay(gs, load=True)
+
+                    # --- Dúnedain Rangers live behavioral test ---
+                    rs = self.session(364002)
+                    re_eng = rs.engine
+                    register_generated_programs(
+                        local_db, re_eng.semantics, (rangers_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(rs, "A", main_step)
+                    rangers = self.add(re_eng, "D\u00fanedain Rangers", seat="A", ref="dunedain-rangers")
+                    land_1 = self.add(re_eng, "Generic Bound Plains", seat="A", zone="hand", ref="land-1")
+                    land_2 = self.add(re_eng, "Generic Bound Plains", seat="A", zone="hand", ref="land-2")
+                    self.assertFalse(player_controls_ring_bearer(re_eng.state, "A"))
+
+                    def enter_land(card_obj):
+                        re_eng.permissions.invalidate_current()
+                        re_eng.state.pending_decision = None
+                        re_eng.state.priority_player = None
+                        re_eng.move_card(card_obj.object_id, "battlefield", semantic_events=True)
+                        re_eng.pump()
+
+                    # First land enters while A controls NO Ring-bearer -> triggers!
+                    enter_land(land_1)
+                    self.assertEqual(1, len(re_eng.state.stack))
+                    self.checkpoint(rs)
+                    self.resolve(rs)
+                    if re_eng.state.pending_decision and re_eng.state.pending_decision.kind != "priority":
+                        res = rs.act("pilot:A", {"action_id": "choose", "objects": [rangers.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertTrue(player_controls_ring_bearer(re_eng.state, "A"))
+                    self.replay(rs, load=True)
+
+                    # Second land enters while A controls a Ring-bearer -> must NOT trigger!
+                    enter_land(land_2)
+                    self.assertEqual([], re_eng.state.stack)
+                    self.checkpoint(rs)
+                    self.replay(rs, load=True)
+            finally:
+                local_db.close()

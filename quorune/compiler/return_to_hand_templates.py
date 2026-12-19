@@ -421,6 +421,9 @@ def _own_graveyard_characteristic_target(
         "noncreature, nonland": {
             "types_none": ("creature", "land"),
         },
+        "arcane": {
+            "subtypes_any": ("arcane",),
+        },
         "aura or equipment": {
             "subtypes_any": ("aura", "equipment"),
         },

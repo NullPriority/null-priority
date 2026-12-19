@@ -701,6 +701,31 @@ def _source_attack_or_spell_target_spec(material_line, *, card_name):
     )
 
 
+def _source_enter_or_opponent_target_spec(material_line, *, card_name):
+    from ..rules.target_announcements import TARGET_ANNOUNCEMENT_CAPABILITY, TARGET_ANNOUNCEMENT_EVENT
+
+    match = re.fullmatch(
+        r"(?:When|Whenever) (?P<source>.+?) enters or becomes the target of a spell or ability an opponent controls, "
+        r"(?P<body>.+)",
+        " ".join(material_line.split()), re.I,
+    )
+    if (match is None or (match['source'].casefold() != 'this creature'
+            and not (card_name and SourceReferenceSpec(card_name).matches(match['source'])))):
+        return None
+    return _spec(
+        'permanent.enter', 'source_enters_or_opponent_target', match['body'],
+        'fixed-counter-public-multi-event-trigger-v1', 'trigger-event-normalized-zone-change',
+        condition=fixed_event_subscription_condition((
+            FixedEventSubscription('permanent.enter', _source_condition()),
+            FixedEventSubscription(TARGET_ANNOUNCEMENT_EVENT, {'all': [
+                {'field': 'card', 'op': 'eq', 'value': '$source.ref'},
+                {'field': 'stack_controller', 'op': 'ne', 'value': '$source.controller'},
+            ]}),
+        )),
+        capabilities=('trigger.subscription.fixed_multi_event', TARGET_ANNOUNCEMENT_CAPABILITY),
+    )
+
+
 def _source_combat_or_spell_target_spec(material_line, *, card_name):
     from ..rules.source_power_opponent_damage import (
         SOURCE_POWER_OPPONENT_DAMAGE_BODY, SOURCE_POWER_OPPONENT_DAMAGE_DEPENDENCIES,
@@ -769,6 +794,7 @@ def fixed_public_multi_event_binding_spec(
               or _entry_or_cast_origin_spec(material_line)
               or _combat_participant_damage_spec(material_line)
               or _source_attack_or_spell_target_spec(material_line, card_name=card_name)
+              or _source_enter_or_opponent_target_spec(material_line, card_name=card_name)
               or _source_combat_or_spell_target_spec(material_line, card_name=card_name))
     if paired is not None:return paired
 

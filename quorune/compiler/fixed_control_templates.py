@@ -21,23 +21,23 @@ FIXED_CONTROL_MECHANIC = "fixed-resolution-control"
 FIXED_CONTROL_CAPABILITY = "continuous.control.fixed_resolution"
 FIXED_CONTROL_OPERATION = "gain_control"
 _CONTROL = re.compile(
-    r"(?:you )?gain control of (?P<subject>target .+?)"
+    r"(?:you )?gain control of (?P<subject>(?:another )?target .+?)"
     r"(?P<temporary> until end of turn)?\.?",
     re.IGNORECASE,
 )
 _UNTAP_CONTROL = re.compile(
-    r"untap (?P<subject>target .+?) and gain control of it"
+    r"untap (?P<subject>(?:another )?target .+?) and gain control of it"
     r"(?P<temporary> until end of turn)?\.?",
     re.IGNORECASE,
 )
 _SOURCE_CONTROL = re.compile(
-    r"(?:you )?gain control of (?P<subject>target .+?) for as long as "
+    r"(?:you )?gain control of (?P<subject>(?:another )?target .+?) for as long as "
     r"(?:(?P<control>you control) (?P<controlled_source>.+?)|"
     r"(?P<present_source>.+?) remains on the battlefield)\.?",
     re.IGNORECASE,
 )
 _TAPPED_SOURCE_CONTROL = re.compile(
-    r"(?:you )?gain control of (?P<subject>target .+?) for as long as "
+    r"(?:you )?gain control of (?P<subject>(?:another )?target .+?) for as long as "
     r"(?:(?P<control>you control) (?P<controlled_source>.+?) and )?"
     r"(?P<tapped_source>.+?) remains tapped\.?", re.IGNORECASE,
 )

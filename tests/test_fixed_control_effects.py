@@ -1800,3 +1800,118 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", session.state.cards[victim.object_id].zone)
         self.assertEqual({"+1/+1": 1}, session.state.cards[own.object_id].counters)
         self.replay(session, load=True)
+
+    def test_akroan_conscriptor_and_jeering_instigator_exclude_source_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+
+        fixture_cards = [
+            {
+                "oracle_id": "54216953-c575-4e08-9bee-384721c0bc4d",
+                "name": "Akroan Conscriptor",
+                "mana_cost": "{4}{R}", "cmc": 5.0,
+                "type_line": "Creature — Human Shaman",
+                "oracle_text": (
+                    "Heroic — Whenever you cast a spell that targets this creature, "
+                    "gain control of another target creature until end of turn. "
+                    "Untap that creature. It gains haste until end of turn."
+                ),
+                "power": "3", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["R"], "color_identity": ["R"], "keywords": ["Heroic"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2014-02-07",
+            },
+            {
+                "oracle_id": "170adfe9-ffbe-40b1-b665-e756e7eb0302",
+                "name": "Jeering Instigator",
+                "mana_cost": "{1}{R}", "cmc": 2.0,
+                "type_line": "Creature — Goblin Rogue",
+                "oracle_text": (
+                    "Morph {2}{R} (You may cast this card face down as a 2/2 creature for {3}. "
+                    "Turn it face up any time for its morph cost.)\n"
+                    "When this creature is turned face up, if it's your turn, "
+                    "gain control of another target creature until end of turn. "
+                    "Untap that creature. It gains haste until end of turn."
+                ),
+                "power": "2", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["R"], "color_identity": ["R"], "keywords": ["Morph"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2015-01-17",
+            },
+            {
+                "oracle_id": "fixture:akroan-pump",
+                "name": "Test Target Growth",
+                "mana_cost": "{G}", "cmc": 1.0,
+                "type_line": "Instant",
+                "oracle_text": "Target creature gets +1/+1 until end of turn.",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "akroan.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Akroan Conscriptor witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "akroan.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                fixture,
+            ], db_path)
+            db = CardDatabase(db_path)
+            try:
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                sem = SemanticRegistry()
+                for name in ("Akroan Conscriptor", "Jeering Instigator"):
+                    with self.subTest(name=name):
+                        rec = db.lookup(name, fuzzy=False)
+                        ir = compile_oracle_card(rec, **options)
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        prog = compile_best_available_card_program(db, rec, semantic_registry=sem, **options)
+                        bound = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                        self.assertTrue(bound["strict_capability_ready"], bound)
+                        self.assertEqual("capability_closed", bound["trust_basis"])
+                        # Negative: invalid target modifier fails closed.
+                        bad = replace(rec, oracle_text=rec.oracle_text.replace("another target creature", "every target creature"))
+                        self.assertNotEqual("exact", compile_oracle_card(bad, **options).status)
+
+                saved = self.db
+                try:
+                    self.db = db
+                    session = self.session(70160099)
+                    conscriptor = self.add(session.engine, "Akroan Conscriptor", ref="akroan-a")
+                    victim = self.add(session.engine, "Generic Bound Body", seat="B", ref="victim-b")
+                    victim.tapped = True
+                    pump = self.add(session.engine, "Test Target Growth", zone="hand", ref="pump-a")
+                    self.assert_closed(session, conscriptor)
+                    self.prepare(session, mana={"G": 1})
+                    self.checkpoint(session)
+                    cast = session.act("pilot:A", {"action_id": f"cast:{pump.ref}", "targets": [conscriptor.ref], "pay": "auto"})
+                    self.assertTrue(cast.ok, cast.summary)
+                    pending = session.state.pending_decision
+                    self.assertIsNotNone(pending)
+                    self.assertEqual("semantic.target", pending.kind)
+                    legal = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+                    self.assertIn(victim.ref, legal)
+                    self.assertNotIn(conscriptor.ref, legal)
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act("pilot:A", {"action_id": "choose", "targets": [conscriptor.ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    session = self.replay(session, load=True)
+                    choose = session.act("pilot:A", {"action_id": "choose", "targets": [victim.ref]})
+                    self.assertTrue(choose.ok, choose.summary)
+                    self.assertIsNone(self.resolve(session))
+                    stolen = session.state.cards[victim.object_id]
+                    self.assertEqual("A", stolen.controller)
+                    self.assertFalse(stolen.tapped)
+                    self.assertIn("haste", session.engine._combat_keywords(stolen))
+                    self.replay(session, load=True)
+                finally:
+                    self.db = saved
+            finally:
+                db.close()

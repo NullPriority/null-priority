@@ -16,7 +16,7 @@ from ..util import stable_json
 
 
 SPELL_CAST_KEYWORD_CAPABILITY = "trigger.event.spell_cast_keyword"
-CAST_SPELL_KEYWORDS = frozenset({"flying", "cascade"})
+CAST_SPELL_KEYWORDS = frozenset({"flying", "cascade", "infect"})
 SOURCE_KICKED_CAST_CAPABILITY = "trigger.condition.source_spell_kicked"
 SOURCE_KICKED_CAST_CAPABILITIES = (
     SOURCE_KICKED_CAST_CAPABILITY, "trigger.event.normalized_spell_cast", "casting.kicker.fixed_mana",

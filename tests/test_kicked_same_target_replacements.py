@@ -47,7 +47,9 @@ class SameTargetKickedCompilerTests(unittest.TestCase):
             'Target creature gets +3/+3 until end of turn. If this spell was kicked, any number of target creatures get +5/+5 until end of turn instead.',
             'Target creature you control gets +3/+3 until end of turn. If this spell was kicked, that creature gets +5/+5 until end of turn instead.',
             'Target creature gets +3/+3 until end of turn. If this spell was kicked, that creature gets +X/+X until end of turn instead.',
-            'Target player discards a card. If this spell was kicked, that player discards three cards instead.',
+            'Target player discards a card. If this spell was kicked, that player discards X cards instead.',
+            'Creatures target player controls get -1/-1 until end of turn. If this spell was kicked, those creatures get -X/-X until end of turn instead.',
+            'Target player discards a card. If this spell was kicked, target player discards three cards instead.',
             'Generic Bound Compiler Fixture deals 2 damage to any target. If this spell was kicked, it deals 4 damage to that creature instead.',
             'Generic Bound Compiler Fixture deals 2 damage to any target. If this spell was kicked, it deals 4 damage divided as you choose among any number of targets instead.'):
             self.assertNotEqual('exact',self.compile(body).status,body)
@@ -440,3 +442,86 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
         method='test_original_stat_replacements_keep_one_creature_and_exact_selected_keywords'
         with patch.object(PublicResolutionConditionHandler,'prepare',unpaid):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+
+    def test_hypnotic_cloud_bog_down_and_marsh_casualties_kicked_and_replay(self):
+        fixture_cards = [
+            {"oracle_id": "277757c6-4c4c-4a4c-84f6-4a64fe3b3bfe", "name": "Hypnotic Cloud", "mana_cost": "{1}{B}", "cmc": 2.0, "type_line": "Sorcery", "oracle_text": "Kicker {4} (You may pay an additional {4} as you cast this spell.)\nTarget player discards a card. If this spell was kicked, that player discards three cards instead.", "power": None, "toughness": None, "loyalty": None, "defense": None, "colors": ["B"], "color_identity": ["B"], "keywords": ["Kicker"], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2014-03-14"},
+            {"oracle_id": "8574f57a-768d-42a0-ac8c-cc0a1de181e0", "name": "Bog Down", "mana_cost": "{2}{B}", "cmc": 3.0, "type_line": "Sorcery", "oracle_text": "Kicker—Sacrifice two lands. (You may sacrifice two lands in addition to any other costs as you cast this spell.)\nTarget player discards two cards. If this spell was kicked, that player discards three cards instead.", "power": None, "toughness": None, "loyalty": None, "defense": None, "colors": ["B"], "color_identity": ["B"], "keywords": ["Kicker"], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2024-08-02"},
+            {"oracle_id": "d2bd182c-532f-4c77-adb8-754f2c2fcd82", "name": "Marsh Casualties", "mana_cost": "{B}{B}", "cmc": 2.0, "type_line": "Sorcery", "oracle_text": "Kicker {3} (You may pay an additional {3} as you cast this spell.)\nCreatures target player controls get -1/-1 until end of turn. If this spell was kicked, those creatures get -2/-2 until end of turn instead.", "power": None, "toughness": None, "loyalty": None, "defense": None, "colors": ["B"], "color_identity": ["B"], "keywords": ["Kicker"], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2014-03-14"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "wave5_kicked.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Wave 5 kicked witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "wave5_kicked.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/kicked-same-target-replacement-cards.json",
+                fixture,
+            ], db_path)
+            db = CardDatabase(db_path)
+            saved = self.db
+            try:
+                self.db = db
+                for row in fixture_cards:
+                    with self.subTest(strict_check=row["name"]):
+                        rec = db.lookup(row["name"], fuzzy=False)
+                        ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        s = self.session(729900 + len(row["name"]))
+                        card = self.add(s.engine, row["name"], zone="hand")
+                        b = self.binding(s, card)
+                        self.assertTrue(b["strict_capability_ready"], b)
+                        self.assertEqual("capability_closed", b["trust_basis"])
+
+                # Hypnotic Cloud: normal discards 1, kicked discards 3.
+                for kicked, expected_discards, mana in ((False, 1, {"B": 1, "C": 1}), (True, 3, {"B": 1, "C": 5})):
+                    with self.subTest(hypnotic_cloud_kicked=kicked):
+                        s = self.session(729910 + int(kicked))
+                        spell = self.add(s.engine, "Hypnotic Cloud", zone="hand")
+                        b_hand = [self.add(s.engine, "Generic Bound Growth", seat="B", zone="hand", ref=f"hc-b-{i}") for i in range(3)]
+                        self.prepare(s, mana=mana)
+                        self.checkpoint(s)
+                        res = s.act("pilot:A", {
+                            "action_id": self.action(s, spell)["id"], "targets": ["B"],
+                            "cost_option": "kicked" if kicked else "normal", "pay": "auto",
+                        })
+                        self.assertTrue(res.ok, res.summary)
+                        pending = self.resolve(s)
+                        self.assertIsNotNone(pending)
+                        self.assertEqual(["B"], pending.actors)
+                        s = self.replay(s, load=True)
+                        chosen = [c.ref for c in b_hand[:expected_discards]]
+                        res = s.act("pilot:B", {"action_id": "choose", "cards": chosen})
+                        self.assertTrue(res.ok, res.summary)
+                        self.assertIsNone(self.resolve(s))
+                        self.assertEqual(expected_discards, sum(1 for c in b_hand if s.state.cards[c.object_id].zone == "graveyard"))
+                        self.replay(s, load=True)
+
+                # Marsh Casualties: normal gives -1/-1, kicked gives -2/-2.
+                for kicked, delta, mana in ((False, 1, {"B": 2}), (True, 2, {"B": 2, "C": 3})):
+                    with self.subTest(marsh_casualties_kicked=kicked):
+                        s = self.session(729920 + int(kicked))
+                        spell = self.add(s.engine, "Marsh Casualties", zone="hand")
+                        victim = self.add(s.engine, "Generic Bound Body", seat="B", ref="mc-b")
+                        own = self.add(s.engine, "Generic Bound Body", seat="A", ref="mc-a")
+                        base_p = s.engine._numeric_stat(victim.object_id, "power")
+                        base_t = s.engine._numeric_stat(victim.object_id, "toughness")
+                        self.prepare(s, mana=mana)
+                        self.checkpoint(s)
+                        res = s.act("pilot:A", {
+                            "action_id": self.action(s, spell)["id"], "targets": ["B"],
+                            "cost_option": "kicked" if kicked else "normal", "pay": "auto",
+                        })
+                        self.assertTrue(res.ok, res.summary)
+                        s = self.replay(s, load=True)
+                        self.assertIsNone(self.resolve(s))
+                        self.assertEqual(base_p - delta, s.engine._numeric_stat(victim.object_id, "power"))
+                        self.assertEqual(base_t - delta, s.engine._numeric_stat(victim.object_id, "toughness"))
+                        self.assertEqual(base_p, s.engine._numeric_stat(own.object_id, "power"))
+                        self.assertEqual(base_t, s.engine._numeric_stat(own.object_id, "toughness"))
+                        self.replay(s, load=True)
+            finally:
+                self.db = saved
+                db.close()

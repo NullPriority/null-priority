@@ -34,6 +34,10 @@ _ANOTHER_SACRIFICE = re.compile(
     r"^sacrifice another (?P<quality>[A-Za-z][A-Za-z -]*)$",
     re.IGNORECASE,
 )
+_ANOTHER_GRAVEYARD_EXILE = re.compile(
+    r"^exile another (?P<quality>[A-Za-z][A-Za-z -]*) from your graveyard$",
+    re.IGNORECASE,
+)
 _COUNTED_OTHER_SACRIFICE = re.compile(
     r'^sacrifice (?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other (?P<quality>[A-Za-z][A-Za-z -]*)$', re.I,
 )

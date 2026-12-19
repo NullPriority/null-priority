@@ -1436,6 +1436,15 @@ def _fixed_public_state_condition(
         return recipient_condition
     if normalized.casefold() in {"it's your turn","it’s your turn"}:
         normalized='your turn'
+    if normalized.casefold().replace("’", "'") == "you don't control a ring-bearer":
+        from ..continuous_conditions import FixedPublicStateFact
+
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
+            amount=1,
+            schema_version=4,
+            fact=FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER,
+        )
     total = re.fullmatch(r'there are (?P<amount>one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+) or more counters among creatures you control', normalized, re.I)
     if total is not None:
         from ..characteristic_fragments import CharacteristicQuantityReduction
@@ -1468,10 +1477,11 @@ def _fixed_public_state_condition(
         return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
             schema_version=2, predicate=ObjectQuerySpec(zones=('battlefield',),
                 state_predicate=PermanentStatePredicateSpec(minimum_total_counter_count=1)))
-    numeric = re.fullmatch(r'you control a creature with (?P<stat>power|toughness) (?P<amount>[0-9]+) or (?P<bound>greater|less)', normalized, re.I)
+    numeric = re.fullmatch(r'you control (?P<other>another|a) creature with (?P<stat>power|toughness) (?P<amount>[0-9]+) or (?P<bound>greater|less)', normalized, re.I)
     if numeric is not None:
         return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS,
             predicate=ObjectQuerySpec(zones=('battlefield',), types_all=('creature',),
+                exclude_ref='$source.zone_object' if numeric['other'].casefold() == 'another' else None,
                 numeric_characteristic=TargetNumericCharacteristicSpec(TargetNumericCharacteristic(numeric['stat'].casefold()),
                     TargetNumericComparison.AT_LEAST if numeric['bound'].casefold() == 'greater' else TargetNumericComparison.AT_MOST,
                     int(numeric['amount']))), schema_version=5)

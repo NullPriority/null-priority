@@ -1289,3 +1289,188 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
         )
         bad_ir = compile_oracle_card(rejected, capability_registry=self.capabilities, capability_profile="commander_review")
         self.assertNotEqual("exact", bad_ir.status)
+
+    def test_fam_trigger_w1_nessian_hornbeetle_and_turret_ogre_replay(self):
+        from common import keep_all, make_session
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.carddb import CardDatabase
+        from quorune.compiler.public_state_queries import fixed_public_state_condition
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+        from quorune.semantics import SemanticRegistry
+        from quorune.target_numeric import (
+            TargetNumericCharacteristic, TargetNumericComparison, TargetNumericCharacteristicSpec,
+        )
+        from scripts.build_test_database import build_fixture_database
+
+        nessian_record = {
+            "oracle_id": "ab097f46-a7bf-4cf1-a96c-36b681fe79da",
+            "name": "Nessian Hornbeetle",
+            "mana_cost": "{1}{G}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Insect",
+            "oracle_text": "At the beginning of combat on your turn, if you control another creature with power 4 or greater, put a +1/+1 counter on this creature.",
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["G"], "color_identity": ["G"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2024-11-15",
+        }
+        ogre_record = {
+            "oracle_id": "fb4a044b-f25d-47ff-b272-754e577ce50a",
+            "name": "Turret Ogre",
+            "mana_cost": "{3}{R}",
+            "cmc": 4.0,
+            "type_line": "Creature \u2014 Ogre Warrior",
+            "oracle_text": "Reach (This creature can block creatures with flying.)\nWhen this creature enters, if you control another creature with power 4 or greater, this creature deals 2 damage to each opponent.",
+            "power": "4", "toughness": "3", "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Reach"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2024-02-23",
+        }
+        numeric = TargetNumericCharacteristicSpec(TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_LEAST, 4)
+        parsed = fixed_public_state_condition("you control another creature with power 4 or greater", source_name="Nessian Hornbeetle")
+        self.assertIsNotNone(parsed)
+        self.assertEqual("$source.zone_object", parsed.predicate.exclude_ref)
+        self.assertEqual(parsed, FixedPublicStateConditionSpec.from_dict(parsed.to_dict()))
+        with self.assertRaises(FixedPublicStateConditionError):
+            FixedPublicStateConditionSpec(
+                FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS,
+                schema_version=5,
+                predicate=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                          exclude_ref="other-ref", numeric_characteristic=numeric),
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "another-numeric.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [nessian_record, ogre_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "another-numeric.sqlite3"
+            build_fixture_database([
+                ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
+                FIXTURE,
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Nessian Hornbeetle", "Turret Ogre"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.capabilities, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.capabilities, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.capabilities, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                deck = DeckDefinition(
+                    "Another numeric",
+                    [DeckEntry("Fresh-Faced Recruit", 1, "commander"), DeckEntry("Island", 30)],
+                    ["Fresh-Faced Recruit"],
+                )
+
+                def start(seed):
+                    sess = make_session(local_db, deck, deck, players=4, seed=seed, auto_pass_empty=False)
+                    keep_all(sess)
+                    eng = sess.engine
+                    eng.permissions.invalidate_current()
+                    eng.state.pending_decision = None
+                    eng.state.priority_player = None
+                    eng.state.priority_passes = []
+                    register_generated_programs(
+                        local_db, eng.semantics, (local_db.lookup("Nessian Hornbeetle"), local_db.lookup("Turret Ogre")),
+                        trust_level="trusted", capability_registry=self.capabilities,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    eng.state.active_player = "A"
+                    eng.state.started = True
+                    eng.state.phase = "precombat_main"
+                    eng.state.step = "main"
+                    sess.commands.clear()
+                    sess.decisions.clear()
+                    return sess
+
+                def add_card(sess, name, ref, zone="battlefield"):
+                    from quorune.model import CardInstance
+                    eng = sess.engine
+                    rec = local_db.lookup(name)
+                    card = CardInstance(
+                        object_id=f"fixture:{ref}", ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
+                        owner="A", controller="A", zone=zone,
+                        acquired_control_turn_count=-1, known_to=list(eng.seats), revealed_to=[],
+                    )
+                    eng.state.cards[card.object_id] = card
+                    eng.state.players["A"].zones[zone].append(card.object_id)
+                    return card
+
+                def drain_stack(sess):
+                    for _ in range(16):
+                        if not sess.state.stack:
+                            return
+                        res = sess.act(sess.pending_principals()[0], {"action_id": "pass"})
+                        self.assertTrue(res.ok, res.summary)
+
+                # Turret Ogre (4/3) entering ALONE must NOT trigger!
+                alone = start(199201)
+                ogre_hand = add_card(alone, "Turret Ogre", "A-ogre-alone", zone="hand")
+                life_before = {seat: alone.state.players[seat].life for seat in ("B", "C", "D")}
+                alone.engine.move_card(ogre_hand.object_id, "battlefield", controller="A", semantic_events=True)
+                self.assertEqual([], alone.state.stack)
+                self.assertEqual(life_before, {seat: alone.state.players[seat].life for seat in ("B", "C", "D")})
+
+                # Nessian Hornbeetle buffed to 4/4 ALONE at beginning of combat must NOT trigger!
+                beetle = add_card(alone, "Nessian Hornbeetle", "A-beetle", zone="battlefield")
+                beetle.counters["+1/+1"] = 2
+                alone.engine.move_card(ogre_hand.object_id, "graveyard", semantic_events=False)
+                alone.state.phase = "combat"
+                alone.state.step = "beginning_combat"
+                alone.engine._dispatch_semantic_event("step.begin", {"player": "A", "step": "beginning_combat"})
+                self.assertEqual([], alone.state.stack)
+                self.assertEqual({"+1/+1": 2}, beetle.counters)
+
+                # With ANOTHER 4-power creature (Turret Ogre), BOTH trigger properly and replay!
+                pair = start(199202)
+                pair_beetle = add_card(pair, "Nessian Hornbeetle", "A-pair-beetle", zone="battlefield")
+                pair_ogre_1 = add_card(pair, "Turret Ogre", "A-pair-ogre-1", zone="battlefield")
+                pair_ogre_2 = add_card(pair, "Turret Ogre", "A-pair-ogre-2", zone="hand")
+                pair.state.players["A"].mana_pool.update({"C": 3, "R": 1})
+                pair.engine._grant_priority("A")
+                pair.engine._issue_priority("A")
+                life_pair = {seat: pair.state.players[seat].life for seat in ("B", "C", "D")}
+                pair.initial_checkpoint = checkpoint_envelope(pair.state)
+                pair.commands.clear()
+                pair.decisions.clear()
+                hints = pair.engine._priority_action_hints("A")["actions"]
+                cast_action = next(row for row in hints if row.get("card") == pair_ogre_2.ref)
+                cast_result = pair.act("pilot:A", {
+                    "action_id": cast_action["id"], "pay": "manual", "payment": {"C": 3, "R": 1},
+                })
+                self.assertTrue(cast_result.ok, cast_result.summary)
+                drain_stack(pair)
+                self.assertEqual({seat: life_pair[seat] - 2 for seat in ("B", "C", "D")},
+                                 {seat: pair.state.players[seat].life for seat in ("B", "C", "D")})
+                for _ in range(24):
+                    if pair.state.step == "beginning_combat" and pair.state.stack:
+                        break
+                    if pair.state.phase == "combat" and pair.state.step != "beginning_combat":
+                        break
+                    step = pair.act(pair.pending_principals()[0], {"action_id": "pass"})
+                    self.assertTrue(step.ok, step.summary)
+                self.assertEqual(1, len(pair.state.stack))
+                drain_stack(pair)
+                self.assertEqual({"+1/+1": 1}, pair_beetle.counters)
+                self.assertIsNotNone(pair_ogre_1)
+                expected_hash = authoritative_state_hash(pair.state)
+                game_dir = Path(tmp) / "nessian-turret-replay"
+                pair.save(game_dir)
+                replay = replay_record(game_dir, local_db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(expected_hash, replay["final_state_hash"])
+            finally:
+                local_db.close()

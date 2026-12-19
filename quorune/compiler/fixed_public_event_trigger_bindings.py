@@ -816,6 +816,20 @@ def _attachment_attack_or_damage_spec(
             ]},
             capabilities=("attachment.reference.current_or_lki",),
         )
+    self_or_enchanted = re.fullmatch(
+        r"Whenever this creature or enchanted creature attacks, (?P<body>.+)", material_line, re.IGNORECASE,
+    )
+    if self_or_enchanted is not None:
+        return _spec(
+            "creature.attacks", "public_attack_source_or_enchanted_creature",
+            self_or_enchanted["body"], "fixed-counter-public-attack-trigger-v1",
+            "trigger-event-normalized-public-action",
+            condition={"any": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            ]},
+            capabilities=("attachment.reference.current_or_lki",),
+        )
     attack = _ATTACHMENT_ATTACK_TRIGGER.fullmatch(material_line)
     if attack is not None:
         return _spec(
@@ -978,6 +992,34 @@ def _controlled_zone_departure_spec(
                     "field": "previous_controller",
                     "op": "eq",
                     "value": "$source.controller",
+                },
+            ),
+        )
+    other_creature_or_land = re.fullmatch(
+        r"Whenever another creature you control or a land you control "
+        r"is put into a graveyard from the battlefield, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if other_creature_or_land is not None:
+        return _spec(
+            "permanent.graveyard",
+            "controlled_other_creature_or_land_graveyard",
+            other_creature_or_land.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                {
+                    "any": [
+                        {
+                            "all": [
+                                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                                {"field": "card", "op": "ne", "value": "$source.ref"},
+                            ]
+                        },
+                        {"field": "types", "op": "contains_any", "value": ["land"]},
+                    ]
                 },
             ),
         )
@@ -1636,21 +1678,29 @@ def _public_misc_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
 
 def _source_any_damage_spec(material_line, *, card_name):
     """Fixed source identity and committed amount, independent of recipient kind."""
-    match=re.fullmatch(r'Whenever (?P<source>.+?) (?P<verb>deals|is dealt) (?P<combat>combat )?damage, (?P<body>.+)',material_line,re.I)
-    if match is None or not _source_subject(match['source'],card_name=card_name):return None
-    receiving=match['verb'].casefold()=='is dealt'
+    match=re.fullmatch(
+        r'Whenever (?:a source deals (?P<src_combat>combat )?damage to (?P<dmg_target>.+?)|'
+        r'(?P<source>.+?) (?P<verb>deals|is dealt) (?P<combat>combat )?damage), (?P<body>.+)',
+        material_line,re.I,
+    )
+    if match is None:return None
+    if match['dmg_target'] is not None:
+        subject, receiving, combat = match['dmg_target'], True, match['src_combat']
+    else:
+        subject, receiving, combat = match['source'], match['verb'].casefold()=='is dealt', match['combat']
+    if not _source_subject(subject,card_name=card_name):return None
     condition=_all_conditions(
         {'field':'target','op':'eq','value':'$source.ref'} if receiving else None,
-        {'field':'combat','op':'eq','value':True} if match['combat'] else None)
+        {'field':'combat','op':'eq','value':True} if combat else None)
     from ..received_damage_model import RECEIVED_DAMAGE_EVENT, RECEIVED_COMBAT_DAMAGE_EVENT, RECEIVED_DAMAGE_MECHANIC
     from ..rules.event_damage_sources import targeted_receiving_damage_condition
     from .creature_power_damage_templates import is_optional_opposing_source_fight
 
-    if receiving and not match['combat'] and is_optional_opposing_source_fight(match['body']):
+    if receiving and not combat and is_optional_opposing_source_fight(match['body']):
         condition = targeted_receiving_damage_condition(None)
-    template = ('fixed-counter-source-received-combat-damage-trigger-v1' if match['combat'] else 'fixed-counter-source-received-damage-trigger-v1') if receiving else 'fixed-counter-public-damage-trigger-v1'
-    return _spec((RECEIVED_COMBAT_DAMAGE_EVENT if match['combat'] else RECEIVED_DAMAGE_EVENT) if receiving else 'damage.dealt.self',
-        ('source_received_combat_damage' if match['combat'] else 'source_dealt_damage') if receiving else 'source_any_combat_damage' if match['combat'] else 'source_any_damage',
+    template = ('fixed-counter-source-received-combat-damage-trigger-v1' if combat else 'fixed-counter-source-received-damage-trigger-v1') if receiving else 'fixed-counter-public-damage-trigger-v1'
+    return _spec((RECEIVED_COMBAT_DAMAGE_EVENT if combat else RECEIVED_DAMAGE_EVENT) if receiving else 'damage.dealt.self',
+        ('source_received_combat_damage' if combat else 'source_dealt_damage') if receiving else 'source_any_combat_damage' if combat else 'source_any_damage',
         match['body'],template,RECEIVED_DAMAGE_MECHANIC if receiving else 'trigger-event-normalized-damage',condition=condition)
 
 

@@ -645,5 +645,147 @@ class FixedOptionalEffectIntegrationTests(unittest.TestCase):
         self.assertTrue(replay["ok"], replay)
 
 
+class OptionalSourceAnimationAndDamageNativeTests(unittest.TestCase):
+    def test_optional_become_and_source_it_deal_seven_cards_and_replay(self):
+        from dataclasses import replace
+        import json
+        from common import ROOT
+        from inherited_composition_fixture import InheritedNativeFixture
+        from quorune.carddb import CardDatabase
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.compiler.binding_optional_results import binding_aware_optional_result
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+        from scripts.build_test_database import build_fixture_database
+
+        fixture_cards = [
+            {"oracle_id": "de3ed52e-7cc2-49ea-96d9-4254aac46168", "name": "Angel's Tomb", "mana_cost": "{3}", "cmc": 3.0, "type_line": "Artifact", "oracle_text": "Whenever a creature you control enters, you may have this artifact become a 3/3 white Angel artifact creature with flying until end of turn.", "power": None, "toughness": None, "loyalty": None, "defense": None, "colors": [], "color_identity": [], "keywords": [], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2025-01-24"},
+            {"oracle_id": "cc261487-060f-47e6-ac5e-a204254058b3", "name": "Riddleform", "mana_cost": "{1}{U}", "cmc": 2.0, "type_line": "Enchantment", "oracle_text": "Whenever you cast a noncreature spell, you may have this enchantment become a 3/3 Sphinx creature with flying in addition to its other types until end of turn.\n{2}{U}: Scry 1. (Look at the top card of your library. You may put that card on the bottom.)", "power": None, "toughness": None, "loyalty": None, "defense": None, "colors": ["U"], "color_identity": ["U"], "keywords": ["Scry"], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2020-08-13"},
+            {"oracle_id": "c92f1d40-0441-4ede-9363-78821ff15f88", "name": "Skirk Commando", "mana_cost": "{1}{R}{R}", "cmc": 3.0, "type_line": "Creature — Goblin", "oracle_text": "Whenever this creature deals combat damage to a player, you may have it deal 2 damage to target creature that player controls.\nMorph {2}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)", "power": "2", "toughness": "1", "loyalty": None, "defense": None, "colors": ["R"], "color_identity": ["R"], "keywords": ["Morph"], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2010-06-18"},
+            {"oracle_id": "1a02cb6d-965a-4eeb-b126-8e153d4832a2", "name": "Snapping Thragg", "mana_cost": "{4}{R}", "cmc": 5.0, "type_line": "Creature — Beast", "oracle_text": "Whenever this creature deals combat damage to a player, you may have it deal 3 damage to target creature that player controls.\nMorph {4}{R}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)", "power": "3", "toughness": "3", "loyalty": None, "defense": None, "colors": ["R"], "color_identity": ["R"], "keywords": ["Morph"], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2002-10-07"},
+            {"oracle_id": "35553c2a-0150-49e4-81da-f356c6a17253", "name": "Sanguine Statuette", "mana_cost": "{1}{R}", "cmc": 2.0, "type_line": "Artifact", "oracle_text": 'When this artifact enters, create a Blood token. (It\'s an artifact with "{1}, {T}, Discard a card, Sacrifice this token: Draw a card.")\nWhenever you sacrifice a Blood token, you may have this artifact become a 3/3 Vampire artifact creature with haste until end of turn.', "power": None, "toughness": None, "loyalty": None, "defense": None, "colors": ["R"], "color_identity": ["R"], "keywords": [], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2021-11-19"},
+            {"oracle_id": "575f032a-6ae8-4f4f-ab0b-983e7c76ad7f", "name": "Glint Hawk Idol", "mana_cost": "{2}", "cmc": 2.0, "type_line": "Artifact", "oracle_text": "Whenever another artifact you control enters, you may have this artifact become a 2/2 Bird artifact creature with flying until end of turn.\n{W}: This artifact becomes a 2/2 Bird artifact creature with flying until end of turn.", "power": None, "toughness": None, "loyalty": None, "defense": None, "colors": [], "color_identity": ["W"], "keywords": [], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2015-05-22"},
+            {"oracle_id": "73f6619c-9d92-434e-9f06-52e0ff15cb5e", "name": "Reptilian Reflection", "mana_cost": "{2}{R}", "cmc": 3.0, "type_line": "Enchantment", "oracle_text": "Whenever you cycle a card, you may have this enchantment become a 5/4 Dinosaur creature with trample and haste in addition to its other types until end of turn.", "power": None, "toughness": None, "loyalty": None, "defense": None, "colors": ["R"], "color_identity": ["R"], "keywords": [], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-12-02"},
+            {"oracle_id": "ce690da4-6d22-4013-aef3-596d331813e4", "name": "Karplusan Wolverine", "mana_cost": "{R}", "cmc": 1.0, "type_line": "Snow Creature — Wolverine Beast", "oracle_text": "Whenever this creature becomes blocked, you may have it deal 1 damage to any target.", "power": "1", "toughness": "1", "loyalty": None, "defense": None, "colors": ["R"], "color_identity": ["R"], "keywords": [], "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2006-07-21"},
+        ]
+
+        class _Harness(InheritedNativeFixture, unittest.TestCase):
+            pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "wave4_optional.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Wave 4 optional source witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "wave4_optional.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                registry = load_default_capability_registry()
+                sem = SemanticRegistry()
+                options = {"capability_registry": registry, "capability_profile": "commander_review"}
+                for row in fixture_cards:
+                    name = row["name"]
+                    with self.subTest(card=name):
+                        rec = db.lookup(name, fuzzy=False)
+                        ir = compile_oracle_card(rec, **options)
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        prog = compile_best_available_card_program(db, rec, semantic_registry=sem, **options)
+                        bound = bind_card_program_runtime(prog, capability_registry=registry, profile="commander_review")
+                        self.assertTrue(bound["strict_capability_ready"], bound)
+                        self.assertEqual("capability_closed", bound["trust_basis"])
+                # Negative: non-source allow_source_it_deal=False must NOT rewrite "have it deal".
+                seen = []
+                self.assertIsNone(binding_aware_optional_result(
+                    "you may have it deal 2 damage to target creature.",
+                    allow_source_it_deal=False,
+                    compile_child=lambda text: (seen.append(text) or None, False),
+                ))
+                self.assertFalse(any("this creature" in s for s in seen))
+                # Negative: altered oracle texts fail closed.
+                tomb_bad = replace(db.lookup("Angel's Tomb", fuzzy=False), oracle_text=db.lookup("Angel's Tomb", fuzzy=False).oracle_text.replace("3/3", "X/X"))
+                self.assertNotEqual("exact", compile_oracle_card(tomb_bad, **options).status)
+
+                h = _Harness("runTest")
+                h.db = db
+                h.registry = registry
+                h.deck = DeckDefinition("Wave 4 optional witness", [
+                    DeckEntry("Generic Bound Commander", 1, "commander"),
+                    DeckEntry("Generic Bound Plains", 30),
+                ], ["Generic Bound Commander"])
+
+                # 1. Angel's Tomb: accept animates, decline keeps artifact-only.
+                for accept in (True, False):
+                    with self.subTest(angels_tomb_accept=accept):
+                        game = h.session(94828400 + int(accept))
+                        tomb = h.add(game.engine, "Angel's Tomb", ref="tomb-a")
+                        creature = h.add(game.engine, "Generic Bound Body", zone="hand", ref="body-a")
+                        h.assert_closed(game, tomb)
+                        h.prepare(game, mana={"W": 1})
+                        h.checkpoint(game)
+                        res = game.act("pilot:A", {"action_id": f"cast:{creature.ref}", "pay": "auto"})
+                        self.assertTrue(res.ok, res.summary)
+                        pending = h.resolve(game)
+                        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                        game = h.replay(game, load=True)
+                        res = game.act("pilot:A", {"action_id": "choose", "choice": "apply" if accept else "decline"})
+                        self.assertTrue(res.ok, res.summary)
+                        self.assertIsNone(h.resolve(game))
+                        types, _, _ = game.engine._type_parts(game.engine._effective_card_data(game.state.cards[tomb.object_id])["type_line"])
+                        self.assertEqual(accept, "creature" in types)
+                        h.replay(game, load=True)
+
+                # 2. Riddleform: noncreature spell triggers optional animation.
+                game = h.session(94828410)
+                riddle = h.add(game.engine, "Riddleform", ref="riddle-a")
+                body = h.add(game.engine, "Generic Bound Body", ref="riddle-target")
+                spell = h.add(game.engine, "Generic Bound Growth", zone="hand", ref="riddle-spell")
+                h.assert_closed(game, riddle)
+                h.prepare(game, mana={"G": 1})
+                h.checkpoint(game)
+                res = game.act("pilot:A", {"action_id": f"cast:{spell.ref}", "targets": [body.ref], "pay": "auto"})
+                self.assertTrue(res.ok, res.summary)
+                pending = h.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                game = h.replay(game, load=True)
+                res = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
+                self.assertTrue(res.ok, res.summary)
+                self.assertIsNone(h.resolve(game))
+                eff = game.engine._effective_card_data(game.state.cards[riddle.object_id])
+                self.assertIn("creature", game.engine._type_parts(eff["type_line"])[0])
+                self.assertIn("Flying", eff["keywords"])
+                h.replay(game, load=True)
+
+                # 3. Skirk Commando: combat damage to B triggers optional 2 damage to B's creature.
+                for accept in (True, False):
+                    with self.subTest(skirk_accept=accept):
+                        game = h.session(94828420 + int(accept))
+                        skirk = h.add(game.engine, "Skirk Commando", ref="skirk-a")
+                        skirk.acquired_control_turn_count = -1
+                        victim = h.add(game.engine, "Generic Bound Body", seat="B", ref="victim-b")
+                        h.assert_closed(game, skirk)
+                        h.prepare(game)
+                        h.checkpoint(game)
+                        h.attack(game, [(skirk, "B")])
+                        h.until(game, lambda current: h.trigger_count(current, skirk) > 0)
+                        pending = game.state.pending_decision
+                        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+                        res = game.act("pilot:A", {"action_id": "choose", "targets": [victim.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                        pending = h.resolve(game)
+                        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                        game = h.replay(game, load=True)
+                        res = game.act("pilot:A", {"action_id": "choose", "choice": "apply" if accept else "decline"})
+                        self.assertTrue(res.ok, res.summary)
+                        self.assertIsNone(h.resolve(game))
+                        current = game.state.cards[victim.object_id]
+                        self.assertEqual(2 if accept else 0, current.marked_damage)
+                        h.replay(game, load=True)
+            finally:
+                db.close()
+
+
 if __name__ == "__main__":
     unittest.main()

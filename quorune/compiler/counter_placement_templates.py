@@ -917,7 +917,7 @@ _SET_COLOR_WORDS = {
     "green": "G",
 }
 FIXED_COUNTER_SET_KEYWORDS = frozenset(
-    {"flying", "lifelink", "menace", "trample", "vigilance"}
+    {"flying", "level up", "lifelink", "menace", "trample", "vigilance"}
 )
 _FIXED_COUNTER_SET_TYPE_SHAPES = frozenset(
     {

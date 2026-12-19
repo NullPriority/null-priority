@@ -1161,3 +1161,131 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         with patch("quorune.compiler.public_trigger_conditions._DECLARED_POWER_CONDITION") as grammar:
             grammar.fullmatch.return_value = None
             self.assertTrue(compile_oracle_card(original, **compiler_options).material_residuals)
+
+    def test_b9w6_mordor_trebuchet_goblins_orcs_attack_batch_and_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        mordor_record = {
+            "oracle_id": "8a8e0d0a-1101-45b6-8f70-1de2c07bc369",
+            "name": "Mordor Trebuchet",
+            "mana_cost": "{2}{B}",
+            "cmc": 3.0,
+            "type_line": "Artifact Creature \u2014 Wall",
+            "oracle_text": (
+                "Defender\nWhenever you attack with one or more Goblins and/or Orcs, create a 2/1 colorless "
+                "Construct artifact creature token with flying named Ballistic Boulder that's tapped and attacking. "
+                "Sacrifice that token at end of combat."
+            ),
+            "power": "1",
+            "toughness": "4",
+            "loyalty": None,
+            "defense": None,
+            "colors": ["B"],
+            "color_identity": ["B"],
+            "keywords": ["Defender"],
+            "produced_mana": [],
+            "layout": "normal",
+            "legalities": {"commander": "legal"},
+            "released_at": "2023-11-03",
+        }
+        orc_record = {
+            "oracle_id": "00000000-0000-4000-8000-00000000b906",
+            "name": "Fixture Orc",
+            "mana_cost": "{1}{B}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Orc",
+            "oracle_text": "",
+            "power": "2",
+            "toughness": "2",
+            "loyalty": None,
+            "defense": None,
+            "colors": ["B"],
+            "color_identity": ["B"],
+            "keywords": [],
+            "produced_mana": [],
+            "layout": "normal",
+            "legalities": {"commander": "legal"},
+            "released_at": "2023-11-03",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "mordor-trebuchet.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [mordor_record, orc_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "mordor-trebuchet.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/power-toughness-switch-cards.json",
+                ROOT / "tests/fixtures/precons-wave5-cards.json",
+                ROOT / "tests/fixtures/qualified-attack-batch-cards.json",
+                ROOT / "tests/fixtures/defender-declaration-numeric-cards.json",
+                ROOT / "tests/fixtures/attack-declaration-power-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                original = local_db.lookup("Mordor Trebuchet")
+                compiler_options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(original, **compiler_options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                for bad in (
+                    "Goblins and Orcs",
+                    "Goblins and/or Unknownthings",
+                ):
+                    malformed = replace(original, oracle_text=original.oracle_text.replace("Goblins and/or Orcs", bad))
+                    self.assertNotEqual("exact", compile_oracle_card(malformed, **compiler_options).status, bad)
+
+                program = compile_best_available_card_program(
+                    local_db, original, semantic_registry=SemanticRegistry(), **compiler_options,
+                )
+                binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+
+                with patch.object(self, "db", local_db):
+                    # Non-Goblin/Orc attack must NOT trigger.
+                    miss = self.session(50890601)
+                    miss_trebuchet = self.add(miss.engine, "Mordor Trebuchet")
+                    (bear,) = self._ready_attackers(miss, "Grizzly Bears")
+                    self.assert_closed(miss, miss_trebuchet)
+                    self.prepare(miss)
+                    self.checkpoint(miss)
+                    self.attack(miss, [(bear, "B")])
+                    self.assertEqual(0, self.trigger_count(miss, miss_trebuchet))
+                    self.assertIsNone(self.resolve(miss))
+
+                    # Attacking with a Goblin and an Orc triggers ONCE, creating Ballistic Boulder tapped & attacking,
+                    # and sacrifices it at end of combat.
+                    hit = self.session(50890602)
+                    trebuchet = self.add(hit.engine, "Mordor Trebuchet")
+                    goblin, orc = self._ready_attackers(hit, "Goblin Piker", "Fixture Orc")
+                    self.assert_closed(hit, trebuchet)
+                    self.prepare(hit)
+                    self.checkpoint(hit)
+                    self.attack(hit, [(goblin, "B"), (orc, "C")])
+                    self.assertEqual(1, self.trigger_count(hit, trebuchet))
+                    self.assertEqual("semantic.choice", self.resolve(hit).kind)
+                    chosen = hit.act("pilot:A", {"action_id": "choose", "attacking": {"attacking:0": "D"}})
+                    self.assertTrue(chosen.ok, chosen.summary)
+                    self.assertIsNone(self.resolve(hit))
+                    token, = (card for card in hit.state.cards.values() if card.zone == "battlefield" and card.is_token)
+                    self.assertEqual("Ballistic Boulder", token.printed_name)
+                    self.assertTrue(token.tapped)
+                    self.assertEqual("D", hit.state.combat.attackers[token.object_id])
+                    self.assertIn("flying", hit.engine._combat_keywords(token))
+                    self.assertEqual((2, 1), (
+                        hit.engine._numeric_stat(token.object_id, "power"),
+                        hit.engine._numeric_stat(token.object_id, "toughness"),
+                    ))
+                    hit = self.replay(hit, load=True)
+                    self.until(hit, lambda s: s.state.phase == "postcombat_main")
+                    self.assertNotIn(token.object_id, {c.object_id for c in hit.state.cards.values() if c.zone == "battlefield"})
+                    self.replay(hit, load=True)
+            finally:
+                local_db.close()

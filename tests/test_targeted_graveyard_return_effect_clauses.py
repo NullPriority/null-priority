@@ -920,6 +920,106 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
         self.assertIn(target.object_id, session.state.players["C"].zones["hand"])
         self.replay(session, load=True)
 
+    def test_hana_kami_and_the_unspeakable_arcane_return_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+
+        cards = [
+            {
+                "oracle_id": "fixture:hana-kami",
+                "name": "Hana Kami",
+                "mana_cost": "{G}", "cmc": 1.0,
+                "type_line": "Creature — Spirit",
+                "oracle_text": "{1}{G}, Sacrifice this creature: Return target Arcane card from your graveyard to your hand.",
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2004-10-01",
+            },
+            {
+                "oracle_id": "fixture:the-unspeakable",
+                "name": "The Unspeakable",
+                "mana_cost": "{6}{U}{U}{U}", "cmc": 9.0,
+                "type_line": "Legendary Creature — Spirit",
+                "oracle_text": (
+                    "Flying, trample\n"
+                    "Whenever The Unspeakable deals combat damage to a player, "
+                    "you may return target Arcane card from your graveyard to your hand."
+                ),
+                "power": "6", "toughness": "7", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying", "Trample"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2004-10-01",
+            },
+            {
+                "oracle_id": "fixture:test-arcane-spell",
+                "name": "Test Arcane Spell",
+                "mana_cost": "{U}", "cmc": 1.0,
+                "type_line": "Instant — Arcane",
+                "oracle_text": "Draw a card.",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2004-10-01",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "hana_kami.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Hana Kami witness", "cards": cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "hana_kami.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                for name in ("Hana Kami", "The Unspeakable"):
+                    with self.subTest(name=name):
+                        rec = db.lookup(name, fuzzy=False)
+                        ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                # Negative: non-Arcane made-up subtype fails closed.
+                bad = replace(
+                    db.lookup("Hana Kami", fuzzy=False),
+                    oracle_text="{G}, Sacrifice this creature: Return target FooBarArcane card from your graveyard to your hand.",
+                )
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(bad, capability_registry=self.registry, capability_profile="commander_review").status,
+                )
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Hana Kami witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    s = self.session(94828030)
+                    kami = self.add(s.engine, "Hana Kami", seat="A", ref="kami-a")
+                    arcane = self.add(s.engine, "Test Arcane Spell", seat="A", zone="graveyard", ref="arc-a")
+                    non_arcane = self.add(s.engine, "Generic Bound Growth", seat="A", zone="graveyard", ref="nonarc-a")
+                    self.assert_closed(s, kami)
+                    self.prepare(s, mana={"C": 1, "G": 1})
+                    self.checkpoint(s)
+                    actions = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    act = next(r for r in actions if r["id"].startswith(f"activate:{kami.ref}:"))
+                    legal = act["target_schema"]["legal_refs"]
+                    self.assertIn(arcane.ref, legal)
+                    self.assertNotIn(non_arcane.ref, legal)
+                    self.reject(s, act["id"], targets=[non_arcane.ref], pay="auto")
+                    res = s.act("pilot:A", {"action_id": act["id"], "targets": [arcane.ref], "pay": "auto"})
+                    self.assertTrue(res.ok, res.summary)
+                    s = self.replay(s, load=True)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("graveyard", s.state.cards[kami.object_id].zone)
+                    self.assertEqual("hand", s.state.cards[arcane.object_id].zone)
+                    self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

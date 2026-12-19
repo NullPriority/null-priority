@@ -57,6 +57,10 @@ def _same_target_result_closed(effects):
     first=effects[0]
     if first.get('op')=='damage':
         return len(effects)==1 and first.get('target')=='$target.0' and first.get('source')=='$source'
+    if first.get('op')=='choose_cards_apnap':
+        return len(effects)==1 and first.get('then')=='discard' and first.get('target')=='$target.0'
+    if first.get('op')=='modify_all_matching_permanents_until_end_of_turn':
+        return len(effects)==1 and isinstance(first.get('predicate'), Mapping) and first['predicate'].get('controller')=='$target.0'
     return (first.get('op')=='modify_stats_until_end_of_turn'
         and all(effect.get('op')=='grant_keyword_until_end_of_turn' for effect in effects[1:])
         and all(effect.get('card')=='$target.0' for effect in effects))

@@ -860,6 +860,17 @@ def _source_event_trigger_binding(
             event=FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE,
             variant="source_combat_damage_player", body=vehicle_body,
         )
+    source_damage = re.fullmatch(
+        r"Whenever a source deals damage to this creature, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if source_damage is not None and re.search(r"\bthat source\b", source_damage.group("body"), re.IGNORECASE) is None:
+        return FixedCounterTriggerBinding(
+            event=FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE,
+            variant="source_dealt_damage",
+            body=source_damage.group("body"),
+        )
     damage = _SOURCE_DAMAGE_TRIGGER.fullmatch(material_line)
     if damage is not None:
         event = damage.group("event").casefold()

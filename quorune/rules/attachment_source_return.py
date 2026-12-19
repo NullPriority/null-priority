@@ -84,10 +84,10 @@ def attachment_death_subtype_condition(subtype: str) -> dict:
     return {"all": [ATTACHMENT_DEATH, {"field": "subtypes", "op": "contains_any", "value": [subtype]}]}
 
 
-def is_attachment_death_condition(condition) -> bool:
+def is_attachment_death_condition(condition, *, compound: bool = False) -> bool:
     if condition == ATTACHMENT_DEATH:
         return True
-    if not isinstance(condition, dict) or set(condition) != {"all"}:
+    if compound or not isinstance(condition, dict) or set(condition) != {"all"}:
         return False
     clauses = condition["all"]
     if not isinstance(clauses, (list, tuple)) or len(clauses) != 2 or thaw_value(clauses[0]) != ATTACHMENT_DEATH:
@@ -111,7 +111,7 @@ def attachment_source_return_runtime_dependencies(program):
     required = attachment_source_return_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=mechanics)
     if (not required or program.event != 'creature.dies' or program.active_zone != 'battlefield'
-            or not is_attachment_death_condition(thaw_value(program.event_condition)) or program.cost_schema is not None):
+            or not is_attachment_death_condition(thaw_value(program.event_condition), compound=compound) or program.cost_schema is not None):
         raise ValueError('Attachment-source return requires its original attached-creature death')
     if compound and (program.handlers or program.trigger_limit is not None):
         raise ValueError("Attachment death and transformation require their whole original trigger")
