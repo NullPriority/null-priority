@@ -108,7 +108,17 @@ class PairedPublicGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase
         self.assertIsNone(self.resolve(game))
         self.assertEqual([("battlefield", "B"), ("battlefield", "A")],
                          [(self.current(game, card).zone, self.current(game, card).controller) for card in (first, own)])
-        self.assertEqual(self.current(game, first).zone_timestamp, self.current(game, own).zone_timestamp)
+        first_ts = self.current(game, first).zone_timestamp
+        own_ts = self.current(game, own).zone_timestamp
+        if getattr(game.state, "entry_timestamp_version", None) == 1:
+            # CR 613.7m (entry_timestamp_version=1): distinct controllers receive consecutive APNAP timestamps.
+            apnap = {seat: idx for idx, seat in enumerate(game.engine.apnap_order())}
+            ordered = sorted([(self.current(game, own).controller, own_ts), (self.current(game, first).controller, first_ts)],
+                             key=lambda pair: apnap[pair[0]])
+            self.assertEqual([ts for _, ts in ordered], sorted((own_ts, first_ts)))
+            self.assertEqual(ordered[0][1] + 1, ordered[1][1])
+        else:
+            self.assertEqual(first_ts, own_ts)
         self.assertEqual(["graveyard", "graveyard"], [self.current(game, card).zone for card in (other, untouched)])
         self.replay(game, load=True)
 

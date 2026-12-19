@@ -147,7 +147,16 @@ class TurnCastRiderTests(unittest.TestCase):
         private=self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         self.prepare(s,mana={'C':5,'U':2,'R':1});self.checkpoint(s)
         options=[o for o in self.grants(s,spell) if 'Buyback' in o.get('label','')];self.assertEqual(1,len(options),self.options(s,spell))
-        self.use(s,spell,options[0],{'C':4,'U':2},[target.ref]);self.assertIsNone(self.resolve(s))
+        self.use(s,spell,options[0],{'C':4,'U':2},[target.ref])
+        # CR 616.1e / 702.27a: Kess exile and paid Buyback both replace stack -> graveyard.
+        choice=self.resolve(s);self.assertIsNotNone(choice)
+        self.assertEqual(('replacement.order',['A']),(choice.kind,list(choice.actors)))
+        legal=choice.payload_by_actor['A']['legal_actions'][0]['choice_schema']['replacement']['legal_values']
+        logical_id=s.state.cards[spell.object_id].logical_object_id
+        buyback_id=f'rule:buyback:{logical_id}';exile_id=f'cast-grant:graveyard_exile:{logical_id}'
+        self.assertEqual({buyback_id,exile_id},set(legal))
+        chosen=s.act('pilot:A',{'action_id':'choose','replacement':buyback_id});self.assertTrue(chosen.ok,chosen.summary)
+        self.assertIsNone(self.resolve(s))
         current=s.state.cards[spell.object_id];self.assertEqual('hand',current.zone);self.assertNotIn(FIELD,current.annotations)
         normal=next(o for o in self.options(s,discard) if o['id']=='normal')
         self.use(s,discard,normal,{'C':1,'R':1},discard_cards=[current.ref]);s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))
