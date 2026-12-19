@@ -991,7 +991,10 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
                     SAME_NAME_CONDITIONAL_EXILE_CAPABILITY, "target.revalidate_resolution")
         if target_schema is None:
             if first["cards"] == "$event.permanent_object":
-                if spec != LinkedExileReturnSpec(timing="immediate", schema_version=1):
+                if spec not in (
+                    LinkedExileReturnSpec(timing="immediate", schema_version=1),
+                    LinkedExileReturnSpec(timing="source_departure", schema_version=2),
+                ):
                     return ()
             elif first["cards"] != "$source.zone_object":
                 return ()

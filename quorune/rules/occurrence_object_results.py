@@ -361,6 +361,15 @@ def _controlled_combat_dealer_blink_dependencies(program):
     ]
     if not linked:
         return ()
+    if (program.event == "creature.enter" and program.target_schema is None
+            and len(program.effects) == 2
+            and program.effects[0].get("op") == "linked_exile_return"
+            and program.effects[0].get("phase") == "exile"
+            and program.effects[0].get("cards") == "$event.permanent_object"
+            and program.effects[1].get("op") == "linked_exile_return"
+            and program.effects[1].get("phase") == "return"
+            and program.effects[0].get("spec", {}).get("timing") == "source_departure"):
+        return ()
     effects = program.effects
     if (
         (program.event, program.active_zone) != ("damage.dealt", "battlefield")
@@ -559,6 +568,22 @@ def occurrence_object_runtime_dependencies(program):
 
     if requirement := attack_block_requirement_runtime_dependencies(program):
         return requirement
+    if (program.event == "creature.enter" and program.target_schema is None
+            and len(program.effects) == 2
+            and program.effects[0].get("op") == "linked_exile_return"
+            and program.effects[0].get("phase") == "exile"
+            and program.effects[0].get("cards") == "$event.permanent_object"
+            and program.effects[1].get("op") == "linked_exile_return"
+            and program.effects[1].get("phase") == "return"
+            and program.effects[0].get("spec", {}).get("timing") == "source_departure"):
+        from .linked_exile_return_shapes import linked_exile_return_node_capabilities
+        from ..linked_exile_return_model import CONDITIONAL_EXILE_CAPABILITY, LINKED_EXILE_RETURN_CAPABILITY
+        required = linked_exile_return_node_capabilities(
+            effects=program.effects, target_schema=None, mechanic_ids=program.coverage,
+        )
+        if not required:
+            raise ValueError("Entrant conditional exile requires its closed linked source-departure pair")
+        return (LINKED_EXILE_RETURN_CAPABILITY, CONDITIONAL_EXILE_CAPABILITY, "resolution.event_object.fixed_result")
     if not contains(program.effects):return ()
     return _attack_and_tap_occurrence_dependencies(program)
 

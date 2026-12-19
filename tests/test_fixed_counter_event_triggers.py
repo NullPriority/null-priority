@@ -6325,3 +6325,153 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w15_portcullis_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        portcullis_record = {
+            "oracle_id": "4d2f99b1-1c3a-4e20-9a11-c4d49100c001",
+            "name": "Portcullis",
+            "mana_cost": "{4}", "cmc": 4.0,
+            "type_line": "Artifact",
+            "oracle_text": (
+                "Whenever a creature enters, if there are two or more other creatures on the battlefield, "
+                "exile that creature. Return that card to the battlefield under its owner's control "
+                "when this artifact leaves the battlefield."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": [], "color_identity": [], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "1998-03-02",
+        }
+        bear_record = {
+            **portcullis_record,
+            "oracle_id": "4d2f99b1-1c3a-4e20-9a11-c4d49100c002",
+            "name": "Grizzly Sample",
+            "mana_cost": "{1}{G}", "cmc": 2.0,
+            "type_line": "Creature \u2014 Bear",
+            "oracle_text": "",
+            "power": "2", "toughness": "2", "colors": ["G"], "color_identity": ["G"],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w15-port.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [portcullis_record, bear_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w15-port.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                port_orig = local_db.lookup("Portcullis")
+                ir = compile_oracle_card(port_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, port_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                for bad in ("one or more", "zero or more"):
+                    bad_text = port_orig.oracle_text.replace("two or more", bad)
+                    self.assertNotEqual(
+                        "exact",
+                        compile_oracle_card(replace(port_orig, oracle_text=bad_text), capability_registry=self.registry).status,
+                    )
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def fire_creature_enter(session, card, idx):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        batch = []
+                        sources = eng._semantic_event_sources(zones={"battlefield"})
+                        source_zones = {c.object_id: c.zone for c in sources}
+                        eng._dispatch_semantic_event(
+                            "creature.enter",
+                            {
+                                "event_id": f"enter:port-{idx}",
+                                "card": card.ref,
+                                "object_id": card.object_id,
+                                "logical_object_id": card.logical_object_id,
+                                "card_object_identity": card.logical_object_id,
+                                "controller": card.controller,
+                            },
+                            sources=sources, source_zones=source_zones, trigger_batch=batch,
+                        )
+                        eng.state.stack.extend(batch)
+                        eng.pump()
+                        return batch
+
+                    s = self.session(375001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (port_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    port = self.add(eng, "Portcullis", seat="A", ref="portcullis")
+
+                    # 1. Creature #1 enters (0 other creatures) -> 0 triggers.
+                    b1 = self.add(eng, "Grizzly Sample", seat="A", ref="bear-1")
+                    self.assertEqual([], fire_creature_enter(s, b1, 1))
+
+                    # 2. Creature #2 enters (1 other creature) -> 0 triggers.
+                    b2 = self.add(eng, "Grizzly Sample", seat="A", ref="bear-2")
+                    self.assertEqual([], fire_creature_enter(s, b2, 2))
+
+                    # 3. Creature #3 enters owned by B, controlled by A (2 other creatures) -> EXILED!
+                    b3 = self.add(eng, "Grizzly Sample", seat="B", ref="bear-3")
+                    eng.move_card(b3.object_id, "graveyard", reason="fixture", semantic_events=False)
+                    eng.move_card(b3.object_id, "battlefield", controller="A", reason="fixture", semantic_events=False)
+                    t3 = fire_creature_enter(s, b3, 3)
+                    self.assertEqual(1, len(t3))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("exile", b3.zone)
+                    self.replay(s, load=True)
+
+                    # 4. CR 603.4 intervening-if: creature #4 triggers, then b2 leaves before resolution -> NOT exiled!
+                    b4 = self.add(eng, "Grizzly Sample", seat="A", ref="bear-4")
+                    t4 = fire_creature_enter(s, b4, 4)
+                    self.assertEqual(1, len(t4))
+                    eng.move_card(b2.object_id, "graveyard", reason="response-removal", semantic_events=False)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("battlefield", b4.zone)
+                    self.replay(s, load=True)
+
+                    # 5. Portcullis leaves battlefield -> bear-3 returns under its OWNER B's control!
+                    eng.move_card(port.object_id, "graveyard", reason="destroy-portcullis", semantic_events=True)
+                    eng.pump()
+                    self.assertEqual("battlefield", b3.zone)
+                    self.assertEqual("B", b3.controller)
+                    self.checkpoint(s)
+                    self.replay(s, load=True)
+
+                    # 6. CR 610.3a: Portcullis #2 leaves BEFORE its trigger resolves -> creature #5 NOT exiled!
+                    port2 = self.add(eng, "Portcullis", seat="A", ref="portcullis-2")
+                    b5 = self.add(eng, "Grizzly Sample", seat="A", ref="bear-5")
+                    t5 = fire_creature_enter(s, b5, 5)
+                    self.assertEqual(1, len(t5))
+                    eng.move_card(port2.object_id, "graveyard", reason="destroy-before-resolve", semantic_events=True)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("battlefield", b5.zone)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()

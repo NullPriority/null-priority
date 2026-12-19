@@ -416,6 +416,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (_mindblade_render_node, False),
         (_base_power_zero_combat_token_node, False),
         (_cast_entry_graveyard_subtype_nonlegendary_copy_node, True),
+        (_entrant_conditional_exile_node, True),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -941,6 +942,81 @@ def _cast_entry_graveyard_subtype_nonlegendary_copy_node(
             "cr-707-copying-objects",
         ),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, *source_entry_cast_runtime_coverage(condition)),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_ENTRANT_CONDITIONAL_EXILE = re.compile(
+    r"Whenever a creature enters, if there are (?P<minimum>two|three|four|five|[1-9][0-9]*) or more "
+    r"other creatures on the battlefield, exile that creature\. "
+    r"Return that card to the battlefield under its owner['’]s control when (?P<source>.+?) leaves the battlefield\.?",
+    re.IGNORECASE,
+)
+
+
+def _entrant_conditional_exile_node(
+    *, node_id, line, material_line, span, card_name,
+    capability_registry, capability_profile, residuals,
+):
+    match = _ENTRANT_CONDITIONAL_EXILE.fullmatch(" ".join(material_line.split()))
+    if match is None:
+        return None
+    import hashlib
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..linked_exile_return_model import (
+        CONDITIONAL_EXILE_CAPABILITY, LINKED_EXILE_RETURN_CAPABILITY, LINKED_EXILE_RETURN_MECHANIC,
+        LinkedExileReturnSpec,
+    )
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+    from .dependency_gate import explicit_capabilities_gate
+    from .fixed_numbers import fixed_number
+    from .ir_model import OracleNode, append_residual
+
+    src_text = match.group("source")
+    if source_self_permanent_type(src_text) is None and not SourceReferenceSpec(card_name).matches(src_text):
+        return None
+    minimum = fixed_number(match.group("minimum"))
+    if minimum is None or minimum < 1:
+        return None
+    spec = LinkedExileReturnSpec(schema_version=2, timing="source_departure").to_dict()
+    binding = "blink:" + hashlib.sha256(f"entrant-conditional-exile:{card_name}:{minimum}".encode("utf-8")).hexdigest()[:24]
+    effects = (
+        {"op": "linked_exile_return", "phase": "exile", "cards": "$event.permanent_object",
+         "binding_id": binding, "spec": spec},
+        {"op": "linked_exile_return", "phase": "return", "binding_id": binding, "spec": spec},
+    )
+    condition = {
+        "field": "other_creatures_on_battlefield_at_least",
+        "op": "eq",
+        "value": True,
+        "minimum": minimum,
+    }
+    needs = (
+        "trigger.event.normalized_zone_change",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        LINKED_EXILE_RETURN_CAPABILITY,
+        CONDITIONAL_EXILE_CAPABILITY,
+        "resolution.event_object.fixed_result",
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Conditional entrant exile requires linked source-departure return and entrant object binding",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="creature.enter", event_condition=condition, lowerable=True, exact=not blocked,
+        template_id="entrant-conditional-source-departure-exile-v1", effects=effects,
+        mechanics=("cr-603-handling-triggered-abilities", LINKED_EXILE_RETURN_MECHANIC),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None,
