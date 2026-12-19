@@ -179,3 +179,81 @@ def commit_assimilation_return(host, card, intent, replacement_selections):
     if link_version == 1:
         link._record(moved)
     return moved.ref if moved.zone == "battlefield" else ""
+
+
+def assimilate_permanent(
+    host,
+    actor,
+    target_ref,
+    *,
+    source_ref,
+    link=None,
+    replacement_selections=(),
+    reason="Assimilate permanent",
+):
+    """CR 701.72a: gain control, put a +1/+1 counter on it, and make it a Borg artifact creature."""
+    from ..continuous_effect_model import ContinuousEffectDuration
+    from ..continuous_effect_state import ResolutionEffectSource
+    from ..control_effects import gain_control_of_refs
+    from ..counter_placement import CounterPlacementRequest, place_counters
+    from ..errors import GameRuleError
+    from .borg_entry_setting import BorgEntrySetting, commit_permanent_type_change
+
+    if actor not in host.active_seats:
+        raise GameRuleError("Assimilation requires an active controlling player")
+    BorgEntrySetting(source_ref)
+    if link is not None and not isinstance(link, AssimilationLink):
+        raise ValueError("Assimilation link must be an AssimilationLink")
+    link_version = getattr(host.state, "assimilation_link_version", 1)
+    if link_version is not None and (type(link_version) is not int or link_version != 1):
+        raise GameRuleError("Unknown assimilation link version")
+    card = host._resolve_object(actor, target_ref, zones={"battlefield"})
+    if card.phased_out:
+        raise GameRuleError("Cannot assimilate a phased-out permanent")
+    object_id = card.object_id
+    expected_logical = card.logical_object_id
+    gain_control_of_refs(
+        host,
+        actor=actor,
+        object_refs=(card.ref,),
+        controller=actor,
+        duration=ContinuousEffectDuration.ZONE_OBJECT,
+        source=ResolutionEffectSource(stack_ref=source_ref),
+        reason=reason,
+    )
+    current = host.state.cards.get(object_id)
+    if (
+        current is None
+        or current.zone != "battlefield"
+        or current.phased_out
+        or current.logical_object_id != expected_logical
+    ):
+        return ""
+    place_counters(
+        host,
+        (
+            CounterPlacementRequest(
+                subject_kind="permanent",
+                subject_id=object_id,
+                counter_name="+1/+1",
+                amount=1,
+                placing_player=actor,
+                source_ref=source_ref,
+                effect_generated=True,
+            ),
+        ),
+        selections=replacement_selections,
+        reason=reason,
+    )
+    current = host.state.cards.get(object_id)
+    if (
+        current is None
+        or current.zone != "battlefield"
+        or current.phased_out
+        or current.logical_object_id != expected_logical
+    ):
+        return ""
+    commit_permanent_type_change(host, current, source_ref)
+    if link is not None and link_version == 1:
+        link._record(current)
+    return current.ref
