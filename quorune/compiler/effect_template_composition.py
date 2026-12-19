@@ -311,6 +311,10 @@ def reviewed_contextual_effect_template(
         )
         if followup is not None:
             return followup
+        from ..rules.owner_cast_exile import soul_partition_result
+        partition = soul_partition_result(body)
+        if partition is not None:
+            return partition
         from .stack_counter_followup import stack_counter_followup_template
         counter_followup = stack_counter_followup_template(
             body, source_name=card_name, compile_component=lambda clause: reviewed_effect_template_composition(

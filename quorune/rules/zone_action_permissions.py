@@ -41,6 +41,9 @@ def compiled_land_play_permission(
         return True
     if include_source_grants and _has_linked_exile_play_permission(host, seat, card):
         return True
+    from .owner_cast_exile import soul_partition_play_permission
+    if soul_partition_play_permission(card, seat) is not None:
+        return True
     if card.owner != seat:
         return False
     from .owned_graveyard_turn_play import owned_graveyard_turn_play_permission
@@ -88,6 +91,9 @@ def compiled_zone_cast_permission(host: Any, seat: str, card: Any, *, include_so
         _has_linked_graveyard_exile_permission(host, seat, card)
         or _has_linked_exile_play_permission(host, seat, card)
     ):
+        return True
+    from .owner_cast_exile import soul_partition_play_permission
+    if soul_partition_play_permission(card, seat) is not None:
         return True
     if card.zone == "graveyard" and include_source_grants and granted_flashback_permission(host, seat, card):
         return True

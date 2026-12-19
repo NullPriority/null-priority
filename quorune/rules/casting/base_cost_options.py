@@ -59,11 +59,13 @@ def _ordinary_zone_price_allowed(host, seat, card):
     from ...preparation import preparation_cast_permission
     from ...adventure import adventure_cast_permission
     from ...semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
+    from ..owner_cast_exile import soul_partition_play_permission
 
     return (
         preparation_cast_permission(host, seat, card)
         or adventure_cast_permission(host, seat, card)
         or bool(controller_linked_exile_play_permissions(host, seat, card))
+        or soul_partition_play_permission(card, seat) is not None
     )
 
 
@@ -131,6 +133,28 @@ def _zone_cast_base_options(
         and resolving_paid_zone != "exile"
     ):
         base.clear()
+    elif (
+        card.zone == "exile"
+        and not force_without_mana_cost
+        and alternative_base is None
+        and resolving_paid_zone != "exile"
+        and not compiled_ordinary_zone_cast_permission(host, seat, card)
+    ):
+        from ...preparation import preparation_cast_permission
+        from ...adventure import adventure_cast_permission
+        from ...semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
+        from ..owner_cast_exile import soul_partition_opponent_tax
+
+        tax = soul_partition_opponent_tax(card, seat)
+        if tax and not (
+            preparation_cast_permission(host, seat, card)
+            or adventure_cast_permission(host, seat, card)
+            or controller_linked_exile_play_permissions(host, seat, card)
+        ):
+            for option in base:
+                requirements = host._mana_vector(option.get("requirements"))
+                requirements["GENERIC"] += tax
+                option["requirements"] = requirements
     common = {
         "cast_without_mana": cast_without_mana,
         "force_without_mana_cost": force_without_mana_cost,

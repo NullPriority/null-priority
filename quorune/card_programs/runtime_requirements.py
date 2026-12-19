@@ -667,6 +667,11 @@ def _value_runtime_requirements(program):
         required.update(counter_suspend_runtime_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_counter_suspend:invalid:{exc}")
+    from ..rules.counter_spelljack import counter_spelljack_runtime_dependencies
+    try:
+        required.update(counter_spelljack_runtime_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_counter_spelljack:invalid:{exc}")
     from ..rules.stack_counter_followup import stack_counter_followup_runtime_dependencies
     try:
         required.update(stack_counter_followup_runtime_dependencies(program))

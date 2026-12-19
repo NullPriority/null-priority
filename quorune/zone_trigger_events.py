@@ -28,9 +28,11 @@ COUNTER_DESTINATION_FIELD = "counter_destination"
 COUNTER_DESTINATION_CAPABILITY = "stack.counter.destination_replacement"
 COUNTER_SUSPEND_DESTINATION = "exile_with_suspend"
 COUNTER_SUSPEND_CAPABILITY = "stack.counter.exile_with_suspend"
+COUNTER_SPELLJACK_DESTINATION = "exile_free_play"
 _COUNTER_DESTINATIONS = {
     "exile": ("exile", "top"),
     COUNTER_SUSPEND_DESTINATION: ("exile", "top"),
+    COUNTER_SPELLJACK_DESTINATION: ("exile", "top"),
     "owner_hand": ("hand", "top"),
     "library_top": ("library", "top"),
     "library_bottom": ("library", "bottom"),
@@ -54,6 +56,17 @@ def counter_destination_payload_dependencies(value: Mapping[str, Any]) -> tuple[
         if value.get("op") != "counter_stack_target":
             raise ValueError("A suspended counter destination requires the fixed spell counter")
         return (COUNTER_DESTINATION_CAPABILITY, COUNTER_SUSPEND_CAPABILITY)
+    if destination == COUNTER_SPELLJACK_DESTINATION:
+        if value.get("op") != "counter_stack_target":
+            raise ValueError("A free-play exile counter requires the fixed spell counter")
+        return (
+            COUNTER_DESTINATION_CAPABILITY,
+            "stack.counter.effect",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "casting.permission.one_shot_exile_without_mana",
+            "casting.lifecycle.fixed_zone_cast",
+        )
     return (COUNTER_DESTINATION_CAPABILITY,)
 
 
