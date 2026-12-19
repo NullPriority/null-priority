@@ -933,11 +933,22 @@ def _release_process_draw_holds(
         elif outcome == "reversed":
             card.revealed_to = []
     if outcome == "completed" and pending_events:
+        deferred_event_names_by_key: dict[tuple[str, str], set[str]] = {}
+        for hold, event, _context in pending_events:
+            deferred_event_names_by_key.setdefault(
+                (hold.object_id, hold.logical_object_id), set()
+            ).add(event)
         dispatch = getattr(host, "_dispatch_semantic_event", None)
         if callable(dispatch):
             for hold, event, context in pending_events:
                 if (hold.object_id, hold.logical_object_id) in released_revealed_keys:
                     dispatch(event, copy.deepcopy(context))
+        if isinstance(cards, Mapping):
+            for hold_key in released_revealed_keys:
+                if deferred_event_names_by_key.get(hold_key) == {_MIRACLE_DISPATCH_EVENT}:
+                    card = cards.get(hold_key[0])
+                    if card is not None and getattr(card, "logical_object_id", None) == hold_key[1]:
+                        card.revealed_to = []
 
 
 @contextmanager
@@ -1094,6 +1105,15 @@ def _create_spell_item(
     if existing_item is None:
         from ...opponent_library_exile import consume_free_one_batch
         consume_free_one_batch(host.state, proposal.seat, card)
+        from ..memory_vampire import (
+            MEMORY_VAMPIRE_MARKER_FIELD,
+            mark_memory_vampire_free_cast,
+        )
+        memory_vampire_marker = (
+            copy.deepcopy(card.annotations[MEMORY_VAMPIRE_MARKER_FIELD])
+            if mark_memory_vampire_free_cast(card, proposal, selected_option)
+            else None
+        )
         if card.zone == "graveyard":
             from ...turn_history import record_graveyard_departure
 
@@ -1105,6 +1125,8 @@ def _create_spell_item(
         card.active_face = proposal.face
         from .face_queries import selected_copy_annotations
         card.annotations = selected_copy_annotations(card, record, proposal.face)
+        if memory_vampire_marker is not None:
+            card.annotations[MEMORY_VAMPIRE_MARKER_FIELD] = memory_vampire_marker
     from .characteristic_methods import commit_cast_characteristics
     if existing_item is None:
         commit_cast_characteristics(card,details)
@@ -1540,6 +1562,10 @@ def _dispatch_cast_events(
     dispatch_legacy_paid_target_announcements(host, item, trigger_batch=trigger_batch)
     from ..crime import record_crime_for_stack_placement
     record_crime_for_stack_placement(host,item,trigger_batch=trigger_batch)
+    from ..possibility_storm import possibility_storm_trigger_items
+    trigger_batch.extend(
+        possibility_storm_trigger_items(host, cast_event, spell_item=item)
+    )
     enqueue_trigger_batch(host, trigger_batch)
 
 

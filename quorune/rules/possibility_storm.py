@@ -16,6 +16,7 @@ spell casts:
 
 from __future__ import annotations
 
+import copy
 import random
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -63,10 +64,10 @@ DEPENDENCIES = (
 
 COMMIT_HOOK_SPEC = {
     "file": "quorune/rules/casting/commit.py",
-    "after_line": 1470,
+    "before": "enqueue_trigger_batch(host, trigger_batch)",
     "lines": (
-        "from ..possibility_storm import collect_possibility_storm_triggers",
-        "trigger_batch.extend(collect_possibility_storm_triggers(host, cast_event))",
+        "from ..possibility_storm import possibility_storm_trigger_items",
+        "trigger_batch.extend(possibility_storm_trigger_items(host, cast_event, spell_item=item))",
     ),
 }
 
@@ -318,21 +319,40 @@ def find_active_possibility_storm_sources(host: Any) -> tuple[PossibilityStormSo
     return tuple(sources)
 
 
-def collect_possibility_storm_triggers(host: Any, cast_event: Any) -> list[dict[str, Any]]:
+def collect_possibility_storm_triggers(
+    host: Any,
+    cast_event: Any,
+    *,
+    spell_stack_id: str | None = None,
+) -> list[dict[str, Any]]:
     """Build trigger descriptors for Possibility Storm when a spell is cast from hand."""
     origin = getattr(cast_event, "origin", None)
     if not is_possibility_storm_hand_cast(origin):
         return []
-    caster = getattr(cast_event, "actor", None) or getattr(cast_event, "caster", None)
-    spell_stack_id = getattr(cast_event, "stack_id", None)
-    spell_object_id = getattr(cast_event, "card_object_id", None)
+    caster = (
+        getattr(cast_event, "actor", None)
+        or getattr(cast_event, "caster", None)
+        or getattr(cast_event, "controller", None)
+    )
+    resolved_stack_id = (
+        spell_stack_id
+        or getattr(cast_event, "stack_id", None)
+        or getattr(cast_event, "stack_ref", None)
+    )
+    spell_object_id = (
+        getattr(cast_event, "card_object_id", None)
+        or getattr(cast_event, "object_id", None)
+    )
     spell_ref = getattr(cast_event, "card_ref", None)
-    spell_logical_object_id = getattr(cast_event, "object_incarnation", None)
+    spell_logical_object_id = (
+        getattr(cast_event, "object_incarnation", None)
+        or getattr(cast_event, "logical_object_id", None)
+    )
     raw_types = getattr(cast_event, "types", ())
     spell_types = extract_possibility_storm_card_types(raw_types)
     if (
         not caster
-        or not spell_stack_id
+        or not resolved_stack_id
         or not spell_object_id
         or not spell_ref
         or not spell_logical_object_id
@@ -345,7 +365,7 @@ def collect_possibility_storm_triggers(host: Any, cast_event: Any) -> list[dict[
         binding = PossibilityStormTriggerBinding(
             source=source,
             caster=caster,
-            spell_stack_id=spell_stack_id,
+            spell_stack_id=resolved_stack_id,
             spell_object_id=spell_object_id,
             spell_ref=spell_ref,
             spell_logical_object_id=spell_logical_object_id,
@@ -360,6 +380,64 @@ def collect_possibility_storm_triggers(host: Any, cast_event: Any) -> list[dict[
             }
         )
     return triggers
+
+
+def possibility_storm_trigger_items(
+    host: Any,
+    cast_event: Any,
+    *,
+    spell_item: Any | None = None,
+) -> list[Any]:
+    """Build triggered-ability StackItems for active Possibility Storm sources."""
+    from ..model import StackItem
+
+    descriptors = collect_possibility_storm_triggers(
+        host,
+        cast_event,
+        spell_stack_id=(
+            getattr(spell_item, "stack_id", None) if spell_item is not None else None
+        ),
+    )
+    if not descriptors:
+        return []
+    seats = list(getattr(host, "seats", ()))
+    items: list[StackItem] = []
+    for desc in descriptors:
+        binding = desc["binding"]
+        ref = host._next_ref("S")
+        spell_label = getattr(spell_item, "label", None) if spell_item is not None else None
+        label = (
+            f"{POSSIBILITY_STORM_NAME} — {spell_label}"
+            if spell_label
+            else f"{POSSIBILITY_STORM_NAME} — exile and cast"
+        )
+        stack_ref = (
+            getattr(spell_item, "ref", None)
+            if spell_item is not None
+            else getattr(cast_event, "stack_ref", None)
+        )
+        context: dict[str, Any] = {
+            "op": POSSIBILITY_STORM_OPERATION,
+            "source_ref": binding["source_ref"],
+            "source_logical_object_id": binding["source_logical_object_id"],
+            "possibility_storm_binding": copy.deepcopy(binding),
+        }
+        if stack_ref:
+            context["stack"] = stack_ref
+        items.append(
+            StackItem(
+                stack_id=host._stable_runtime_id("stack", ref),
+                ref=ref,
+                kind="triggered_ability",
+                controller=desc["controller"],
+                label=label,
+                source_object_id=binding["source_object_id"],
+                semantic_key=f"{POSSIBILITY_STORM_OPERATION}:hand_cast",
+                visibility=seats,
+                context=context,
+            )
+        )
+    return items
 
 
 def _record_exile_link(host: Any, source: PossibilityStormSource, card: Any) -> None:
