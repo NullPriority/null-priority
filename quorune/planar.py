@@ -114,7 +114,7 @@ class PlanarSetup:
             # the actual first-turn boundary, including ownership and generation.
             initial = PlanarState.from_opening(table.plan).begin_turn(table.ledger.owner(table.plan.first))
             if (state.config.format_name != "planechase" or initial.control != table.planes.control
-                    or initial.cards != tuple(replace(c, printed=None) for c in table.planes.cards)):
+                    or initial.cards != tuple(replace(c, printed=None, timestamp=None) for c in table.planes.cards)):
                 raise ValueError("Inconsistent planar objects")
         except ValueError as exc:
             raise GameRuleError("Invalid starting plane") from exc
@@ -122,6 +122,8 @@ class PlanarSetup:
         visible = tuple(c for c in table.planes.cards if c.position is Position.FACE_UP)
         if (len(zone.placed) != 1 or len(visible) != 1 or visible[0].phenomenon
                 or visible[0].ref.uid != zone.placed[0].uid
+                or type(visible[0].timestamp) is not int or visible[0].timestamp < 1
+                or visible[0].timestamp > state.timestamp_sequence
                 or table.planes.control.seat != table.ledger.owner(table.plan.first)):
             raise GameRuleError("Invalid starting plane")
 
@@ -226,7 +228,13 @@ class PlanarSetup:
         method = None if die_votes is None else RandomMethodAgreement.unanimous(
             plan.turn_order, die_votes, tuple(range(1, len(plan.die) + 1)))
         opened = PlanarSetup.finish_opening(plan, state)
-        planes = PlanarState.from_opening(opened, printed=printed).begin_turn(ledger.owner(plan.first))
+        saved_clock = getattr(state, "timestamp_sequence", None)
+        try:
+            planes = PlanarState.from_opening(opened, printed=printed, state=state).begin_turn(ledger.owner(plan.first))
+        except Exception:
+            if saved_clock is not None:
+                state.timestamp_sequence = saved_clock
+            raise
         return PlanarTable(opened, planes, state.game_id, state.config.seed,
                            ledger=ledger, communal=communal, die_method=method,
                            opening=(opened, planes) if printed is not None else None)
@@ -367,7 +375,7 @@ class PlanarTable:
         current = self.begin_turn(host.state)
         if seat != current.planes.control.seat:
             raise ValueError("Only the planar controller can planeswalk")
-        return self._bind_result(host.state, current._walk("instruction", orders))
+        return self._bind_result(host.state, current._walk("instruction", orders, state=host.state))
 
     def recipients(self, grant):
         """Resolve a planar ‘you’ from the captured controller only."""
@@ -703,8 +711,9 @@ class PlanarTable:
         if (state.planar_table is not self or not state.stack
                 or state.stack[-1] is not item):
             raise ValueError("Stale planeswalking ability")
-        result, _ = self.resolve_walk(host, item.stack_id)
+        result, staged = self.resolve_walk(host, item.stack_id)
         state.stack.pop()
+        state.timestamp_sequence = max(state.timestamp_sequence, staged.state.timestamp_sequence)
         state.planar_table = result
 
     @staticmethod
@@ -765,7 +774,7 @@ class PlanarTable:
             for event in self.events
         ))
         if top.controller == consumed.planes.control.seat:
-            consumed = consumed._walk("trigger", orders)
+            consumed = consumed._walk("trigger", orders, state=staged.state)
         self._bind_result(staged.state, consumed)
         return consumed, staged
 
@@ -807,7 +816,7 @@ class PlanarTable:
                 if self._phenomenon_ref(card, item, state.stack) == card.ref:
                     waiting.add(card.ref)
             if card.ref not in waiting:
-                return self._bind_result(state, current._walk("phenomenon", orders))
+                return self._bind_result(state, current._walk("phenomenon", orders, state=state))
         return self._bind_result(state, current)
 
     def _departing(self, seats):
@@ -839,6 +848,7 @@ class PlanarTable:
                 survivors.append(item)
                 pending = next(retained, None)
         state.stack[:] = survivors
+        state.timestamp_sequence = max(state.timestamp_sequence, staged.state.timestamp_sequence)
         state.planar_table = result
 
     def depart(self, host, seats, *, orders=None):
@@ -866,13 +876,15 @@ class PlanarTable:
                 plan = plan.with_zone(replace(zone, placed=(), deck=(), remaining_sideboard=()))
         result = replace(current, plan=plan, planes=planes)
         origins = tuple(c.ref for c in lost.values() if c.position is Position.FACE_UP)
+        staged = _stage_host(host)
         if origins:
             # Departed objects are already absent. All remaining face-up
             # objects follow the same owner ordering and generation rules.
-            result = result._walk("departure", orders, departed=origins, departed_cards=lost)
+            result = result._walk(
+                "departure", orders, departed=origins, departed_cards=lost, state=staged.state
+            )
         elif orders is not None:
             raise ValueError("No departure walk to order")
-        staged = _stage_host(host)
         remove_walks = any(not card.phenomenon and card.position is Position.FACE_UP for card in lost.values())
         walks = self._walk_rollers()
         if remove_walks:
@@ -902,7 +914,7 @@ class PlanarTable:
         self._bind_result(staged.state, result)
         return result, staged
 
-    def _walk(self, cause, orders=None, *, departed=(), departed_cards=None):
+    def _walk(self, cause, orders=None, *, departed=(), departed_cards=None, state=None):
         plan, planes = self.plan, self.planes
         origins = tuple(c.ref for c in planes.cards if c.position is Position.FACE_UP)
         required = {z.owner for z in plan.command if len(z.placed) > 1}
@@ -928,10 +940,10 @@ class PlanarTable:
         if any(c.position is Position.FACE_UP for c in planes.cards):
             raise ValueError("Unplaced planar object")
         return replace(self, plan=plan, planes=planes)._reveal(
-            cause, departed + origins, tuple(ordered), departed_cards=departed_cards
+            cause, departed + origins, tuple(ordered), departed_cards=departed_cards, state=state
         )
 
-    def _reveal(self, cause, origins, bottom, *, departed_cards=None):
+    def _reveal(self, cause, origins, bottom, *, departed_cards=None, state=None):
         seat = self.planes.control.seat
         destination = self.deck_for(seat)
         revealed = destination.reveal_after(0)
@@ -946,7 +958,7 @@ class PlanarTable:
         event = PlanarTransition(seat, cause, origins, ref, source.phenomenon, bottom,
                                  encounter_grant, away_grants)
         return replace(self, plan=self.plan.with_zone(revealed), walks=self.walks + (event,),
-                       planes=self.planes.transition(ref, Position.FACE_UP))
+                       planes=self.planes.turn_face_up(ref, state=state))
 
     def _ref(self, uid: str, position: Position):
         for card in self.planes.cards:
