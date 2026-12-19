@@ -7707,27 +7707,31 @@
       "rule_id": "122.1f",
       "rule_text_sha256": "15a6c31f21507258a92ffcbbd8c4243487f670d83389bb8ea9be082f83b6642e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.counter_placement",
-        "quorune.counters"
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.state_based_execution.commit_state_based_principal_changes"
       ],
       "executable_test_ids": [
-        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneActionTests.test_actual_sacrifice_uses_counter_lki_and_replays_private_draw"
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_poison_boundary",
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_mixed_losses_after_partial_draw",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_life_and_poison_losses_do_not_stop_concession_or_last_player_victory"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_122_1f_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 122.1f (counter placement, interaction, and trigger rules) remains unverified; representative section witness linked."
+        "Verified across poison boundary, mixed losses after partial draw, and protected-loss/concession interaction tests in standalone Commander (CR 810 2HG exception is outside standalone Commander)."
       ]
     },
     {

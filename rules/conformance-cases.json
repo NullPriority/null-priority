@@ -2839,14 +2839,16 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "team_poison_exception_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-104.3d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "104.3"
       ],
@@ -2864,8 +2866,7 @@
         "quorune.engine.CommanderEngine._eliminate_players"
       ],
       "notes": [
-        "Ten poison counters cause individual loss at the next check. Two-Headed Giant ignores the individual threshold and uses fifteen shared counters under 704.6b and 810.8d.",
-        "Individual behavior supported only. Keep paired team poison dependency open pending verified profile applicability and team threshold tests."
+        "Verified across poison boundary, mixed losses after partial draw, and protected-loss/concession interaction tests in standalone Commander. The Two-Headed Giant / team poison exception (CR 704.6b / 810) is outside standalone Commander."
       ],
       "required_scenarios": [
         "positive",
@@ -2881,7 +2882,7 @@
         "end_line": 348,
         "start_line": 347
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -18655,27 +18656,31 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_122_1f_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-122.1f",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "122.1"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneActionTests.test_actual_sacrifice_uses_counter_lki_and_replays_private_draw"
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_poison_boundary",
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_mixed_losses_after_partial_draw",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_life_and_poison_losses_do_not_stop_concession_or_last_player_victory"
       ],
       "implementation_components": [
-        "quorune.counter_placement",
-        "quorune.counters"
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.state_based_execution.commit_state_based_principal_changes"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 122.1f (counter placement, interaction, and trigger rules) remains unverified; representative section witness linked."
+        "Verified across poison boundary, mixed losses after partial draw, and protected-loss/concession interaction tests in standalone Commander (CR 810 2HG exception is outside standalone Commander)."
       ],
       "required_scenarios": [
         "positive",
@@ -18691,7 +18696,7 @@
         "end_line": 1194,
         "start_line": 1193
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -107257,9 +107262,7 @@
     },
     {
       "assertion_kind": "executable_engine",
-      "blockers": [
-        "shared-team turns remain outside supported profiles"
-      ],
+      "blockers": [],
       "case_id": "cr-732.2a",
       "case_version": 1,
       "classification": "behavioral",
@@ -107284,7 +107287,7 @@
         "quorune.turn_history.previous_turn_spell_cast_counts"
       ],
       "notes": [
-        "Only the previous turn's active player's zero cast count changes day to night. In ordinary multiplayer the casts of other players do not contribute."
+        "Verified for standalone Commander (core day/night previous-turn cast rule). The second sentence governing shared-team turns (CR 805) is outside standalone Commander."
       ],
       "required_scenarios": [
         "positive",
@@ -107301,13 +107304,11 @@
         "end_line": 6415,
         "start_line": 6414
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
-      "blockers": [
-        "shared-team turns remain outside supported profiles"
-      ],
+      "blockers": [],
       "case_id": "cr-732.2b",
       "case_version": 1,
       "classification": "behavioral",
@@ -107332,7 +107333,7 @@
         "quorune.turn_history.previous_turn_spell_cast_counts"
       ],
       "notes": [
-        "Only two or more casts by the previous turn's active player change night to day. In ordinary multiplayer the casts of other players do not contribute."
+        "Verified for standalone Commander (core day/night previous-turn cast rule). The second sentence governing shared-team turns (CR 805) is outside standalone Commander."
       ],
       "required_scenarios": [
         "positive",
@@ -107349,7 +107350,7 @@
         "end_line": 6417,
         "start_line": 6416
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",

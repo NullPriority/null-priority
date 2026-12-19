@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 502.2, 603.4, 701.27, 702.145, 712, and 732 — Spell-History Transformations",
+  "family": "CR 502.2, 603.4, 701.27, 702.145, 712, and 732 \u2014 Spell-History Transformations",
   "cases": [
     {
       "rule_id": "701.27",
@@ -131,12 +131,33 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.permanent_transform.transform_permanent", "quorune.trigger_discovery._semantic_trigger_context", "quorune.permanent_transform.commit_transform_batch", "quorune.delayed_object_model"],
-      "executable_test_ids": ["tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_legacy_transform_intervening_identity_and_transform_count"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["delayed self-transform instructions cannot bind a creation-time count and resolve against it"],
-      "notes": ["Ordinary self-transformation checks the stored count. The delayed model supports self-conversion only. Its conversion tests cannot establish delayed self-transformation."]
+      "implementation_components": [
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.trigger_discovery._semantic_trigger_context",
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.delayed_object_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_legacy_transform_intervening_identity_and_transform_count"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "delayed self-transform instructions cannot bind a creation-time count and resolve against it"
+      ],
+      "notes": [
+        "Ordinary self-transformation checks the stored count. The delayed model supports self-conversion only. Its conversion tests cannot establish delayed self-transformation."
+      ]
     },
     {
       "rule_id": "702.145",
@@ -641,7 +662,7 @@
       "rule_id": "732.2a",
       "rule_text_sha256": "34b2afd9d52e1527cf5d0272c6a0170cc5dedb0d61bdaa81f7dc9c4cd4817279",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -666,18 +687,16 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "shared-team turns remain outside supported profiles"
-      ],
+      "blockers": [],
       "notes": [
-        "Only the previous turn's active player's zero cast count changes day to night. In ordinary multiplayer the casts of other players do not contribute."
+        "Verified for standalone Commander (core day/night previous-turn cast rule). The second sentence governing shared-team turns (CR 805) is outside standalone Commander."
       ]
     },
     {
       "rule_id": "732.2b",
       "rule_text_sha256": "e870b4f1abfdfc7146a33830a8e86c27be8b21a46511e3fceb93ae381d35f48b",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -702,11 +721,9 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "shared-team turns remain outside supported profiles"
-      ],
+      "blockers": [],
       "notes": [
-        "Only two or more casts by the previous turn's active player change night to day. In ordinary multiplayer the casts of other players do not contribute."
+        "Verified for standalone Commander (core day/night previous-turn cast rule). The second sentence governing shared-team turns (CR 805) is outside standalone Commander."
       ]
     },
     {
