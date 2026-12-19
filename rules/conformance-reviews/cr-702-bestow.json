@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.103 \u2014 Bestow",
+  "family": "CR 702.103 — Bestow",
   "cases": [
     {
       "rule_id": "702.103",
@@ -60,7 +60,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Promoted in B2 Wave 7: both fixed ordinary-mana Bestow (casting.bestow.fixed_mana) and variable-mana Bestow (casting.bestow.variable_mana, e.g. Nyxborn Hydra Bestow {X}{G}{G}) are trusted, compile exact with zero residuals, reject malformed specs/unsupported hybrid or snow costs/noncreature targets fail-closed, cast as Enchantment \u2014 Aura with X +1/+1 counters attached to the creature target, and replay identically. (No printed MTG card uses hybrid, Phyrexian, or snow Bestow.)"
+        "Promoted in B2 Wave 7: both fixed ordinary-mana Bestow (casting.bestow.fixed_mana) and variable-mana Bestow (casting.bestow.variable_mana, e.g. Nyxborn Hydra Bestow {X}{G}{G}) are trusted, compile exact with zero residuals, reject malformed specs/unsupported hybrid or snow costs/noncreature targets fail-closed, cast as Enchantment — Aura with X +1/+1 counters attached to the creature target, and replay identically. (No printed MTG card uses hybrid, Phyrexian, or snow Bestow.)"
       ]
     },
     {
@@ -130,27 +130,36 @@
       "rule_id": "702.103d",
       "rule_text_sha256": "1493ad6876b22815c15f92e34a96ee5e3af15b98883b3ec18a044f3ade6404d8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.casting.costs.build_cast_cost_options",
-        "quorune.rules.casting.proposal.build_cast_proposal"
+        "quorune.rules.casting.proposal._bestow_rule_face",
+        "quorune.rules.casting.proposal._ordinary_branch",
+        "quorune.rules.casting.proposal._branch_prices",
+        "quorune.rules.casting.turn_cast_grants._bestow_type",
+        "quorune.rules.casting.turn_cast_grants._bestow_providers",
+        "quorune.rules.casting.turn_cast_grants.revalidate_spell_grant"
       ],
       "executable_test_ids": [
-        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_cost_modifiers_use_aura_spell_characteristics"
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr702103dBestowCharacteristicsTests.test_b3w11_702_103d_creature_prohibition_allows_bestow_only",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr702103dBestowCharacteristicsTests.test_b3w11_702_103d_aura_prohibition_allows_normal_only",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr702103dBestowCharacteristicsTests.test_b3w11_702_103d_bestow_type_excludes_creature_grant_match",
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_cost_modifiers_use_aura_spell_characteristics",
+        "tests.test_repair278_cast.CastTests.test_branch",
+        "tests.test_repair280_spells.Spells.test_bestow"
       ],
       "required_scenarios": [
         "interaction"
       ],
       "covered_scenarios": [
+        "positive",
+        "negative",
         "interaction"
       ],
-      "blockers": [
-        "Universal cast permissions and prohibitions do not yet evaluate every Bestow-modified characteristic interaction"
-      ],
+      "blockers": [],
       "notes": [
-        "Option-scoped cost calculation uses the Aura spell type, but wider permission and prohibition grammar remains outside trust."
+        "Promoted in B3 Wave 11: Real Leafcrown Dryad cast proposal and offer tests verify CR 702.103d directly — a static creature-spell prohibition rejects the normal creature cast while permitting only the bestowed Enchantment — Aura option; an Aura-spell prohibition rejects the bestowed option while permitting the normal cast; creature-only turn-cast grants match normal characteristics and exclude bestowed Enchantment — Aura characteristics; and cost modifiers evaluate the Aura spell type."
       ]
     },
     {

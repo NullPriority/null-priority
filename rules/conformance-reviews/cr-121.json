@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 121 \u2014 Drawing a Card",
+  "family": "CR 121 — Drawing a Card",
   "cases": [
     {
       "rule_id": "121",
@@ -195,22 +195,35 @@
       "rule_id": "121.2d",
       "rule_text_sha256": "7eff21d7402246e2230c809f63b8273b3376e563c55aa27332946482f4b4cc78",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.team.TeamLedger",
+        "quorune.rules.team_combat.TeamCombat.turn_members",
+        "quorune.drawing.coordinator.order_turn_draws",
+        "quorune.drawing.coordinator._team_draw_groups",
+        "quorune.drawing.coordinator._choose_team_draw_batch_order",
+        "quorune.drawing.coordinator.complete_team_draw_batch_order",
+        "quorune.drawing.coordinator.begin_draw_batch",
+        "quorune.turn_step_owner.TurnStepOwner.complete_team_draw_order"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b8w11_tail_6.RulesB8w11Tail6Tests.test_b8w11_121_2d_two_headed_giant_effect_draw_groups_and_prompts_each_team_with_replay",
+        "tests.test_rules_b8w11_tail_6.RulesB8w11Tail6Tests.test_b8w11_121_2d_two_headed_giant_invalid_team_order_and_wrong_actor_fail_closed",
+        "tests.test_rules_b8w11_tail_6.RulesB8w11Tail6Tests.test_b8w11_121_2d_two_headed_giant_single_per_team_skips_prompt_and_groups_active_first",
+        "tests.test_repair274_teams.SharedTurns.test_draw"
+      ],
       "required_scenarios": [
         "multiplayer",
         "interaction",
         "replay"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "shared team turns and within-team draw ordering are outside supported game profiles"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary APNAP support is not treated as shared-team-turn support."
+        "Ordinary APNAP support is not treated as shared-team-turn support.",
+        "Verified live in Two-Headed Giant shared-team-turns games with interleaved seats [A, B, C, D] and teams (A, C)/(B, D): begin_draw_batch groups active team first followed by nonactive teams in turn order via order_turn_draws, prompts each team with >=2 drawing seats in team turn order via draw.team_order (resumed through TurnStepOwner.complete_team_draw_order -> complete_team_draw_batch_order, with _team_ordered=True propagated in resume_after_draw so teams are not re-prompted), executes commits in the exact chosen order [C, A, D, B], skips prompts when at most one seat per team draws while still placing the active team first, rejects cross-team/duplicate/wrong-actor orders, and replays to identical authoritative_state_hash."
       ]
     },
     {

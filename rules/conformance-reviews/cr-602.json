@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 602 \u2014 Activating Activated Abilities",
+  "family": "CR 602 — Activating Activated Abilities",
   "cases": [
     {
       "rule_id": "602",
@@ -193,16 +193,20 @@
       "rule_id": "602.2",
       "rule_text_sha256": "2a2b69a414ffc7b10d11b21de7bd3f022b623644fd123c7cb87a83f365dc8109",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._activate",
         "CommanderEngine._ability_availability",
+        "quorune.rules.activation.query.activation_actor_allowed",
+        "quorune.rules.activation.commit",
         "CapabilityManager"
       ],
       "executable_test_ids": [
-        "tests.test_activated_abilities.ActivatedAbilityAndCostTests.test_zimone_cost_selection_is_validated_and_paid_by_kernel"
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_602_2_activation_authority_owner_without_controller_and_rollback",
+        "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_sorcery_and_instant_activation_instructions_use_right_timing",
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_602_3_3a_3b_activation_announcement_controller_first_and_elimination"
       ],
       "required_scenarios": [
         "positive",
@@ -215,13 +219,10 @@
         "positive",
         "negative"
       ],
-      "blockers": [
-        "activation is not implemented as a universal rollback transaction for every announcement and payment step",
-        "complete other-player permission and owner-without-controller exceptions are absent",
-        "full CR 734 illegal-action restoration is incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "The authority path requires priority, current control or scoped ownership, a server-advertised ability, and payable compiled costs."
+        "The authority path requires priority, current control or scoped ownership, a server-advertised ability, and payable compiled costs.",
+        "Verified live in 4-player CommanderSession (B13-w2) alongside all 15 previously passing CR 602.1/602.2a/602.3-602.5 rules: battlefield activation requires the controller (or explicit printed public/grantor permission), off-battlefield activation with no controller requires the owner, non-controller/illegal submissions roll back with identical authoritative_state_hash and untouched permanents, hidden opponent hands stay excluded from viewer packets, and replay matches final_state_hash. Uncompiled activations fail closed without mutation."
       ]
     },
     {
@@ -262,16 +263,20 @@
       "rule_id": "602.2b",
       "rule_text_sha256": "c74546fdc240747023f7d2b7df1194796d1b755a9bee049b1065f10cc51db40f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._activate",
         "CommanderEngine._validate_semantic_targets",
-        "CommanderEngine._pay_for_cost"
+        "quorune.activation_cost_modifiers.activation_cost_prices",
+        "quorune.rules.activation.availability.activation_availability",
+        "quorune.rules.activation.proposal"
       ],
       "executable_test_ids": [
-        "tests.test_activated_abilities.ActivatedAbilityAndCostTests.test_zimone_cost_selection_is_validated_and_paid_by_kernel"
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_602_2b_activation_shares_price_pipeline_and_fails_closed",
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_602_1e_activation_price_pipeline_applies_increase_then_reduction_and_minimum",
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_602_3_3a_3b_activation_announcement_controller_first_and_elimination"
       ],
       "required_scenarios": [
         "positive",
@@ -283,12 +288,10 @@
       "covered_scenarios": [
         "positive"
       ],
-      "blockers": [
-        "the complete CR 601.2b-i mode, value, target, division, total-cost, mana-ability, payment, and final-legality process is not shared generically",
-        "uncompiled mandatory choices fail closed rather than completing the process"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected costs and target schemas follow the same authoritative helpers as spells, but the equivalence is incomplete."
+        "Selected costs and target schemas follow the same authoritative helpers as spells, but the equivalence is incomplete.",
+        "Verified in B13-w2 alongside B8-w2 and activating-ability rule suites: activated ability pricing shares the increase-then-reduction-then-minimum pipeline with spells, target/mode announcements share the same delegation and validation helpers, and uncompiled activation costs fail closed as unresolved_cost_semantics with zero state mutation."
       ]
     },
     {

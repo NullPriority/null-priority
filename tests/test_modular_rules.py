@@ -181,8 +181,8 @@ class ModularCompilerTests(unittest.TestCase):
         entries = [node for node in ir.faces[0].nodes if node.event == "zone.change"]
         self.assertEqual(1, len(entries))
         self.assertEqual((spec.entry_handler_descriptor(),), entries[0].handlers)
-        self.assertFalse(entries[0].exact)
-        self.assertTrue(ir.material_residuals)
+        self.assertTrue(entries[0].exact)
+        self.assertEqual((), ir.material_residuals)
         self.assertEqual(
             [spec.departure_effect_descriptor()],
             [effect for node in ir.faces[0].nodes for effect in node.effects],

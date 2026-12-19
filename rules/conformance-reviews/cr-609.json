@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 609 \u2014 Effects",
+  "family": "CR 609 — Effects",
   "cases": [
     {
       "rule_id": "609",
@@ -50,14 +50,17 @@
       "rule_id": "609.2",
       "rule_text_sha256": "7d90bacb285161bb6bff120bce46820c9bd7c685b623ab6ae381fc95cfad78ff",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine.apply_effect",
-        "quorune.oracle_ir.compile_oracle_card"
+        "quorune.object_query.ObjectDescription.for_effect",
+        "quorune.object_query.ObjectDescription.admits",
+        "quorune.object_query.object_matches_query",
+        "quorune.dynamic_characteristics"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_609_2_effect_zone_default_explicit_scope_and_privacy",
         "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
       ],
       "required_scenarios": [
@@ -67,13 +70,10 @@
         "hidden_information"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "effect instructions do not carry a universal typed zone-applicability predicate",
-        "the Oracle compiler does not prove every clear off-battlefield instruction scope",
-        "no cross-family test establishes the battlefield default without overexposing hidden-zone objects"
-      ],
+      "blockers": [],
       "notes": [
-        "Individual operations select specific zones, but that is not evidence for the universal CR 609.2 default."
+        "Individual operations select specific zones, but that is not evidence for the universal CR 609.2 default.",
+        "Verified in B13-w2: ObjectDescription.for_effect defaults unspecified query zones to (battlefield,) so effects apply only to permanents by default, preserves explicit off-battlefield zones (such as graveyard) exclusively, and admits() rejects any row where known_to_actor is not True so hidden-zone objects are never exposed even when a query names a hidden zone."
       ]
     },
     {
@@ -221,15 +221,22 @@
       "rule_id": "609.5",
       "rule_text_sha256": "60ebd70747fbbc5028acffc1bfff37687468f18bfb73e16f3742360b9c323fad",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.oracle_ir.compile_oracle_card",
-        "quorune.engine.CommanderEngine.apply_effect"
+        "quorune.public_characteristic_aggregates.greatest_power_creatures",
+        "quorune.public_characteristic_aggregates.current_creature_power_control",
+        "quorune.semantic_choices.opponent_greatest_power_exile.prepare_greatest_power_exile",
+        "quorune.semantic_choices.bolster.FixedBolsterChoiceHandler",
+        "quorune.rules.retained_die_roll.plan_replaced_game_die",
+        "quorune.rules.planar_vote"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_609_5_no_default_tie_winner_across_effect_families",
+        "tests.test_bolster_rules.BolsterCompilerTests.test_fixed_bolster_compiles_in_spell_trigger_and_activated_contexts",
+        "tests.test_opponent_greatest_power_exile.OpponentGreatestPowerExileTests.test_complete_fall_retains_both_counter_chapters_and_one_opponent_only_target",
+        "tests.test_planar_vote.VoteTests.test_order_rejection_tie_majority"
       ],
       "required_scenarios": [
         "positive",
@@ -237,12 +244,10 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "potentially tied comparisons do not require a typed tie-resolution branch in every semantic program",
-        "the generic executor has no invariant forbidding an implicit engine-default winner"
-      ],
+      "blockers": [],
       "notes": [
-        "Card-specific operations may encode tie behavior, but universal enforcement is unproved."
+        "Card-specific operations may encode tie behavior, but universal enforcement is unproved.",
+        "Verified in B13-w2 alongside bolster, opponent_greatest_power_exile, and planar_vote suites: represented tie-capable effects never pick an implicit engine-default winner. greatest_power_creatures returns all tied maxima (require_all=True is False on a split tie), greatest-power exile and bolster prompt among all tied candidates and reject non-tied picks, retained_die_roll raises RetainedDieChoiceRequired or BoundaryRequired rather than using sampler order, and planar_vote encodes its explicit card-text tie rule (chaos ensues)."
       ]
     },
     {

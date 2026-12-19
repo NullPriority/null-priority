@@ -844,6 +844,7 @@ class CardProgramTrustTests(unittest.TestCase):
         self.assertEqual(
             {
                 "activation.cost.modifier.fixed_generic",
+                "selection.cascade.land_tapped",
                 "random.die.pay_life_adjust_one",
                 "zone.draw.replacement.controller_library_choice",
                 "ability.activated.catalog",

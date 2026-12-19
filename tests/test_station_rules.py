@@ -857,8 +857,12 @@ class StationRuntimeTests(unittest.TestCase):
         creature.annotations.setdefault("copy_overrides", {})[
             "type_line"
         ] = "Artifact"
-        with self.assertRaisesRegex(StationAbilityError, "type changes"):
-            station_resolution_power(changed.engine, changed.engine.state.stack[-1])
+        # CR 608.2h, 208.3, 301.7a, 107.2: a permanent that is no longer a
+        # creature has no power, so station places 0 charge counters.
+        self.assertEqual(
+            0,
+            station_resolution_power(changed.engine, changed.engine.state.stack[-1]),
+        )
         self.assertEqual(0, source.counters.get("charge", 0))
 
     def test_station_response_rejects_even_with_another_valid_worker(self):

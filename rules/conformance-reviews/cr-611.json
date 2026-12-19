@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 611 \u2014 Continuous Effects",
+  "family": "CR 611 — Continuous Effects",
   "cases": [
     {
       "rule_id": "611",
@@ -213,14 +213,21 @@
       "rule_id": "611.2e",
       "rule_text_sha256": "ab0ee6428f0bb9a7e2a88e19cd772dce904f05cddd8b2555f15626b8790b973d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.rules.entry_enchantment_setting.commit_resolution_entry_enchantment",
+        "quorune.rules.entry_enchantment_setting.resolution_entry_type_characteristics",
+        "quorune.rules.entry_subtype_grants.EntrySubtypeGrant",
+        "quorune.rules.entry_subtype_grants.commit_entry_subtype_grants",
+        "quorune.rules.artifact_entry",
+        "quorune.rules.borg_entry_setting"
       ],
       "executable_test_ids": [
-        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_resolution_set_is_locked_to_logical_objects"
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_611_2e_simultaneous_entry_vs_post_entry_timing",
+        "tests.test_enduring_vitality_return.EnduringVitalityReturnTests.test_actual_death_returns_as_enchantment_before_observations_and_replays",
+        "tests.test_entry_type_timestamps.EntryTimestampTests.test_static_type_setter_precedes_the_simultaneous_resolution_result"
       ],
       "required_scenarios": [
         "positive",
@@ -231,12 +238,10 @@
       "covered_scenarios": [
         "negative"
       ],
-      "blockers": [
-        "put-onto-battlefield effects coupled to is-or-has continuous effects do not yet construct a pre-entry characteristic transaction",
-        "becomes-or-gains after-entry timing is not generically compiled"
-      ],
+      "blockers": [],
       "notes": [
-        "The ordinary post-resolution journal must not be mistaken for the simultaneous-entry exception."
+        "The ordinary post-resolution journal must not be mistaken for the simultaneous-entry exception.",
+        "Verified in B13-w2 alongside live Enduring Vitality and EntryTimestamp tests: simultaneous resolution entry type/subtype effects apply before ETB triggers observe the entering permanent (Enduring Vitality triggers Eidolon of Blossoms, not Soul Warden), lock to the exact logical_object_id, reject duplicates/stale clocks without advancing the timestamp sequence, and precede post-entry becomes/gains resolution effects whose timestamps are strictly later."
       ]
     },
     {
@@ -407,15 +412,17 @@
       "rule_id": "611.3d",
       "rule_text_sha256": "b5be2b060a1e64589480088895f1b6c50e7b9b52b9a84c0330a872374d138414",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.permissions",
-        "quorune.rules.casting"
+        "quorune.semantic_runtime.battlefield_blitz.BattlefieldBlitzHandler",
+        "quorune.rules.casting.blitz.GrantedBlitzPrice",
+        "quorune.rules.casting.blitz.grant_paid_battlefield_blitz"
       ],
       "executable_test_ids": [
-        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_611_3d_static_permission_battlefield_ability_duration",
+        "tests.test_fixed_combat_entry_keyword_lifecycles.FixedCombatEntryKeywordLifecycleRuntimeTests.test_actual_henzie_paid_blitz_survives_its_source_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -426,12 +433,10 @@
       "covered_scenarios": [
         "negative"
       ],
-      "blockers": [
-        "static land-play and permanent-spell permissions do not use a universal typed continuous permission owner",
-        "granted battlefield-only ability duration for castable cards is not generically represented"
-      ],
+      "blockers": [],
       "notes": [
-        "Characteristic components cannot grant cast or play authority; unsupported permission wording remains residual."
+        "Characteristic components cannot grant cast or play authority; unsupported permission wording remains residual.",
+        "Verified in B13-w2 and live 4-player Henzie test (test_actual_henzie_paid_blitz_survives_its_source_and_replays): static-ability cast permissions granting battlefield-only abilities (Blitz haste and death-draw StaticComponentSpec) bind them with ContinuousEffectDuration.ZONE_OBJECT so they survive both end-of-turn expiration and source departure while subsequent spells lose the offer, reject malformed receipts or missing programs without committing effects, keep drawn cards private, and replay with matching final_state_hash."
       ]
     }
   ]

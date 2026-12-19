@@ -25,7 +25,7 @@ from .staged_cast_lifecycles import PlotOrigin
 FBLTHP_ORACLE_ID = "764f6412-c4ff-4eec-9a9d-870661f97f8b"
 FBLTHP_NAME = "Fblthp, Lost on the Range"
 FBLTHP_CAPABILITY = "library.action.top.plot_nonland_mana_cost"
-FBLTHP_VISIBILITY_CAPABILITY = "library.visibility.top.controller"
+FBLTHP_VISIBILITY_CAPABILITY = "library.visibility.top.static"
 FBLTHP_HANDLER_ID = "permission.action.fblthp-top-plot.v1"
 FBLTHP_TEMPLATE_ID = "creature-fblthp-top-plot-v1"
 FBLTHP_PLOT_AUTHORITY_PREFIX = "fblthp:top-plot:"

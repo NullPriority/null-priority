@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702 \u2014 Blocked and unverified keyword behavioral rules",
+  "family": "CR 702 — Blocked and unverified keyword behavioral rules",
   "cases": [
     {
       "rule_id": "702.1a",
@@ -107,24 +107,46 @@
         "'The same is true for' propagation of keyword variants and variables is not generically implemented."
       ],
       "source_file": "cr-702-unreviewed-blocked.json",
-      "evidence": "Verified in B11-w7 (19/19 OK after tightening _SAME_IS_TRUE_FOR_LINE regex to reject 'The same is true for .'): parse_same_is_true_for_list and propagate_same_is_true_for_clause preserve exact variants and variables from both printed keywords and keyword counters (never collapsing qualified labels such as Hexproof from black, Protection from artifacts, Islandwalk, or Ward\u2013Pay 2 life to bare names), matching live shared_creature_keywords and Epic snapshot variant preservation."
+      "evidence": "Verified in B11-w7 (19/19 OK after tightening _SAME_IS_TRUE_FOR_LINE regex to reject 'The same is true for .'): parse_same_is_true_for_list and propagate_same_is_true_for_clause preserve exact variants and variables from both printed keywords and keyword counters (never collapsing qualified labels such as Hexproof from black, Protection from artifacts, Islandwalk, or Ward–Pay 2 life to bare names), matching live shared_creature_keywords and Epic snapshot variant preservation."
     },
     {
       "rule_id": "702.174b",
       "rule_text_sha256": "56c65dc76cfa2f98eac084504757016c6f4d03763b5724819f2937780cc07c6d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_174b_not_yet_implemented_or_tested"
+      "implementation_components": [
+        "quorune.gift_card_model.GIFT_CARD_PROMISE_FIELD",
+        "quorune.gift_card_model.GiftCardPromise",
+        "quorune.compiler.gift_card_spells.PERMANENT_GIFT_ETB_TEMPLATE",
+        "quorune.rules.casting.gift_card_costs.permanent_gift_promise_for_stack_item",
+        "quorune.stack_resolution._complete_stack_resolution",
+        "quorune.zone_object_state.reset_card_after_zone_change",
+        "quorune.zone_trigger_processing._committed_entry_context"
       ],
+      "executable_test_ids": [
+        "tests.test_rules_b7w3_gift_refs.B7W3GiftAndSourceRefTests.test_b7w3_permanent_gift_etb_all_six_kinds_cr_702_174b",
+        "tests.test_rules_b7w4_gift_kicker.PermanentGiftWiringTests.test_stack_resolution_allows_trusted_permanent_gift_and_propagates_promise_on_entry",
+        "tests.test_rules_b1w13_603_10a.B1w13LookbackAndTriggerHookTests.test_b1w13_702_174b_gift_entry_context",
+        "tests.test_rules_b1w14_gift_bilbo_kellan.B1w14GiftBilboKellanTests.test_b1w14_702_174b_stack_to_battlefield_retains_promise_and_populates_etb_context",
+        "tests.test_rules_b1w14_gift_bilbo_kellan.B1w14GiftBilboKellanTests.test_b1w14_702_174b_stack_to_battlefield_replay_determinism"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
       "notes": [
-        "Rule 702.174b (702.174 (Gift)) has no verified executable conformance test covering this exact rule."
+        "B1w14 (CR 702.174b): retained GIFT_CARD_PROMISE_FIELD in retained_annotation_keys for stack_to_battlefield transitions in quorune/zone_object_state.py so promised Gift permanent spells keep their recipient across the real CR 400.7 stack->battlefield zone reset into _committed_entry_context (gift_cost_paid=True, gift_recipient). Verified live against real Octomancer and its trusted engine.semantics program: promised entry retains promise and populates ETB trigger context; unpromised (recipient=None) and redirected stack->exile omit/clear it; later battlefield->graveyard drops it per CR 400.7; snapshot/restore replay determinism produces identical authoritative_state_hash."
       ]
     },
     {

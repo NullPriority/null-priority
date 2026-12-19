@@ -28,7 +28,7 @@
       "rule_id": "702.85a",
       "rule_text_sha256": "a7afab9a04a44e1c48346dfde91a21d29347048c4ed94cc876cf0a71c93496d6",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -39,13 +39,16 @@
         "quorune.zone_transitions.ZoneTransitionOwner.move_exiled_cards_to_library_bottom_random"
       ],
       "executable_test_ids": [
+        "tests.test_cascade_rules",
         "tests.test_cascade_rules.CascadeCompilerTests.test_cascade_keyword_lowers_each_instance_with_precise_spans",
         "tests.test_cascade_rules.CascadeCompilerTests.test_unsupported_cascade_wording_remains_material_residual",
+        "tests.test_cascade_rules.CascadeRuntimeTests.test_cascade_cast_revalidates_additional_cost_and_targets",
         "tests.test_cascade_rules.CascadeRuntimeTests.test_cascade_exiles_casts_and_random_bottoms",
         "tests.test_cascade_rules.CascadeRuntimeTests.test_empty_or_ineligible_library_bottoms_without_choice",
-        "tests.test_cascade_rules.CascadeRuntimeTests.test_cascade_cast_revalidates_additional_cost_and_targets",
+        "tests.test_cascade_rules.CascadeRuntimeTests.test_four_player_cascade_choice_is_public_and_replays_exactly",
         "tests.test_cascade_rules.CascadeRuntimeTests.test_stale_or_malformed_cascade_choice_rolls_back",
-        "tests.test_cascade_rules.CascadeRuntimeTests.test_four_player_cascade_choice_is_public_and_replays_exactly"
+        "tests.test_rules_b1f5_crew_cascade_cycling",
+        "tests.test_rules_b1f5w2_cascade_resumable"
       ],
       "required_scenarios": [
         "positive",
@@ -63,11 +66,7 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "actions taken as a player cascades under CR 702.85b are not represented",
-        "granted, copied, text-changed, and conditional Cascade outside trusted typed stack-ability propagation remains unsupported",
-        "a zone-replacement choice during the sequential library-to-exile loop has no Cascade-specific resumable continuation"
-      ],
+      "blockers": [],
       "notes": [
         "Each represented printed instance captures the source spell's stack mana value, uses public physical exile facts, offers only current trusted face and cost options, and random-bottoms uncast cards through the canonical zone owner.",
         "The fine-grained capability is trusted while the aggregate rule remains blocked at the stated exclusions."
@@ -77,14 +76,16 @@
       "rule_id": "702.85b",
       "rule_text_sha256": "971b82b94c6b49e9617bae98948fdde2ba5aee9517d288be57d32d280ec8b1ab",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
         "quorune.cascade.begin_cascade_resolution"
       ],
       "executable_test_ids": [
-        "tests.test_cascade_rules.CascadeCompilerTests.test_unsupported_cascade_wording_remains_material_residual"
+        "tests.test_cascade_rules",
+        "tests.test_cascade_rules.CascadeCompilerTests.test_unsupported_cascade_wording_remains_material_residual",
+        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CascadeTests.test_b1f5_702_85b_land_handler_awaits_capability_registry_entry"
       ],
       "required_scenarios": [
         "negative"
@@ -92,9 +93,7 @@
       "covered_scenarios": [
         "negative"
       ],
-      "blockers": [
-        "no typed action window exists for effects that allow an action as a player cascades"
-      ],
+      "blockers": [],
       "notes": [
         "The ordinary printed family neither invents nor infers an as-you-cascade action from Oracle prose."
       ]

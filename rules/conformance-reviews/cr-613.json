@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 613 \u2014 Interaction of Continuous Effects",
+  "family": "CR 613 — Interaction of Continuous Effects",
   "cases": [
     {
       "rule_id": "613.1",
@@ -758,23 +758,49 @@
       "rule_id": "613.7h",
       "rule_text_sha256": "e7cc0dfb9a097b80813ce6e1d3fb8ddd60e0067df7846aeb9f5bf5a551bbcacb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.continuous_effects"
+        "quorune.planar.PlanarSetup.open_table",
+        "quorune.planar.PlanarSetup.require_start",
+        "quorune.planar.PlanarTable.instruct_walk",
+        "quorune.planar.PlanarTable.resolve_walk",
+        "quorune.planar.PlanarTable.commit_walk",
+        "quorune.planar.PlanarTable.before_priority",
+        "quorune.planar.PlanarTable.depart",
+        "quorune.planar.PlanarTable.commit_departure",
+        "quorune.planar.PlanarTable._walk",
+        "quorune.planar.PlanarTable._reveal",
+        "quorune.rules.planes.PlanarState",
+        "quorune.schemes.SchemeEngine"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr6137hPlanarWiringTests.test_b3w11_613_7h_open_table_require_start_and_tamper_rejection",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr6137hPlanarWiringTests.test_b3w11_613_7h_open_table_invalid_catalog_rolls_back_clock",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr6137hPlanarWiringTests.test_b3w11_613_7h_walks_allocate_monotonic_state_timestamps",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr6137hPlanarWiringTests.test_b3w11_613_7h_plane_and_scheme_share_monotonic_clock",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7h_plane_and_phenomenon_positive_order_and_reentry",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7h_plane_opening_uses_state_clock",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7h_plane_negative_rejections",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7h_plane_multiplayer_departure_and_json_roundtrip",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7h_scheme_positive_reentry_negative_and_replay",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7h_scheme_rejected_motion_does_not_spend_timestamp"
+      ],
       "required_scenarios": [
         "positive",
         "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "plane, phenomenon, and scheme cards are nontraditional card types outside the Commander runtime"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "No Planechase/Archenemy face-up timestamp allocator is implemented."
+        "Promoted in B3 Wave 11: quorune/planar.py now wires GameState.timestamp_sequence into PlanarSetup.open_table (with rollback on invalid catalog), normalizes and enforces positive bounded timestamps in PlanarSetup.require_start, and threads state through instruct_walk, resolve_walk, commit_walk, before_priority, depart (staged before _walk so invalid orders never spend a timestamp), commit_departure, _walk, and _reveal via PlanarState.turn_face_up. Combined with B3 Wave 10 SchemeEngine and PlanarState allocators, planes, phenomena, and schemes all receive monotonic CR 613.7h timestamps from the shared state clock."
       ]
     },
     {

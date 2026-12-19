@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 406 \u2014 Exile",
+  "family": "CR 406 — Exile",
   "cases": [
     {
       "rule_id": "406",
@@ -142,18 +142,25 @@
       "rule_id": "406.3a",
       "rule_text_sha256": "18074d7ac11346c923051c43de9936860b9d55d2197799992b459804a078d347",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._target_candidate_rows",
-        "CommanderEngine._cast",
-        "CommanderEngine._reset_zone_change",
-        "StateProjector._obj"
+        "quorune.selection.targeting",
+        "quorune.rules.casting.commit._reveal_cast_source",
+        "quorune.rules.land_play_permissions.resolving_exile_land_play_response",
+        "quorune.engine.CommanderEngine._play_land",
+        "quorune.zone_object_state.reveal_exiled_card"
       ],
       "executable_test_ids": [
         "tests.test_exile_rules.ExileRuleTests.test_default_exile_is_face_up_and_authorized_face_down_identity_is_scoped",
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free"
+        "tests.test_rules_fd_exile_targeting.FaceDownExileTargetingTests.test_authorized_viewer_cannot_target_fd_exile_by_type_or_characteristics",
+        "tests.test_rules_fd_exile_targeting.FaceDownExileTargetingTests.test_unrestricted_exile_keeps_fd_card_with_zeroed_characteristics_and_viewer_parity",
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3a_pre_announcement_reveal_on_current_and_legacy_paths",
+        "tests.test_rules_b8w8_406_3a_draw.RulesB8W8Tests.test_b8w8_406_3a_non_hideaway_face_down_exile_land_play_reveals_before_entry_and_replays",
+        "tests.test_rules_b8w8_406_3a_draw.RulesB8W8Tests.test_b8w8_406_3a_face_down_exile_land_play_guards_privacy_ownership_timing_and_zone",
+        "tests.test_rules_b8w11_tail_6.RulesB8w11Tail6Tests.test_b8w11_406_3a_direct_play_land_reveals_face_down_exile_before_move_and_replays",
+        "tests.test_rules_b8w11_tail_6.RulesB8w11Tail6Tests.test_b8w11_406_3a_direct_play_land_unauthorized_and_multiplayer_privacy"
       ],
       "required_scenarios": [
         "positive",
@@ -167,14 +174,10 @@
         "interaction",
         "hidden_information"
       ],
-      "blockers": [
-        "face_down_exile_cast_announcement_boundary_missing",
-        "generic_face_down_play_permission_missing",
-        "face_down_land_play_turn_face_up_boundary_missing",
-        "complete_cr_708_characteristic_matrix_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Unauthorized target generation uses no hidden front-face characteristics, and ordinary stack entry clears face-down status. Exact face-up Dauthi play permission is covered. The engine cannot yet turn a permitted face-down card face up at precisely the pre-announcement CR 601.2 boundary or support every face-down land and spell path."
+        "Unauthorized target generation uses no hidden front-face characteristics, and ordinary stack entry clears face-down status. Exact face-up Dauthi play permission is covered. The engine cannot yet turn a permitted face-down card face up at precisely the pre-announcement CR 601.2 boundary or support every face-down land and spell path.",
+        "Verified live across targeting, spell casting, and land play: face-down exiled cards expose no characteristics to unauthorized viewers or characteristic targeting; authorized spell casts reveal face up just before announcement on both current (cast_source_placement_version==1) and legacy paths while CR 708.4 face-down morph casts stay face down; authorized land plays reveal face up in exile before entry on both resolving and direct _play_land(..., resolving=None) paths (f17c7ba90); unauthorized callers fail closed without revealing, multiplayer packets redact to {'id': ref, 'n': '?', 'fd': 1}, and replay state hashes match identically."
       ]
     },
     {

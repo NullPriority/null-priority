@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.184 \u2014 Ordinary Station activation",
+  "family": "CR 702.184 — Ordinary Station activation",
   "cases": [
     {
       "rule_id": "702.184",
@@ -28,8 +28,8 @@
       "rule_id": "702.184a",
       "rule_text_sha256": "03ad551c06d04e70d9199211f57ec77564c5ec2b72f05217dbd91fe4bdf55f8b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.station.OrdinaryStationAbilitySpec",
@@ -45,10 +45,19 @@
         "tests.test_station_rules.StationRuntimeTests.test_station_taps_exact_creature_and_places_current_power",
         "tests.test_station_rules.StationRuntimeTests.test_station_is_available_only_at_sorcery_timing",
         "tests.test_station_rules.StationRuntimeTests.test_station_rejects_invalid_cost_objects_and_rolls_back",
-        "tests.test_station_rules.StationRuntimeTests.test_unresolved_station_power_fails_closed",
         "tests.test_station_rules.StationRuntimeTests.test_station_uses_resolution_and_last_known_power",
         "tests.test_station_rules.StationRuntimeTests.test_station_source_departure_skips_returned_object",
-        "tests.test_station_rules.StationRuntimeTests.test_station_quantity_replacement_suspends_and_replays"
+        "tests.test_station_rules.StationRuntimeTests.test_station_quantity_replacement_suspends_and_replays",
+        "tests.test_rules_cib2_phasing_614.PhasingStationCib2Tests.test_cib2_station_phasing_out_cost_creature_pins_lki_and_replays",
+        "tests.test_rules_cib2_phasing_614.PhasingStationCib2Tests.test_cib2_station_simultaneous_phase_out_with_modifier_pins_greater_lki",
+        "tests.test_rules_cib2_phasing_614.PhasingStationCib2Tests.test_cib2_station_phase_out_when_type_changed_noncreature_pins_zero",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_noncreature_type_change_before_resolution_places_zero_and_replays",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_noncreature_with_printed_pt_and_continuous_power_uses_zero",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_negative_power_clamps_to_zero_without_warden_and_uses_toughness_with_warden",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_phase_out_after_noncreature_type_change_pins_zero_with_warden",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_leave_battlefield_after_noncreature_type_change_pins_zero",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_opponent_warden_ignored_and_type_change_replays_in_multiplayer",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_missing_effective_type_line_still_fails_closed"
       ],
       "required_scenarios": [
         "positive",
@@ -64,14 +73,11 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "cost-creature phasing before resolution is excluded",
-        "type-changing interactions that remove creature power before resolution fail closed",
-        "CR 702.184c characteristic-substitution effects are not represented"
-      ],
+      "blockers": [],
       "notes": [
         "The supported slice queries the same exact current characteristic boundary for offers, commitment, resolution, and departure LKI; negative values are clamped to zero and positive results use the canonical counter replacement transaction.",
-        "Aggregate CR 702.184a remains blocked rather than inheriting the narrower capability's trust."
+        "Aggregate CR 702.184a remains blocked rather than inheriting the narrower capability's trust.",
+        "All three CR 702.184a blockers are now resolved: (1) phasing LKI capture in quorune/phasing.py (CIb2), (2) CR 702.184c Tapestry Warden static modifier already passing (CIb), and (3) quorune/station.py:_current_values now returns StationValues(0) when a tapped cost permanent remains on the battlefield or departs/phases out after ceasing to be a creature (CR 608.2h, CR 208.3, CR 107.2, CR 301.7a). Missing/empty effective type_line still fails closed with StationAbilityError."
       ]
     },
     {

@@ -239,8 +239,8 @@
       "blockers": [],
       "notes": [
         "Promoted by B9w11: closed the final CR 702.195c interaction witness live with zero engine edits required.",
-        "When F\u00edli the Pathfinder (2/2, Storied, team +1/+1 while enduring story) enters as the 3rd qualifying permanent, enduring story is acquired and characteristic reads are invalidated before trigger discovery: F\u00edli enters at 3/3 (and its 2/2 Dwarf token enters at 3/3), firing Generic History Entry Power Observer (power>=3) twice and never firing Generic Small Entry Observer (power<=2), with exact replay.",
-        "Negative control with only 1 prior qualifying permanent keeps enduring story off, F\u00edli at 2/2, firing Generic Small Entry Observer and not Generic History Entry Power Observer.",
+        "When Fíli the Pathfinder (2/2, Storied, team +1/+1 while enduring story) enters as the 3rd qualifying permanent, enduring story is acquired and characteristic reads are invalidated before trigger discovery: Fíli enters at 3/3 (and its 2/2 Dwarf token enters at 3/3), firing Generic History Entry Power Observer (power>=3) twice and never firing Generic Small Entry Observer (power<=2), with exact replay.",
+        "Negative control with only 1 prior qualifying permanent keeps enduring story off, Fíli at 2/2, firing Generic Small Entry Observer and not Generic History Entry Power Observer.",
         "Self-pump variant with Ori, Keeper of Songs (3/3, Storied, self +1/+0 while enduring story) enters at 4/3 as the 3rd qualifying permanent and triggers Outcaster Trailblazer (power>=4) once; negative control stays 3/3 and draws 0 cards.",
         "Verified live: tests.test_rules_b9w11_tail_sweep (8/8 OK) and tests.test_enduring_story (6/6 OK)."
       ]

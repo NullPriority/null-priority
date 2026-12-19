@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.37 \u2014 Fixed Monstrosity and monstrous designation",
+  "family": "CR 701.37 — Fixed Monstrosity and monstrous designation",
   "cases": [
     {
       "rule_id": "701.37",
@@ -25,14 +25,18 @@
       ]
     },
     {
+      "source_file": "cr-701-37-monstrosity.json",
       "rule_id": "701.37a",
       "rule_text_sha256": "0518f48edc58413af5c8e529703b157cc844c7fd90139791e957e7ccbc54b4d3",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.self_counter_keyword_actions.fixed_self_counter_keyword_action_template",
+        "quorune.compiler.self_counter_keyword_actions.zero_monstrosity_effect_template",
+        "quorune.compiler.self_counter_keyword_actions.variable_self_counter_keyword_action_template",
+        "quorune.compiler.self_counter_keyword_actions.compound_self_counter_keyword_action_template",
         "quorune.semantic_choices.self_counter_keyword_actions.FixedSelfCounterKeywordActionHandler",
         "quorune.permanent_designations.become_monstrous"
       ],
@@ -41,7 +45,10 @@
         "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_unsupported_adapt_and_monstrosity_variants_remain_residuals",
         "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_false_resolution_conditions_do_not_prevent_activation",
         "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_zero_counter_commit_result_still_creates_monstrous_designation",
-        "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_designation_failure_rolls_back_counter_placement"
+        "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_designation_failure_rolls_back_counter_placement",
+        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_monstrosity_zero_template_and_handler",
+        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_monstrosity_variable_and_compound_lowerings",
+        "tests.test_rules_b4w12_701_sweep.RulesB4w12Cr701SweepTests.test_b4w12_701_37a_monstrosity_live_positive_zero_already_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -57,22 +64,12 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "variable and zero Monstrosity values are not lowered",
-        "compound Monstrosity instructions remain material residuals"
-      ],
+      "blockers": [],
+      "evidence": "Live CommanderEngine test verifies fixed Monstrosity 3 places 3 +1/+1 counters and sets monstrous_value=3 with exact rollback/replay hash determinism, already-monstrous no-op even for larger N, zero Monstrosity 0 designation with no counter placement, variable/compound lowerings, and zone-change reset clearing monstrous_value on new incarnation.",
       "notes": [
-        "The fixed positive slice checks the designation on resolution, places counters through replacement, and becomes monstrous even when replacement leaves zero counters; unsupported value grammar fails closed. Wave 7 (task-367) fixed the _LAZY_IMPORTS__OWNED_SPECIAL_RESULT_CAPABILITIES cache bypass in tests/test_source_power_monstrosity.py (9/9 OK)."
-      ],
-      "review_file": "rules/conformance-reviews/cr-701-37-monstrosity.json",
-      "new_status": "passing",
-      "add_executable_test_ids": [
-        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_monstrosity_zero_template_and_handler",
-        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_monstrosity_variable_and_compound_lowerings"
-      ],
-      "add_covered_scenarios": [],
-      "clear_blockers": true,
-      "note": "B14-w6: Verified zero_monstrosity_effect_template plus new variable_self_counter_keyword_action_template and compound_self_counter_keyword_action_template alongside fixed Monstrosity contract tests; verified 28/28 OK."
+        "Finalizes pending B14-w6 promotion verified live in B4w12.",
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+      ]
     },
     {
       "rule_id": "701.37b",
@@ -115,19 +112,25 @@
       ]
     },
     {
+      "source_file": "cr-701-37-monstrosity.json",
       "rule_id": "701.37c",
       "rule_text_sha256": "3e6539510cc4bc473b7dee2a13f6acead04cee85a3db00b3debe29e245fd73c1",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.model.CardInstance.monstrous_value",
-        "quorune.permanent_designations.become_monstrous"
+        "quorune.permanent_designations.become_monstrous",
+        "quorune.permanent_designations.monstrosity_x",
+        "quorune.permanent_designations.current_monstrosity_x",
+        "quorune.permanent_designations.permanent_numeric_designations"
       ],
       "executable_test_ids": [
         "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_monstrous_designation_preserves_value_control_change_and_phasing",
-        "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_unsupported_adapt_and_monstrosity_variants_remain_residuals"
+        "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_unsupported_adapt_and_monstrosity_variants_remain_residuals",
+        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_monstrosity_x_tracks_recorded_value_not_current_counters",
+        "tests.test_rules_b4w12_701_sweep.RulesB4w12Cr701SweepTests.test_b4w12_701_37c_monstrosity_x_tracks_initial_value_not_current_counters"
       ],
       "required_scenarios": [
         "positive",
@@ -138,24 +141,15 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "the resolved fixed value is stored but generic abilities that refer to the Monstrosity value are not compiled or bound"
-      ],
+      "blockers": [],
+      "evidence": "Live CommanderEngine test verifies monstrosity_x, current_monstrosity_x, and permanent_numeric_designations preserve initial recorded value (0 and 4) independent of later counter additions/removals, ignore subsequent become_monstrous calls, return None for stale incarnation/phased-out/off-battlefield objects, and raise PermanentDesignationError on malformed negative values.",
       "notes": [
-        "Recording the value is replay-safe foundation evidence, not a claim that downstream value references are executable."
-      ],
-      "review_file": "rules/conformance-reviews/cr-701-37-monstrosity.json",
-      "new_status": "passing",
-      "add_executable_test_ids": [
-        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_monstrosity_x_tracks_recorded_value_not_current_counters"
-      ],
-      "add_covered_scenarios": [
-        "interaction"
-      ],
-      "clear_blockers": true,
-      "note": "B14-w6: Verified monstrosity_x, current_monstrosity_x, and permanent_numeric_designations expose the first recorded designation (including 0) independent of current counters, ignore stale/phased-out/off-battlefield incarnations, and reject malformed negative values; verified 28/28 OK."
+        "Finalizes pending B14-w6 promotion verified live in B4w12.",
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+      ]
     }
   ]
 }

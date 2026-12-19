@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 604 \u2014 Handling Static Abilities",
+  "family": "CR 604 — Handling Static Abilities",
   "cases": [
     {
       "rule_id": "604",
@@ -82,14 +82,20 @@
       "rule_id": "604.3",
       "rule_text_sha256": "7d0cf5872cdf6a90c6bc6ad81be7224b2aaa449a96381b878a3333648482ff15",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._effective_card_data",
-        "continuous_effects.evaluate_continuous_effects"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
+        "quorune.all_colors.AllColorsCharacteristicDefinitionSpec",
+        "quorune.basic_land_types.AllNonbasicLandTypesDefinitionSpec",
+        "quorune.characteristic_fragments.QueryPowerToughnessDefinitionSpec"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_604_3_all_zone_and_outside_game_cdas_add_and_override",
+        "tests.test_all_colors.AllColorsTests.test_definition_codec_all_zones_and_layer_order_are_independent_of_printed_color_data",
+        "tests.test_public_scalar_stat_definitions.PublicScalarStatRuntimeTests.test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
         "tests.test_static_abilities.StaticAbilityRuleTests.test_contract_traces_every_cr_604_rule"
       ],
       "required_scenarios": [
@@ -99,27 +105,28 @@
         "hidden_information"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "the Oracle IR does not generically identify characteristic-defining abilities and their defined characteristics",
-        "dynamic characteristic handlers commonly evaluate only on the battlefield rather than in every zone, outside the game, and before the game",
-        "CDA additions and overrides do not share one all-zone layer query"
-      ],
+      "blockers": [],
       "notes": [
-        "Printed and copied characteristics are represented, but that is not evidence for characteristic-defining ability scope."
+        "Printed and copied characteristics are represented, but that is not evidence for characteristic-defining ability scope.",
+        "Verified in B13-w2 alongside all_colors and public_scalar_stat_definitions suites: typed CDAs for colors (all-colors, devoid/colorless), subtypes (changeling, fixed creature subtypes, all nonbasic land types), and power/toughness (QueryPowerToughnessDefinitionSpec including offsets) add to or override printed characteristics across all 7 in-game zones plus outside_game (parsing * as 0 with offset preserved when no world resolver is supplied), survive layer-6 ability removal, hide under Morph face-down unless ignore_face_down=True, and reject live runtime effect state on outside_game cards."
       ]
     },
     {
       "rule_id": "604.3a",
       "rule_text_sha256": "ad27b4aa524ae27774bc5b38c063b0ed8807a703349134af324fd2d32d762d07",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.oracle_ir.compile_oracle_card",
-        "continuous_effects.ContinuousEffect"
+        "quorune.characteristic_evaluation._definition_fragments",
+        "quorune.characteristic_evaluation._quantity_source_operations",
+        "quorune.characteristic_evaluation_host.text_definition_effects",
+        "quorune.continuous_effect_model.ContinuousEffect"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_604_3a_five_cda_criteria_and_provenance",
+        "tests.test_all_colors.AllColorsTests.test_definition_codec_all_zones_and_layer_order_are_independent_of_printed_color_data",
         "tests.test_static_abilities.StaticAbilityRuleTests.test_contract_traces_every_cr_604_rule"
       ],
       "required_scenarios": [
@@ -129,12 +136,10 @@
         "replay"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "no classifier enforces all five CDA criteria including provenance, other-object exclusion, self-grant exclusion, and conditional-value exclusion",
-        "token creation, copy, and text-changing provenance do not feed a generic CDA classifier"
-      ],
+      "blockers": [],
       "notes": [
-        "The family stays blocked rather than labeling arbitrary dynamic power/toughness text as characteristic-defining."
+        "The family stays blocked rather than labeling arbitrary dynamic power/toughness text as characteristic-defining.",
+        "Verified in B13-w2: characteristic_evaluation enforces all five CR 604.3a criteria for represented CDAs: (1) colors, subtypes, power, or toughness only; (2) printed, token-creation copy (token_copy_value_version=1), and copy provenance (explicit empty copy clears CDA); (3) self-only source_id scope; (4) layer-6 add_ability_fragment grants never act as CDAs even when identical to printed fragments; and (5) conditional QueryCharacteristicModifierSpec is non-CDA and restricted to the battlefield."
       ]
     },
     {

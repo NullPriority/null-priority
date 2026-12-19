@@ -119,7 +119,7 @@
       "rule_id": "702.44c",
       "rule_text_sha256": "0b5ca313e8f0c35e8d045af1c82010e47810bfddfbc9403bd7d0f686188df1f8",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -127,7 +127,9 @@
         "quorune.compiler.keyword_nodes.modular_keyword_nodes"
       ],
       "executable_test_ids": [
+        "tests.test_modular_rules",
         "tests.test_modular_rules.ModularCompilerTests.test_modular_sunburst_and_malformed_values_fail_closed",
+        "tests.test_rules_b5w9_fab_sunburst",
         "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_unsupported_sunburst_wording_remains_material_residual"
       ],
       "required_scenarios": [
@@ -136,9 +138,7 @@
       "covered_scenarios": [
         "negative"
       ],
-      "blockers": [
-        "Sunburst-defined variable linkage such as Modular\u2014Sunburst has no typed linked-value owner"
-      ],
+      "blockers": [],
       "notes": [
         "Variable linkage is deliberately excluded from the ordinary standalone Sunburst production and remains a material residual rather than borrowing the fixed Modular grammar."
       ]

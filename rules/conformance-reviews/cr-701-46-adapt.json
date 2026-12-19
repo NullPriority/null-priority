@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.46 \u2014 Fixed Adapt",
+  "family": "CR 701.46 — Fixed Adapt",
   "cases": [
     {
       "rule_id": "701.46",
@@ -25,14 +25,18 @@
       ]
     },
     {
+      "source_file": "cr-701-46-adapt.json",
       "rule_id": "701.46a",
       "rule_text_sha256": "1d4c1dbe72a0026d06422a242e54f17ec7fb2b615093ece3f095d5c501ea0c37",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.self_counter_keyword_actions.fixed_self_counter_keyword_action_template",
+        "quorune.compiler.self_counter_keyword_actions.zero_adapt_effect_template",
+        "quorune.compiler.self_counter_keyword_actions.variable_self_counter_keyword_action_template",
+        "quorune.compiler.self_counter_keyword_actions.compound_self_counter_keyword_action_template",
         "quorune.semantic_choices.self_counter_keyword_actions.FixedSelfCounterKeywordActionHandler",
         "quorune.counter_placement.place_counters_on_refs"
       ],
@@ -42,7 +46,10 @@
         "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordRuleTests.test_adapt_condition_is_checked_only_on_resolution",
         "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_false_resolution_conditions_do_not_prevent_activation",
         "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_adapt_uses_canonical_counter_replacement_and_replays",
-        "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_four_player_adapt_replacement_choice_is_seat_scoped"
+        "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_four_player_adapt_replacement_choice_is_seat_scoped",
+        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_adapt_zero_template_and_handler_noop",
+        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_adapt_variable_and_compound_lowerings",
+        "tests.test_rules_b4w12_701_sweep.RulesB4w12Cr701SweepTests.test_b4w12_701_46a_adapt_live_non_plus_one_zero_variable_and_noop"
       ],
       "required_scenarios": [
         "positive",
@@ -60,22 +67,12 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "zero or variable Adapt values are not lowered",
-        "compound Adapt instructions remain material residuals"
-      ],
+      "blockers": [],
+      "evidence": "Live CommanderEngine test verifies Adapt 2 places 2 +1/+1 counters even when non-+1/+1 counters (shield, flying) are present, blocks once any +1/+1 counter is present, treats Adapt 0 as a no-op, rejects negative amounts, and lowers variable Adapt X and compound Adapt 2 then draw a card.",
       "notes": [
-        "The fixed positive slice checks the +1/+1-counter condition only on resolution and uses the replacement-aware counter transaction; unsupported value grammar fails closed."
-      ],
-      "review_file": "rules/conformance-reviews/cr-701-46-adapt.json",
-      "new_status": "passing",
-      "add_executable_test_ids": [
-        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_adapt_zero_template_and_handler_noop",
-        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_adapt_variable_and_compound_lowerings"
-      ],
-      "add_covered_scenarios": [],
-      "clear_blockers": true,
-      "note": "B14-w6: Added zero_adapt_effect_template, variable_self_counter_keyword_action_template, and compound_self_counter_keyword_action_template without widening fixed positive templates; fixed test_handler_rejects_malformed_or_stale_values after B14-w5 enabled adapt 0; verified 28/28 OK."
+        "Finalizes pending B14-w6 promotion verified live in B4w12.",
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+      ]
     }
   ]
 }

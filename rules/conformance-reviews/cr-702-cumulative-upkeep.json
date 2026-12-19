@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.24 \u2014 Fixed ordinary-mana and fixed-life cumulative upkeep",
+  "family": "CR 702.24 — Fixed ordinary-mana and fixed-life cumulative upkeep",
   "cases": [
     {
       "rule_id": "702.24",
@@ -78,28 +78,33 @@
       "rule_id": "702.24b",
       "rule_text_sha256": "0d3debbb45fc00aa1e3d4fe4682755313b2881db7f0d028d8f846ada32ec268f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.cumulative_upkeep_nodes.fixed_mana_cumulative_upkeep_node",
-        "quorune.compiler.cumulative_upkeep_nodes.fixed_life_cumulative_upkeep_node"
+        "quorune.compiler.cumulative_upkeep_nodes.fixed_life_cumulative_upkeep_node",
+        "quorune.semantic_choices.payments.OptionalPaymentHandler"
       ],
       "executable_test_ids": [
-        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_unsupported_cumulative_upkeep_costs_remain_material_residuals",
-        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_fixed_life_descriptor_and_adjacent_costs_fail_closed"
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr70224bMultipleCumulativeUpkeepTests.test_b3w11_702_24b_two_identical_life_instances_pay_1_then_2",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr70224bMultipleCumulativeUpkeepTests.test_b3w11_702_24b_mixed_mana_and_life_order_and_decline",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr70224bMultipleCumulativeUpkeepTests.test_b3w11_702_24b_unsupported_cost_still_fails_closed",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_two_instances_charge_the_total_age_at_each_resolution",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_removing_age_between_instances_reduces_second_price",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_one_unit_of_mana_cannot_partially_pay_two_age_counters"
       ],
       "required_scenarios": [
         "negative"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "multiple cumulative-upkeep instances on one object remain a material residual until independent trigger creation and the shared total-age payment are explicitly certified"
-      ],
+      "blockers": [],
       "notes": [
-        "The compiler fails closed instead of collapsing multiple printed instances or charging one combined pre-replacement estimate."
+        "Promoted in B3 Wave 11: Multiple cumulative upkeep instances (including two identical fixed-life instances and mixed mana+life instances) compile into independent triggered_ability nodes with distinct program keys, trigger separately on upkeep, share the permanent's total age counter pool, charge the live total age count at each resolution (1 then 2 for identical Pay 1 life instances), adjust when age counters are removed between resolutions, sacrifice cleanly on decline without spending unpayable mana, and continue to fail closed on unsupported costs."
       ]
     }
   ]

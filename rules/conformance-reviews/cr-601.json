@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 601 \u2014 Casting Spells",
+  "family": "CR 601 — Casting Spells",
   "cases": [
     {
       "rule_id": "601",
@@ -70,16 +70,22 @@
       "rule_id": "601.2",
       "rule_text_sha256": "746d1e37260271050196659259fc90de71e3d23ed44414a097bbd76e958d3e9a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.submit",
         "CommanderEngine.transaction",
-        "CommanderEngine._cast"
+        "CommanderEngine._cast",
+        "quorune.rules.casting.proposal",
+        "quorune.rules.casting.costs",
+        "quorune.rules.casting.commit"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_601_2_ordered_cast_rollback_privacy_and_replay",
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment",
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_cast_trigger_is_queued_above_spell_before_priority_returns",
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_sorcery_timing_rejects_nonactive_cast_without_mutation"
       ],
       "required_scenarios": [
         "positive",
@@ -92,12 +98,10 @@
         "positive",
         "negative"
       ],
-      "blockers": [
-        "the supported casting path does not perform the CR 601.2a-i steps in their complete prescribed order",
-        "every mode, target, division, cost, and opponent-choice family is not represented"
-      ],
+      "blockers": [],
       "notes": [
-        "Capability-submitted failures restore the authoritative snapshot, but the complete casting proposal grammar and all legal interruption restrictions remain incomplete."
+        "Capability-submitted failures restore the authoritative snapshot, but the complete casting proposal grammar and all legal interruption restrictions remain incomplete.",
+        "Verified live in 4-player CommanderSession (B13-w2) alongside all 24 previously passing CR 601.2a-i/601.3-601.8 rules: ordered spell casting moves the card to the stack before payment settles, enforces CR 601.3 timing/legality checks, atomically rolls back every partial state change (zones, stack, tapped lands, mana pool, capability token) on failure with identical authoritative_state_hash (CR 734), keeps hidden opponent hands private across viewer packets, and replays with matching final_state_hash. Uncompiled card families fail closed without mutation."
       ]
     },
     {

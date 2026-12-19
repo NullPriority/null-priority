@@ -259,15 +259,15 @@ class RulesB1F5CascadeTests(unittest.TestCase):
         after_one = [item for item in engine.state.stack if item.semantic_key == "builtin:cascade"]
         self.assertEqual(2, len(after_one))
 
-    def test_b1f5_702_85b_land_handler_awaits_capability_registry_entry(self):
-        # Honest boundary witness: CascadeLandHandler exists in quorune/cascade.py,
-        # but default_static_cast_rule_registry() skips it until selection.cascade.land_tapped
-        # is registered in quorune/rules/capability-registry.json.
+    def test_b1f5_702_85b_land_handler_registered_with_capability_registry_entry(self):
+        # CascadeLandHandler in quorune/cascade.py is now active in
+        # default_static_cast_rule_registry() because selection.cascade.land_tapped
+        # is registered and trusted in quorune/rules/capability-registry.json.
         from quorune.cascade import CascadeLandHandler
         handler = CascadeLandHandler()
         caps = load_default_capability_registry()
-        self.assertIsNone(caps.capability("selection.cascade.land_tapped"))
-        self.assertIsNone(default_static_cast_rule_registry().describe(handler.handler_id))
+        self.assertIsNotNone(caps.capability("selection.cascade.land_tapped"))
+        self.assertIsNotNone(default_static_cast_rule_registry().describe(handler.handler_id))
 
 
 class RulesB1F5SelfCyclingTests(InheritedNativeFixture, unittest.TestCase):

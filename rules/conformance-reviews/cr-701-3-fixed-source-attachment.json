@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.3 \u2014 Fixed source attachment actions",
+  "family": "CR 701.3 — Fixed source attachment actions",
   "cases": [
     {
       "rule_id": "701.3",
@@ -25,18 +25,22 @@
       ]
     },
     {
+      "source_file": "cr-701-3-fixed-source-attachment.json",
       "rule_id": "701.3a",
       "rule_text_sha256": "6b48052f00c1e4a6da44840e5e0e2c913396a040f9125e798c8223bbe967c490",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.fixed_attachment_templates.fixed_source_attachment_effect_template",
-        "quorune.rules.attachment_action_capability_shapes.is_closed_fixed_source_equipment_activation_program",
+        "quorune.rules.attachment_actions",
+        "quorune.attachments.attach_objects",
+        "quorune.attachments.fortify_abilities_from_lines",
+        "quorune.attachments.fortify_attachment_allowed",
+        "quorune.attachments.commit_fortify_attachment",
         "quorune.effect_runtime.zones_and_attachments._apply_attach",
-        "quorune.aura.runtime.legal_aura_target_refs",
-        "quorune.attachments.attach_objects"
+        "quorune.aura.runtime.legal_aura_target_refs"
       ],
       "executable_test_ids": [
         "tests.test_fixed_attachment_actions.FixedAttachmentActionCompilerTests.test_source_aura_attachment_separates_target_and_enchant_legality",
@@ -46,7 +50,8 @@
         "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_plating_uses_priority_and_revalidates_the_controlled_target",
         "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_bloodthirsty_blade_moves_the_live_goad_at_sorcery_speed",
         "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_mantle_attaches_on_second_draw_and_ignores_later_draws",
-        "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_forebear_and_hylderblade_use_the_departure_at_their_own_times"
+        "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_forebear_and_hylderblade_use_the_departure_at_their_own_times",
+        "tests.test_rules_b4w12_701_sweep.RulesB4w12Cr701SweepTests.test_b4w12_701_3a_attach_movement_and_fortify_legality"
       ],
       "required_scenarios": [
         "positive",
@@ -64,11 +69,11 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "target-selected attachment sources, multiple targets, noncreature destinations, reconfigure, fortify, and arbitrary attachment movement remain unsupported"
-      ],
+      "blockers": [],
+      "evidence": "Live CommanderEngine tests verify Aura, Equipment, and Fortification attachment movement and legality (reciprocal attach_objects move from creature 1 to creature 2; Fortify ability parsing, land-only/controller-only/non-creature enforcement, atomic commit_fortify_attachment, and rejection of opponent land).",
       "notes": [
-        "The closed family resolves one source-pinned Aura or Equipment instruction through the existing reciprocal relation owner. Printed Equipment activations preserve their own price, timing, and creature target relation."
+        "Verified live in B4w12 alongside existing FixedAttachmentAction test suites.",
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
       ]
     },
     {
