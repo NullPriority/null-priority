@@ -28,7 +28,9 @@ ABILITY_LOCAL_MANA_REDUCTION_FIELD = "ability_local_mana_reduction"
 SOURCE_COUNTER_PLACEMENT_FIELD = "source_counter_placement_cost"
 SOURCE_COUNTER_PLACEMENT_OFFER_FIELD = "place_source_counter"
 SOURCE_COUNTER_PLACEMENT_COST = CounterPlacementCostSpec("-1/-1", "source")
+SOURCE_MINUS_ZERO_MINUS_ONE_COST = CounterPlacementCostSpec("-0/-1", "source")
 SOURCE_COUNTER_PLACEMENT_CAPABILITY = "activation.source_counter_placement.fixed"
+SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY = "activation.mana.source_counter_placement"
 
 
 def normalize_source_library_bottom_cost(text: str) -> str:
@@ -64,8 +66,8 @@ def source_hand_return_mana_price(
 
 def decode_source_counter_placement_cost(value: Any) -> CounterPlacementCostSpec:
     cost = CounterPlacementCostSpec.from_dict(value)
-    if cost != SOURCE_COUNTER_PLACEMENT_COST:
-        raise ValueError("The fixed source counter price requires one -1/-1 counter on the source")
+    if cost not in (SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST):
+        raise ValueError("The fixed source counter price requires one -1/-1 or -0/-1 counter on the source")
     return cost
 
 ACTIVATED_ABILITY_DESCRIPTOR_FIELDS = frozenset(

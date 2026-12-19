@@ -364,7 +364,14 @@ def activated_ability_cost_capabilities(
         additional.append("activation.source_zone_change.fixed")
     additional.extend(_selected_object_cost_capabilities(ability))
     if ability.source_counter_placement_cost is not None:
-        additional.append(SOURCE_COUNTER_PLACEMENT_CAPABILITY)
+        from ..activated_ability_descriptor import (
+            SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY, SOURCE_MINUS_ZERO_MINUS_ONE_COST,
+        )
+        additional.append(
+            SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY
+            if ability.source_counter_placement_cost == SOURCE_MINUS_ZERO_MINUS_ONE_COST
+            else SOURCE_COUNTER_PLACEMENT_CAPABILITY
+        )
     if ability.source_library_bottom:
         additional.append(SOURCE_LIBRARY_BOTTOM_CAPABILITY)
     if ability.source_hand_return:

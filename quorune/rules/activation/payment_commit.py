@@ -102,7 +102,7 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
     if ability.source_counter_placement_cost is not None:
         from .counter_costs import pay_source_counter_placement
 
-        pay_source_counter_placement(host, proposal, source, response)
+        pay_source_counter_placement(host, proposal, source, response, cost=ability.source_counter_placement_cost)
     if ability.granting_attachment_payment is not None:
         from .granting_attachment import pay_granting_attachment
         equipment_id = pay_granting_attachment(host, actor=proposal.seat, source=source,

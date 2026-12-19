@@ -32,7 +32,8 @@ from .activation_condition_model import (
 )
 from .activation_restriction_composition import activation_restriction_from_effect
 from .activated_ability_descriptor import (
-    ABILITY_LOCAL_MANA_REDUCTION_FIELD, ACTIVATED_ABILITY_DESCRIPTOR_FIELDS, SOURCE_COUNTER_PLACEMENT_COST,
+    ABILITY_LOCAL_MANA_REDUCTION_FIELD, ACTIVATED_ABILITY_DESCRIPTOR_FIELDS,
+    SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST,
     SOURCE_COUNTER_PLACEMENT_FIELD, SOURCE_COUNTER_PLACEMENT_OFFER_FIELD,
     SOURCE_HAND_RETURN_FIELD, SOURCE_HAND_RETURN_OFFER, source_hand_return_mana_price,
     SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER,
@@ -835,7 +836,27 @@ def _normalize_and_validate_ability_descriptors(
 
 def _validate_ability_closed_vocabulary(ability: ActivatedAbility) -> None:
     cost = ability.source_counter_placement_cost
-    if cost is not None and (
+    if cost == SOURCE_MINUS_ZERO_MINUS_ONE_COST:
+        if (
+            not ability.mana_ability
+            or ability.zones != ("battlefield",)
+            or ability.target_schema is not None
+            or ability.loyalty_delta is not None
+            or ability.activation_limit is not ActivationLimit.ONCE_PER_TURN
+            or any(ability.mana.values())
+            or any((ability.complex_symbols, ability.mana_cost_options,
+                    ability.tap_source, ability.untap_source, ability.discard_source,
+                    ability.sacrifice_source, ability.exile_source, ability.life_payment,
+                    ability.energy_payment, ability.ticket_payment, ability.random_discard_payment, ability.waterbend,
+                    ability.source_counter_removal_cost, ability.choices, ability.uncompiled_costs,
+                    ability.announced_x_symbols, ability.announced_x_minimum, ability.mill_library_cost, ability.granting_attachment_payment,
+                    ability.source_library_bottom, ability.source_hand_return, ability.exile_library_top,
+                    ability.crew_threshold is not None, ability.saddle_threshold is not None,
+                    ability.activation_conditions, ability.sorcery_speed, ability.power_up,
+                    ability.boast, ability.forecast, ability.reconfigure))
+        ):
+            raise ValueError("The -0/-1 source counter price requires a once-per-turn mana ability")
+    elif cost is not None and (
         cost != SOURCE_COUNTER_PLACEMENT_COST
         or ability.zones != ("battlefield",)
         or ability.target_schema is not None

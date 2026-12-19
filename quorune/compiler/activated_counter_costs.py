@@ -6,7 +6,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..abilities import CostChoice
-from ..activated_ability_descriptor import SOURCE_COUNTER_PLACEMENT_COST
+from ..activated_ability_descriptor import SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST
 from ..rules.selected_counter_costs import (
     BLIGHT_ACTIVATION_COST_KIND,
     DISTRIBUTED_PLUS_COUNTER_COST_KIND,
@@ -90,6 +90,18 @@ def storage_node(ability, node_id, line, span, capability_registry, capability_p
 def fixed_source_counter_placement_activation(ability):
     clauses = tuple(" ".join(value.casefold().split()) for value in ability.uncompiled_costs)
     effect = " ".join(ability.effect_text.strip().casefold().removesuffix(".").split())
+    if clauses == ("put a -0/-1 counter on this creature",) and effect == "add {g}. activate only once each turn":
+        from ..abilities import ActivationLimit
+        try:
+            return replace(
+                ability,
+                source_counter_placement_cost=SOURCE_MINUS_ZERO_MINUS_ONE_COST,
+                activation_limit=ActivationLimit.ONCE_PER_TURN,
+                mana_ability=True,
+                uncompiled_costs=(),
+            )
+        except ValueError:
+            return ability
     if clauses != ("put a -1/-1 counter on this creature",) or effect != "untap this creature":
         return ability
     try:
