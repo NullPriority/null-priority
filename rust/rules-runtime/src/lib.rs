@@ -1454,7 +1454,9 @@ mod python {
     use crate::object_query::{self, ObjectFacts, StaticQuery};
     use crate::observer_interest::ObserverInterest;
     use crate::ordered_mana::{self, FundingMode, OrderedStep};
-    use crate::state_based::{ObjectSnapshot, PermanentSnapshot, evaluate};
+    use crate::state_based::{
+        InfluenceScope, ObjectSnapshot, PermanentSnapshot, evaluate_with_influence,
+    };
     use pyo3::prelude::*;
     use pyo3::types::{PyDict, PyInt, PyString, PyTuple, PyType};
 
@@ -1714,9 +1716,11 @@ mod python {
     }
 
     #[pyfunction]
+    #[pyo3(signature = (permanents, objects, influence = None))]
     pub fn evaluate_state_based(
         permanents: Vec<PermanentSnapshot>,
         objects: Vec<ObjectRow>,
+        influence: Option<(Vec<String>, Vec<usize>)>,
     ) -> Option<Batch> {
         let objects = objects.into_iter().map(
             |(id, zone, is_token, is_spell_copy, is_card_copy, retained_prepare_spell)| {
@@ -1730,7 +1734,8 @@ mod python {
                 }
             },
         );
-        let batch = evaluate(&permanents, objects)?;
+        let scope = influence.map(|(seats, radii)| InfluenceScope { seats, radii });
+        let batch = evaluate_with_influence(&permanents, objects, scope.as_ref())?;
         Some((
             batch.put_in_graveyard,
             batch.destroy,
