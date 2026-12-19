@@ -374,8 +374,44 @@ def _battlefield_set_template(
     )
 
 
-def _battlefield_exile_template(text: str) -> PublicZoneMoveSetTemplate | None:
-    if " ".join(text.casefold().split()).rstrip(".") == "exile all nonland permanents that aren't legendary":
+@dataclass(frozen=True, slots=True)
+class HandSizePowerExileTemplate(EffectTemplate[None]):
+    comparison: str
+
+    @property
+    def template_id(self):
+        from ..rules.hand_size_power_exile import GREATER_TEMPLATE, GREATER_THAN, LESS_TEMPLATE
+
+        return GREATER_TEMPLATE if self.comparison == GREATER_THAN else LESS_TEMPLATE
+
+    @property
+    def effects(self):
+        from ..rules.hand_size_power_exile import instruction
+
+        return (instruction(self.comparison),)
+
+    @property
+    def target_schema(self):
+        return None
+
+    @property
+    def mechanics(self):
+        from ..rules.hand_size_power_exile import MECHANICS
+
+        return MECHANICS
+
+
+def _battlefield_exile_template(text: str) -> PublicZoneMoveSetTemplate | HandSizePowerExileTemplate | None:
+    normalized = " ".join(text.casefold().split()).rstrip(".")
+    if normalized == "exile each creature with power greater than the number of cards in your hand":
+        from ..rules.hand_size_power_exile import GREATER_THAN
+
+        return HandSizePowerExileTemplate(GREATER_THAN)
+    if normalized == "exile each creature with power less than the number of cards in your hand":
+        from ..rules.hand_size_power_exile import LESS_THAN
+
+        return HandSizePowerExileTemplate(LESS_THAN)
+    if normalized == "exile all nonland permanents that aren't legendary":
         return PublicZoneMoveSetTemplate(PublicZoneMoveSetSpec(
             query=ObjectQuerySpec(
                 zones=("battlefield",), excluded_types=("land",), excluded_supertypes=("legendary",),
