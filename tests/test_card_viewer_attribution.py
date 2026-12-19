@@ -323,7 +323,7 @@ class CardViewerAttributionTests(unittest.TestCase):
         changes = opp_obj["display_v1"]["changes"]
         req = [row for row in changes if row.get("operation") == "requirement"]
         self.assertEqual(len(req), 1)
-        self.assertEqual(req[0]["value"], "Must attack if able")
+        self.assertEqual(req[0]["value"], "Must attack if able if another creature you control attacks")
         self.assertEqual(req[0]["source"], "War's Toll")
         self.assertEqual(req[0]["source_ref"], "A1")
         self.assertEqual(req[0]["source_seat"], "A")
@@ -687,7 +687,7 @@ class CardViewerAttributionTests(unittest.TestCase):
         self.assertEqual(added["value"], "Flying")
         self.assertEqual(added["source"], "War's Toll")
         req = next(row for row in changes if row["operation"] == "requirement")
-        self.assertEqual(req["value"], "Must attack if able")
+        self.assertEqual(req["value"], "Must attack if able if another creature you control attacks")
         self.assertEqual(req["source"], "War's Toll")
 
     def test_cva_face_down_target_emits_no_external_rules(self) -> None:

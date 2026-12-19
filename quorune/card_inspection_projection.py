@@ -426,7 +426,7 @@ def _static_fallback_rows(
             continue
         if is_opponent and line == _WARS_TOLL_ATTACK_LINE:
             rows.append(_external_rule_row(
-                "requirement", "Must attack if able",
+                "requirement", "Must attack if able if another creature you control attacks",
                 duration="while_source_present", origin="static_ability",
                 public_source=public_source, source_id=source.object_id,
                 category="combat", match="attack if able",
