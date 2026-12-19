@@ -12,7 +12,7 @@ from .creature_power_damage_templates import (
     fixed_creature_power_damage_effect_template,
 )
 from .damage_templates import source_pronoun_damage_effect_template
-from .explore_templates import single_explore_effect_template
+from . import explore_templates
 from .connive_templates import fixed_connive_effect_template
 from .endure_templates import source_endure_trigger_result
 from .declared_effect_amounts import declared_effect_amount_template
@@ -707,7 +707,7 @@ def source_self_contextual_effect_template(
     if normalized is not None and compile_effect is not None:
         value=compile_effect(normalized,card_name=card_name)
         if value[0] is not None:return pin_source_result_incarnation(value)
-    explored = single_explore_effect_template(
+    explored = explore_templates.single_explore_effect_template(
         text,
         allow_source_pronoun=True,
     )
@@ -854,6 +854,8 @@ def normalized_source_result_body(body: str) -> str | None:
     if re.fullmatch(r"It becomes prepared\.?", body, re.I):
         return "This creature becomes prepared."
     if re.fullmatch(r"(?:it|he|she) explores\.?", body, re.I):
+        if explore_templates.single_explore_effect_template("This creature explores.") is None:
+            return None
         return "This creature explores."
     if re.fullmatch(r"Switch its power and toughness until end of turn\.?", body, re.I):
         return "Switch this creature's power and toughness until end of turn."
