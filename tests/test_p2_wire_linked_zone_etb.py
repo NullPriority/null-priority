@@ -517,8 +517,7 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
                 timestamp=engine._next_zone_timestamp(),
                 operations=(ContinuousOperation(op="set_controller", value="C"),),
                 origin=ContinuousEffectOrigin.RESOLUTION,
-                duration=ContinuousEffectDuration.WHILE_SOURCE_PRESENT,
-                duration_source=ContinuousObjectIdentity(dragon.object_id, dragon.logical_object_id),
+                duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
                 locked_objects=(ContinuousObjectIdentity(artifact.object_id, artifact.logical_object_id),),
             ),
         )

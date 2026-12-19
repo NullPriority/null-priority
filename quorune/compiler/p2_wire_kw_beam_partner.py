@@ -408,7 +408,7 @@ def _compile_rose_noble_faces(
                     exact=not residual_ids,
                     template_id=PARTNER_REFERENCE_TEMPLATE_ID,
                     mechanics=("cr-603-handling-triggered-abilities", "partner-reference"),
-                    effects=({"op": "draw_cards", "player": "controller", "count": 1},),
+                    effects=({"op": "draw", "player": "$controller", "count": 1, "private": True},),
                     event_condition={
                         "op": "doctor_or_creature_with_partner_reference",
                         "caster": "controller",
