@@ -1691,6 +1691,7 @@ def _reveal_cast_source(host, card, details):
 def _prepare_cast_announcement(host, proposal, card, record, program, selected_option, details, response, *, foretell_context=None):
     """Place the initial spell and attach pre-payment characteristics before observers run."""
     from ...cast_source_placement_model import cast_source_placement_version
+    from .spell_context import PendingNextSpellReservation
     prepared_item=None
     if cast_source_placement_version(getattr(host.state,'cast_source_placement_version',None))==1:
         payment = _PlacedSpell.payment_key(selected_option, response)
@@ -1708,12 +1709,14 @@ def _prepare_cast_announcement(host, proposal, card, record, program, selected_o
         prepared_item.context.update(grants.context())
         prepared_item.context.update(foretell_context or {})
         host.state.stack.append(prepared_item)
+        pending_effects = PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line)
+        pending_effects.attach(host, proposal, card, consume=False)
         placement = _PlacedSpell(prepared_item, card.logical_object_id, prepared_item.stack_id,
                                  _PlacedSpell.capture(prepared_item), payment)
         observe_cast_source_placement(host, prepared_item)
         placement.validate(host, card, selected_option, response)
-        return placement, grants
-    return None, grants
+        return placement, grants, pending_effects
+    return None, grants, PendingNextSpellReservation()
 
 
 def _finish_cast_event_dispatch(
@@ -1864,7 +1867,7 @@ def _commit_cast_costs_and_stack(
     from .lifecycle_costs import foretold_stack_context
     foretell_context = foretold_stack_context(card)
     payment_origin = card.zone
-    placement, grants = _prepare_cast_announcement(
+    placement, grants, pending_effects = _prepare_cast_announcement(
         host, proposal, card, record, program, selected_option, details, response,
         foretell_context=foretell_context,
     )
@@ -1975,6 +1978,8 @@ def _commit_cast_costs_and_stack(
         placement.validate(host, card, selected_option, response)
     try:
         grants.commit(host, proposal)
+        if prepared_item is not None:
+            pending_effects.consume(host, proposal)
     except ValueError as exc:
         raise CastProposalError(str(exc), reason="stale_announced_cast_grant") from exc
     item.notes = str(response.get("note") or "")
@@ -1983,7 +1988,12 @@ def _commit_cast_costs_and_stack(
         host,
         proposal.seat,
     )
-    if prepared_item is None:host.state.stack.append(item)
+    if prepared_item is None:
+        host.state.stack.append(item)
+        from .spell_context import PendingNextSpellReservation
+        PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line).attach(
+            host, proposal, card, consume=True,
+        )
     commit_paid_mana_haste(host, item, card)
     from ..classic_flash import commit_classic_flash_permission
     commit_classic_flash_permission(host,proposal,card)
