@@ -15,9 +15,11 @@ class DecisionOpportunityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     @staticmethod
@@ -42,6 +44,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             self.zimone,
             seed=20260730,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -89,6 +92,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             self.zimone,
             seed=301,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -123,6 +127,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             self.zimone,
             seed=302,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -158,6 +163,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             self.zimone,
             seed=303,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -194,6 +200,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             self.zimone,
             seed=304,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -230,6 +237,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             self.zimone,
             seed=308,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -291,6 +299,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             self.zimone,
             seed=304,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         state = session.state
@@ -338,6 +347,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             self.zimone,
             seed=305,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         session.state.action_opportunities = []
@@ -381,6 +391,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             self.zimone,
             seed=306,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         session.state.players["A"].stats.setdefault(
@@ -514,7 +525,8 @@ class DecisionOpportunityTests(unittest.TestCase):
 
     def test_ordered_plan_stops_when_another_principal_receives_task(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=306
+            self.db, self.mishra, self.zimone, players=2, seed=306,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         response = PilotResponse.from_mapping(
             {

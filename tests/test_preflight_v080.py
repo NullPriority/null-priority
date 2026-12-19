@@ -463,23 +463,34 @@ class TrustedOnlyPolicyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int) -> CommanderSession:
+        decks = {"A": self.mishra, "B": self.zimone}
+        config = GameConfig(
+            seed=seed,
+            profile="commander_duel",
+            semantic_policy="trusted_only",
+            auto_pass_empty_priority=False,
+        )
+        if 2 not in self._prepared_rules_by_players:
+            self._prepared_rules_by_players[2] = CommanderSession.prepare_rules(
+                self.db,
+                decks,
+                review_profile=config.review_profile,
+            )
         session = CommanderSession.create(
             self.db,
-            {"A": self.mishra, "B": self.zimone},
+            decks,
             first_player="A",
             seed=seed,
-            config=GameConfig(
-                seed=seed,
-                profile="commander_duel",
-                semantic_policy="trusted_only",
-                auto_pass_empty_priority=False,
-            ),
+            config=config,
+            prepared_rules=self._prepared_rules_by_players[2],
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()
@@ -741,22 +752,33 @@ class NormalizedZoneEventTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int) -> CommanderSession:
+        decks = {"A": self.zimone, "B": self.mishra}
+        config = GameConfig(
+            seed=seed,
+            profile="commander_duel",
+            semantic_policy="arbitrate_or_pause",
+        )
+        if 2 not in self._prepared_rules_by_players:
+            self._prepared_rules_by_players[2] = CommanderSession.prepare_rules(
+                self.db,
+                decks,
+                review_profile=config.review_profile,
+            )
         session = CommanderSession.create(
             self.db,
-            {"A": self.zimone, "B": self.mishra},
+            decks,
             first_player="A",
             seed=seed,
-            config=GameConfig(
-                seed=seed,
-                profile="commander_duel",
-                semantic_policy="arbitrate_or_pause",
-            ),
+            config=config,
+            prepared_rules=self._prepared_rules_by_players[2],
         )
         session.engine.permissions.invalidate_current()
         session.state.pending_decision = None

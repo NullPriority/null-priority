@@ -546,9 +546,11 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int = 3034):
@@ -559,6 +561,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=2,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -1095,6 +1098,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=4,
             seed=303406,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -1124,6 +1128,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=4,
             seed=303407,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -1168,6 +1173,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=4,
             seed=303408,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -1634,6 +1640,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=4,
             seed=303404,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine

@@ -19,22 +19,33 @@ class InteractionKernelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int) -> CommanderSession:
+        decks = {"A": self.zimone, "B": self.mishra}
+        config = GameConfig(
+            seed=seed,
+            profile="commander_duel",
+            auto_pass_empty_priority=False,
+        )
+        if 2 not in self._prepared_rules_by_players:
+            self._prepared_rules_by_players[2] = CommanderSession.prepare_rules(
+                self.db,
+                decks,
+                review_profile=config.review_profile,
+            )
         session = CommanderSession.create(
             self.db,
-            {"A": self.zimone, "B": self.mishra},
+            decks,
             first_player="A",
             seed=seed,
-            config=GameConfig(
-                seed=seed,
-                profile="commander_duel",
-                auto_pass_empty_priority=False,
-            ),
+            config=config,
+            prepared_rules=self._prepared_rules_by_players[2],
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()
