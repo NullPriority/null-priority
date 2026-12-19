@@ -1036,6 +1036,320 @@ def active_resolution_effects(
 
 _PAID_HASTE_ZONES = ("battlefield", "stack")
 _PAID_HASTE_OPERATIONS = (ContinuousOperation("add_ability", "Haste"),)
+PENDING_NEXT_SPELL_EFFECTS_WINDOW = "pending_next_spell_effects"
+PENDING_NEXT_SPELL_EFFECT_KIND = "pending_next_spell_characteristic"
+_PENDING_NEXT_SPELL_DURATIONS = frozenset({
+    ContinuousEffectDuration.UNTIL_END_OF_TURN,
+    ContinuousEffectDuration.UNTIL_NEXT_TURN,
+    ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN,
+    ContinuousEffectDuration.ZONE_OBJECT,
+})
+
+
+@dataclass(frozen=True, slots=True)
+class PendingNextSpellEffect:
+    """Typed CR 611.2f pending continuous modification for a player's next matching spell."""
+
+    effect_id: str
+    source_id: str
+    timestamp: int
+    controller: str
+    spell_query: ObjectQuerySpec
+    components: tuple[ResolutionContinuousComponent, ...]
+    duration: ContinuousEffectDuration = ContinuousEffectDuration.UNTIL_END_OF_TURN
+    created_turn_sequence: int = 0
+    consume_on_match: bool = True
+    carry_to_permanent: bool = True
+    expires_on_next_turn_of: str | None = None
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if any(type(v) is not str or not v for v in (self.effect_id, self.source_id, self.controller)):
+            raise ContinuousEffectStateError("Pending next-spell effects require nonempty string identities")
+        if type(self.timestamp) is not int or self.timestamp < 0:
+            raise ContinuousEffectStateError("Pending next-spell timestamp must be a nonnegative integer")
+        if type(self.created_turn_sequence) is not int or self.created_turn_sequence < 0:
+            raise ContinuousEffectStateError("Pending next-spell turn sequence must be a nonnegative integer")
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise ContinuousEffectStateError("Unsupported pending next-spell schema version")
+        if not isinstance(self.spell_query, ObjectQuerySpec):
+            raise ContinuousEffectStateError("Pending next-spell effect requires an ObjectQuerySpec")
+        try:
+            components = tuple(self.components)
+            duration = ContinuousEffectDuration(self.duration)
+        except (TypeError, ValueError) as exc:
+            raise ContinuousEffectStateError("Pending next-spell effect requires typed components and duration") from exc
+        if not components or any(not isinstance(c, ResolutionContinuousComponent) for c in components):
+            raise ContinuousEffectStateError("Pending next-spell effect requires nonempty ResolutionContinuousComponents")
+        if len({(c.layer, c.sublayer) for c in components}) != len(components):
+            raise ContinuousEffectStateError("Pending next-spell components require unique layer positions")
+        if duration not in _PENDING_NEXT_SPELL_DURATIONS:
+            raise ContinuousEffectStateError(f"Unsupported pending next-spell duration: {duration.value}")
+        if type(self.consume_on_match) is not bool or type(self.carry_to_permanent) is not bool:
+            raise ContinuousEffectStateError("Pending next-spell flags must be booleans")
+        if self.expires_on_next_turn_of is not None and (
+            type(self.expires_on_next_turn_of) is not str or not self.expires_on_next_turn_of
+        ):
+            raise ContinuousEffectStateError("Pending next-spell expiry player must be a nonempty string or null")
+        if duration in {ContinuousEffectDuration.UNTIL_NEXT_TURN, ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN}:
+            if self.expires_on_next_turn_of is None:
+                raise ContinuousEffectStateError("Next-turn pending spell effect requires expires_on_next_turn_of")
+        elif self.expires_on_next_turn_of is not None:
+            raise ContinuousEffectStateError("Only next-turn pending spell effects may set expires_on_next_turn_of")
+        object.__setattr__(self, "components", components)
+        object.__setattr__(self, "duration", duration)
+
+    def is_active_at(self, turn_sequence: int) -> bool:
+        if type(turn_sequence) is not int or turn_sequence < self.created_turn_sequence:
+            return False
+        if self.duration is ContinuousEffectDuration.UNTIL_END_OF_TURN:
+            return self.created_turn_sequence == turn_sequence
+        return True
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "effect_kind": PENDING_NEXT_SPELL_EFFECT_KIND,
+            "schema_version": self.schema_version,
+            "effect_id": self.effect_id,
+            "source_id": self.source_id,
+            "timestamp": self.timestamp,
+            "controller": self.controller,
+            "spell_query": self.spell_query.to_dict(),
+            "components": [
+                {
+                    "layer": int(c.layer),
+                    "sublayer": c.sublayer,
+                    "operations": [op.to_dict() for op in c.operations],
+                    **({"applies": c.applies.to_dict()} if c.applies is not None else {}),
+                }
+                for c in self.components
+            ],
+            "duration": self.duration.value,
+            "created_turn_sequence": self.created_turn_sequence,
+            "consume_on_match": self.consume_on_match,
+            "carry_to_permanent": self.carry_to_permanent,
+            "expires_on_next_turn_of": self.expires_on_next_turn_of,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> "PendingNextSpellEffect":
+        expected = {
+            "effect_kind", "schema_version", "effect_id", "source_id", "timestamp", "controller",
+            "spell_query", "components", "duration", "created_turn_sequence",
+            "consume_on_match", "carry_to_permanent", "expires_on_next_turn_of",
+        }
+        if not isinstance(raw, Mapping) or set(raw) != expected or raw["effect_kind"] != PENDING_NEXT_SPELL_EFFECT_KIND:
+            raise ContinuousEffectStateError("Pending next-spell effect record is malformed")
+        raw_components = raw["components"]
+        if not isinstance(raw_components, (list, tuple)) or not raw_components:
+            raise ContinuousEffectStateError("Pending next-spell components must be a nonempty sequence")
+        components = []
+        for entry in raw_components:
+            if not isinstance(entry, Mapping) or not {"layer", "sublayer", "operations"} <= set(entry):
+                raise ContinuousEffectStateError("Pending next-spell component is malformed")
+            if set(entry) - {"layer", "sublayer", "operations", "applies"}:
+                raise ContinuousEffectStateError("Pending next-spell component has unexpected fields")
+            raw_ops = entry["operations"]
+            if not isinstance(raw_ops, (list, tuple)) or not raw_ops:
+                raise ContinuousEffectStateError("Pending next-spell operations must be nonempty")
+            try:
+                ops = tuple(ContinuousOperation.from_dict(op) for op in raw_ops)
+                applies = ObjectQuerySpec.from_dict(entry["applies"]) if "applies" in entry else None
+                components.append(ResolutionContinuousComponent(Layer(entry["layer"]), entry["sublayer"], ops, applies=applies))
+            except (TypeError, ValueError, KeyError) as exc:
+                raise ContinuousEffectStateError("Pending next-spell component is invalid") from exc
+        try:
+            query = ObjectQuerySpec.from_dict(raw["spell_query"])
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ContinuousEffectStateError("Pending next-spell query is invalid") from exc
+        return cls(
+            effect_id=raw["effect_id"],
+            source_id=raw["source_id"],
+            timestamp=raw["timestamp"],
+            controller=raw["controller"],
+            spell_query=query,
+            components=tuple(components),
+            duration=raw["duration"],
+            created_turn_sequence=raw["created_turn_sequence"],
+            consume_on_match=raw["consume_on_match"],
+            carry_to_permanent=raw["carry_to_permanent"],
+            expires_on_next_turn_of=raw["expires_on_next_turn_of"],
+            schema_version=raw["schema_version"],
+        )
+
+
+def _read_pending_next_spell_entries(stats: Mapping[str, Any]) -> tuple[PendingNextSpellEffect, ...]:
+    if PENDING_NEXT_SPELL_EFFECTS_WINDOW not in stats:
+        return ()
+    raw = stats[PENDING_NEXT_SPELL_EFFECTS_WINDOW]
+    if not isinstance(raw, (list, tuple)):
+        raise ContinuousEffectStateError("Pending next-spell window is malformed")
+    entries = tuple(PendingNextSpellEffect.from_dict(entry) for entry in raw)
+    if len({e.effect_id for e in entries}) != len(entries):
+        raise ContinuousEffectStateError("Pending next-spell window contains duplicate effect IDs")
+    return entries
+
+
+def _write_pending_next_spell_entries(stats: dict[str, Any], entries: Sequence[PendingNextSpellEffect]) -> None:
+    if entries:
+        stats[PENDING_NEXT_SPELL_EFFECTS_WINDOW] = [entry.to_dict() for entry in entries]
+    else:
+        stats.pop(PENDING_NEXT_SPELL_EFFECTS_WINDOW, None)
+
+
+def register_pending_next_spell_effect(
+    host: ContinuousEffectStateHost,
+    effect: PendingNextSpellEffect,
+) -> PendingNextSpellEffect:
+    """Register one typed CR 611.2f pending modification on its controller."""
+    if not isinstance(effect, PendingNextSpellEffect):
+        raise ContinuousEffectStateError("Pending next-spell registration requires PendingNextSpellEffect")
+    if effect.controller not in host.state.players or not host.state.players[effect.controller].in_game:
+        raise ContinuousEffectStateError("Pending next-spell effect requires a live controller")
+    _require_expiry_player(host.state, effect.expires_on_next_turn_of)
+    stats = host.state.players[effect.controller].stats
+    existing = _read_pending_next_spell_entries(stats)
+    if any(current.effect_id == effect.effect_id for current in existing):
+        raise ContinuousEffectStateError("Pending next-spell effect identity is already registered")
+    _write_pending_next_spell_entries(stats, (*existing, effect))
+    return effect
+
+
+def pending_next_spell_effects(state: Any, seat: str) -> tuple[PendingNextSpellEffect, ...]:
+    """Return active CR 611.2f pending effects for ``seat`` at the current turn."""
+    player = state.players.get(seat)
+    if player is None:
+        return ()
+    entries = _read_pending_next_spell_entries(player.stats)
+    turn_sequence = state.turn_sequence
+    return tuple(entry for entry in entries if entry.is_active_at(turn_sequence))
+
+
+def reserve_pending_next_spell_effects(
+    host: ContinuousEffectStateHost,
+    seat: str,
+    card: Any,
+    *,
+    type_line: str | None = None,
+) -> tuple[PendingNextSpellEffect, ...]:
+    """Match active CR 611.2f effects against a spell being put on the stack (CR 601.2a)."""
+    active = pending_next_spell_effects(host.state, seat)
+    if not active:
+        return ()
+    data = dict(host._effective_card_data(card))
+    if type_line is not None:
+        data["type_line"] = type_line
+    row = object_query_result(
+        card,
+        data,
+        type_parts=host._type_parts(str(data.get("type_line") or "")),
+        known_to_actor=True,
+        attached_to_ref=None,
+    )
+    return tuple(
+        sorted(
+            (effect for effect in active if object_matches_query(row, effect.spell_query)),
+            key=lambda effect: (effect.timestamp, effect.effect_id),
+        )
+    )
+
+
+def consume_pending_next_spell_effects(
+    state: Any,
+    seat: str,
+    effect_ids: Sequence[str],
+) -> int:
+    """Consume an exact validated subset of pending CR 611.2f effect IDs."""
+    if (
+        not isinstance(effect_ids, (tuple, list))
+        or any(type(v) is not str or not v for v in effect_ids)
+        or len(effect_ids) != len(set(effect_ids))
+    ):
+        raise ContinuousEffectStateError("Consumed pending spell IDs must be unique nonempty strings")
+    if not effect_ids:
+        return 0
+    stats = state.players[seat].stats
+    existing = _read_pending_next_spell_entries(stats)
+    available = {entry.effect_id for entry in existing}
+    if not set(effect_ids) <= available:
+        raise ContinuousEffectStateError("A reserved pending next-spell effect changed before cast completion")
+    retained = tuple(entry for entry in existing if entry.effect_id not in effect_ids)
+    _write_pending_next_spell_entries(stats, retained)
+    return len(effect_ids)
+
+
+def attach_pending_next_spell_effects(
+    host: ContinuousEffectStateHost,
+    seat: str,
+    card: Any,
+    reserved: Sequence[PendingNextSpellEffect],
+    *,
+    consume: bool = True,
+) -> tuple[ContinuousEffect, ...]:
+    """Attach reserved CR 611.2f modifications to a spell incarnation on the stack."""
+    if not reserved:
+        return ()
+    if card.zone != "stack":
+        raise ContinuousEffectStateError("Pending next-spell effects attach only when the spell is on the stack")
+    journal = host.state.continuous_effects
+    if journal is None:
+        raise ContinuousEffectStateError("Continuous-effect state is unavailable for pending next-spell effects")
+    identity = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+    committed: list[ContinuousEffect] = []
+    for pending in sorted(reserved, key=lambda effect: (effect.timestamp, effect.effect_id)):
+        zones = ("battlefield", "stack") if pending.carry_to_permanent else ("stack",)
+        timestamp = host._next_zone_timestamp()
+        for index, component in enumerate(pending.components, start=1):
+            effect_id = f"{host._next_ref('CE')}:{pending.effect_id}:{index}"
+            effect = ContinuousEffect(
+                effect_id=effect_id,
+                source_id=pending.source_id,
+                layer=component.layer,
+                sublayer=component.sublayer,
+                timestamp=timestamp,
+                operations=component.operations,
+                origin=ContinuousEffectOrigin.RESOLUTION,
+                duration=pending.duration,
+                applies=ObjectQuerySpec(zones=zones),
+                locked_objects=(identity,),
+                expires_on_next_turn_of=pending.expires_on_next_turn_of,
+            )
+            commit_continuous_effect(host.state, effect)
+            committed.append(effect)
+    if consume:
+        to_consume = tuple(pending.effect_id for pending in reserved if pending.consume_on_match)
+        consume_pending_next_spell_effects(host.state, seat, to_consume)
+    return tuple(committed)
+
+
+def expire_pending_next_spell_effects(
+    state: Any,
+    *,
+    player: str | None = None,
+    departed_turn: bool = False,
+) -> int:
+    """Prune expired CR 611.2f pending effects from player stats."""
+    expired = 0
+    for seat_state in state.players.values():
+        stats = seat_state.stats
+        if PENDING_NEXT_SPELL_EFFECTS_WINDOW not in stats:
+            continue
+        entries = _read_pending_next_spell_entries(stats)
+        if player is None:
+            retained = tuple(
+                entry for entry in entries
+                if entry.duration is not ContinuousEffectDuration.UNTIL_END_OF_TURN
+            )
+        else:
+            retained = tuple(
+                entry for entry in entries
+                if entry.expires_on_next_turn_of != player
+                or (not departed_turn and entry.duration is ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN)
+            )
+        if len(retained) != len(entries):
+            expired += len(entries) - len(retained)
+            _write_pending_next_spell_entries(stats, retained)
+    return expired
 
 
 def commit_paid_mana_haste(host, item, card):
@@ -1089,12 +1403,21 @@ def _is_stack_resolution_characteristic_effect(effect: ContinuousJournalEffect) 
     )
 
 
+def _is_explicit_stack_resolution_effect(effect: ContinuousJournalEffect) -> bool:
+    return (
+        isinstance(effect, ContinuousEffect)
+        and effect.origin is ContinuousEffectOrigin.RESOLUTION
+        and "stack" in effect.applies.zones
+    )
+
+
 def stack_resolution_effects(state: Any, card: Any) -> tuple[ContinuousEffect, ...]:
     from .rules.exile_spell_copy_grant import exile_spell_copy_grant_effect
 
     return tuple(effect for effect in active_resolution_effects(state, card)
                  if is_fixed_target_color_effect(effect) or _is_paid_mana_haste_effect(effect)
                  or exile_spell_copy_grant_effect(effect)
+                 or _is_explicit_stack_resolution_effect(effect)
                  or _is_stack_resolution_characteristic_effect(effect))
 
 
@@ -1150,6 +1473,7 @@ def expire_zone_departure_effects(state: Any, card: Any) -> None:
             is_fixed_target_color_effect(effect)
             or _is_paid_mana_haste_effect(effect)
             or exile_spell_copy_grant_effect(effect)
+            or _is_explicit_stack_resolution_effect(effect)
             or isinstance(effect, ContinuousEffect)
             and effect.duration is ContinuousEffectDuration.UNTIL_RECIPIENT_CONTROLLER_UNTAP
         ) and identity in effect.locked_objects
@@ -1184,14 +1508,21 @@ def expire_end_of_turn_continuous_effects(state: Any) -> int:
     ]
     expired = len(journal) - len(retained)
     journal[:] = retained
+    expired += expire_pending_next_spell_effects(state)
     return expired
 
 
 def next_turn_expiry_players(state: Any) -> frozenset[str]:
-    return frozenset(
+    players = {
         player for effect in state.continuous_effects or ()
         if (player := getattr(effect, "expires_on_next_turn_of", None)) is not None
-    )
+    }
+    for seat_state in state.players.values():
+        if PENDING_NEXT_SPELL_EFFECTS_WINDOW in seat_state.stats:
+            for entry in _read_pending_next_spell_entries(seat_state.stats):
+                if entry.expires_on_next_turn_of is not None:
+                    players.add(entry.expires_on_next_turn_of)
+    return frozenset(players)
 
 
 def expire_next_turn_continuous_effects(state: Any, player: str, *, departed_turn: bool = False) -> None:
@@ -1205,6 +1536,7 @@ def expire_next_turn_continuous_effects(state: Any, player: str, *, departed_tur
         ]
         if len(retained) != len(journal):
             journal[:] = retained
+    expire_pending_next_spell_effects(state, player=player, departed_turn=departed_turn)
 
 
 def expire_recipient_controller_untap_effects(state: Any, player: str) -> None:
@@ -1259,16 +1591,25 @@ def expire_control_change_continuous_effects(state: Any, card: Any) -> int:
 
 __all__ = [
     "ContinuousEffectStateError",
+    "PENDING_NEXT_SPELL_EFFECTS_WINDOW",
+    "PENDING_NEXT_SPELL_EFFECT_KIND",
+    "PendingNextSpellEffect",
     "ResolutionEffectSource",
     "LiveDeclarationComponent",
     "ResolutionContinuousComponent",
     "active_resolution_declaration_rule_effects",
     "active_resolution_effects",
+    "attach_pending_next_spell_effects",
+    "consume_pending_next_spell_effects",
     "create_resolution_declaration_rule_effect",
     "create_resolution_continuous_effect",
     "create_resolution_continuous_effect_components",
     "expire_control_change_continuous_effects",
     "expire_end_of_turn_continuous_effects",
+    "expire_pending_next_spell_effects",
     "matching_battlefield_objects",
+    "pending_next_spell_effects",
+    "register_pending_next_spell_effect",
+    "reserve_pending_next_spell_effects",
     "resolution_effect_source",
 ]
