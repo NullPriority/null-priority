@@ -57,7 +57,7 @@ _CONTROLLER_CAST_COLOR_LIST = re.compile(
 )
 _SPELL_CAST_SUPERTYPES = frozenset({"legendary", "snow"})
 _SPELL_CAST_NONCREATURE_SUBTYPES = frozenset(
-    {"adventure", "arcane", "aura", "equipment", "lesson", "saga", "vehicle"}
+    {"adventure", "arcane", "aura", "equipment", "lesson", "saga", "shrine", "vehicle"}
 )
 
 
