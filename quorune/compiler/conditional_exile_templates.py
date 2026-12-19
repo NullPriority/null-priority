@@ -180,6 +180,13 @@ def conditional_source_exile_template(text: str, *, card_name: str,
         maximum = _COUNTS[count.removeprefix('up to ')]
         minimum = 0 if count.startswith('up to ') else maximum
         subject = ('another target ' if cardinality['other'] else 'target ') + _singularize_subject(cardinality['quality'])
+    mv_order = re.fullmatch(
+        r"(?P<prefix>(?:another )?target .+) (?P<mv>with mana value \d+(?: or (?:less|greater))?) "
+        r"(?P<controller>an opponent controls|your opponents control|you control|you don['’]t control)",
+        subject, re.IGNORECASE,
+    )
+    if mv_order is not None:
+        subject = f"{mv_order['prefix']} {mv_order['controller']} {mv_order['mv']}"
     target = direct_permanent_target_spec(subject)
     if target is None:
         return None

@@ -53,7 +53,7 @@ LIBRARY_SELECTION_SUBTYPES = (CREATURE_SUBTYPES | DIRECT_NONCREATURE_SUBTYPES
 
 _START = re.compile(
     rf"(?P<verb>look at|reveal) the top "
-    rf"(?P<count>{FIXED_COUNT_PATTERN}) cards? of your library\.",
+    rf"(?P<count>{FIXED_COUNT_PATTERN}) cards? of your library(?:\.|, then)",
     re.IGNORECASE,
 )
 _REMAINDER = re.compile(

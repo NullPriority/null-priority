@@ -1574,6 +1574,85 @@ class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase
             with self.assertRaises(AssertionError):
                 contract()
 
+    def test_organ_hoarder_look_three_then_put_hand_and_graveyard_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        fixture_cards = [
+            {
+                "oracle_id": "a6f0dcbc-ca45-4ae8-961e-e42ef8d8a975",
+                "name": "Organ Hoarder",
+                "mana_cost": "{3}{U}", "cmc": 4.0,
+                "type_line": "Creature — Zombie",
+                "oracle_text": (
+                    "When this creature enters, look at the top three cards of your library, "
+                    "then put one of them into your hand and the rest into your graveyard."
+                ),
+                "power": "3", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2022-01-28",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "organ_hoarder.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Organ Hoarder witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "organ_hoarder.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/public-revealed-land-graveyard-cards.json",
+                fixture,
+            ], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Organ Hoarder", fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(rec, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(db, rec, semantic_registry=SemanticRegistry(), **options)
+                bound = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound)
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                # Negative: invalid trailing phrasing fails closed.
+                bad = replace(rec, oracle_text=rec.oracle_text.replace("into your graveyard", "into exile"))
+                self.assertNotEqual("exact", compile_oracle_card(bad, **options).status)
+
+                saved = self.db
+                try:
+                    self.db = db
+                    game = self.session(673299)
+                    source = self.add(game.engine, "Organ Hoarder", zone="hand", ref="hoarder-a")
+                    cards = [
+                        self.add(game.engine, name, zone="library", ref=f"oh-top-{i}")
+                        for i, name in enumerate(("Generic Bound Plains", "Generic Bound Body", "Generic Bound Growth"))
+                    ]
+                    for card in reversed(cards):
+                        game.engine.move_card(card.object_id, "library", position="top", log=False)
+                    self.assert_closed(game, source)
+                    self.prepare(game, mana={"C": 3, "U": 1})
+                    self.checkpoint(game)
+                    self.cast(game, "A", source)
+                    pending = self.resolve(game)
+                    self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                    game = self.replay(game, load=True)
+                    chosen, rest = cards[1], [cards[0], cards[2]]
+                    res = game.act("pilot:A", {
+                        "action_id": "choose",
+                        "cards": {"hand": [chosen.ref], "graveyard": [c.ref for c in rest]},
+                    })
+                    self.assertTrue(res.ok, res.summary)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("hand", game.state.cards[chosen.object_id].zone)
+                    self.assertTrue(all(game.state.cards[c.object_id].zone == "graveyard" for c in rest))
+                    self.replay(game, load=True)
+                finally:
+                    self.db = saved
+            finally:
+                db.close()
+
 
 class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
     source_name = "Shigeki, Jukai Visionary"
