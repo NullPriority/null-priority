@@ -5455,3 +5455,203 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s3, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w10_glasskite_kira_cub_cluster_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.model import StackItem
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.target_announcements import TargetAnnouncement, TARGET_ANNOUNCEMENT_EVENT
+        from quorune.semantics import SemanticRegistry
+
+        cards = [
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334158",
+                "name": "Shimmering Glasskite",
+                "mana_cost": "{3}{U}", "cmc": 4.0,
+                "type_line": "Creature \u2014 Spirit",
+                "oracle_text": (
+                    "Flying\n"
+                    "Whenever this creature becomes the target of a spell or ability for the first time each turn, "
+                    "counter that spell or ability."
+                ),
+                "power": "2", "toughness": "3", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2005-02-04",
+            },
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334159",
+                "name": "Jetting Glasskite",
+                "mana_cost": "{4}{U}{U}", "cmc": 6.0,
+                "type_line": "Creature \u2014 Spirit",
+                "oracle_text": (
+                    "Flying\n"
+                    "Whenever this creature becomes the target of a spell or ability for the first time each turn, "
+                    "counter that spell or ability."
+                ),
+                "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2005-02-04",
+            },
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334160",
+                "name": "Glyph Keeper",
+                "mana_cost": "{3}{U}{U}", "cmc": 5.0,
+                "type_line": "Creature \u2014 Sphinx",
+                "oracle_text": (
+                    "Flying\n"
+                    "Whenever this creature becomes the target of a spell or ability for the first time each turn, "
+                    "counter that spell or ability.\n"
+                    "Embalm {5}{U}{U} ({5}{U}{U}, Exile this card from your graveyard: Create a token that's a copy of it, "
+                    "except it's a white Zombie Sphinx with no mana cost. Embalm only as a sorcery.)"
+                ),
+                "power": "5", "toughness": "3", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying", "Embalm"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2017-04-28",
+            },
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334161",
+                "name": "Angelic Cub",
+                "mana_cost": "{1}{W}", "cmc": 2.0,
+                "type_line": "Creature \u2014 Cat Angel",
+                "oracle_text": (
+                    "Whenever this creature becomes the target of a spell or ability for the first time each turn, "
+                    "put a +1/+1 counter on it.\n"
+                    "As long as this creature has three or more +1/+1 counters on it, it has flying."
+                ),
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": [], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2024-06-14",
+            },
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334162",
+                "name": "Kira, Great Glass-Spinner",
+                "mana_cost": "{1}{U}{U}", "cmc": 3.0,
+                "type_line": "Legendary Creature \u2014 Spirit",
+                "oracle_text": (
+                    "Flying\n"
+                    'Creatures you control have "Whenever this creature becomes the target of a spell or ability '
+                    'for the first time each turn, counter that spell or ability."'
+                ),
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2005-02-04",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w10.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": cards, "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w10.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for row in cards:
+                    rec = local_db.lookup(row["name"])
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (row["name"], ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (row["name"], binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], row["name"])
+                    self.assertEqual([], binding["blockers"], row["name"])
+
+                gk_orig = local_db.lookup("Shimmering Glasskite")
+                cub_orig = local_db.lookup("Angelic Cub")
+                for bad in ("for the second time each turn, counter", "for the first time each turn, draw a card."):
+                    bad_text = gk_orig.oracle_text.replace(
+                        "for the first time each turn, counter" if "second" in bad else "for the first time each turn, counter that spell or ability.",
+                        bad,
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(replace(gk_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def target_card(session, target_obj, stack_ref, stack_kind="activated_ability"):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        item = StackItem(
+                            stack_id=f"test-{stack_ref}-{eng.state.turn_sequence}",
+                            ref=stack_ref, kind=stack_kind, controller="B",
+                            label=f"Test {stack_ref}", source_object_id=None,
+                            targets=[target_obj.ref], visibility=list(eng.seats),
+                        )
+                        eng.state.stack.append(item)
+                        occ = TargetAnnouncement(
+                            stack_ref, "B", stack_kind, target_obj.ref,
+                            target_obj.controller, target_obj.logical_object_id, ("creature",),
+                        )
+                        eng._dispatch_semantic_event(TARGET_ANNOUNCEMENT_EVENT, occ.to_context())
+                        eng.pump()
+                        return item
+
+                    # --- Shimmering Glasskite live behavioral test (1st countered, 2nd not, next turn countered) ---
+                    s = self.session(370001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (gk_orig, cub_orig),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    gk = self.add(eng, "Shimmering Glasskite", seat="A", ref="glasskite")
+                    cub = self.add(eng, "Angelic Cub", seat="A", ref="cub")
+
+                    # Turn 1: 1st target on Glasskite -> triggers -> counters S1!
+                    s1 = target_card(s, gk, "T1")
+                    self.assertEqual(2, len(eng.state.stack))
+                    self.assertEqual(gk.object_id, eng.state.stack[-1].source_object_id)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertNotIn(s1, eng.state.stack)
+                    self.replay(s, load=True)
+
+                    # Turn 1: 2nd target on Glasskite -> does NOT trigger (once_per_turn)!
+                    s2 = target_card(s, gk, "T2")
+                    self.assertEqual([s2.ref], [item.ref for item in eng.state.stack])
+                    eng.state.stack.remove(s2)
+
+                    # Turn 1: 1st target on Angelic Cub -> triggers -> +1/+1 counter; 2nd -> suppressed!
+                    c1 = target_card(s, cub, "C1")
+                    self.assertEqual(2, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.resolve(s)
+                    self.assertEqual({"+1/+1": 1}, cub.counters)
+                    eng.state.stack.remove(c1)
+                    eng.permissions.invalidate_current()
+                    eng.state.pending_decision = None
+                    c2 = target_card(s, cub, "C2")
+                    self.assertEqual([c2.ref], [item.ref for item in eng.state.stack])
+                    eng.state.stack.remove(c2)
+
+                    # Turn 2: Glasskite's once-per-turn resets -> counters again!
+                    from quorune.turn_history import roll_turn_history
+                    eng.state.turn_sequence += 1
+                    eng.state.turn_history = roll_turn_history(
+                        eng.state.turn_history,
+                        next_turn_sequence=eng.state.turn_sequence,
+                        previous_active_player="A",
+                    )
+                    self.boundary(s, "B", main_step)
+                    t2_item = target_card(s, gk, "T3")
+                    self.assertEqual(2, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertNotIn(t2_item, eng.state.stack)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()

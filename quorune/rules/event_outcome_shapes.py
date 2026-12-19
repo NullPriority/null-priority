@@ -583,10 +583,18 @@ def _conditional_event_outcome_dependencies(program):
             from ..cast_source_sacrifice_payment import cast_source_sacrifice_runtime_dependencies
             required.update(cast_source_sacrifice_runtime_dependencies(program,effect))
         if effect.get('op') == 'counter_stack_target' and effect.get('stack') == '$context.stack':
-            if (dict(effect) != _COUNTER or program.target_schema is not None or program.event != 'spell.cast'
+            if (dict(effect) == _COUNTER and program.target_schema is None
+                    and program.event == 'object.became_target' and program.active_zone == 'battlefield'
+                    and program.event_condition == {'field': 'card', 'op': 'eq', 'value': '$source.ref'}):
+                from .target_announcements import TARGET_ANNOUNCEMENT_CAPABILITY
+                from .trigger_limits import TRIGGER_ONCE_PER_TURN_CAPABILITY
+                required.update((TARGET_ANNOUNCEMENT_CAPABILITY, TRIGGER_ONCE_PER_TURN_CAPABILITY,
+                                 'stack.counter.effect'))
+            elif (dict(effect) != _COUNTER or program.target_schema is not None or program.event != 'spell.cast'
                     or program.active_zone not in {'battlefield','command'}):
                 raise ValueError('Cast-event counter requires the sealed cast spell and nontargeted trigger')
-            required.update((CAST_EVENT_COUNTER_CAPABILITY, 'stack.counter.effect', 'trigger.event.normalized_spell_cast'))
+            else:
+                required.update((CAST_EVENT_COUNTER_CAPABILITY, 'stack.counter.effect', 'trigger.event.normalized_spell_cast'))
         if effect.get('op') == 'lose_game':
             if effect.get("player") == "$target.0":
                 if (not _is_target_player_loss(program.effects, program.target_schema)
