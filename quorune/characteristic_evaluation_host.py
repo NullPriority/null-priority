@@ -627,9 +627,14 @@ class CharacteristicEvaluationHostMixin:
             and "ability_fragments" in copy_overrides
             else base.get("ability_fragments", ())
         )
+        raw_granted = card.annotations.get("granted_ability_fragments") or ()
+        if raw_granted and card.annotations.get("granted_ability_original_names") is not None:
+            from .characteristic_evaluation import rewrite_gained_ability_fragments
+
+            raw_granted = rewrite_gained_ability_fragments(card, raw_granted)
         return (
             *fragments,
-            *(card.annotations.get("granted_ability_fragments") or ()),
+            *raw_granted,
         )
 
     def _effective_static_component_fragment_map(
@@ -694,6 +699,8 @@ class CharacteristicEvaluationHostMixin:
                 copy_overrides = source.annotations.get("copy_overrides")
                 has_local_component_changes = bool(
                     source.annotations.get("granted_ability_fragments")
+                    or source.annotations.get("granted_ability_original_names") is not None
+                    or source.annotations.get("granted_source_references")
                     or source.permanent_composition is not None
                     or source.face_down
                     or (
