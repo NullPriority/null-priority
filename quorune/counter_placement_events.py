@@ -180,6 +180,8 @@ def dispatch_prepared_counter_events(host,prepared,*,reason,trigger_batch=None,r
 
 def dispatch_committed_counter_events(host, prepared, results, *, reason, dispatch_sagas=True):
     """Publish ordinary put-counter and crossed-chapter occurrences together."""
+    from .attack_counter_triggers import record_training_placed_counters
+    record_training_placed_counters(host, results)
     batch = []
     dispatch_prepared_counter_events(host, prepared, reason=reason, trigger_batch=batch, results=results)
     if dispatch_sagas:

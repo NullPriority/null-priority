@@ -719,6 +719,47 @@ def attack_counter_effect(object_ref: str) -> dict[str, Any]:
 
 
 TRAINING_RESOLVED_EVENT = "creature.trains"
+TRAINING_PLACED_COUNTERS_FIELD = "_training_placed_plus_one_counters"
+
+
+def record_training_placed_counters(host, results) -> None:
+    """Track committed +1/+1 counters placed on a resolving Training trigger's source."""
+    stack = getattr(host.state, "stack", None)
+    if not stack or not results:
+        return
+    item = stack[-1]
+    context = getattr(item, "context", None)
+    if (
+        not isinstance(context, dict)
+        or context.get("currently_resolving") is not True
+        or getattr(item, "semantic_key", None) != ATTACK_COUNTER_TRIGGER_SEMANTIC_KEY
+    ):
+        return
+    raw_occurrence = context.get("attack_counter_trigger")
+    if not isinstance(raw_occurrence, Mapping) or raw_occurrence.get("kind") != CombatKeywordTriggerKind.TRAINING.value:
+        return
+    try:
+        occurrence = AttackCounterTriggerOccurrence.from_dict(raw_occurrence)
+    except (TypeError, AttackTransitionError):
+        return
+    if (
+        item.source_object_id != occurrence.source.object_id
+        or item.controller != occurrence.controller
+    ):
+        return
+    placed = sum(
+        result.placed
+        for result in results
+        if (
+            getattr(result, "subject_kind", None) == "permanent"
+            and getattr(result, "subject_id", None) == occurrence.source.object_id
+            and getattr(result, "counter_name", None) == "+1/+1"
+            and type(getattr(result, "placed", None)) is int
+            and result.placed > 0
+        )
+    )
+    if placed:
+        context[TRAINING_PLACED_COUNTERS_FIELD] = context.get(TRAINING_PLACED_COUNTERS_FIELD, 0) + placed
 
 
 def _training_resolved_payload(
@@ -930,6 +971,7 @@ def dispatch_resolved_training(
 __all__ = [
     "ATTACK_COUNTER_TRIGGER_KINDS",
     "ATTACK_COUNTER_TRIGGER_SEMANTIC_KEY",
+    "TRAINING_PLACED_COUNTERS_FIELD",
     "TRAINING_RESOLVED_EVENT",
     "AttackCounterTriggerOccurrence",
     "AttackPlayerLifeSnapshot",
@@ -942,4 +984,5 @@ __all__ = [
     "attack_counter_trigger_stack_item",
     "derive_attack_counter_trigger_occurrences",
     "dispatch_resolved_training",
+    "record_training_placed_counters",
 ]
