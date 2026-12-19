@@ -133,10 +133,43 @@ class ReturnedCreatureSubtypeTokensTemplate:
         return f"{template}-{self.subtype}-tokens-v1", (effect,), schema, mechanics
 
 
+class ReturnedFinalitySpiritTemplate:
+    def compiled(self):
+        from ..replacement.immutable import thaw_value
+        from ..rules.reanimation_followup import (
+            FINALITY_SPIRIT_TARGET_SCHEMA,
+            REANIMATION_FINALITY_SPIRIT_VERSION,
+            ReturnedFinalitySpirit,
+        )
+
+        effect = {
+            "op": "reanimate",
+            "card": "$target.0",
+            "controller": "$controller",
+            "tapped": False,
+            "schema_version": REANIMATION_FINALITY_SPIRIT_VERSION,
+            "followup": ReturnedFinalitySpirit().to_dict(),
+        }
+        return (
+            "reanimate-finality-1-1-spirit-flying-v1",
+            (effect,),
+            thaw_value(FINALITY_SPIRIT_TARGET_SCHEMA),
+            ("fixed-target-reanimation", "cr-115-targets"),
+        )
+
+
 def fixed_reanimation_followup_template(text):
     base_text, separator, tail = text.strip().partition(". ")
     normalized_base = base_text.casefold()
     normalized_tail = tail.casefold().replace("’", "'")
+    if (
+        normalized_base == (
+            "return up to one target artifact, creature, or non-aura enchantment card with mana value 3 or less "
+            "from your graveyard to the battlefield with a finality counter on it"
+        )
+        and normalized_tail == "it's a 1/1 spirit creature with flying in addition to its other types."
+    ):
+        return ReturnedFinalitySpiritTemplate()
     if (
         normalized_base == "return target creature card from your graveyard to the battlefield"
         and normalized_tail == "if it's an elf, create two 1/1 green elf warrior creature tokens."

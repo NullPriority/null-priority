@@ -920,9 +920,22 @@ def _apply_reanimate(
     if effect.get("schema_version") in REANIMATION_FOLLOWUP_VERSIONS:
         from ..continuous_effect_state import ResolutionEffectSource
         from ..rules.reanimation_followup import (
-            ReanimationFinalityHaste, apply_saga_finality_haste, current_linked_subject, validate_reanimation_followup,
+            REANIMATION_FINALITY_SPIRIT_VERSION,
+            ReanimationFinalityHaste,
+            ReturnedFinalitySpirit,
+            apply_finality_spirit_reanimation,
+            apply_saga_finality_haste,
+            current_linked_subject,
+            validate_reanimation_followup,
         )
 
+        if effect.get("card") is None and effect.get("schema_version") == REANIMATION_FINALITY_SPIRIT_VERSION:
+            stack_item = host.state.stack[-1] if getattr(host.state, "stack", None) else None
+            if stack_item is not None and not stack_item.targets:
+                from ..semantic_runtime.values import _empty_scalar_target_is_optional
+
+                if _empty_scalar_target_is_optional(host, stack_item, "target_0"):
+                    return None
         try:
             followup = validate_reanimation_followup(effect, materialized=True)
             source = ResolutionEffectSource.from_effect(effect)
@@ -932,6 +945,8 @@ def _apply_reanimate(
         from ..rules.reanimation_followup import ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens
         if isinstance(followup, (ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens)) and effect["controller"] != actor:
             raise GameRuleError("A returned creature must be controlled by the resolving player")
+        if isinstance(followup, ReturnedFinalitySpirit):
+            return apply_finality_spirit_reanimation(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if isinstance(followup, ReanimationFinalityHaste):
             return apply_saga_finality_haste(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if current_linked_subject(host, subject, zone="graveyard") is None:
