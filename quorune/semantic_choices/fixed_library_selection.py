@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ..library_battlefield_model import (
+    BUDGETED_NONLAND_ENTRY_VERSION,
     LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION,
     PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
     PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
@@ -662,6 +663,12 @@ def _library_selection_prompt(effect, choice, public_context, effective_maximum)
             prompt=f"Choose up to {effective_maximum} looked-at card(s) to put into your hand. {remainder}",
             choice=choice, public_context=public_context,
         )
+    if effect.get("schema_version") == BUDGETED_NONLAND_ENTRY_VERSION:
+        budget = effect["total_mana_value_max"]
+        return SemanticChoiceRequest(
+            prompt=f"Put any number of nonland permanent cards with total mana value {budget} or less onto the battlefield. The rest go to the bottom in a random order.",
+            choice=choice, public_context=public_context,
+        )
     if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
         return SemanticChoiceRequest(
             prompt="Reveal up to one eligible creature card and put it onto the battlefield. The rest go to the bottom in a random order.",
@@ -734,6 +741,7 @@ class FixedLibrarySelectionChoiceHandler:
         "_effective_maximum",
         "_effective_minimum",
         "_eligible_groups",
+        "_looked_mana_values",
         "_looked_objects",
         "_stack_label",
     )
@@ -875,6 +883,7 @@ class FixedLibrarySelectionChoiceHandler:
             PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
             REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
             PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
+            BUDGETED_NONLAND_ENTRY_VERSION,
         ):
             from ..library_battlefield_model import validate_library_battlefield_effect,fixed_selection_without_entry_fields
             try:validate_library_battlefield_effect(effect)
@@ -975,9 +984,15 @@ class FixedLibrarySelectionChoiceHandler:
         if creature_and_land_entry and effective_maximum == 2 and any(not group for group in eligible):
             effective_maximum = 1
 
+        budget_extra = (
+            {"_looked_mana_values": {row.ref: int(row.mana_value) for row in rows}}
+            if effect.get("schema_version") == BUDGETED_NONLAND_ENTRY_VERSION
+            else {}
+        )
         continuation = FrozenMap(
             {
                 **dict(effect),
+                **budget_extra,
                 "_choice_actor": context.actor,
                 "_effective_minimum": effective_minimum,
                 "_effective_maximum": effective_maximum,
@@ -1016,6 +1031,7 @@ class FixedLibrarySelectionChoiceHandler:
                 or uses_double_faced_library_predicate(effect)
                 or effect.get("schema_version") in {
                     LAND_COUNT_CREATURE_ENTRY_VERSION,
+                    BUDGETED_NONLAND_ENTRY_VERSION,
                     LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION,
                     PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
                     CHOSEN_TYPE_LIBRARY_SELECTION_VERSION,
@@ -1276,8 +1292,8 @@ class FixedLibrarySelectionChoiceHandler:
             set(response) - {"action", "choice_schema", "cards"} or not isinstance(raw_cards, (list, tuple))
         ):
             raise SemanticChoiceError("Submit only the optional creature and land cards")
-        if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION and not isinstance(raw_cards, (list, tuple)):
-            raise SemanticChoiceError("Submit the optional creature only. The remaining order is random.")
+        if effect.get("schema_version") in (LAND_COUNT_CREATURE_ENTRY_VERSION, BUDGETED_NONLAND_ENTRY_VERSION) and not isinstance(raw_cards, (list, tuple)):
+            raise SemanticChoiceError("Submit the selected cards only. The remaining order is random.")
         if uses_double_faced_library_predicate(effect) and (
             not isinstance(raw_cards, (tuple, list))
             or looked_refs != query.library_refs(effect["player"], top_first=True)[:effect["look_count"]]
@@ -1376,6 +1392,16 @@ class FixedLibrarySelectionChoiceHandler:
             raise SemanticChoiceError(
                 "Selected cards do not satisfy the issued characteristics"
             )
+        if effect.get("schema_version") == BUDGETED_NONLAND_ENTRY_VERSION:
+            budget = effect.get("total_mana_value_max")
+            mana_values = effect.get("_looked_mana_values")
+            if (type(budget) is not int or not isinstance(mana_values, Mapping)
+                    or any(ref not in mana_values or type(mana_values[ref]) is not int for ref in selected)):
+                raise SemanticChoiceError("Budgeted nonland entry lost its authoritative mana-value snapshot")
+            if sum(mana_values[ref] for ref in selected) > budget:
+                raise SemanticChoiceError(
+                    f"Selected cards exceed the total mana value budget of {budget}"
+                )
         try:
             arrangement = _arrangement(effect, looked, selected, remainder)
         except ValueError as exc:

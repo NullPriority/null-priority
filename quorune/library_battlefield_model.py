@@ -18,6 +18,8 @@ PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION = 32
 PUBLIC_REVEALED_LAND_GRAVEYARD_CAPABILITY = "library.select.revealed_land_then_graveyard"
 REVEALED_CREATURE_AND_LAND_ENTRY_VERSION = 37
 PRIVATE_CREATURE_ENTRY_COUNTER_VERSION = 49
+BUDGETED_NONLAND_ENTRY_VERSION = 51
+BUDGETED_NONLAND_ENTRY_CAPABILITY = "library.select.budgeted_nonland_battlefield_entry"
 LAND_COUNT_CREATURE_ENTRY_CAPABILITY = "library.select.creature_up_to_controlled_lands"
 PRIVATE_TOP_LAND_ENTRY_VERSION = 7
 PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION = 8
@@ -28,7 +30,7 @@ PRIVATE_TOP_LAND_VERSIONS = (
     PRIVATE_TOP_LAND_OR_HAND_VERSION, PRIVATE_TOP_LAND_OR_GOBLIN_VERSION,
 )
 LIBRARY_SHUFFLE_REMAINDER = "library_shuffle"
-_ENTRY_FIELDS={'schema_version','selected_destination','entry_tapped','mana_value_limit','entry_followup'}
+_ENTRY_FIELDS={'schema_version','selected_destination','entry_tapped','mana_value_limit','entry_followup','total_mana_value_max'}
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,8 +237,55 @@ def uses_revealed_creature_and_land_entry(effect):
     ) == ("fixed_library_selection", REVEALED_CREATURE_AND_LAND_ENTRY_VERSION)
 
 
+def budgeted_nonland_entry_effect(look_count=7, total_mana_value_max=4, *, player="$controller"):
+    from .object_predicate import ObjectQuerySpec
+
+    if type(look_count) is not int or not 1 <= look_count <= 20:
+        raise ValueError("Budgeted nonland entry requires a bounded positive look count")
+    if type(total_mana_value_max) is not int or not 0 <= total_mana_value_max <= 20:
+        raise ValueError("Budgeted nonland entry requires a bounded nonnegative mana-value budget")
+    nonland = ObjectQuerySpec(
+        zones=("library",),
+        types_any=("artifact", "battle", "creature", "enchantment", "planeswalker"),
+        excluded_types=("land",),
+    )
+    return {
+        "op": "fixed_library_selection",
+        "schema_version": BUDGETED_NONLAND_ENTRY_VERSION,
+        "player": player,
+        "look_count": look_count,
+        "public_reveal": False,
+        "selected_reveal": True,
+        "selection_policy": "up_to_matching",
+        "minimum": 0,
+        "maximum": look_count,
+        "predicate_groups": [[nonland.to_dict()]],
+        "selected_destination": "battlefield",
+        "entry_tapped": False,
+        "mana_value_limit": None,
+        "total_mana_value_max": total_mana_value_max,
+        "remainder_destination": "library_bottom",
+        "remainder_order": "random",
+    }
+
+
+def validate_budgeted_nonland_entry(effect, *, player="$controller"):
+    value = thaw_value(effect)
+    if (not isinstance(value, Mapping)
+            or any(type(value.get(key)) is not int for key in
+                   ("schema_version", "look_count", "minimum", "maximum", "total_mana_value_max"))
+            or value.get("public_reveal") is not False or value.get("selected_reveal") is not True
+            or value.get("entry_tapped") is not False
+            or value != budgeted_nonland_entry_effect(
+                value.get("look_count"), value.get("total_mana_value_max"), player=player)):
+        raise ValueError("Budgeted nonland entry requires its exact private look, MV budget, and random bottom remainder")
+
+
 def validate_library_battlefield_effect(effect):
     version = effect.get("schema_version") if isinstance(effect, Mapping) else None
+    if version == BUDGETED_NONLAND_ENTRY_VERSION:
+        validate_budgeted_nonland_entry(effect, player=effect.get("player"))
+        return
     if version == PRIVATE_CREATURE_ENTRY_COUNTER_VERSION:
         validate_private_creature_entry_counter_effect(effect, player=effect.get("player"))
         return
@@ -370,6 +419,9 @@ def library_battlefield_payload_dependencies(value):
     if value.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION:
         validate_random_revealed_creature_entry(value)
         return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller")
+    if value.get("schema_version") == BUDGETED_NONLAND_ENTRY_VERSION:
+        validate_budgeted_nonland_entry(value)
+        return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller", BUDGETED_NONLAND_ENTRY_CAPABILITY)
     if value.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
         validate_land_count_creature_entry(value)
         return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller", LAND_COUNT_CREATURE_ENTRY_CAPABILITY)
