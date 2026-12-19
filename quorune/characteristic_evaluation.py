@@ -543,7 +543,7 @@ def _object_continuous_effects(
                 source_id=card.object_id,
                 layer=Layer.TYPE,
                 sublayer="4",
-                timestamp=len(effects),
+                timestamp=card.zone_timestamp,
                 operations=tuple(type_operations),
                 duration=ContinuousEffectDuration.ZONE_OBJECT,
             )
@@ -555,7 +555,7 @@ def _object_continuous_effects(
                 source_id=card.object_id,
                 layer=Layer.ABILITY,
                 sublayer="6",
-                timestamp=len(effects),
+                timestamp=card.zone_timestamp,
                 operations=tuple(
                     ContinuousOperation("add_ability", keyword)
                     for keyword in card.temporary_keywords
