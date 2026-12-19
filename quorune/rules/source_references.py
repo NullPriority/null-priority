@@ -14,6 +14,16 @@ import re
 
 from ..util import normalize_card_name
 
+_register_source_ref_pattern = None
+
+
+def _get_register_source_ref_pattern():
+    global _register_source_ref_pattern
+    if _register_source_ref_pattern is None:
+        from ..compiler.regex_working_set import register_source_reference_pattern
+        _register_source_ref_pattern = register_source_reference_pattern
+    return _register_source_ref_pattern
+
 
 SOURCE_REFERENCE_SCHEMA_VERSION = 2
 # New cycling-damage programs bind the post-discard object; old records retain
@@ -126,7 +136,9 @@ class SourceReferenceSpec:
     @property
     def regex_pattern(self) -> str:
         values = sorted(self.display_names, key=len, reverse=True)
-        return "(?:" + "|".join(re.escape(value) for value in values) + ")"
+        pattern = "(?:" + "|".join(re.escape(value) for value in values) + ")"
+        _get_register_source_ref_pattern()(pattern, tuple(values))
+        return pattern
 
     def matches(self, candidate: object) -> bool:
         if type(candidate) is not str:

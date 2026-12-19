@@ -15,6 +15,7 @@ from .carddb import CardDatabase, CardRecord
 from .compiler.declared_effect_amounts import cast_x_half_life_draw_trigger_compiler, declared_spell_effect_compiler
 from .compiler.card_face_finalization import finalize_card_faces
 from .compiler.face_type_context import PERMANENT_CARD_TYPES as _PERMANENT_CARD_TYPES, face_type_context as _face_type_context
+from .compiler.regex_working_set import source_reference_cache_scope
 from .cast_timing import (
     CAST_PERMISSION_ACTIVE_ZONE,
     CAST_PERMISSION_EVENT,
@@ -1454,20 +1455,21 @@ def compile_oracle_card(
                 record.keywords,
             )
         )
-    faces = tuple(
-        _compile_face(
-            record,
-            face_id=face_id,
-            face_name=face_name,
-            type_line=type_line,
-            oracle_text=oracle_text,
-            keywords=keywords,
-            trusted_mechanics=trusted,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
+    with source_reference_cache_scope():
+        faces = tuple(
+            _compile_face(
+                record,
+                face_id=face_id,
+                face_name=face_name,
+                type_line=type_line,
+                oracle_text=oracle_text,
+                keywords=keywords,
+                trusted_mechanics=trusted,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+            for face_id, face_name, type_line, oracle_text, keywords in face_values
         )
-        for face_id, face_name, type_line, oracle_text, keywords in face_values
-    )
     faces=finalize_card_faces(record,faces,material_line_for=_without_parenthetical_reminder,capability_registry=capability_registry,capability_profile=capability_profile)
     oracle_hash = hashlib.sha256(
         record.oracle_text.encode("utf-8")
