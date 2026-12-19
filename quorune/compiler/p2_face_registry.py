@@ -47,6 +47,8 @@ from .ir_model import OracleFaceIR, SourceSpan, append_residual
 
 _COMPILER_DIR = Path(__file__).resolve().parent
 _MODULE_GLOB = "p2_wire_*.py"
+_SPECS_SUBDIR = "p2_wire_specs"
+_SPEC_GLOB = "*.json"
 _ATTR_NAME = "P2_FACE_HANDLERS"
 
 CompileFacesFn = Callable[..., tuple[OracleFaceIR, ...]]
@@ -249,7 +251,16 @@ def discover_p2_face_handlers(
     target_dir = _COMPILER_DIR if search_dir is None else Path(search_dir).resolve()
     is_default_dir = target_dir == _COMPILER_DIR
     module_paths = tuple(sorted(target_dir.glob(_MODULE_GLOB), key=lambda p: p.stem))
-    stem_signature = tuple(p.stem for p in module_paths)
+    specs_dir = target_dir / _SPECS_SUBDIR
+    spec_paths = (
+        tuple(sorted(specs_dir.glob(_SPEC_GLOB), key=lambda p: p.stem))
+        if specs_dir.is_dir()
+        else ()
+    )
+    stem_signature = (
+        *tuple(p.stem for p in module_paths),
+        *tuple(f"spec:{p.stem}" for p in spec_paths),
+    )
 
     cached = None if refresh else _DISCOVERED_CACHE.get(target_dir)
     if cached is not None and cached[0] == stem_signature:
@@ -278,6 +289,12 @@ def discover_p2_face_handlers(
                     )
         if not is_default_dir and len(_MANUAL_HANDLERS) > prior_manual:
             del _MANUAL_HANDLERS[prior_manual:]
+        if spec_paths:
+            from .p2_wire_specs import load_p2_wire_spec_handlers
+
+            collected.extend(
+                load_p2_wire_spec_handlers(specs_dir, existing_handlers=collected)
+            )
         discovered = _validate_no_collisions(collected)
         _DISCOVERED_CACHE[target_dir] = (stem_signature, discovered)
 
