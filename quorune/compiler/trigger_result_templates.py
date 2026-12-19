@@ -1678,7 +1678,13 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
         return discard
     specialized = fixed_source_combat_growth_effect_template(body, event=binding.event.value, variant=binding.variant)
     if specialized[0] is not None:return specialized,True
-    if binding.event.value.endswith('.self') or binding.variant in {'source_attacks','this_creature_blocks','this_creature_becomes_blocked','source_public_tap_state_transition','source_dealt_damage','source_turned_face_up'}:
+    from ..continuous_conditions import FixedPublicStateConditionKind
+    _source_state_cond = (
+        binding.event.value == "step.begin"
+        and getattr(binding.public_state_condition, "kind", None)
+        is FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY
+    )
+    if _source_state_cond or binding.event.value.endswith('.self') or binding.variant in {'source_attacks','this_creature_blocks','this_creature_becomes_blocked','source_public_tap_state_transition','source_dealt_damage','source_turned_face_up'}:
         from .source_self_effect_templates import normalized_source_result_body, pin_source_result_incarnation, _source_self_counter_payment
         payment=_source_self_counter_payment(body,card_name=card_name,compile_effect=effect_template)
         if payment is not None:return payment,True
