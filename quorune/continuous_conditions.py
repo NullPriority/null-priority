@@ -161,6 +161,7 @@ class FixedPublicStateFact(StrEnum):
     ANY_GRAVEYARD_COUNT_AT_LEAST = "any_graveyard_count_at_least"
     OPPONENT_GRAVEYARD_COUNT_AT_LEAST = "opponent_graveyard_count_at_least"
     CONTROLLER_CONTROLS_OWN_COMMANDER = 'controller_controls_own_commander'
+    CONTROLLER_LACKS_RING_BEARER = 'controller_lacks_ring_bearer'
     PERMANENT_COLOR_IS_MOST_COMMON = 'permanent_color_is_most_common'
     CONTROLLER_GRAVEYARD_DISTINCT_CARD_TYPES = (
         "controller_graveyard_distinct_card_types"
@@ -472,6 +473,9 @@ def _validate_public_fact_fields(
     if fact is FixedPublicStateFact.CONTROLLER_CONTROLS_OWN_COMMANDER and (
             schema_version != 4 or amount != 1 or parameter is not None):
         raise FixedPublicStateConditionError('Commander presence requires one boolean current designation fact')
+    if fact is FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER and (
+            schema_version != 4 or amount != 1 or parameter is not None):
+        raise FixedPublicStateConditionError('Ring-bearer absence requires one boolean current designation fact')
     if fact is FixedPublicStateFact.SOURCE_RENOWNED and (
             schema_version != 4 or amount != 1 or parameter is not None):
         raise FixedPublicStateConditionError('Renowned state requires one current source designation fact')

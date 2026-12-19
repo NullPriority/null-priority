@@ -1389,6 +1389,15 @@ def _fixed_public_state_condition(
         return recipient_condition
     if normalized.casefold() in {"it's your turn","it’s your turn"}:
         normalized='your turn'
+    if normalized.casefold().replace("’", "'") == "you don't control a ring-bearer":
+        from ..continuous_conditions import FixedPublicStateFact
+
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
+            amount=1,
+            schema_version=4,
+            fact=FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER,
+        )
     total = re.fullmatch(r'there are (?P<amount>one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+) or more counters among creatures you control', normalized, re.I)
     if total is not None:
         from ..characteristic_fragments import CharacteristicQuantityReduction

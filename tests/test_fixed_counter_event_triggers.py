@@ -4810,3 +4810,159 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(ss, load=True)
             finally:
                 local_db.close()
+
+    def test_fam_trigger_w4_nested_ghoul_and_dunedain_rangers_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.ring_state import player_controls_ring_bearer
+        from quorune.semantics import SemanticRegistry
+
+        ghoul_record = {
+            "oracle_id": "c7f19f83-6a1b-4449-9b48-3c8a5e0a3101",
+            "name": "Nested Ghoul",
+            "mana_cost": "{3}{B}{B}",
+            "cmc": 5.0,
+            "type_line": "Creature \u2014 Phyrexian Zombie Warrior",
+            "oracle_text": "Whenever a source deals damage to this creature, create a 2/2 black Phyrexian Zombie creature token.",
+            "power": "4", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2011-02-04",
+        }
+        rangers_record = {
+            "oracle_id": "a9d0b1e2-1357-4c9a-9f88-223344556677",
+            "name": "D\u00fanedain Rangers",
+            "mana_cost": "{3}{G}",
+            "cmc": 4.0,
+            "type_line": "Creature \u2014 Human Ranger",
+            "oracle_text": "Landfall \u2014 Whenever a land you control enters, if you don't control a Ring-bearer, the Ring tempts you.",
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["G"], "color_identity": ["G"], "keywords": ["Landfall"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2023-06-23",
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "w4-cards.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [ghoul_record, rangers_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "w4-cards.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Nested Ghoul", "D\u00fanedain Rangers"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                ghoul_orig = local_db.lookup("Nested Ghoul")
+                rangers_orig = local_db.lookup("D\u00fanedain Rangers")
+                # Negative fail-closed checks.
+                bad_ghoul = replace(
+                    ghoul_orig,
+                    oracle_text="Whenever a source deals damage to this creature, that source's controller mills that many cards.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(bad_ghoul, capability_registry=self.registry).status)
+                bad_rangers = replace(
+                    rangers_orig,
+                    oracle_text="Landfall \u2014 Whenever a land you control enters, if you control a Ring-bearer, the Ring tempts you.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(bad_rangers, capability_registry=self.registry).status)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    # --- Nested Ghoul live behavioral test ---
+                    gs = self.session(364001)
+                    ge = gs.engine
+                    register_generated_programs(
+                        local_db, ge.semantics, (ghoul_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(gs, "A", main_step)
+                    ghoul = self.add(ge, "Nested Ghoul", seat="A", ref="nested-ghoul")
+                    dealer = self.add(ge, "Generic Bound Body", seat="B", ref="damage-source")
+                    bf_before = len(ge.state.players["A"].zones["battlefield"])
+                    ge.permissions.invalidate_current()
+                    ge.state.pending_decision = None
+                    ge.state.priority_player = None
+                    from quorune.effect_runtime.damage_life_and_turns import _apply_damage
+                    _apply_damage(
+                        ge,
+                        {"op": "damage", "source": dealer.ref, "target": ghoul.ref, "amount": 1},
+                        actor="B",
+                        operation="damage",
+                        reason="test damage",
+                    )
+                    ge.pump()
+                    self.assertEqual(1, len(ge.state.stack))
+                    self.checkpoint(gs)
+                    self.assertIsNone(self.resolve(gs))
+                    self.assertEqual(bf_before + 1, len(ge.state.players["A"].zones["battlefield"]))
+                    created = [
+                        ge.state.cards[oid]
+                        for oid in ge.state.players["A"].zones["battlefield"]
+                        if oid not in {ghoul.object_id}
+                    ]
+                    self.assertEqual(1, len(created))
+                    self.assertIn("Zombie", created[0].printed_name)
+                    self.replay(gs, load=True)
+
+                    # --- Dúnedain Rangers live behavioral test ---
+                    rs = self.session(364002)
+                    re_eng = rs.engine
+                    register_generated_programs(
+                        local_db, re_eng.semantics, (rangers_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(rs, "A", main_step)
+                    rangers = self.add(re_eng, "D\u00fanedain Rangers", seat="A", ref="dunedain-rangers")
+                    land_1 = self.add(re_eng, "Generic Bound Plains", seat="A", zone="hand", ref="land-1")
+                    land_2 = self.add(re_eng, "Generic Bound Plains", seat="A", zone="hand", ref="land-2")
+                    self.assertFalse(player_controls_ring_bearer(re_eng.state, "A"))
+
+                    def enter_land(card_obj):
+                        re_eng.permissions.invalidate_current()
+                        re_eng.state.pending_decision = None
+                        re_eng.state.priority_player = None
+                        re_eng.move_card(card_obj.object_id, "battlefield", semantic_events=True)
+                        re_eng.pump()
+
+                    # First land enters while A controls NO Ring-bearer -> triggers!
+                    enter_land(land_1)
+                    self.assertEqual(1, len(re_eng.state.stack))
+                    self.checkpoint(rs)
+                    self.resolve(rs)
+                    if re_eng.state.pending_decision and re_eng.state.pending_decision.kind != "priority":
+                        res = rs.act("pilot:A", {"action_id": "choose", "objects": [rangers.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertTrue(player_controls_ring_bearer(re_eng.state, "A"))
+                    self.replay(rs, load=True)
+
+                    # Second land enters while A controls a Ring-bearer -> must NOT trigger!
+                    enter_land(land_2)
+                    self.assertEqual([], re_eng.state.stack)
+                    self.checkpoint(rs)
+                    self.replay(rs, load=True)
+            finally:
+                local_db.close()

@@ -287,6 +287,10 @@ class _FixedPublicStateSnapshotResolver:
             return int(any(card.zone == 'battlefield' and not card.phased_out
                 and card.is_commander and card.owner == source.controller and card.controller == source.controller
                 for card in self.state.cards.values()))
+        if fact is FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER:
+            from ..ring_state import player_controls_ring_bearer
+
+            return int(not player_controls_ring_bearer(self.state, source.controller))
         if fact is FixedPublicStateFact.CONTROLLER_TOKENS_CREATED_THIS_TURN:
             from ..turn_history import committed_token_count
 
