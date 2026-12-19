@@ -399,6 +399,10 @@ def public_query_effect_amount_template(
     """Lower one standalone query-derived amount onto an existing fixed op."""
 
     normalized = _TRAILING_REMINDER.sub("", text.strip()).strip()
+    from .target_hand_amount_templates import target_hand_count_draw_template
+
+    if (hand_draw := target_hand_count_draw_template(normalized)) is not None:
+        return hand_draw
     if "type in common" in normalized.casefold():
         from ..native_rules import native
         from ..query_effect_amount_model import maximum_shared_type_amount_spec
@@ -765,6 +769,12 @@ def public_query_amount_program_is_closed(program: Any, *, required_dependencies
     )
     if power_dependencies:
         return set(power_dependencies) <= set(program.capability_dependencies)
+    from ..rules.target_hand_count_shapes import target_hand_count_draw_node_capabilities
+    hand_draw_dependencies = target_hand_count_draw_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, cost_schema=program.cost_schema,
+    )
+    if hand_draw_dependencies:
+        return set(hand_draw_dependencies) <= set(program.capability_dependencies)
     return _query_node_dependencies_are_closed(program, required_dependencies=required_dependencies)
 
 

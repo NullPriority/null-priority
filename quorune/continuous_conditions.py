@@ -103,6 +103,7 @@ class FixedPublicStateConditionKind(StrEnum):
     SOURCE_ENTERED_THIS_TURN = "source_entered_this_turn"
     SOURCE_ENTERED_BEFORE_THIS_TURN = "source_entered_before_this_turn"
     SOURCE_COUNTER_AT_LEAST = "source_counter_at_least"
+    SOURCE_COUNTER_AT_MOST = "source_counter_at_most"
     SOURCE_MATCHES_QUERY = "source_matches_query"
     ATTACHED_MATCHES_QUERY = "attached_matches_query"
     QUERY_COUNT_AT_LEAST = "query_count_at_least"
@@ -632,6 +633,7 @@ class FixedPublicStateConditionSpec:
             FixedPublicStateConditionKind.OPPONENT_LIFE_AT_MOST,
             FixedPublicStateConditionKind.OPPONENT_POISON_COUNTER_AT_LEAST,
             FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
+            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
             FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
             FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST,
             FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
@@ -645,7 +647,10 @@ class FixedPublicStateConditionSpec:
             raise FixedPublicStateConditionError(
                 "This fixed public-state condition cannot carry an amount"
             )
-        if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST:
+        if self.kind in {
+            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
+            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
+        }:
             if type(self.counter_name) is not str:
                 raise FixedPublicStateConditionError(
                     "A source-counter condition requires a counter name"
@@ -655,7 +660,7 @@ class FixedPublicStateConditionSpec:
             except CounterStateError as exc:
                 raise FixedPublicStateConditionError(str(exc)) from exc
             object.__setattr__(self, "counter_name", canonical)
-            if self.amount == 0:
+            if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST and self.amount == 0:
                 raise FixedPublicStateConditionError(
                     "A source-counter condition requires a positive amount"
                 )
@@ -956,6 +961,9 @@ class FixedPublicStateConditionSpec:
         if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST:
             counters = dict(snapshot.source_counters)
             return counters.get(str(self.counter_name), 0) >= int(self.amount)
+        if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST:
+            counters = dict(snapshot.source_counters)
+            return counters.get(str(self.counter_name), 0) <= int(self.amount)
         if self.kind is FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY:
             return snapshot.source_query_matches is True
         if self.kind in {

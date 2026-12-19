@@ -1343,6 +1343,23 @@ def _source_history_public_state_condition(
         return FixedPublicStateConditionSpec(
             FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN
         )
+    no_counter = re.fullmatch(
+        rf"{subject} has no (?P<counter>[A-Za-z0-9+/-]+) counters? on it",
+        normalized,
+        re.IGNORECASE,
+    ) or re.fullmatch(
+        r"there (?:is|are) no (?P<counter>[A-Za-z0-9+/-]+) counters? on "
+        r"this (?:artifact|battle|creature|enchantment|equipment|land|"
+        r"permanent|planeswalker|token)",
+        normalized,
+        re.IGNORECASE,
+    )
+    if no_counter is not None:
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
+            amount=0,
+            counter_name=no_counter.group("counter"),
+        )
     direct_counter = re.fullmatch(
         rf"{subject} has (?P<count>a|an|one|two|three|four|five|six|"
         r"seven|eight|nine|ten|[0-9]+)(?: or more)? "
