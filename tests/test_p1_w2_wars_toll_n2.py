@@ -157,7 +157,7 @@ class P1W2WarsTollN2Tests(InheritedNativeFixture, unittest.TestCase):
         n1, n2 = ir.faces[0].nodes
         self.assertTrue(n1.exact)
         self.assertFalse(n2.exact)
-        self.assertEqual("declaration_restriction", ir.material_residuals[0].kind)
+        self.assertEqual("dependency_contract", ir.material_residuals[0].kind)
         self.assertEqual(("cr-508-declare-attackers-step",), n2.mechanics)
 
     def test_p1_w2_wars_toll_n2_node_exact_with_augmented_registry(self):

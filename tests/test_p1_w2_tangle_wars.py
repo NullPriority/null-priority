@@ -277,7 +277,7 @@ class P1W2TangleWarsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(LAND_MANA_TAP_EVENT, n1.event)
         self.assertEqual(OPPONENT_MANA_TAP_LANDS_TEMPLATE, n1.template_id)
         self.assertFalse(n2.exact)
-        self.assertEqual("continuous", n2.event)
+        self.assertEqual("combat.declaration.requirement", n2.event)
 
         semantics = SemanticRegistry()
         register_generated_programs(
