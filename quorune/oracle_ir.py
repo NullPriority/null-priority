@@ -257,6 +257,11 @@ def _effect_template(
     )
     if regeneration is not None:
         return regeneration.compiled()
+    from .rules.query_temporary_keywords import query_temporary_keyword_template
+
+    query_keyword = query_temporary_keyword_template(normalized)
+    if query_keyword is not None:
+        return query_keyword
     self_return = fixed_self_return_effect_template(normalized)
     if self_return is not None:
         return self_return.compiled()

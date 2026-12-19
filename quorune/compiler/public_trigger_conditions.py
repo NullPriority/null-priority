@@ -940,6 +940,17 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return None if base is None else replace(base, minimum_declared_attack_power=int(power["minimum"]))
     if match["condition"].casefold() == "this card is in your graveyard":
         return _graveyard_source_intervening_binding(match, card_name=card_name, compile_binding=compile_binding)
+    if match["prefix"].casefold() == "when enchanted creature dies":
+        subtype_match = re.fullmatch(r"that creature was an? (?P<subtype>[A-Za-z][A-Za-z'-]*)", match["condition"], re.I)
+        subtype = canonical_creature_subtype(subtype_match["subtype"]) if subtype_match else None
+        if subtype is not None:
+            from ..attachment_source_return_model import compile_attachment_source_return_body
+            from ..rules.attachment_source_return import attachment_death_subtype_condition
+
+            if compile_attachment_source_return_body(match["body"]) is not None:
+                base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+                if base is not None and base.variant == "enchanted_creature_dies":
+                    return replace(base, public_condition=attachment_death_subtype_condition(subtype.casefold()))
     return _bind_public_state_trigger(
         match, card_name=card_name, compile_binding=compile_binding, compile_source_binding=compile_source_binding,
     )

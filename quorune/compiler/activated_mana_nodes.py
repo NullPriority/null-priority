@@ -1361,6 +1361,10 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
             return ability, template, effects, targets, mechanics, ()
 
     material = _activated_effect_material(ability, source_name=card_name)
+    if (ability.source_counter_removal_cost is not None
+            and "from this creature" in ability.cost_text.casefold()
+            and material.casefold() == "regenerate it."):
+        material = "Regenerate this creature."
     from .event_optional_draw_results import activated_table_draw_life_template
     from .token_creation_reflexive_templates import guarded_loyalty_token_damage
 
