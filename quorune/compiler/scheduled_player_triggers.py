@@ -308,6 +308,19 @@ def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_templat
         return (TEMPLATE, (end_step_nonattacker_effect(),), None,
                 (SCHEDULED_PLAYER_MECHANIC, "cr-120-damage")), True
     if binding.variant not in SCHEDULED_PLAYER_VARIANTS:return None
+    if binding.variant == "enchanted_object_controller_upkeep" and body == binding.body:
+        counter_match = re.fullmatch(
+            r"Put a (?P<counter>[+-]\d+/[+-]\d+) counter on that creature\.", body, re.I,
+        )
+        if counter_match is not None:
+            from ..attachment_references import AttachmentReferenceKind
+            compiled = effect_template(
+                f"Put a {counter_match['counter']} counter on enchanted creature.",
+                card_name=card_name,
+                source_attachment_relation=AttachmentReferenceKind.ENCHANTED,
+            )
+            if compiled[0] is not None:
+                return compiled, False
     if binding.variant == "each_player_upkeep" and body == binding.body:
         if " ".join(body.casefold().split()) == (
             "that player may choose any number of tapped creatures without flying they control and pay {2} "

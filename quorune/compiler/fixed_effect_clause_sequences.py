@@ -108,6 +108,16 @@ def _two_sentence_clauses(text: str, *, source_name: str | None = None) -> tuple
             "tap this creature.", "it gains indestructible until end of turn.",
         ):
             return existing[0], "This creature gains indestructible until end of turn."
+        if (re.fullmatch(r"creatures you control get [+-][0-9]+/[+-][0-9]+ until end of turn\.", existing[0], re.I)
+                and existing[1].casefold() == "untap those creatures."):
+            return existing[0], "Untap all creatures you control."
+        team_followup = re.fullmatch(
+            r"(?:those creatures|they) (?P<verb>get|gain) (?P<rest>[^.]+)\.",
+            existing[1], re.I,
+        )
+        if (existing[0].casefold() == "untap all creatures you control."
+                and team_followup is not None):
+            return existing[0], f"Creatures you control {team_followup['verb'].lower()} {team_followup['rest']}."
         source = re.fullmatch(r'(?P<subject>.+?) (?:gets|gains) [^.]+\.', existing[0], re.I)
         action = re.fullmatch(r'(?P<action>Tap|Untap) it\.',existing[1],re.I)
         if source is not None and action is not None:

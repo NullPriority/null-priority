@@ -1683,6 +1683,17 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
     returned = event_card_return_template(binding, body, card_name=card_name, effect_template=effect_template)
     if returned is not None:
         return returned, False
+    if binding.variant == "enchanted_creature_blocks":
+        from .oracle_source_text import without_parenthetical_reminder
+        if without_parenthetical_reminder(body).strip().casefold() == "destroy it.":
+            from ..attachment_references import AttachmentReferenceKind
+            from .attached_destruction import attached_destruction_template
+            attached = attached_destruction_template(
+                "Destroy enchanted creature.",
+                source_attachment_relation=AttachmentReferenceKind.ENCHANTED,
+            )
+            if attached is not None:
+                return attached.compiled(), False
     sacrifice = target_announcement_bound_result(binding, body, card_name=card_name)
     if sacrifice is not None:
         return sacrifice, False
