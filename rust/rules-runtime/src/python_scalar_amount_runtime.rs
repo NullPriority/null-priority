@@ -1275,6 +1275,24 @@ fn evaluate_amount<'py>(
             (host.getattr("state")?, item.getattr("controller")?),
             None,
         ),
+        "controller_speed" => {
+            let player = named_get(
+                &host.getattr("state")?.getattr("players")?,
+                &item.getattr("controller")?,
+            )?;
+            let speed = call(
+                py,
+                "quorune.rules.player_speed_model",
+                "player_speed",
+                (player,),
+                None,
+            )?;
+            if speed.is_none() {
+                Ok(0i32.into_pyobject(py)?.into_any())
+            } else {
+                Ok(speed)
+            }
+        }
         "public_turn_history" => history_amount(host, item, &spec.getattr("history_fact")?),
         "public_turn_history_count" => call(
             py,

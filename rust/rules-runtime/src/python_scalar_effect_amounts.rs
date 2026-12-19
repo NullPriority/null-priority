@@ -986,6 +986,9 @@ fn amount_producer<'py>(
     if let Some(fact) = fact {
         return history_spec(py, &fact).map(Some);
     }
+    if normalized_quantity == "your speed" {
+        return scalar_spec(py, "CONTROLLER_SPEED", None).map(Some);
+    }
     if let Some(subject) = rules.full(r"the number of (.+)", &parsed.quantity)? {
         if let Some(amount) = death_history(
             rules,
