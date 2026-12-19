@@ -623,6 +623,7 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
 
         class Host(CharacteristicEvaluationHostMixin):
             _commander_identity = mock.Mock()
+            _registered_commander_identity = mock.Mock(return_value=None)
             _public_object_query_result = mock.Mock()
             _static_component_keys_at_layer = mock.Mock()
             _copied_static_source_fragments = mock.Mock(return_value=None)
@@ -766,6 +767,7 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
             semantics=object(),
             semantic_program_is_current_trusted=lambda *_: True,
             _commander_identity=lambda *_: None,
+            _registered_commander_identity=lambda *_: None,
             _public_object_query_result=lambda *args, **kwargs: None,
             _copied_static_source_fragments=lambda *_: (),
         )
