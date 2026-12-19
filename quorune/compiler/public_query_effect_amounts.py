@@ -351,6 +351,7 @@ _AMOUNT_FIELDS = {
     "create_token": "quantity",
     "place_counters": "amount",
     "place_player_counters": "amount",
+    "amass": "amount",
 }
 
 

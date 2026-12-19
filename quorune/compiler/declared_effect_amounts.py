@@ -77,6 +77,7 @@ _RESULT_FIELDS = {
     "apply_source_characteristics_until_end_of_turn": ("power", "toughness"),
     "place_counters": ("amount",),
     "place_counters_on_set": ("amount",),
+    "amass": ("amount",),
 }
 
 

@@ -157,6 +157,8 @@ def _is_zero_declared_result(host, effect, raw_effect, item):
 
     if fixed_each_player_rad_batch(raw_effect) and raw_effect["amount"] == CastXAmountSpec().to_dict():
         return True
+    if effect.get("op") == "amass" and isinstance(raw_effect.get("amount"), Mapping):
+        return True
     if effect.get("op") in {"place_counters", "place_counters_on_set"}:
         from ..counter_placement_sets import uses_source_power_combat_counter_set
         from ..query_effect_amount_model import CAST_X_AMOUNT_KIND
