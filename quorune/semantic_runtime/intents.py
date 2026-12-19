@@ -36,6 +36,9 @@ from ..rules.graveyard_card_targets import GraveyardReturnScope
 from ..rules.random_graveyard_returns import RandomGraveyardReturnIntent
 from .graveyard_recycling import GraveyardRecyclingIntent
 from .random_hand_look import LookRandomHandCardIntent
+from .announced_unblockable_power import AnnouncedUnblockablePower2Intent
+from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXIntent
+from .turn_graveyard_loss import ScheduleTurnGraveyardLossIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from ..temporary_cast_rule_model import TemporaryCastRestrictionIntent
@@ -1603,6 +1606,9 @@ SemanticIntent: TypeAlias = (
     | RandomGraveyardReturnIntent
     | GraveyardRecyclingIntent
     | LookRandomHandCardIntent
+    | AnnouncedUnblockablePower2Intent
+    | DamageTargetAndControllerDrawXIntent
+    | ScheduleTurnGraveyardLossIntent
     | TargetLandTypeSettingIntent
     | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | NoMaximumForGameIntent

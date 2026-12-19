@@ -389,7 +389,13 @@ def effect_node_capabilities(
     from ..resolving_cast_budget_model import node_capabilities as budgeted_cast_node_capabilities
     dependencies.update(budgeted_cast_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from ..semantic_runtime.random_hand_look import random_hand_look_node_capabilities
+    from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_node_capabilities
+    from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_node_capabilities
+    from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_node_capabilities
     dependencies.update(random_hand_look_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(announced_unblockable_power2_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(damage_and_draw_x_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(turn_graveyard_loss_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     if dependencies:
         from .finality_counters import finality_counter_dependencies
         dependencies.update(finality_counter_dependencies(effects))

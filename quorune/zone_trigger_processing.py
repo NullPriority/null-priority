@@ -745,6 +745,10 @@ def dispatch_zone_change_occurrence(
         context = event.context
         if event.kind == "card.leave_graveyard":
             _dispatch_graveyard_departure_lookback(host, occurrence, context, departure, pending)
+        if event.kind == "card.enter_graveyard":
+            from .semantic_runtime.turn_graveyard_loss import collect_turn_opponent_graveyard_losses
+
+            collect_turn_opponent_graveyard_losses(host, context, pending)
         if event.kind == "card.discarded":
             from .rules.sacrifice_battlefield_return import capture_discard_graveyard_arrival
 

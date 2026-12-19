@@ -453,6 +453,13 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
                     or program.event_condition is not None or program.handlers):
                 raise ValueError("Announced linked exile requires its exact ordinary spell and paired return")
             return owned
+        from ..semantic_runtime.announced_unblockable_power import (
+            ANNOUNCED_UNBLOCKABLE_POWER2_OPERATION,
+            announced_unblockable_power2_runtime_dependencies,
+        )
+
+        if any(effect.get("op") == ANNOUNCED_UNBLOCKABLE_POWER2_OPERATION for effect in program.effects):
+            return announced_unblockable_power2_runtime_dependencies(program)
     from ..phasing_model import PHASE_OUT_OPERATION
     from .target_characteristic_sets import OPERATION
     effects = tuple(effect for effect in program.effects if effect.get("op") in {*_OPERATION_CAPABILITIES, OPERATION, PHASE_OUT_OPERATION}

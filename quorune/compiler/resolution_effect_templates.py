@@ -571,6 +571,9 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
     from ..semantic_runtime.random_hand_look import random_hand_look_delayed_draw_template
     random_hand = random_hand_look_delayed_draw_template(text)
     if random_hand is not None:return random_hand
+    from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_template
+    gy_loss = turn_graveyard_loss_template(text)
+    if gy_loss is not None:return gy_loss
     from .search_allocation_templates import search_allocation_template
     allocation = search_allocation_template(text)
     if allocation is not None:return allocation

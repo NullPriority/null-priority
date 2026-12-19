@@ -778,6 +778,30 @@ def _remaining_paid_activation_dependency_gate(scope):
         return explicit_capabilities_gate(
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
+    from ..semantic_runtime.announced_unblockable_power import (
+        ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY, ANNOUNCED_UNBLOCKABLE_POWER2_MECHANIC,
+        announced_unblockable_power2_node_capabilities,
+    )
+    from ..semantic_runtime.damage_and_controller_draw_x import (
+        DAMAGE_AND_DRAW_X_CAPABILITY, DAMAGE_AND_DRAW_X_MECHANIC, damage_and_draw_x_node_capabilities,
+    )
+    from ..semantic_runtime.turn_graveyard_loss import (
+        TURN_GRAVEYARD_LOSS_CAPABILITY, TURN_GRAVEYARD_LOSS_MECHANIC, turn_graveyard_loss_node_capabilities,
+    )
+    for mechanic, cap, resolver in (
+        (ANNOUNCED_UNBLOCKABLE_POWER2_MECHANIC, ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY, announced_unblockable_power2_node_capabilities),
+        (DAMAGE_AND_DRAW_X_MECHANIC, DAMAGE_AND_DRAW_X_CAPABILITY, damage_and_draw_x_node_capabilities),
+        (TURN_GRAVEYARD_LOSS_MECHANIC, TURN_GRAVEYARD_LOSS_CAPABILITY, turn_graveyard_loss_node_capabilities),
+    ):
+        if mechanic in scope["mechanics"]:
+            required = resolver(
+                effects=scope["effects"], target_schema=scope["target_schema"], mechanic_ids=scope["mechanics"],
+            )
+            if not required:
+                return DependencyGate(blockers=(f"capability:{cap}",))
+            return explicit_capabilities_gate(
+                required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+            )
 
     return _remaining_activation_dependency_gate(scope, explicit_capabilities_gate)
 
