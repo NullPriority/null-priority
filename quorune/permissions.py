@@ -102,6 +102,7 @@ _DELEGATED_PROMPTS = {
     "draw.miracle_reveal": ("reveal", "decline"),
     "draw.team_order": ("order",),
     "draw.library_bottom": ("order",), "trigger.order": ("order",),
+    "graveyard.order": ("order",),
     "permanent.timestamp_order": ("order",), "permanent.composition_order": ("order",),
     "replacement.order": ("choose",), "scheme.bottom": ("order",),
     **dict.fromkeys((
@@ -111,6 +112,7 @@ _DELEGATED_PROMPTS = {
         "untap.optional_source", "opening.hand", "permanent.transform_opponent",
         "aura.entry", "draw.discard", "draw.library_kind", "cast.assist",
         "selection.splice_cast", "selection.exile_cast", "selection.cascade_action",
+        "exile.pile_choice",
         "search.fetch", "search.exile_replacement", "combat.block_payment", "combat.block_entry",
     ), ("choose",)),
 }
