@@ -6,20 +6,19 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_10 import (
-    PROMISE_OF_KAHLESS_CAPABILITY,
-    PROMISE_OF_KAHLESS_CAPS,
-    SWORD_OF_KAHLESS_CAPABILITY,
-    SWORD_OF_KAHLESS_CAPS,
-    TRIBBLE_CLUSTER_CAPABILITY,
-    TRIBBLE_CLUSTER_CAPS,
-    TUVOK_CAPABILITY,
-    TUVOK_CAPS,
-    USS_DEFIANT_CAPABILITY,
-    USS_DEFIANT_CAPS,
-    USS_ENTERPRISE_C_CAPABILITY,
-    USS_ENTERPRISE_C_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+PROMISE_OF_KAHLESS_CAPABILITY = 'spell.reanimate.optional_sac_klingon_or_warrior_return_all_other'
+PROMISE_OF_KAHLESS_CAPS = ('spell.reanimate.optional_sac_klingon_or_warrior_return_all_other', 'zone.reanimate.after_mandatory_creature_sacrifice', 'zone.reanimate.fixed_target_set')
+SWORD_OF_KAHLESS_CAPABILITY = 'static.equipped.plus2_attack_top5_klingon_or_warrior_to_battlefield'
+SWORD_OF_KAHLESS_CAPS = ('continuous.attached.fixed_characteristics', 'static.equipped.plus2_attack_top5_klingon_or_warrior_to_battlefield', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+TRIBBLE_CLUSTER_CAPABILITY = 'trigger.dies.create_x_tribble_tokens_lki_power'
+TRIBBLE_CLUSTER_CAPS = ('token.creation.fixed_definition', 'trigger.dies.create_x_tribble_tokens_lki_power', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+TUVOK_CAPABILITY = 'trigger.etb.declare_attackers_reselect_up_to_two'
+TUVOK_CAPS = ('combat.attack.reselect_batch_recipients', 'combat.attack.reselect_recipient', 'trigger.etb.declare_attackers_reselect_up_to_two', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+USS_DEFIANT_CAPABILITY = 'trigger.etb.phase_out_self_and_up_to_one_creature'
+USS_DEFIANT_CAPS = ('permanent.phasing.fixed_phase_out', 'permanent.phasing.optional_single_creature_entry', 'trigger.etb.phase_out_self_and_up_to_one_creature', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+USS_ENTERPRISE_C_CAPABILITY = 'trigger.etb_or_dies.optional_discard_hand_draw_equal'
+USS_ENTERPRISE_C_CAPS = ('choice.hand.optional_apnap_whole_hand_redraw', 'trigger.etb_or_dies.optional_discard_hand_draw_equal', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_10 import (
@@ -94,7 +93,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_10",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_10",
                 ],
                 "applicability": {
@@ -119,7 +118,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_10_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_10.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -153,7 +152,7 @@ class P2WireSA10CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_10"
+            if handler.source.startswith("p2_wire_specs.sa_01_14:sa-10-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(FAMILY_CARDS))
