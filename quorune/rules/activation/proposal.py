@@ -1110,6 +1110,9 @@ def _build_priced_activation_offer(
             ]
     if selected.mana_ability:
         payload["mana_ability"] = True
+        from ...mana_undo import mana_tag_for_ability
+
+        payload["mana_tag"] = mana_tag_for_ability(selected, state=host.state)
     choice_schema = _activation_choice_schema(
         host, seat, source, offer_price, hint
     )

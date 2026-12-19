@@ -1,4 +1,4 @@
-import type { JsonValue, LegalAction } from "./generated/protocol";
+import type { JsonValue, LegalAction, PublicManaLot } from "./generated/protocol";
 import { ManaText } from "./ManaText";
 
 
@@ -77,6 +77,57 @@ export function ManaHelp({
         </button>
       ))}
     </div>
+  );
+}
+
+
+export function SeatManaPool({
+  seat,
+  pool,
+  detail,
+  compact = false,
+}: {
+  seat: string;
+  pool: JsonValue | undefined;
+  detail?: readonly PublicManaLot[];
+  compact?: boolean;
+}) {
+  const values = asRecord(pool ?? {});
+  const colors = ["W", "U", "B", "R", "G", "C"] as const;
+  const entries = colors.flatMap((type) => {
+    const amount = Number(values[type] ?? 0);
+    return amount > 0 ? [{ type, amount }] : [];
+  });
+  if (!entries.length) return null;
+  const hasRetained = Boolean(detail?.some((lot) => lot.retention !== "step"));
+  const breakdown = entries.map(({ type, amount }) => {
+    const lots = (detail ?? []).filter((lot) => lot.color === type);
+    const notes: string[] = [];
+    if (lots.some((lot) => lot.retention === "indefinite")) notes.push("held across turns");
+    else if (lots.some((lot) => lot.retention === "end_of_turn")) notes.push("until end of turn");
+    else if (lots.some((lot) => lot.retention === "end_of_combat")) notes.push("until end of combat");
+    if (lots.some((lot) => lot.snow)) notes.push("snow");
+    const restricted = lots.map((lot) => lot.restriction_label).filter(Boolean);
+    if (restricted.length) notes.push([...new Set(restricted)].join(", "));
+    const name = { W: "white", U: "blue", B: "black", R: "red", G: "green", C: "colorless" }[type];
+    return `${amount} ${name}${notes.length ? ` (${notes.join(" · ")})` : ""}`;
+  }).join(", ");
+  return (
+    <span
+      className={`seat-mana-pool${compact ? " compact" : ""}${hasRetained ? " retained" : ""}`}
+      role="group"
+      data-seat-mana-pool={seat}
+      data-retained={hasRetained || undefined}
+      aria-label={`Seat ${seat} mana pool: ${breakdown}`}
+      title={breakdown}
+    >
+      {entries.map(({ type, amount }) => (
+        <span key={type} className="mana-pool-amount">
+          <ManaText text={`{${type}}`} />
+          <b>{amount}</b>
+        </span>
+      ))}
+    </span>
   );
 }
 

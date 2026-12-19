@@ -272,7 +272,9 @@ def _ability_offers(
         if ability.mana_ability:
             mana.append(hint)
         ordinary_mana = ability.mana_ability and not (
-            ability.choices
+            sum(ability.mana.values())
+            or ability.mana_cost_options
+            or ability.choices
             or ability.life_payment
             or ability.energy_payment
             or ability.random_discard_payment

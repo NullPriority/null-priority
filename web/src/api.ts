@@ -1,4 +1,4 @@
-import type { CommandEnvelope, CommandReceipt, JsonValue } from "./generated/protocol";
+import type { CommandEnvelope, CommandReceipt, JsonValue, ManaPreviewRequest, ManaPreviewResponse } from "./generated/protocol";
 import type { TableColors, TablePreferences } from "./tablePreferences";
 import type { EmptyPriorityHolds } from "./tableAutomation";
 import type { PriorityPolicyEdit } from "./table/session/priorityHoldPolicy";
@@ -1120,6 +1120,8 @@ export const api = {
     request<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, { cache: "no-store", signal }),
   respondToLoop: (gameId: string, response: LoopResponse) =>
     requestJson<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, "POST", response),
+  manaPreview: (gameId: string, body: ManaPreviewRequest) =>
+    requestJson<ManaPreviewResponse>(`/api/v1/games/${encodeURIComponent(gameId)}/mana-preview`, "POST", body),
   command: (gameId: string, envelope: CommandEnvelope, decisionTiming?: string) =>
     requestJson<{ receipt: CommandReceipt }>(`/api/v1/games/${gameId}/commands`, "POST", envelope,
       decisionTiming ? { headers: { "X-NP-Decision-Timing": decisionTiming } } : {}),
