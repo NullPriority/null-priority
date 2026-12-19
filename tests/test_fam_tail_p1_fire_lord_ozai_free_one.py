@@ -27,6 +27,7 @@ from scripts.build_test_database import build_fixture_database
 
 def _extended_registry(default_registry):
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != FREE_ONE_TURN_PLAY_CAPABILITY]
     raw["capabilities"].append({
         "id": FREE_ONE_TURN_PLAY_CAPABILITY,
         "version": 1,
@@ -111,7 +112,13 @@ class FamTailP1FireLordOzaiFreeOneTests(InheritedNativeFixture, unittest.TestCas
 
     def test_fam_tail_p1_ozai_free_one_default_fail_closed_and_extended_exact(self):
         rec = self.db.lookup("Fire Lord Ozai", fuzzy=False)
-        ir_def = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+        ir_registered = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir_registered.status, ir_registered.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != FREE_ONE_TURN_PLAY_CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        ir_def = compile_oracle_card(rec, capability_registry=stripped, capability_profile="commander_review")
         self.assertEqual("partial", ir_def.status)
         self.assertEqual(1, len(ir_def.material_residuals))
         self.assertEqual("dependency_contract", ir_def.material_residuals[0].kind)

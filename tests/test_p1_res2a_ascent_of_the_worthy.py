@@ -36,6 +36,8 @@ def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
     t1 = next(row for row in raw["capabilities"] if row["id"] == "damage.redirection.controller_scope_until_cleanup")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "zone.reanimate.fixed_target")
+    aw_ids = {CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY, REANIMATE_FLYING_ANGEL_WARRIOR_CAPABILITY}
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in aw_ids]
     raw["capabilities"].append({
         **t1,
         "id": CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY,
@@ -65,8 +67,17 @@ class AscentOfTheWorthyCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Ascent of the Worthy", fuzzy=False)
 
     def test_ascent_default_registry_fails_closed(self) -> None:
-        ir = compile_oracle_card(
+        default_ir = compile_oracle_card(
             self.record, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        aw_ids = {CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY, REANIMATE_FLYING_ANGEL_WARRIOR_CAPABILITY}
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in aw_ids]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            self.record, capability_registry=stripped, capability_profile="commander_review",
         )
         self.assertEqual("partial", ir.status)
         self.assertEqual(3, len(ir.faces[0].nodes))

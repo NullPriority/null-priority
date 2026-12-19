@@ -32,6 +32,7 @@ PROFILE = "commander_review"
 def _extended_registry(base_registry: CapabilityRegistry) -> CapabilityRegistry:
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
     template = next(e for e in raw["capabilities"] if e["id"] == "trigger.event.owned_library_graveyard_exile_batch")
+    raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != CAPABILITY]
     raw["capabilities"].append(dict(template, id=CAPABILITY, status="trusted"))
     extended = CapabilityRegistry(raw)
     extended.mark_evidence_verified(base_registry.evidence_fingerprint)
@@ -60,7 +61,13 @@ class HeroOfBretagardTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_default_fails_closed_extended_exact_and_occurrence_validation(self):
         rec = self.db.lookup(CARD, fuzzy=False)
-        default_ir = compile_oracle_card(rec, capability_registry=self.default_registry, capability_profile=PROFILE)
+        registered_ir = compile_oracle_card(rec, capability_registry=self.default_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        default_ir = compile_oracle_card(rec, capability_registry=stripped, capability_profile=PROFILE)
         self.assertEqual("partial", default_ir.status)
         self.assertEqual(1, len(default_ir.material_residuals))
         self.assertEqual((f"capability:missing:{CAPABILITY}",), default_ir.material_residuals[0].blockers)

@@ -75,10 +75,17 @@ class FamTailP1OpponentsOnlyTests(InheritedNativeFixture, unittest.TestCase):
                 cap,
             )
 
+        from quorune.rules.minus_counter_death import CAPABILITY as GOAT_DEATH_CAP
         goat = self.db.lookup("Oft-Nabbed Goat", fuzzy=False)
-        goat_ir = compile_oracle_card(goat, capability_registry=self.registry, capability_profile="commander_review")
+        full_goat_ir = compile_oracle_card(goat, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", full_goat_ir.status, full_goat_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != GOAT_DEATH_CAP]
+        stripped_goat_reg = CapabilityRegistry(raw)
+        stripped_goat_reg.mark_evidence_verified(self.registry.evidence_fingerprint)
+        goat_ir = compile_oracle_card(goat, capability_registry=stripped_goat_reg, capability_profile="commander_review")
         self.assertEqual(1, len(goat_ir.material_residuals))
-        self.assertEqual("trigger_effect", goat_ir.material_residuals[0].kind)
+        self.assertEqual("dependency_contract", goat_ir.material_residuals[0].kind)
         ab_nodes = [n for f in goat_ir.faces for n in f.nodes if n.kind == "activated_ability"]
         self.assertEqual(1, len(ab_nodes))
         self.assertTrue(ab_nodes[0].exact)

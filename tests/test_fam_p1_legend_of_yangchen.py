@@ -42,6 +42,8 @@ def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -
     tpl_e = next(c for c in raw["capabilities"] if c["id"] == "permanent.exile.effect")
     tpl_d = next(c for c in raw["capabilities"] if c["id"] == "zone.draw.library_to_hand")
     tpl_a = next(c for c in raw["capabilities"] if c["id"] == "keyword_action.airbend_creature_set")
+    y_ids = {YANGCHEN_CH1_CAPABILITY, YANGCHEN_CH2_CAPABILITY, AIRBEND_OTHER_NONLAND_CAPABILITY}
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in y_ids]
     raw["capabilities"].extend([
         {
             **tpl_e,
@@ -145,8 +147,17 @@ class FamP1LegendOfYangchenTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_p1_legend_of_yangchen_fails_closed_under_default_registry(self):
         rec = self.db.lookup("The Legend of Yangchen // Avatar Yangchen", fuzzy=False)
-        ir = compile_oracle_card(
+        default_ir = compile_oracle_card(
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        y_ids = {YANGCHEN_CH1_CAPABILITY, YANGCHEN_CH2_CAPABILITY, AIRBEND_OTHER_NONLAND_CAPABILITY}
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in y_ids]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            rec, capability_registry=stripped, capability_profile="commander_duel",
         )
         self.assertNotEqual("exact", ir.status)
         self.assertEqual(3, len(ir.material_residuals))

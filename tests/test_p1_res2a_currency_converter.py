@@ -34,6 +34,8 @@ def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
     t1 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.own_discard_occurrence")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.linked_ability_pair")
+    cc_ids = {LINKED_DISCARD_EXILE_CAPABILITY, LINKED_EXILE_TOKEN_CAPABILITY}
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in cc_ids]
     raw["capabilities"].append({
         **t1,
         "id": LINKED_DISCARD_EXILE_CAPABILITY,
@@ -63,8 +65,17 @@ class CurrencyConverterCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Currency Converter", fuzzy=False)
 
     def test_currency_converter_default_registry_fails_closed(self) -> None:
-        ir = compile_oracle_card(
+        default_ir = compile_oracle_card(
             self.record, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        cc_ids = {LINKED_DISCARD_EXILE_CAPABILITY, LINKED_EXILE_TOKEN_CAPABILITY}
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in cc_ids]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            self.record, capability_registry=stripped, capability_profile="commander_review",
         )
         self.assertEqual("partial", ir.status)
         n1, n2, n3 = ir.faces[0].nodes
