@@ -1,0 +1,587 @@
+"""Possibility Storm: isolated typed trigger, exile-until-match, free cast, and bottom-randomizer.
+
+Oracle text:
+    Whenever a player casts a spell from their hand, that player exiles it,
+    then exiles cards from the top of their library until they exile a card
+    that shares a card type with it. That player may cast that card without
+    paying its mana cost. Then they put all cards exiled with this enchantment
+    on the bottom of their library in a random order.
+
+Zero locked-file edits are made by this module. Exact hook required to wire live
+spell casts:
+    File: quorune/rules/casting/commit.py (after line 1470, before ``enqueue_trigger_batch``)
+        from ..possibility_storm import collect_possibility_storm_triggers
+        trigger_batch.extend(collect_possibility_storm_triggers(host, cast_event))
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from ..continuous_effect_model import ContinuousObjectIdentity
+from ..errors import GameRuleError
+from ..linked_ability_exile_state import (
+    card_has_current_exile_link,
+    record_linked_ability_exile,
+)
+from ..linked_exile_return_model import ExiledObjectIdentity
+from ..zone_transitions import ZoneTransitionOwner
+
+POSSIBILITY_STORM_ORACLE_ID = "8586169f-cb8c-4424-ba64-a7c1cc00680e"
+POSSIBILITY_STORM_NAME = "Possibility Storm"
+POSSIBILITY_STORM_ABILITY_PAIR = "possibility-storm:exile-and-bottom"
+POSSIBILITY_STORM_CAPABILITY = "trigger.cast.hand_exile_until_shared_type_free_cast_bottom_random"
+POSSIBILITY_STORM_OPERATION = "possibility_storm_hand_cast"
+POSSIBILITY_STORM_OPTION_FIELD = "possibility_storm_free_cast"
+
+PRIMARY_CARD_TYPES = frozenset(
+    {
+        "artifact",
+        "battle",
+        "creature",
+        "enchantment",
+        "instant",
+        "kindred",
+        "land",
+        "planeswalker",
+        "sorcery",
+        "tribal",
+    }
+)
+
+VALID_POSSIBILITY_STORM_ACTIONS = frozenset({"cast", "decline"})
+
+DEPENDENCIES = (
+    POSSIBILITY_STORM_CAPABILITY,
+    "trigger.event.normalized_public_action",
+    "trigger.placement.apnap",
+    "zone.exile.linked_ability_pair",
+)
+
+COMMIT_HOOK_SPEC = {
+    "file": "quorune/rules/casting/commit.py",
+    "after_line": 1470,
+    "lines": (
+        "from ..possibility_storm import collect_possibility_storm_triggers",
+        "trigger_batch.extend(collect_possibility_storm_triggers(host, cast_event))",
+    ),
+}
+
+
+def extract_possibility_storm_card_types(type_line: str | Iterable[str]) -> frozenset[str]:
+    """Return canonical primary MTG card types (excluding supertypes and subtypes)."""
+    if isinstance(type_line, str):
+        left = type_line.split("—", 1)[0].split("-", 1)[0]
+        tokens = (tok.strip().casefold() for tok in left.split())
+    else:
+        tokens = (
+            tok.strip().casefold()
+            for tok in type_line
+            if isinstance(tok, str) and tok.strip()
+        )
+    return frozenset(tok for tok in tokens if tok in PRIMARY_CARD_TYPES)
+
+
+def is_possibility_storm_hand_cast(origin: Any) -> bool:
+    """Return True only when a spell was cast from its caster's hand."""
+    return type(origin) is str and origin.strip().casefold() == "hand"
+
+
+def shares_possibility_storm_card_type(
+    source_types: Iterable[str],
+    candidate_types: Iterable[str],
+) -> bool:
+    """Return True if two cards share at least one primary card type."""
+    return bool(
+        extract_possibility_storm_card_types(source_types)
+        & extract_possibility_storm_card_types(candidate_types)
+    )
+
+
+def _card_type_line(host: Any, card: Any) -> str:
+    type_line = getattr(card, "type_line", None)
+    if isinstance(type_line, str) and type_line.strip():
+        return type_line
+    record_fn = getattr(host, "card_record", None)
+    if callable(record_fn):
+        record = record_fn(card)
+        rec_types = getattr(record, "type_line", None) if record is not None else None
+        if isinstance(rec_types, str) and rec_types.strip():
+            return rec_types
+    return ""
+
+
+def _is_possibility_storm_card(host: Any, card: Any) -> bool:
+    if getattr(card, "oracle_id", None) == POSSIBILITY_STORM_ORACLE_ID:
+        return True
+    record_fn = getattr(host, "card_record", None)
+    if callable(record_fn):
+        record = record_fn(card)
+        if record is not None and getattr(record, "oracle_id", None) == POSSIBILITY_STORM_ORACLE_ID:
+            return True
+    return False
+
+
+@dataclass(frozen=True, slots=True)
+class PossibilityStormSource:
+    """One live, unphased battlefield Possibility Storm permanent."""
+
+    source_object_id: str
+    source_ref: str
+    source_logical_object_id: str
+    controller: str
+
+    def __post_init__(self) -> None:
+        for label, value in (
+            ("source_object_id", self.source_object_id),
+            ("source_ref", self.source_ref),
+            ("source_logical_object_id", self.source_logical_object_id),
+            ("controller", self.controller),
+        ):
+            if type(value) is not str or not value:
+                raise GameRuleError(f"PossibilityStormSource requires non-empty {label}")
+
+    def identity(self) -> ContinuousObjectIdentity:
+        return ContinuousObjectIdentity(
+            object_id=self.source_object_id,
+            logical_object_id=self.source_logical_object_id,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PossibilityStormTriggerBinding:
+    """Closed, replayable binding for one Possibility Storm hand-cast trigger."""
+
+    source: PossibilityStormSource
+    caster: str
+    spell_stack_id: str
+    spell_object_id: str
+    spell_ref: str
+    spell_logical_object_id: str
+    spell_types: tuple[str, ...]
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if self.schema_version != 1:
+            raise GameRuleError("PossibilityStormTriggerBinding requires schema_version=1")
+        if not isinstance(self.source, PossibilityStormSource):
+            raise GameRuleError("PossibilityStormTriggerBinding requires PossibilityStormSource")
+        for label, value in (
+            ("caster", self.caster),
+            ("spell_stack_id", self.spell_stack_id),
+            ("spell_object_id", self.spell_object_id),
+            ("spell_ref", self.spell_ref),
+            ("spell_logical_object_id", self.spell_logical_object_id),
+        ):
+            if type(value) is not str or not value:
+                raise GameRuleError(f"PossibilityStormTriggerBinding requires non-empty {label}")
+        normalized = tuple(sorted(extract_possibility_storm_card_types(self.spell_types)))
+        if not normalized:
+            raise GameRuleError("PossibilityStormTriggerBinding requires at least one card type")
+        object.__setattr__(self, "spell_types", normalized)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "operation": POSSIBILITY_STORM_OPERATION,
+            "source_object_id": self.source.source_object_id,
+            "source_ref": self.source.source_ref,
+            "source_logical_object_id": self.source.source_logical_object_id,
+            "source_controller": self.source.controller,
+            "caster": self.caster,
+            "spell_stack_id": self.spell_stack_id,
+            "spell_object_id": self.spell_object_id,
+            "spell_ref": self.spell_ref,
+            "spell_logical_object_id": self.spell_logical_object_id,
+            "spell_types": list(self.spell_types),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> PossibilityStormTriggerBinding:
+        if not isinstance(payload, Mapping) or payload.get("operation") != POSSIBILITY_STORM_OPERATION:
+            raise GameRuleError("Invalid PossibilityStormTriggerBinding payload")
+        source = PossibilityStormSource(
+            source_object_id=payload["source_object_id"],
+            source_ref=payload["source_ref"],
+            source_logical_object_id=payload["source_logical_object_id"],
+            controller=payload["source_controller"],
+        )
+        return cls(
+            source=source,
+            caster=payload["caster"],
+            spell_stack_id=payload["spell_stack_id"],
+            spell_object_id=payload["spell_object_id"],
+            spell_ref=payload["spell_ref"],
+            spell_logical_object_id=payload["spell_logical_object_id"],
+            spell_types=tuple(payload["spell_types"]),
+            schema_version=payload.get("schema_version", 1),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PossibilityStormFreeCastOffer:
+    """Server-side offer allowing the caster to freely cast the matched exiled card."""
+
+    source: PossibilityStormSource
+    caster: str
+    card_object_id: str
+    card_ref: str
+    card_logical_object_id: str
+    card_types: tuple[str, ...]
+    exiled_refs: tuple[str, ...]
+    origin: str = "exile"
+    without_paying_mana_cost: bool = True
+
+    def choice_view(self, viewer: str) -> dict[str, Any]:
+        """Privacy-safe choice schema: only the caster sees the free-cast offer."""
+        if viewer != self.caster:
+            return {}
+        return {
+            "type": "possibility_storm_free_cast",
+            "source_ref": self.source.source_ref,
+            "caster": self.caster,
+            "origin": self.origin,
+            "without_paying_mana_cost": self.without_paying_mana_cost,
+            "candidate_ref": self.card_ref,
+            "candidate_types": list(self.card_types),
+            "actions": ["cast", "decline"],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PossibilityStormFreeCastDescriptor:
+    """Validated descriptor for casting the matched card from exile without paying mana."""
+
+    source_ref: str
+    source_logical_object_id: str
+    caster: str
+    card_object_id: str
+    card_ref: str
+    card_logical_object_id: str
+    origin: str = "exile"
+    without_paying_mana_cost: bool = True
+    triggers_possibility_storm: bool = False
+
+    def to_option_payload(self) -> dict[str, Any]:
+        return {
+            "operation": POSSIBILITY_STORM_OPERATION,
+            "source_ref": self.source_ref,
+            "source_logical_object_id": self.source_logical_object_id,
+            "caster": self.caster,
+            "card_object_id": self.card_object_id,
+            "card_ref": self.card_ref,
+            "card_logical_object_id": self.card_logical_object_id,
+            "origin": self.origin,
+            "without_paying_mana_cost": self.without_paying_mana_cost,
+            "triggers_possibility_storm": self.triggers_possibility_storm,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PossibilityStormResolution:
+    """Immutable result of resolving one Possibility Storm trigger."""
+
+    caster: str
+    source_ref: str
+    spell_exiled: bool
+    exiled_spell_ref: str | None
+    matched_card_ref: str | None
+    cast_descriptor: PossibilityStormFreeCastDescriptor | None
+    returned_to_bottom_refs: tuple[str, ...]
+    rng_seed: int | str | None
+
+
+def find_active_possibility_storm_sources(host: Any) -> tuple[PossibilityStormSource, ...]:
+    """Return every live, non-phased-out battlefield Possibility Storm source."""
+    sources: list[PossibilityStormSource] = []
+    for seat in getattr(host.state, "players", ()):
+        player = host.state.players[seat]
+        if not player.in_game:
+            continue
+        for object_id in player.zones.get("battlefield", ()):
+            card = host.state.cards.get(object_id)
+            if card is None or card.zone != "battlefield" or card.phased_out:
+                continue
+            if not _is_possibility_storm_card(host, card):
+                continue
+            sources.append(
+                PossibilityStormSource(
+                    source_object_id=card.object_id,
+                    source_ref=card.ref,
+                    source_logical_object_id=card.logical_object_id,
+                    controller=card.controller,
+                )
+            )
+    return tuple(sources)
+
+
+def collect_possibility_storm_triggers(host: Any, cast_event: Any) -> list[dict[str, Any]]:
+    """Build trigger descriptors for Possibility Storm when a spell is cast from hand."""
+    origin = getattr(cast_event, "origin", None)
+    if not is_possibility_storm_hand_cast(origin):
+        return []
+    caster = getattr(cast_event, "actor", None) or getattr(cast_event, "caster", None)
+    spell_stack_id = getattr(cast_event, "stack_id", None)
+    spell_object_id = getattr(cast_event, "card_object_id", None)
+    spell_ref = getattr(cast_event, "card_ref", None)
+    spell_logical_object_id = getattr(cast_event, "object_incarnation", None)
+    raw_types = getattr(cast_event, "types", ())
+    spell_types = extract_possibility_storm_card_types(raw_types)
+    if (
+        not caster
+        or not spell_stack_id
+        or not spell_object_id
+        or not spell_ref
+        or not spell_logical_object_id
+        or not spell_types
+    ):
+        return []
+    sources = find_active_possibility_storm_sources(host)
+    triggers: list[dict[str, Any]] = []
+    for source in sources:
+        binding = PossibilityStormTriggerBinding(
+            source=source,
+            caster=caster,
+            spell_stack_id=spell_stack_id,
+            spell_object_id=spell_object_id,
+            spell_ref=spell_ref,
+            spell_logical_object_id=spell_logical_object_id,
+            spell_types=tuple(sorted(spell_types)),
+        )
+        triggers.append(
+            {
+                "kind": "possibility_storm",
+                "controller": source.controller,
+                "source_ref": source.source_ref,
+                "binding": binding.to_dict(),
+            }
+        )
+    return triggers
+
+
+def _record_exile_link(host: Any, source: PossibilityStormSource, card: Any) -> None:
+    if card.zone != "exile" or card.face_down:
+        return
+    identity = ExiledObjectIdentity(
+        object_id=card.object_id,
+        ref=card.ref,
+        logical_object_id=card.logical_object_id,
+    )
+    record_linked_ability_exile(
+        host,
+        source=source.identity(),
+        ability_pair=POSSIBILITY_STORM_ABILITY_PAIR,
+        objects=(identity,),
+    )
+
+
+def _move_to_exile(host: Any, card: Any, *, reason: str) -> Any:
+    moved = ZoneTransitionOwner(host).move_cards_simultaneously(
+        ((card.object_id, "exile"),),
+        reason=reason,
+    )
+    return moved[0] if moved else card
+
+
+def _move_to_library_bottom_in_order(host: Any, cards: Sequence[Any], *, reason: str) -> tuple[str, ...]:
+    if not cards:
+        return ()
+    returned_refs: list[str] = []
+    for card in cards:
+        owner = host.state.players[card.owner]
+        if card.zone == "exile" and card.object_id in owner.zones.get("exile", ()):
+            moved = ZoneTransitionOwner(host).move_cards_simultaneously(
+                ((card.object_id, "library"),),
+                reason=reason,
+            )
+            moved_card = moved[0] if moved else card
+            library = owner.zones["library"]
+            if moved_card.object_id in library:
+                # Place deterministically at the bottom (index 0) while appending in shuffled order.
+                library.remove(moved_card.object_id)
+                library.insert(0, moved_card.object_id)
+            returned_refs.append(moved_card.ref)
+    return tuple(returned_refs)
+
+
+def _find_live_stack_spell(host: Any, binding: PossibilityStormTriggerBinding) -> tuple[Any, Any] | None:
+    matching = [
+        item
+        for item in getattr(host.state, "stack", ())
+        if item.kind == "spell"
+        and item.stack_id == binding.spell_stack_id
+        and item.card_object_id == binding.spell_object_id
+    ]
+    if len(matching) != 1:
+        return None
+    item = matching[0]
+    card = host.state.cards.get(item.card_object_id)
+    if (
+        card is None
+        or card.zone != "stack"
+        or card.logical_object_id != binding.spell_logical_object_id
+    ):
+        return None
+    return item, card
+
+
+def resolve_possibility_storm_trigger(
+    host: Any,
+    binding: PossibilityStormTriggerBinding,
+    *,
+    choose_cast: bool = False,
+    rng_seed: int | str | None = None,
+) -> PossibilityStormResolution:
+    """Resolve Possibility Storm: exile spell, exile until shared type, optional free cast, bottom random.
+
+    If the triggering spell already left the stack (e.g., countered or exiled by another
+    Possibility Storm), nothing is exiled and no library cards are touched.
+    """
+    if not isinstance(binding, PossibilityStormTriggerBinding):
+        raise GameRuleError("resolve_possibility_storm_trigger requires PossibilityStormTriggerBinding")
+    live = _find_live_stack_spell(host, binding)
+    if live is None:
+        return PossibilityStormResolution(
+            caster=binding.caster,
+            source_ref=binding.source.source_ref,
+            spell_exiled=False,
+            exiled_spell_ref=None,
+            matched_card_ref=None,
+            cast_descriptor=None,
+            returned_to_bottom_refs=(),
+            rng_seed=rng_seed,
+        )
+
+    item, spell_card = live
+    # Step 1: Exile the triggering spell from the stack.
+    host.state.stack.remove(item)
+    exiled_spell = _move_to_exile(host, spell_card, reason=POSSIBILITY_STORM_NAME)
+    exiled_cards: list[Any] = []
+    if exiled_spell.zone == "exile":
+        _record_exile_link(host, binding.source, exiled_spell)
+        exiled_cards.append(exiled_spell)
+
+    # Step 2: Exile cards from the top of the caster's library until one shares a card type.
+    player = host.state.players[binding.caster]
+    matched_card: Any | None = None
+    while player.zones.get("library"):
+        top_id = player.zones["library"][-1]
+        top_card = host.state.cards.get(top_id)
+        if top_card is None:
+            player.zones["library"].pop()
+            continue
+        moved = _move_to_exile(host, top_card, reason=POSSIBILITY_STORM_NAME)
+        if moved.zone == "exile":
+            _record_exile_link(host, binding.source, moved)
+            exiled_cards.append(moved)
+        card_types = extract_possibility_storm_card_types(_card_type_line(host, moved))
+        if shares_possibility_storm_card_type(binding.spell_types, card_types):
+            matched_card = moved
+            break
+
+    # Step 3: Optional free cast of the matched card (never cast a land).
+    cast_descriptor: PossibilityStormFreeCastDescriptor | None = None
+    if matched_card is not None and matched_card.zone == "exile":
+        matched_types = extract_possibility_storm_card_types(_card_type_line(host, matched_card))
+        can_cast_free = (
+            "land" not in matched_types
+            and card_has_current_exile_link(
+                matched_card,
+                source_incarnation=binding.source.source_logical_object_id,
+                ability_pair=POSSIBILITY_STORM_ABILITY_PAIR,
+            )
+        )
+        if choose_cast and can_cast_free:
+            cast_descriptor = PossibilityStormFreeCastDescriptor(
+                source_ref=binding.source.source_ref,
+                source_logical_object_id=binding.source.source_logical_object_id,
+                caster=binding.caster,
+                card_object_id=matched_card.object_id,
+                card_ref=matched_card.ref,
+                card_logical_object_id=matched_card.logical_object_id,
+                origin="exile",
+                without_paying_mana_cost=True,
+                triggers_possibility_storm=False,
+            )
+            exiled_cards = [c for c in exiled_cards if c.object_id != matched_card.object_id]
+
+    # Step 4: Put all remaining cards exiled with this enchantment on the bottom in a random order.
+    shuffled = list(exiled_cards)
+    rng = random.Random(rng_seed)
+    rng.shuffle(shuffled)
+    returned_refs = _move_to_library_bottom_in_order(
+        host,
+        shuffled,
+        reason=f"{POSSIBILITY_STORM_NAME} bottom library",
+    )
+
+    return PossibilityStormResolution(
+        caster=binding.caster,
+        source_ref=binding.source.source_ref,
+        spell_exiled=exiled_spell.zone in {"exile", "library"},
+        exiled_spell_ref=exiled_spell.ref if exiled_spell is not None else None,
+        matched_card_ref=matched_card.ref if matched_card is not None else None,
+        cast_descriptor=cast_descriptor,
+        returned_to_bottom_refs=returned_refs,
+        rng_seed=rng_seed,
+    )
+
+
+def build_possibility_storm_free_cast_offer(
+    host: Any,
+    binding: PossibilityStormTriggerBinding,
+    matched_card: Any,
+    exiled_refs: Sequence[str],
+) -> PossibilityStormFreeCastOffer | None:
+    """Create a privacy-safe free-cast offer for the matched exiled card."""
+    if matched_card is None or matched_card.zone != "exile":
+        return None
+    card_types = extract_possibility_storm_card_types(_card_type_line(host, matched_card))
+    if "land" in card_types or not card_types:
+        return None
+    if not card_has_current_exile_link(
+        matched_card,
+        source_incarnation=binding.source.source_logical_object_id,
+        ability_pair=POSSIBILITY_STORM_ABILITY_PAIR,
+    ):
+        return None
+    return PossibilityStormFreeCastOffer(
+        source=binding.source,
+        caster=binding.caster,
+        card_object_id=matched_card.object_id,
+        card_ref=matched_card.ref,
+        card_logical_object_id=matched_card.logical_object_id,
+        card_types=tuple(sorted(card_types)),
+        exiled_refs=tuple(exiled_refs),
+    )
+
+
+def resolve_possibility_storm_choice_response(
+    offer: PossibilityStormFreeCastOffer,
+    *,
+    actor: str,
+    action: str,
+) -> PossibilityStormFreeCastDescriptor | None:
+    """Validate and resolve a player's choice on a Possibility Storm free-cast offer."""
+    if not isinstance(offer, PossibilityStormFreeCastOffer):
+        raise GameRuleError("Invalid PossibilityStormFreeCastOffer")
+    if actor != offer.caster:
+        raise GameRuleError("Only the casting player may respond to Possibility Storm")
+    if action not in VALID_POSSIBILITY_STORM_ACTIONS:
+        raise GameRuleError(f"Invalid Possibility Storm action: {action!r}")
+    if action == "decline":
+        return None
+    return PossibilityStormFreeCastDescriptor(
+        source_ref=offer.source.source_ref,
+        source_logical_object_id=offer.source.source_logical_object_id,
+        caster=offer.caster,
+        card_object_id=offer.card_object_id,
+        card_ref=offer.card_ref,
+        card_logical_object_id=offer.card_logical_object_id,
+        origin="exile",
+        without_paying_mana_cost=True,
+        triggers_possibility_storm=False,
+    )
