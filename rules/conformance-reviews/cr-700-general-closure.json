@@ -1,0 +1,835 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 700 — General terminology, modal, pile, and game-event rules",
+  "cases": [
+    {
+      "rule_id": "700.1",
+      "rule_text_sha256": "dceaf725efde3c0a59d5a8840f119a6da0fd7846fd1ecdfbb2892f47f0ab1f20",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory definition of game events; individual event-matching trigger and replacement rules require separate behavioral evidence."
+      ]
+    },
+    {
+      "rule_id": "700.4",
+      "rule_text_sha256": "7aac2b7f77c5b6d20754e58ea4cf050f683d6ed76f9ed8e78b5d9c06016803c1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700",
+        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneCompilerTests.test_counter_zone_probe_separates_whole_closure_from_leaf_gains",
+        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneCompilerTests.test_counter_occurrence_versions_freeze_both_timings_and_preserve_unknown"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition equating 'dies' with being put into a graveyard from the battlefield; zone-transition and trigger behavior are reviewed under CR 400/603."
+      ]
+    },
+    {
+      "rule_id": "700.6",
+      "rule_text_sha256": "c5f5f97545589b43779e4e1dba17e5066e3c3e433d5282f499814907b1075fc6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700",
+        "tests.test_general_qualities.GeneralQualityTests.test_historic_independent_alternatives_and_overlap"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'historic' (legendary supertype, artifact card type, or Saga subtype)."
+      ]
+    },
+    {
+      "rule_id": "700.12",
+      "rule_text_sha256": "b08f007bec1b6af25a13eaaad037e77752493a877f6e462416aab21a1a20e453",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700",
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_subtypes_and_inverse"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'outlaw' (Assassin, Mercenary, Pirate, Rogue, and/or Warlock creature types)."
+      ]
+    },
+    {
+      "rule_id": "700.15",
+      "rule_text_sha256": "4766ae83de1b7eb02be826cbf7320ba0b02a3f2dcd4959d43dedd01e4937b5bf",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Shorthand terminology definition equating 'enter[s]' with 'enter[s] the battlefield'; ETB semantics are reviewed separately under CR 403/603/614."
+      ]
+    },
+    {
+      "rule_id": "700.16",
+      "rule_text_sha256": "285698a1e4ef530ca58ce567b0a56bc684a5c2b6918cf642435b526c5d7bbea8",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700",
+        "tests.test_general_qualities.GeneralQualityTests.test_worthy_requires_all_three_conditions_on_a_creature"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'worthy' (legendary creature that is not a Villain and is red and/or white)."
+      ]
+    },
+    {
+      "rule_id": "700.2c",
+      "rule_text_sha256": "064ef434d94e6f1c972f8ba4a0d80c2b1dcef638e7dfc4df89faf53827e0d35c",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_mixed_repeat_uses_only_selected_target_groups",
+        "tests.test_fixed_nonrepeating_modal_programs.FixedNonrepeatingModalCompilerTests.test_runtime_canonicalizes_closed_mode_sets_before_effects",
+        "tests.test_fixed_nonrepeating_modal_programs.FixedNonrepeatingModalCompilerTests.test_fixed_modal_programs_compile_across_shared_contexts"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "only bounded fixed nonrepeating and selected modal families close mode-conditional target omission; Spree, Escalate, Entwine, and nested modes remain unsupported"
+      ],
+      "notes": [
+        "Mode-qualified target selection is enforced for the bounded modal compiler owners, not arbitrary modal spells."
+      ]
+    },
+    {
+      "rule_id": "700.2d",
+      "rule_text_sha256": "f6ea53418c55c07d07289519aecfd1408b293a88b604de9e93fd9bbdd101b621",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_modal_partition_boundaries.PrintedBudgetTests.test_target_occurrences_require_explicit_repeat_permission"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "repeatable modal selection ('choose the same mode more than once') is not lowered in the general modal spell compiler"
+      ],
+      "notes": [
+        "Boundary witness verifies repeat permission is required; general repeated-mode resolution and per-occurrence targeting remain unclosed."
+      ]
+    },
+    {
+      "rule_id": "700.2e",
+      "rule_text_sha256": "62e4eb18db6dfec905b66f929026e10091002413ccebfd3b5f769b8a5697b014",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "spells and abilities that delegate mode choice to a player other than their controller are not generically implemented"
+      ],
+      "notes": [
+        "No general opponent-chosen or controller-selected-player mode delegation owner is verified across casting and resolution."
+      ]
+    },
+    {
+      "rule_id": "700.2f",
+      "rule_text_sha256": "cf88682f9fe8e43ec94512a507c3072274c39aa490978895f6abc22bcd7f4150",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_copy_retarget_keeps_selected_mode_and_excludes_unselected_graveyard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "general target-changing effects across all modal spell and ability families remain outside the bounded modal compiler closure"
+      ],
+      "notes": [
+        "Copy/retarget boundary witness keeps selected mode unchanged; comprehensive retarget coverage across all modal families is not closed."
+      ]
+    },
+    {
+      "rule_id": "700.2g",
+      "rule_text_sha256": "7660be32187278b5f7787d0a4d5b527f7bc5a7c79ff1d761825553ea0a8e3a8f",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_copy_retarget_keeps_selected_mode_and_excludes_unselected_graveyard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "copying modes across all modal spell/ability families (including repeatable, pawprint, and Spree/Escalate modes) is not universally implemented"
+      ],
+      "notes": [
+        "Copy witness preserves the chosen mode on supported modal spells; unrepresented modal variants remain blocked."
+      ]
+    },
+    {
+      "rule_id": "700.2h",
+      "rule_text_sha256": "b909d1038fdecc5aa481eefd737a70c04ac67dbb2ce5ca25f7ffe4144584e0d0",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates",
+        "quorune.rules.casting"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "Spree and per-mode additional costs listed before a mode's effect are not lowered in the general modal casting pipeline"
+      ],
+      "notes": [
+        "Mode-prefixed additional costs remain outside the bounded modal spell owner."
+      ]
+    },
+    {
+      "rule_id": "700.2i",
+      "rule_text_sha256": "436e105b6bce2f9672ecff0c3f94221f4d7d9ba2a7853142b0c75c695e38b03c",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates",
+        "quorune.rules.casting"
+      ],
+      "executable_test_ids": [
+        "tests.test_modal_partition_boundaries.PrintedBudgetTests.test_offers_and_submissions_agree_for_every_word_through_one_over_limit"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "pawprint ({P}) budget modal spells are exercised at a boundary fixture but are not globally admitted across casting, copying, and replay"
+      ],
+      "notes": [
+        "Printed-budget witness checks offers and submissions against the cap; full pawprint modal spell closure remains blocked."
+      ]
+    },
+    {
+      "rule_id": "700.3a",
+      "rule_text_sha256": "f18c2d421da34659355e69f053dce8ad413180d668c113d7d499be4644b482e3",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_library_piles_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
+        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
+        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "arbitrary-zone pile separation and non-library partition effects remain outside the bounded public library pile owner"
+      ],
+      "notes": [
+        "Boundary fixtures cover library pile membership; general all-zone partition effects are not globally closed."
+      ]
+    },
+    {
+      "rule_id": "700.3b",
+      "rule_text_sha256": "5c408cb12d2f75a7a9e3dc6259325ce44f38acbd87570a7b0d468c600c81fc3b",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_library_piles_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
+        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
+        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "no general cross-zone object-individuality proof covers every pile-creating spell or ability"
+      ],
+      "notes": [
+        "Temporary pile fixtures preserve individual card identities; non-library pile mechanics remain blocked."
+      ]
+    },
+    {
+      "rule_id": "700.3c",
+      "rule_text_sha256": "da6fb95d136198d68f08d06de13fa70c2ced76dd8fb334c24b6004316908cfca",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_library_piles_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
+        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
+        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "general graveyard-pile ordering and in-zone reveal preservation across all Fact-or-Fiction style effects are not globally admitted"
+      ],
+      "notes": [
+        "Boundary tests cover library and graveyard index preservation for bounded fixtures; general pile effects remain blocked."
+      ]
+    },
+    {
+      "rule_id": "700.3d",
+      "rule_text_sha256": "619daec7190f17f4f2cd9990b87c15a09ad85ee61c16980cc4b5a9976951850f",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_library_piles_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
+        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
+        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "empty-pile selection and downstream consumers across all pile spells and abilities are not universally lowered"
+      ],
+      "notes": [
+        "Bounded public library pile tests handle zero/one/two result counts; arbitrary empty-pile consumers remain blocked."
+      ]
+    },
+    {
+      "rule_id": "700.5",
+      "rule_text_sha256": "d3f5ef790b7948240ac34977f1f240a89cd432ccb463c02a0973e8f01aefc79e",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.devotion"
+      ],
+      "executable_test_ids": [
+        "tests.test_black_devotion_library_search.BlackDevotionLibrarySearchTests.test_closed_source_entry_search_and_life_sequence",
+        "tests.test_black_devotion_library_search.BlackDevotionLibrarySearchTests.test_actual_response_updates_devotion_and_reveals_only_the_selected_card",
+        "tests.test_devotion_library_win.DevotionLibraryWinNativeTests.test_live_devotion_bounds_private_look_and_random_bottom",
+        "tests.test_devotion_library_win.DevotionLibraryWinNativeTests.test_short_library_compares_after_placement_and_wins"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "single-color devotion is used by bounded cards, but arbitrary hybrid/two-color devotion queries and all devotion consumers are not universally implemented"
+      ],
+      "notes": [
+        "Bounded devotion consumers exist; full CR 700.5 coverage across all colors, combinations, and card families remains blocked."
+      ]
+    },
+    {
+      "rule_id": "700.5a",
+      "rule_text_sha256": "b5600dc897ff47cf46cf4eacc5b54703ad39e0f2bd9f239a216dd4f722ec68d1",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.devotion",
+        "quorune.characteristic_evaluation"
+      ],
+      "executable_test_ids": [
+        "tests.test_static_characteristic_settings.ConditionalCreatureTypeRemovalTests.test_conditional_type_component_validates_information_layers_and_incarnation",
+        "tests.test_static_characteristic_settings.ConditionalCreatureTypeRemovalTests.test_type_removal_operation_round_trips_and_rejects_payloads"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "general devotion-modifying static effects (e.g. Altar of the Pantheon) and the CR 613.10 ordering exception before type-changing effects are not comprehensively closed"
+      ],
+      "notes": [
+        "Static characteristic layer tests exist, but the full devotion layer-ordering exception is not proven across all interactions."
+      ]
+    },
+    {
+      "rule_id": "700.7",
+      "rule_text_sha256": "88712161e476ad74c513f58e10435d9593c40d49505ac73d379cbe074f10c36c",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.delayed_object_actions"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "generic 'this [characteristic]' identity tracking across arbitrary type, subtype, and zone-free characteristic changes is not universally verified"
+      ],
+      "notes": [
+        "Delayed action bindings preserve identity in bounded families, not across every CR 700.7 wording pattern."
+      ]
+    },
+    {
+      "rule_id": "700.8a",
+      "rule_text_sha256": "a839e9710170b0e1289bc9599eb8a95e56e8b60129b8693e888b5ad086262f5c",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.self_cast_reductions"
+      ],
+      "executable_test_ids": [
+        "tests.test_gandalf_party_guest_native.GandalfPartyGuestNativeTests.test_complete_original_binds_only_the_own_combat_hand_cast",
+        "tests.test_gandalf_party_guest_native.GandalfPartyGuestNativeTests.test_actual_own_combat_counts_legendary_wizards_and_casts_a_sorcery"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "automatic party-size calculation (0-4) is not implemented as a general reusable query across all party cards"
+      ],
+      "notes": [
+        "No global party-count calculation engine owner covers all party-referencing spells and abilities."
+      ]
+    },
+    {
+      "rule_id": "700.8b",
+      "rule_text_sha256": "fb9843baf228aca25a4208641fdffbf6fdff4d94551195e5f4115751431b8913",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.self_cast_reductions"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "maximum-cardinality matching for multi-typed party creatures is not implemented as a general game query"
+      ],
+      "notes": [
+        "No general bipartite matching owner ensures optimal party-member assignment across arbitrary creature-type grants."
+      ]
+    },
+    {
+      "rule_id": "700.8c",
+      "rule_text_sha256": "e363852a32db241c0ea6d98fe1407d92abc3b1d0fc41c40831eab44b7aef7023",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.self_cast_reductions"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "full-party (count == 4) predicate depends on the unclosed general party calculation (CR 700.8a-b)"
+      ],
+      "notes": [
+        "Blocked pending general party calculation."
+      ]
+    },
+    {
+      "rule_id": "700.8d",
+      "rule_text_sha256": "81a0f96ff0add55c719752f91367170b937033845c2cb9383e74529975042e73",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "Stick Together's explicit choose-a-party player choice is not implemented"
+      ],
+      "notes": [
+        "Dedicated choice flow for choosing up to one creature per party type does not exist."
+      ]
+    },
+    {
+      "rule_id": "700.9",
+      "rule_text_sha256": "07a98cb0f299c279721113d782740379ff62a409c349b8ecfcb20f97929a5e8a",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_affinity_adds_across_providers_and_foreign_enchanted_permanents",
+        "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_draw_checks_each_modified_qualifier_once_and_allows_noncreature_permanents",
+        "tests.test_state_qualified_zone_events.StateQualifiedZoneCompilerTests.test_equipped_modified_enchanted_and_combat_subjects_keep_state_at_occurrence",
+        "tests.test_state_qualified_zone_events.StateQualifiedZoneCompilerTests.test_aggregate_and_unknown_state_qualifiers_stay_residual"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "modified-permanent checks (counters, equipped, Aura controlled by permanent's controller) are not closed across all static, trigger, and replacement consumers"
+      ],
+      "notes": [
+        "Bounded Aura/state-qualified fixtures exist; universal modified predicate closure remains blocked."
+      ]
+    },
+    {
+      "rule_id": "700.10",
+      "rule_text_sha256": "64bced51d8e55a0a70740ff3da2207dc3c460966966967167442e5ccd454f409",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_history_model"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "no general per-permanent 'activated this turn' history owner is verified across ability removal and player departure"
+      ],
+      "notes": [
+        "Turn history does not universally track every permanent whose ability was activated this turn."
+      ]
+    },
+    {
+      "rule_id": "700.11",
+      "rule_text_sha256": "4c897ea439352a93227e8c1d426a54bf9e7a765a2b4d6bb58805b3809514675a",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.game_frame",
+        "quorune.rules_scheduler"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "no general 'descended this turn' and descend-count owner is verified across all permanent-card graveyard entries and subsequent zone departures"
+      ],
+      "notes": [
+        "Descend history requires comprehensive permanent-card graveyard-entry tracking independent of current graveyard residency."
+      ]
+    },
+    {
+      "rule_id": "700.12a",
+      "rule_text_sha256": "88897954c612aaefcea7c88cb60ea2287c3a8231e33f3e2e645c3d0ff50d4ddb",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_public_query_scope_and_direct_parity",
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_grants_lower_with_current_controller_and_permanent_scope"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "bounded outlaw-controlled queries pass, but generic outlaw-controlled predicates across all card templates and continuous type grants are not globally closed"
+      ],
+      "notes": [
+        "Core outlaw subtype definition (700.12) is definition_only; permanent-scope consumer closure remains bounded."
+      ]
+    },
+    {
+      "rule_id": "700.13",
+      "rule_text_sha256": "0bf63139cda710ab3dd4870b6f04978ed43968b882bd109b1b0a7b527e1b6699",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.crime_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_crime.CrimeClassificationTests.test_opponent_target_categories_use_current_control_and_graveyard_membership",
+        "tests.test_crime.CrimeClassificationTests.test_multiple_qualifying_targets_are_one_immutable_occurrence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "crime classification and history exist for bounded flows, but full detection across every cast spell, activated ability, and triggered ability targeting opponents or their controlled/graveyard objects is not globally admitted"
+      ],
+      "notes": [
+        "Crime model tests verify target categories and single-occurrence semantics; global trigger/card closure remains blocked."
+      ]
+    },
+    {
+      "rule_id": "700.14",
+      "rule_text_sha256": "fb0dfc7ff102e9faef0959641ca6d2a49f2b6b4da949ce30c23c232dc558bce0",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.expend_model",
+        "quorune.turn_history_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_expend_events.ExpendModelCompilerTests.test_payment_event_codec_and_crossing_truth_table_are_closed",
+        "tests.test_expend_events.ExpendNativeTests.test_actual_boxer_crosses_after_earlier_cast_and_not_again_or_from_an_opponents_spell"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "expend N tracking exists for bounded spell payments, but global coverage across all alternative costs, cost reductions, mana payment replacements, and trigger consumers is not closed"
+      ],
+      "notes": [
+        "Expend tests cover threshold crossing and actor scope; full corpus-wide closure remains blocked."
+      ]
+    },
+    {
+      "rule_id": "700.17",
+      "rule_text_sha256": "d2dce161fa4f248a6cbe8fee2c87d86d0161a043ac67e09f17f9285083a71efb",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.general_actions"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "dilemma trigger dispatch and per-turn dilemma counting across all modal spells and abilities are not implemented globally"
+      ],
+      "notes": [
+        "General dilemma rule module exists, but comprehensive engine/trigger closure across all modal actions is absent."
+      ]
+    }
+  ]
+}
