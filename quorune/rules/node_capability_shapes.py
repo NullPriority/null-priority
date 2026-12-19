@@ -807,7 +807,7 @@ def fixed_source_effect_sequence_node_capabilities(
             "cr-122-counters",
             "cr-611-continuous-effects",
         }.issubset(mechanics)
-        or not 2 <= len(effects) <= 3
+        or not 2 <= len(effects) <= 4
     ):
         return ()
     counter = effects[0]
