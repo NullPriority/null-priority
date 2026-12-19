@@ -70,10 +70,13 @@ def fixed_keyword_event_effect_mechanics(
     if event := _completion_event(material_line):
         return ("trigger.event." + event,)
     keyword_values = {str(keyword).casefold() for keyword in keywords}
-    from .repeated_keyword_event_nodes import numeric_keyword_clause_parts
+    from .repeated_keyword_event_nodes import mixed_numeric_keyword_mechanics, numeric_keyword_clause_parts
     repeated = numeric_keyword_clause_parts(material_line)
     if repeated is not None and all(spec.keyword in keyword_values for _, _, _, spec in repeated):
         return tuple(spec.keyword for _, _, _, spec in repeated)
+    mixed = mixed_numeric_keyword_mechanics(material_line, keywords)
+    if mixed is not None:
+        return mixed
     event_effect = fixed_keyword_event_effect_spec(material_line)
     if event_effect is not None and event_effect.keyword in keyword_values:
         return (event_effect.keyword,)
