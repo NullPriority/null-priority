@@ -718,6 +718,8 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
             "graveyard",
             reason="source departure witness",
         )
+        session.engine.permissions.invalidate_current()
+        session.state.pending_decision = None
         session.engine._begin_resolve_item(
             item,
             [dict(effect) for effect in program.effects],

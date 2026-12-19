@@ -203,7 +203,7 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("semantic.choice", optional.kind)
                 self.assertEqual(["A"], list(optional.actors))
                 self.assertIsNone(game.packet("pilot:B", full=True).get("decision"))
-                self.assertEqual(3, len(self._events(game, source)))
+                self.assertEqual(2, len(self._events(game, source)))
                 self.assertEqual(0, game.state.players["A"].mana_pool["R"])
                 command = {"action_id": "choose", "choice": choice}
                 self._reject(game, "B", command)
@@ -211,6 +211,7 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.replay(game, load=True)
                 result = game.act("pilot:A", command)
                 self.assertTrue(result.ok, result.summary)
+                self.assertEqual(3, len(self._events(game, source)))
                 expected_red = 8 if choice == "apply" else 0
                 self.assertEqual(expected_red, game.state.players["A"].mana_pool["R"])
                 self.assertEqual(0, game.state.players["B"].mana_pool["R"])

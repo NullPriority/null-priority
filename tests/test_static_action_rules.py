@@ -521,6 +521,8 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             zone="hand",
         )
         self.prepare_priority(limited, "B", active="B")
+        limited.engine.permissions.invalidate_current()
+        limited.state.pending_decision = None
         limited.engine._cast("B", {"card": first.ref, "pay": "auto"})
         limited.state.priority_player = "B"
         with self.assertRaisesRegex(Exception, "static rule"):
@@ -559,6 +561,8 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             source_timestamp=attached_limit.engine._next_zone_timestamp(),
         )
         self.prepare_priority(attached_limit, "B", active="B")
+        attached_limit.engine.permissions.invalidate_current()
+        attached_limit.state.pending_decision = None
         attached_limit.engine._cast(
             "B",
             {"card": first.ref, "pay": "auto"},
@@ -855,6 +859,8 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             zone="hand",
         )
         self.prepare_priority(session, "A", active="A")
+        engine.permissions.invalidate_current()
+        session.state.pending_decision = None
         engine._cast("A", {"card": spell.ref, "pay": "auto"})
         item = engine.state.stack[-1]
         engine._counter_stack_item(item.ref, countered_by="B")
@@ -890,6 +896,8 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             zone="battlefield",
         )
         self.prepare_priority(abilities, "A", active="A")
+        abilities.engine.permissions.invalidate_current()
+        abilities.state.pending_decision = None
         activated = abilities.engine._activated_abilities(ability_source)[0]
         abilities.engine._activate(
             "A",

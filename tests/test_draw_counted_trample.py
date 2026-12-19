@@ -239,6 +239,7 @@ class DrawCountedTrampleTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_narset_prohibition_does_not_increase_prior_committed_count(self):
         game, source, target = self.scene(12122011)
         limiter = self.add(game.engine, "Narset, Parter of Veils", seat="B")
+        limiter.counters["loyalty"] = 5
         earlier = self.add(game.engine, "Revitalize", zone="hand")
         self.start(game, {"C": 4, "W": 1, "R": 1}, limiter, earlier)
         self.cast_for(game, "A", earlier, reserve={"R": 1})

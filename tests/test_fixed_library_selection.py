@@ -607,6 +607,8 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             visibility=list(engine.seats),
         )
         engine.state.stack.append(item)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._begin_resolve_item(
             item,
             program.effects,

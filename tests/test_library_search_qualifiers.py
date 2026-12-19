@@ -164,15 +164,21 @@ class LibrarySearchQualifierGameplayTests(unittest.TestCase):
         loader = DeckLoader(cls.db)
         cls.mishra = loader.load(ROOT / 'examples/mishra-eminent-one.txt', commander='Mishra, Eminent One')
         cls.zimone = loader.load(ROOT / 'examples/zimone-and-dina.txt', commander='Zimone and Dina')
+        cls._capability_registry = load_default_capability_registry()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
+        cls._capability_registry = None
         cls.db.close()
         cls.temporary.cleanup()
 
     def case(self):
         case = counted_search_tests.CountedLibrarySearchTests('test_counted_search_schema_dependencies_and_mutations_fail_closed')
         case.db, case.mishra, case.zimone = self.db, self.mishra, self.zimone
+        case._capability_registry = self._capability_registry
+        case._prepared_rules_by_players = self._prepared_rules_by_players
         return case
 
     def test_qualified_search_publishes_accepts_rejects_and_replays_actual_actions(self):

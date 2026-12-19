@@ -81,6 +81,7 @@ class CreaturePlaneswalkerSacrificeDiscardTests(InheritedNativeFixture, unittest
         self.empty_hand(game, "C", "D")
         source = self.add(game.engine, "Plaguecrafter", zone="hand")
         walker = self.add(game.engine, "Jace Beleren", seat="B")
+        walker.counters["loyalty"] = 3
         artifact = self.add(game.engine, "Sol Ring", seat="B")
         c_drop = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="plague-c-private-discard")
         c_keep = self.add(game.engine, "Forest", seat="C", zone="hand", ref="plague-c-private-keep")

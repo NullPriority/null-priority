@@ -131,7 +131,8 @@ class SavedDeckCardRulesTests(unittest.TestCase):
         for actor in ("A", "B"):
             with self.subTest(actor=actor):
                 session = self.session(951131 + (actor == "B"))
-                self.add(session.engine, CARDS[1])
+                ashiok = self.add(session.engine, CARDS[1])
+                ashiok.counters["loyalty"] = 5
                 tutor = self.add(session.engine, "Demonic Tutor", seat=actor, zone="hand")
                 self.prepare(session, actor=actor, active=actor, mana={"C": 1, "B": 1})
                 self.checkpoint(session)

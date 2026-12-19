@@ -71,9 +71,9 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
 
     def test_explicit_trigger_sources_use_canonical_order_independent_of_card_dict_insertion(self):
         from quorune.trigger_discovery import _ordered_event_sources
-        first = SimpleNamespace(zone_timestamp=1, object_id='b', logical_object_id='b@1')
-        second = SimpleNamespace(zone_timestamp=2, object_id='a', logical_object_id='a@0')
-        tie = SimpleNamespace(zone_timestamp=1, object_id='a', logical_object_id='a@1')
+        first = SimpleNamespace(zone_timestamp=1, object_id='b', logical_object_id='b@1', zone='battlefield')
+        second = SimpleNamespace(zone_timestamp=2, object_id='c', logical_object_id='c@0', zone='battlefield')
+        tie = SimpleNamespace(zone_timestamp=1, object_id='a', logical_object_id='a@1', zone='battlefield')
         host = SimpleNamespace(state=SimpleNamespace(), _semantic_event_sources=lambda: [second, first, tie])
         expected = [tie, first, second]
         self.assertEqual(expected, _ordered_event_sources(host, None))

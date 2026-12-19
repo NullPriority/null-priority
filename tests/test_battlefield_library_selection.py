@@ -118,8 +118,11 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual([c.object_id for c in cards[take:]], game.state.players["A"].zones["library"])
             if accept:
                 self.assertEqual("battlefield", game.state.cards[cards[0].object_id].zone)
+                game.engine.permissions.invalidate_current()
+                game.state.pending_decision = None
                 game.state.phase_index = TURN_STEPS.index(("ending", "end_step"))
                 game.engine._enter_step()
+                game.engine.pump()
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("hand", game.state.cards[cards[0].object_id].zone)
 

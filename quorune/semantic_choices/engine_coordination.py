@@ -150,6 +150,7 @@ class SemanticChoiceCoordinationMixin:
         inspected_opponents = opposing_hand_inspection_owners(self, stack_item, actor, choice_effect)
         from ..rules.private_opponent_top_exile import has_private_top_exile_designation, private_top_exile_viewer
 
+        from ..carddb import PhysicalLayout
         from ..rules.composition_faces import has_full_printed_sides
         from ..rules.library_selection_capability_shapes import is_private_land_or_double_faced_selection
         from ..characteristic_evaluation_host import read_library_choice_facts
@@ -239,7 +240,9 @@ class SemanticChoiceCoordinationMixin:
             )
             if card.object_id in layout_candidates and row.physical_card:
                 record = self.card_record(card)
-                if has_full_printed_sides(record):
+                if has_full_printed_sides(record) or (
+                    record is not None and PhysicalLayout.read(record.layout) is PhysicalLayout.MELD
+                ):
                     row = replace(row, double_faced_card=True)
             if private_exile_mask or (
                 card.face_down and choice_effect.get("op") == "choose_damage_source"
@@ -1551,7 +1554,14 @@ class SemanticChoiceCoordinationMixin:
         except SemanticChoiceError as exc:
             raise GameRuleError(str(exc)) from exc
 
-        if observation is not None and completed:
+        pending = self.state.pending_decision
+        if (
+            observation is not None
+            and pending is not None
+            and "copied_aura_token_choice" in pending.continuation
+        ):
+            pending.continuation["optional_action_observation"] = observation.to_dict()
+        elif observation is not None and completed:
             try:
                 observation.finish(self, item, seat)
             except (ValueError, TypeError) as exc:

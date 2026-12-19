@@ -390,6 +390,18 @@ class OptionalActionObservation:
                 return
         commit_optional_result_usage(host, item, actor)
 
+    def to_dict(self) -> dict[str, Any]:
+        return {"operation": self.operation, "turn": self.turn, "before": self.before}
+
+    @classmethod
+    def from_dict(cls, value: Any) -> "OptionalActionObservation":
+        if not isinstance(value, Mapping) or set(value) != {"operation", "turn", "before"}:
+            raise ValueError("Optional action observation fields are closed")
+        operation, turn, before = value["operation"], value["turn"], value["before"]
+        if type(operation) is not str or not operation or type(turn) is not int or type(before) is not int or before < 0:
+            raise ValueError("Optional action observation values are invalid")
+        return cls(operation, turn, before)
+
 
 def trigger_usage_plan(state: Any, source: Any, program: Any, pending: Any, *, grant=None) -> TriggerUsagePlan | None:
     """Read captured use and accepted batch claims without mutating LKI."""

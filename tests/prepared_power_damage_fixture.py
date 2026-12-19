@@ -24,6 +24,10 @@ class PreparedPowerDamageFixture(actions.OptionalResultFollowupFixture):
         spell = self.add(s.engine, name, zone='hand')
         first = self.add(s.engine, fighter, ref='prepared-source-creature')
         second = self.add(s.engine, recipient, seat='B', ref='prepared-recipient-creature')
+        recipient_record = self.db.lookup(recipient, fuzzy=False)
+        if 'Planeswalker' in recipient_record.type_line and recipient_record.loyalty:
+            second.counters['loyalty'] = int(recipient_record.loyalty)
+            second.annotations['loyalty_initialized'] = True
         self.assert_closed(s, spell)
         cost = self.db.lookup(name, fuzzy=False).mana_cost
         mana = {}
