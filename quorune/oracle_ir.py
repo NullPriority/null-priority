@@ -1570,6 +1570,104 @@ def compile_oracle_card(
     )
 
 
+def _is_cr_607_2h_static_node(node: OracleNode) -> bool:
+    """Return True when a node represents a static ability eligible for CR 607.2h linking."""
+
+    return node.kind == "static_ability" or (
+        node.kind == "keyword_ability" and node.event == "characteristics.evaluate"
+    )
+
+
+def linked_static_paragraph_id(face_id: str, line_number: int) -> str | None:
+    """Return canonical CR 607.2h paragraph provenance ID, or None if malformed."""
+
+    if (
+        type(face_id) is not str
+        or not face_id.strip()
+        or face_id != face_id.strip()
+        or type(line_number) is not int
+        or line_number <= 0
+    ):
+        return None
+    return f"{face_id}:p{line_number}"
+
+
+def linked_static_paragraphs(ir: OracleCardIR) -> dict[tuple[str, int], str]:
+    """Return {(face_id, line): paragraph_id} for CR 607.2h static+trigger paragraphs."""
+
+    result: dict[tuple[str, int], str] = {}
+    for face in ir.faces:
+        by_line: dict[int, list[OracleNode]] = {}
+        for node in face.nodes:
+            line = getattr(getattr(node, "span", None), "line", None)
+            if type(line) is not int or line <= 0:
+                continue
+            by_line.setdefault(line, []).append(node)
+        for line, line_nodes in by_line.items():
+            has_static = any(_is_cr_607_2h_static_node(node) for node in line_nodes)
+            has_trigger = any(node.kind == "triggered_ability" for node in line_nodes)
+            if not (has_static and has_trigger):
+                continue
+            paragraph_id = linked_static_paragraph_id(face.face_id, line)
+            if paragraph_id is not None:
+                result[(face.face_id, line)] = paragraph_id
+    return result
+
+
+def linked_static_paragraph_for_nodes(ir: OracleCardIR) -> dict[str, str]:
+    """Map each CR 607.2h-linked triggered OracleNode.node_id to its paragraph ID."""
+
+    paragraphs = linked_static_paragraphs(ir)
+    if not paragraphs:
+        return {}
+    mapping: dict[str, str] = {}
+    for face in ir.faces:
+        for node in face.nodes:
+            if node.kind != "triggered_ability":
+                continue
+            paragraph_id = paragraphs.get((face.face_id, node.span.line))
+            if paragraph_id is not None:
+                mapping[node.node_id] = paragraph_id
+    return mapping
+
+
+def _program_qualifies_for_linked_static_paragraph(program: SemanticProgram) -> bool:
+    authored_by = str(program.provenance.get("authored_by") or "")
+    if not authored_by.startswith("oracle-ir-v"):
+        return False
+    if not program.ability_id.startswith("trigger:"):
+        return False
+    # `permanent.exerted` already enforces `event_condition.linked_exert_program`,
+    # and `quorune/tap_state.py` does not yet supply `authorizing_paragraph`.
+    if program.event == "permanent.exerted":
+        return False
+    return True
+
+
+def attach_linked_static_paragraph_provenance(
+    ir: OracleCardIR,
+    programs: Iterable[SemanticProgram],
+) -> list[SemanticProgram]:
+    """Emit CR 607.2h `linked_static_paragraph` provenance on generated trigger programs."""
+
+    paragraphs = linked_static_paragraphs(ir)
+    result: list[SemanticProgram] = []
+    for program in programs:
+        if paragraphs and _program_qualifies_for_linked_static_paragraph(program):
+            face_id = program.provenance.get("face_id")
+            source_span = program.provenance.get("source_span")
+            line = source_span.get("line") if isinstance(source_span, Mapping) else None
+            paragraph_id = (
+                paragraphs.get((face_id, line))
+                if isinstance(face_id, str) and type(line) is int
+                else None
+            )
+            if paragraph_id is not None:
+                program.provenance["linked_static_paragraph"] = paragraph_id
+        result.append(program)
+    return result
+
+
 def generated_programs(
     db: CardDatabase,
     record: CardRecord,
@@ -1583,7 +1681,7 @@ def generated_programs(
 
     from .compiler.program_generation import generated_programs as generate
 
-    return generate(
+    programs = generate(
         db,
         record,
         trust_level=trust_level,
@@ -1591,6 +1689,15 @@ def generated_programs(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
+    if any(_program_qualifies_for_linked_static_paragraph(program) for program in programs):
+        ir = compile_oracle_card(
+            record,
+            trusted_mechanics=trusted_mechanics,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        return attach_linked_static_paragraph_provenance(ir, programs)
+    return programs
 
 
 def register_generated_programs(
@@ -1612,10 +1719,11 @@ def register_generated_programs(
 
     from .compiler.program_generation import register_generated_programs as register
 
-    return register(
+    record_list = tuple(records)
+    result = register(
         db,
         registry,
-        records,
+        record_list,
         trust_level=trust_level,
         trusted_mechanics=trusted_mechanics,
         capability_registry=capability_registry,
@@ -1630,3 +1738,50 @@ def register_generated_programs(
         ),
         compiled_oracle_irs=compiled_oracle_irs,
     )
+    seen_oracles: set[str] = set()
+    for record in record_list:
+        if record.oracle_id in seen_oracles:
+            continue
+        seen_oracles.add(record.oracle_id)
+        oracle_programs = registry.programs_for_oracle(record.oracle_id)
+        candidates = [
+            program
+            for program in oracle_programs
+            if _program_qualifies_for_linked_static_paragraph(program)
+        ]
+        if not candidates:
+            continue
+        cached = (
+            compiled_oracle_irs.get(record.oracle_id)
+            if compiled_oracle_irs is not None
+            else None
+        )
+        ir = (
+            cached[1]
+            if cached is not None
+            else compile_oracle_card(
+                record,
+                trusted_mechanics=trusted_mechanics,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        )
+        paragraphs = linked_static_paragraphs(ir)
+        if not paragraphs:
+            continue
+        for program in candidates:
+            face_id = program.provenance.get("face_id")
+            source_span = program.provenance.get("source_span")
+            line = source_span.get("line") if isinstance(source_span, Mapping) else None
+            paragraph_id = (
+                paragraphs.get((face_id, line))
+                if isinstance(face_id, str) and type(line) is int
+                else None
+            )
+            if (
+                paragraph_id is not None
+                and program.provenance.get("linked_static_paragraph") != paragraph_id
+            ):
+                program.provenance["linked_static_paragraph"] = paragraph_id
+                registry.put(program)
+    return result
