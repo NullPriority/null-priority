@@ -1016,6 +1016,9 @@ def targeted_own_graveyard_return_node_capabilities(
         if target_schema is None and EVENT_CARD_RETURN_MECHANIC in mechanic_ids and dict(effects[0]) == event_card_return_effect():
             return (EVENT_CARD_RETURN_CAPABILITY, 'card.return.own_graveyard_to_owner_hand', 'zone.change.destination_replacement')
         return ()
+    from .graveyard_return_subtype_draw import FIELD as SUBTYPE_DRAW_FIELD, graveyard_return_subtype_draw_node_capabilities
+    if any(isinstance(e, Mapping) and SUBTYPE_DRAW_FIELD in e for e in effects):
+        return graveyard_return_subtype_draw_node_capabilities(effects, target_schema, mechanic_ids)
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if (
         not {"return-to-owner-hand", "cr-115-targets"}.issubset(mechanics)

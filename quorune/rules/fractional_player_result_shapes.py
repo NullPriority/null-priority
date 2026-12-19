@@ -16,6 +16,9 @@ from .affected_player_sacrifice_capability_shapes import fixed_affected_player_s
 
 def half_life_node_capabilities(*, effects, target_schema, mechanic_ids):
     mechanics = set(mechanic_ids)
+    from .half_life_kicked_gain import FIELD as KICKED_HALF_FIELD, half_life_kicked_gain_node_capabilities
+    if any(isinstance(effect, Mapping) and KICKED_HALF_FIELD in effect for effect in effects):
+        return half_life_kicked_gain_node_capabilities(effects, target_schema, mechanics)
     if 'scheduled-player-event-result' in mechanics:
         from .half_event_player_shapes import half_scheduled_player_node_capabilities
         return half_scheduled_player_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)

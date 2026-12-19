@@ -564,6 +564,11 @@ def _reviewed_effect_template_composition(
 
         if exile_life := exile_unless_subtype_life_template(text):
             return exile_life
+    if "draw a card" in folded and "from your graveyard to your hand" in folded:
+        from ..rules.graveyard_return_subtype_draw import graveyard_return_subtype_draw_template
+
+        if gy_draw := graveyard_return_subtype_draw_template(text):
+            return gy_draw
     from .source_counter_quantity_sequences import source_counter_quantity_sequence
     source_quantity=source_counter_quantity_sequence(text,card_name=source_name,compile_fixed=compile_fixed)
     if source_quantity is not None:return source_quantity

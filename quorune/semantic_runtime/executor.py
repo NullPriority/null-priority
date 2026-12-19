@@ -739,6 +739,12 @@ def _execute_public_zone_intent(sink: SemanticIntentSink, intent) -> tuple[str, 
 
             return intent.object_ref, committed_return_draw(result, actor=intent.actor)
         return intent.object_ref, result
+    from ..rules.graveyard_return_subtype_draw import (
+        ReturnGraveyardCardSubtypeDrawIntent,
+        commit_graveyard_return_subtype_draw,
+    )
+    if isinstance(intent, ReturnGraveyardCardSubtypeDrawIntent):
+        return intent.object_ref, commit_graveyard_return_subtype_draw(sink, intent)
     return (
         intent.object_ref,
         return_to_hand.return_graveyard_card_to_owner_hand(
