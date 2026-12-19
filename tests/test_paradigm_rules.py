@@ -306,11 +306,18 @@ class TargetPlayerCopyRecipientTests(unittest.TestCase):
         item = SimpleNamespace(
             ref='S1', controller='A', targets=['B', 'CreatureA'], context={}, semantic_key=None,
         )
-        host = SimpleNamespace(state=SimpleNamespace(stack=[item]))
+        host = SimpleNamespace(
+            state=SimpleNamespace(stack=[item]),
+            _type_parts=lambda line: (frozenset(w.casefold() for w in line.split('—')[0].split('-')[0].split()), frozenset(), frozenset()),
+        )
         effect = {**self.template().effect, 'controller': 'B', '_runtime_source': {'stack_ref': 'S1'}}
-        reference = {'ref': 'CreatureA', 'zone': 'battlefield', 'snapshot': {'characteristics': {
-            'name': 'Generic Creature', 'mana_cost': '{G}', 'type_line': 'Creature - Elf', 'colors': ['G'],
-            'power': '1', 'toughness': '1', 'keywords': [], 'ability_fragments': []}, 'annotations': {}}}
+        reference = {'ref': 'CreatureA', 'zone': 'battlefield', 'snapshot': {
+            'oracle_id': '00000000-0000-4000-8000-000000000001',
+            'printed_name': 'Generic Creature',
+            'characteristics': {
+                'name': 'Generic Creature', 'mana_cost': '{G}', 'type_line': 'Creature - Elf', 'colors': ['G'],
+                'power': '1', 'toughness': '1', 'keywords': [], 'ability_fragments': []},
+            'annotations': {}}}
         with patch('quorune.token_copy_runtime.copy_reference_snapshot', return_value=reference) as read, \
                 patch('quorune.token_creation.create_tokens', return_value=[]) as create:
             self.assertEqual([], apply_copy_recipe(host, effect, actor='A', reason='Independent recipient witness'))

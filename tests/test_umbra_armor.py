@@ -505,6 +505,7 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
         recipient = self.add(engine, "Generic Bound Body")
         aura = self.add(engine, "Hyena Umbra", seat="B")
         aura.attached_to = recipient.object_id
+        recipient.attachments.append(aura.object_id)
         aura.annotations["granted_ability_fragments"] = [ability_fragment_to_dict(UmbraArmorSpec())]
         before = current_umbra_armor_protections(engine)
         self.assertTrue(before)

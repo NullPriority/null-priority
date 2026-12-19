@@ -1073,12 +1073,29 @@ def fixed_target_color_effects(state: Any, card: Any) -> tuple[ContinuousEffect,
     return tuple(effect for effect in active_resolution_effects(state, card) if is_fixed_target_color_effect(effect))
 
 
+def _is_stack_resolution_characteristic_effect(effect: ContinuousJournalEffect) -> bool:
+    return (
+        isinstance(effect, ContinuousEffect)
+        and effect.origin is ContinuousEffectOrigin.RESOLUTION
+        and effect.layer in {Layer.TYPE, Layer.ABILITY}
+        and (
+            not effect.applies.zones
+            or "battlefield" in effect.applies.zones
+        )
+        and any(
+            op.op in {"add_types", "set_types", "remove_types", "remove_all_abilities"}
+            for op in effect.operations
+        )
+    )
+
+
 def stack_resolution_effects(state: Any, card: Any) -> tuple[ContinuousEffect, ...]:
     from .rules.exile_spell_copy_grant import exile_spell_copy_grant_effect
 
     return tuple(effect for effect in active_resolution_effects(state, card)
                  if is_fixed_target_color_effect(effect) or _is_paid_mana_haste_effect(effect)
-                 or exile_spell_copy_grant_effect(effect))
+                 or exile_spell_copy_grant_effect(effect)
+                 or _is_stack_resolution_characteristic_effect(effect))
 
 
 def active_resolution_declaration_rule_effects(
