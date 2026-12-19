@@ -25,6 +25,7 @@ _SOURCE_SELF_PERMANENT_TYPES = {
     "this artifact": "artifact",
     "this aura": "enchantment",
     "this battle": "battle",
+    "this class": "enchantment",
     "this creature": "creature",
     "this enchantment": "enchantment",
     "this equipment": "artifact",

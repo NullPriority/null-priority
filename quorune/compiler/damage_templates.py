@@ -246,6 +246,7 @@ _FIXED_DAMAGE_SOURCE_KINDS = (
     "artifact",
     "aura",
     "battle",
+    "class",
     "creature",
     "enchantment",
     "equipment",
@@ -863,8 +864,13 @@ def fixed_damage_effect_template(
     if source is None:
         return None
     from _quorune_rules_native import OutcomeTemplates
+    from ..rules.source_references import source_self_permanent_type
 
     source_kind = OutcomeTemplates.fixed_damage_source_kind(source.group("source"))
+    if source_kind is None and source_self_permanent_type(source.group("source")) is not None:
+        candidate = " ".join(source.group("source").casefold().split()).removeprefix("this ")
+        if candidate in _FIXED_DAMAGE_SOURCE_KINDS:
+            source_kind = candidate
     if source_kind is None and not SourceReferenceSpec(card_name).matches(
         source.group("source")
     ):
