@@ -479,6 +479,9 @@ impl ActivationPriceCompiler {
             "remove a counter from a nonland permanent you control" => Some("nonland permanent"),
             "remove a counter from a creature you control" => Some("creature"),
             "remove a counter from another creature you control" => Some("other creature"),
+            "remove a +1/+1 counter or a charge counter from a permanent you control" => {
+                Some("permanent:+1/+1|charge")
+            }
             _ => None,
         }
     }

@@ -31,7 +31,7 @@ SELECTED_COUNTER_COST_CAPABILITIES = {
 
 def _payer_card_types(kind):
     if kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
-        return ("permanent", "nonland permanent", "creature", "other creature")
+        return ("permanent", "nonland permanent", "creature", "other creature", "permanent:+1/+1|charge")
     if kind == DISTRIBUTED_PLUS_COUNTER_COST_KIND:
         return ("creature", "artifact")
     return ("creature",)
@@ -239,19 +239,27 @@ def selected_permanent_counter_payments(host, actor, *, card_type="permanent", e
     from .activation_counter_cost import SourceCounterRemovalCost
 
     cost = SourceCounterRemovalCost(None, 1, 2)
+    allowed_counters = (
+        frozenset(card_type.split(":", 1)[1].split("|"))
+        if ":" in card_type
+        else None
+    )
+    base_type = card_type.split(":", 1)[0]
     for object_id in host.state.players[actor].zones["battlefield"]:
-        if card_type == "other creature" and object_id == exclude_object_id:
+        if base_type == "other creature" and object_id == exclude_object_id:
             continue
         card = host.state.cards[object_id]
         if card.controller != actor or card.zone != "battlefield" or card.phased_out:
             continue
-        if card_type != "permanent":
+        if base_type != "permanent":
             type_line = host._effective_card_data(card)["type_line"]
             types = host._type_parts(str(type_line))[0]
-            if (card_type == "nonland permanent" and "land" in types
-                    or card_type in ("creature", "other creature") and "creature" not in types):
+            if (base_type == "nonland permanent" and "land" in types
+                    or base_type in ("creature", "other creature") and "creature" not in types):
                 continue
         for payment in source_counter_payment_choices(card, cost):
+            if allowed_counters is not None and payment.removals[0][0] not in allowed_counters:
+                continue
             yield card, payment
 
 
@@ -425,7 +433,8 @@ def selected_counter_runtime_dependencies(program):
         raise ValueError("A selected permanent counter payment cannot silently become a different cost")
     if (selected[0].get("k") == SELECTED_PERMANENT_COUNTER_COST_KIND
             and (getattr(program, "active_zone", None) != "battlefield"
-                 or (selected[0].get("t") != "other creature" and schema.get("tap_source") is not True))):
+                 or (selected[0].get("t") not in ("other creature", "permanent:+1/+1|charge")
+                     and schema.get("tap_source") is not True))):
         raise ValueError("A selected permanent counter payment requires its battlefield tap activation")
     if declared_distributed and selected[0].get("k") != DISTRIBUTED_PLUS_COUNTER_COST_KIND:
         raise ValueError("A distributed counter payment cannot silently become a different cost")
@@ -447,9 +456,10 @@ def selected_counter_runtime_dependencies(program):
                     if (found := ActivationPriceCompiler.selected_any_counter_payer(clause)) is not None:
                         printed = found
                         break
-        if {"nonland permanent", "creature", "other creature"}.intersection({printed, selected[0]["t"]}) and printed != selected[0]["t"]:
+        if {"nonland permanent", "creature", "other creature", "permanent:+1/+1|charge"}.intersection({printed, selected[0]["t"]}) and printed != selected[0]["t"]:
             qualification = ("nonland" if "nonland permanent" in (printed, selected[0]["t"])
                              else "other creature" if "other creature" in (printed, selected[0]["t"])
+                             else "counter pair" if "permanent:+1/+1|charge" in (printed, selected[0]["t"])
                              else "creature")
             raise ValueError(f"Selected counter payment must preserve its printed {qualification} qualification")
     if selected[0]["k"] == DISTRIBUTED_PLUS_COUNTER_COST_KIND:
