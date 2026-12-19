@@ -1543,6 +1543,32 @@ runpy.run_path(path, run_name='__main__')
             bundle.index("python scripts/finalize_generated.py --assemble"),
             bundle.index("Run generated-validation shard with assembled artifacts"),
         )
+        tracked_check = bundle.split(
+            "- name: Require committed tracked runtime outputs to stay byte-identical",
+            1,
+        )[1]
+        self.assertNotIn("if: github.event_name == 'push'", tracked_check)
+        self.assertIn("tracked_outputs(load_manifest())", tracked_check)
+        self.assertIn('git diff --exit-code -- "${tracked[@]}"', tracked_check)
+        for workflow_name in ("main-broad.yml", "nightly.yml"):
+            text = (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
+            self.assertIn("actions: read", text.split("\nconcurrency:\n", 1)[0])
+            self.assertIn(
+                "python scripts/cloud_generated_artifacts.py download-bundle",
+                text,
+            )
+            self.assertIn('--expected-commit "${{ github.sha }}"', text)
+            marker = (
+                "Run complete generated and governance shard"
+                if workflow_name == "main-broad.yml"
+                else "Run sequential generated and governance shard"
+            )
+            self.assertLess(
+                text.index("cloud_generated_artifacts.py download-bundle"),
+                text.index(marker),
+            )
+        corpus = cloud.split("\n  corpus:\n", 1)[1].split("\n  frontier:\n", 1)[0]
+        self.assertIn("validate_commander_zero_failures", corpus)
         self.assertLess(
             bundle.index("Run generated-validation shard with assembled artifacts"),
             bundle.index("Stage immutable generated-reports bundle"),

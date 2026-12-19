@@ -507,6 +507,134 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
         ):
             validate_reports(stale_assurance)
 
+        from scripts.update_compiler_corpus_coverage import validate_commander_zero_failures
+
+        failing_commander = copy.deepcopy(reports["program_commander"])
+        failing_commander["status_counts"] = {
+            **failing_commander.get("status_counts", {}),
+            "failed": 1,
+        }
+        failing_commander["failures"] = [
+            {
+                "card_name": "Coming Attraction",
+                "oracle_id": "5d9c7ca4-f735-4bee-b03f-4c0c76ee48ed",
+                "error": "Unsupported semantic effect operation 'attraction_instruction'",
+            }
+        ]
+        with self.assertRaisesRegex(
+            CompilerCorpusCoverageError,
+            r"Coming Attraction \(5d9c7ca4-f735-4bee-b03f-4c0c76ee48ed\)",
+        ):
+            validate_commander_zero_failures(failing_commander)
+        validate_commander_zero_failures(reports["program_commander"])
+
+    def test_download_bundle_binds_exact_commit_and_rejects_unsafe_archives(self):
+        import io
+        import zipfile
+        from scripts import cloud_generated_artifacts as cloud
+
+        sha = "a" * 40
+        other = "b" * 40
+        payload = {
+            "artifacts": [
+                {
+                    "id": 10,
+                    "name": f"generated-reports-{sha}",
+                    "expired": True,
+                    "archive_download_url": "https://example.invalid/expired",
+                    "workflow_run": {"head_sha": sha},
+                },
+                {
+                    "id": 20,
+                    "name": f"generated-reports-{sha}",
+                    "expired": False,
+                    "archive_download_url": "https://example.invalid/wrong-sha",
+                    "workflow_run": {"head_sha": other},
+                },
+                {
+                    "id": 30,
+                    "name": f"generated-reports-{sha}",
+                    "expired": False,
+                    "archive_download_url": "https://example.invalid/older",
+                    "workflow_run": {"head_sha": sha},
+                },
+                {
+                    "id": 40,
+                    "name": f"generated-reports-{sha}",
+                    "expired": False,
+                    "archive_download_url": "https://example.invalid/newest",
+                    "workflow_run": {"head_sha": sha},
+                },
+            ]
+        }
+        chosen = cloud.select_generated_bundle_artifact(payload, expected_commit=sha)
+        self.assertEqual(40, chosen["id"])
+        self.assertIsNone(
+            cloud.select_generated_bundle_artifact(
+                {"artifacts": payload["artifacts"][:2]}, expected_commit=sha
+            )
+        )
+
+        for unsafe_name in ("../escape.json", "/abs.json", "C:/abs.json"):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as zf:
+                info = zipfile.ZipInfo("safe.json")
+                info.filename = unsafe_name
+                zf.writestr(info, "{}")
+            with TemporaryDirectory() as raw, self.assertRaises(
+                cloud.CloudGeneratedArtifactError
+            ):
+                cloud._extract_bundle_archive(buf.getvalue(), Path(raw))
+
+        # Verify backslash guard directly (zipfile writer normalizes \ on Windows).
+        bs_buf = io.BytesIO()
+        with zipfile.ZipFile(bs_buf, "w") as zf:
+            zf.writestr("safe.json", "{}")
+        bs_info = zipfile.ZipInfo("safe.json")
+        bs_info.filename = "sub\\escape.json"
+        with TemporaryDirectory() as raw, mock.patch.object(
+            zipfile.ZipFile, "infolist", return_value=[bs_info]
+        ), self.assertRaises(cloud.CloudGeneratedArtifactError):
+            cloud._extract_bundle_archive(bs_buf.getvalue(), Path(raw))
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            info = zipfile.ZipInfo("link")
+            info.external_attr = 0o120777 << 16
+            zf.writestr(info, "target")
+        with TemporaryDirectory() as raw, self.assertRaises(
+            cloud.CloudGeneratedArtifactError
+        ):
+            cloud._extract_bundle_archive(buf.getvalue(), Path(raw))
+
+        good = io.BytesIO()
+        with zipfile.ZipFile(good, "w") as zf:
+            zf.writestr("coverage/oracle-coverage.json", "{}")
+        with TemporaryDirectory() as raw, mock.patch.object(
+            cloud, "ROOT", Path(raw)
+        ), mock.patch.object(
+            cloud, "_LOCAL_ROOT", (Path(raw) / "local").resolve()
+        ), mock.patch(
+            "scripts.certification_receipt._github_json", return_value=payload
+        ), mock.patch(
+            "scripts.certification_receipt._github_request", return_value=good.getvalue()
+        ), mock.patch.object(
+            cloud, "install_bundle", return_value={"ok": True, "source_commit": sha}
+        ) as install:
+            result = cloud.download_bundle(
+                repository="NullPriority/null-priority",
+                expected_commit=sha,
+                bundle_dir="local/cloud-download/bundle",
+                token="tok",
+                write_receipt=False,
+            )
+        self.assertEqual(40, result["artifact_id"])
+        install.assert_called_once_with(
+            str((Path(raw) / "local/cloud-download/bundle").resolve()),
+            sha,
+            write_receipt=False,
+        )
+
     def test_tracked_target_effect_assurance_is_corpus_derived_and_nonempty(self):
         report_path = ROOT / "coverage" / "oracle-coverage-commander.json"
         if not report_path.is_file():
