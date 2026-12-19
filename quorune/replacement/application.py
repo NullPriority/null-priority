@@ -51,9 +51,11 @@ from .operations import (
     CreateNestedEvent,
     DiscardInsteadOfDraw,
     EXILE_TURN_PLAY_DRAW_RESULT,
+    LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
     WIN_INSTEAD_OF_EMPTY_DRAW,
     WinInsteadOfEmptyDraw,
     ExileTopForTurnPlayInsteadOfDraw,
+    LinkedExileDrawInsteadOfDraw,
     DredgeDraw,
     GrantAffectedObjectKeyword,
     MultiplyAmount,
@@ -769,6 +771,17 @@ def _apply_draw_operation(event, payload, children, operation, *, effect_id) -> 
             raise ReplacementEffectError("Exile play requires one unresolved draw")
         payload.update(is_draw=False, result_kind=EXILE_TURN_PLAY_DRAW_RESULT)
         return
+    if isinstance(operation, LinkedExileDrawInsteadOfDraw):
+        if event.kind != "draw" or payload.get("is_draw") is not True:
+            raise ReplacementEffectError("Linked draw exile requires one unresolved draw")
+        payload.update(
+            is_draw=False,
+            result_kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+            linked_exile_source_object_id=operation.source_object_id,
+            linked_exile_source_logical_object_id=operation.source_logical_object_id,
+            linked_exile_ability_pair=operation.ability_pair,
+        )
+        return
     if isinstance(operation, ReplaceDrawWithScheduledResult):
         if event.kind != "draw" or payload.get("is_draw") is not True:
             raise ReplacementEffectError("A scheduled result requires an unresolved draw")
@@ -1082,7 +1095,7 @@ def _apply_operation(
         return entry_scope
     if isinstance(operation, (ReplaceDrawWithScheduledResult, PreventDraw, DiscardInsteadOfDraw,
                               ReplaceDrawWithLibraryChoice, CreateResultDraws,
-                              ExileTopForTurnPlayInsteadOfDraw, WinInsteadOfEmptyDraw, DredgeDraw)):
+                              ExileTopForTurnPlayInsteadOfDraw, LinkedExileDrawInsteadOfDraw, WinInsteadOfEmptyDraw, DredgeDraw)):
         _apply_draw_operation(event, payload, children, operation, effect_id=effect_id)
         return entry_scope
     raise ReplacementEffectError("Unknown typed replacement operation")

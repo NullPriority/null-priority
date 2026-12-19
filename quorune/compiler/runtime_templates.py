@@ -172,7 +172,10 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
         EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID, LIBRARY_CHOICE_DRAW_HANDLER_ID,
     )
     from ..semantic_runtime.draw_empty_library_win import HANDLER_ID as EMPTY_LIBRARY_WIN_HANDLER_ID
-    from ..semantic_runtime.draw_exile_play import HANDLER_ID as DRAW_EXILE_PLAY_HANDLER_ID
+    from ..semantic_runtime.draw_exile_play import (
+        HANDLER_ID as DRAW_EXILE_PLAY_HANDLER_ID,
+        LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
+    )
 
     current_draw_handlers = {
         DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID,
@@ -180,6 +183,7 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
         DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID,
         EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID,
         DRAW_EXILE_PLAY_HANDLER_ID,
+        LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
         EMPTY_LIBRARY_WIN_HANDLER_ID,
         LIBRARY_CHOICE_DRAW_HANDLER_ID,
     }

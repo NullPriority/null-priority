@@ -69,6 +69,13 @@ def linked_loyalty_choice_refs(host, item, actor, effect):
 
     if DEATH_UPKEEP_FIELD in effect:
         return death_upkeep_refs(host, item, actor, effect)
+    from ..rules.nonland_discard_cast import (
+        NONLAND_DISCARD_CAST_FIELD,
+        nonland_discard_choice_refs,
+    )
+
+    if NONLAND_DISCARD_CAST_FIELD in effect:
+        return nonland_discard_choice_refs(host, item, actor, effect)
     instruction = {key: value for key, value in effect.items() if key != LINKED_LOYALTY_CHOICE_OFFERED}
     try:
         phase = validate_linked_loyalty_exile_instruction(instruction)

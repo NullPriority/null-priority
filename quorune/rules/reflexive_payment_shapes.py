@@ -152,12 +152,14 @@ def reflexive_program_capabilities(program):
     if owned or program.schema_version not in BOUND_REFLEXIVE_PROGRAM_VERSIONS:
         return owned
     from .linked_exile_return_shapes import linked_exile_return_node_capabilities
+    from .reanimation_entry_subtype import entry_subtype_reanimation_node_capabilities
     from .role_token_shapes import role_token_node_capabilities
 
     mechanics = set(program.mechanic_ids)
     return (
         linked_exile_return_node_capabilities(effects=effects, target_schema=schema, mechanic_ids=mechanics)
         or role_token_node_capabilities(effects=effects, target_schema=schema, mechanics=mechanics)
+        or entry_subtype_reanimation_node_capabilities(effects, schema)
         or _live_count_result_capabilities(effects, schema, mechanics)
     )
 

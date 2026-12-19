@@ -115,12 +115,28 @@ _NEXT_TURN_DRAW_PAIR = (
 )
 
 
+_SPELLJACK = (
+    "counter target spell. if that spell is countered this way, exile it instead of putting it into "
+    "its owner's graveyard. you may play it without paying its mana cost for as long as it remains exiled."
+)
+_SPELLJACK_WITH_REMINDER = _SPELLJACK + " (if it has x in its mana cost, x is 0.)"
+
+
 def stack_counter_followup_template(text, *, compile_component, source_name=None):
     from ..rules.counter_paid_wizard import paid_wizard_counter_template
 
     if paid_wizard := paid_wizard_counter_template(text):
         return paid_wizard
     normalized = " ".join(text.casefold().replace("’", "'").split())
+    if normalized in (_SPELLJACK, _SPELLJACK_WITH_REMINDER):
+        from ..rules.counter_spelljack import counter_spelljack_effect, counter_spelljack_target_schema
+
+        return (
+            "counter-exile-free-play-v1",
+            (counter_spelljack_effect(),),
+            counter_spelljack_target_schema(),
+            ("counter", "cr-115-targets"),
+        )
     if normalized == _COUNTER_NAME_SCAN:
         from ..replacement.immutable import thaw_value
 

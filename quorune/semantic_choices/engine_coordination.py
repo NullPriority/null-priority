@@ -380,9 +380,13 @@ class SemanticChoiceCoordinationMixin:
             return meld_partner_candidate_refs(self, stack_item, actor, effect)
         from ..rules.linked_creature_settlement import FIELD as LINKED_CREATURE_SETTLEMENT
         from ..rules.linked_death_upkeep import FIELD as LINKED_DEATH_UPKEEP
+        from ..rules.nonland_discard_cast import NONLAND_DISCARD_CAST_FIELD
 
         if effect.get("op") == "choose_objects" and any(
-            field in effect for field in (LINKED_LOYALTY_EXILE_FIELD, LINKED_CREATURE_SETTLEMENT, LINKED_DEATH_UPKEEP)
+            field in effect for field in (
+                LINKED_LOYALTY_EXILE_FIELD, LINKED_CREATURE_SETTLEMENT, LINKED_DEATH_UPKEEP,
+                NONLAND_DISCARD_CAST_FIELD,
+            )
         ):
             from ..effect_runtime.linked_loyalty_exile import linked_loyalty_choice_refs
 

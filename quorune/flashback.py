@@ -16,12 +16,24 @@ from .replacement.model import ReplacementClass, ReplacementEffect
 from .replacement.operations import SetField
 from .rules.casting_additional_cost_groups import FixedLifePaymentAdditionalCost
 from .rules.casting_additional_costs import FixedZoneChangeAdditionalCost
+from .rules.tap_additional_cost import (
+    COLOR_TAP_ADDITIONAL_COST_CAPABILITY,
+    MULTI_COLOR_TAP_SCHEMA_VERSION,
+    TAP_ADDITIONAL_COST_CAPABILITY,
+    FixedTapAdditionalCost,
+)
 from .util import mana_cost_to_vector, stable_json
 
 
 FLASHBACK_CAPABILITY_ID = "casting.flashback.fixed_mana"
 SACRIFICE_FLASHBACK_CAPABILITY_ID = "casting.flashback.fixed_creature_sacrifice"
 SACRIFICE_FLASHBACK_HANDLER_ID = "casting.flashback.fixed-creature-sacrifice.v1"
+TAP_FLASHBACK_HANDLER_ID = "casting.flashback.fixed-tap-creatures.v1"
+TAP_FLASHBACK_CAPABILITIES = (
+    FLASHBACK_CAPABILITY_ID,
+    TAP_ADDITIONAL_COST_CAPABILITY,
+    COLOR_TAP_ADDITIONAL_COST_CAPABILITY,
+)
 FLASHBACK_CAST_ANNOTATION = "cast_via_flashback"
 FLASHBACK_CAST_OPTION_ID = "flashback"
 FLASHBACK_HANDLER_ID = "casting.flashback.fixed-mana.v1"
@@ -38,6 +50,9 @@ _FIXED_FLASHBACK = re.compile(
 )
 _THREE_CREATURE_FLASHBACK = re.compile(
     r"^Flashback[—–]\s*Sacrifice three creatures\.?(?:\s+\(.*\))?\.?$", re.IGNORECASE
+)
+_THREE_WHITE_TAP_FLASHBACK = re.compile(
+    r"^Flashback[—–]\s*Tap three untapped white creatures you control\.?(?:\s+\(.*\))?\.?$", re.IGNORECASE
 )
 _MANA_FIELDS = ("GENERIC", "W", "U", "B", "R", "G", "C")
 
@@ -226,6 +241,64 @@ def compile_fixed_sacrifice_flashback(
     return FixedSacrificeFlashbackSpec(f"ab{line_index + 1}", line_index, oracle_line)
 
 
+@dataclass(frozen=True, slots=True)
+class FixedTapFlashbackSpec:
+    """Three distinct untapped white controlled creatures replace the spell's mana cost."""
+
+    ability_id: str
+    line_index: int
+    oracle_line: str
+
+    def __post_init__(self) -> None:
+        if (type(self.line_index) is not int or self.line_index < 0
+                or self.ability_id != f"ab{self.line_index + 1}"
+                or not isinstance(self.oracle_line, str)
+                or _THREE_WHITE_TAP_FLASHBACK.fullmatch(self.oracle_line.strip()) is None):
+            raise FlashbackError("Unsupported source for three-white-creature tap Flashback")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"schema_version": 1, "ability_id": self.ability_id,
+                "line_index": self.line_index, "oracle_line": self.oracle_line}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "FixedTapFlashbackSpec":
+        if (not isinstance(value, Mapping)
+                or set(value) != {"schema_version", "ability_id", "line_index", "oracle_line"}
+                or type(value["schema_version"]) is not int or value["schema_version"] != 1):
+            raise FlashbackError("Tap Flashback descriptors have a closed schema")
+        return cls(value["ability_id"], value["line_index"], value["oracle_line"])
+
+    @property
+    def fingerprint(self) -> str:
+        return hashlib.sha256(stable_json(self.to_dict()).encode()).hexdigest()
+
+    def cast_cost_option(self) -> dict[str, Any]:
+        price = FixedTapAdditionalCost(
+            count=3,
+            permanent_types=("creature",),
+            schema_version=MULTI_COLOR_TAP_SCHEMA_VERSION,
+            colors_all=("W",),
+        )
+        return {
+            "id": FLASHBACK_CAST_OPTION_ID,
+            "kind": "alternate",
+            "label": "Flashback—Tap three untapped white creatures you control",
+            "requirements": dict.fromkeys(_MANA_FIELDS, 0),
+            "flashback_fingerprint": self.fingerprint,
+            "source_zone": "graveyard",
+            "x_value_policy": "zero",
+            "_additional_option_costs": [price.to_descriptor()],
+        }
+
+
+def compile_fixed_tap_flashback(
+    *, material_line: str, oracle_line: str, line_index: int,
+) -> FixedTapFlashbackSpec | None:
+    if _THREE_WHITE_TAP_FLASHBACK.fullmatch(material_line.strip()) is None:
+        return None
+    return FixedTapFlashbackSpec(f"ab{line_index + 1}", line_index, oracle_line)
+
+
 def compile_fixed_mana_flashback(
     *,
     material_line: str,
@@ -250,11 +323,17 @@ def compile_fixed_mana_flashback(
 
 
 def flashback_handler_descriptor(
-    spec: FixedManaFlashbackSpec | FixedSacrificeFlashbackSpec,
+    spec: FixedManaFlashbackSpec | FixedSacrificeFlashbackSpec | FixedTapFlashbackSpec,
 ) -> dict[str, Any]:
+    handler_id = (
+        SACRIFICE_FLASHBACK_HANDLER_ID
+        if isinstance(spec, FixedSacrificeFlashbackSpec)
+        else TAP_FLASHBACK_HANDLER_ID
+        if isinstance(spec, FixedTapFlashbackSpec)
+        else FLASHBACK_HANDLER_ID
+    )
     return {
-        "handler_id": (SACRIFICE_FLASHBACK_HANDLER_ID
-                       if isinstance(spec, FixedSacrificeFlashbackSpec) else FLASHBACK_HANDLER_ID),
+        "handler_id": handler_id,
         "schema_version": 1,
         "event": FLASHBACK_RUNTIME_EVENT,
         REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: True,

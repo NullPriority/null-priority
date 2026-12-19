@@ -564,7 +564,9 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         if 'X' not in symbols:
             selected = _cast_locked_draw_life_compiler(selected)
     if is_spell:
+        from .legendary_sorcery_damage import legendary_sorcery_reanimate_destroy_compiler
         from .ordered_graveyard_reanimation_templates import compile_ordered_graveyard_reanimation
+        selected = legendary_sorcery_reanimate_destroy_compiler(selected, record=record)
         selected = partial(compile_ordered_graveyard_reanimation, fallback=selected)
     from .spell_self_exile import terminal_spell_move_effect_compiler
     matched_face = any(face.get('name') == face_name and re.search(r'\b(?:Instant|Sorcery)\b',str(face.get('type_line',''))) for face in record.faces)

@@ -439,9 +439,28 @@ def _public_discard_batch_spec(material_line):
     from ..impulse_access_model import ImpulseAccessDuration
     from ..native_rules import native
     from ..rules.discarded_card_exile import DISCARD_BATCH_DAMAGE_DEPENDENCIES, DISCARD_BATCH_TOKEN_CAPABILITY
+    from ..rules.nonland_discard_cast import (
+        NONLAND_DISCARD_BODY,
+        NONLAND_DISCARD_DEPENDENCIES,
+        nonland_discard_condition,
+    )
     from .event_counter_results import is_discard_batch_source_counter_body, is_discard_batch_source_damage_body
     from .impulse_access_templates import fixed_impulse_access_effect_template
 
+    nonland = re.fullmatch(r'Whenever you discard one or more nonland cards, (?P<body>.+)', material_line, re.I)
+    if nonland is not None:
+        body = nonland["body"]
+        if " ".join(body.casefold().split()) != NONLAND_DISCARD_BODY:
+            return None
+        return _spec(
+            DISCARD_BATCH_EVENT,
+            "controller_discards_one_or_more_nonland_cards",
+            body,
+            "nonland-discard-batch-exile-cast-v1",
+            "trigger-event-normalized-zone-change",
+            condition=nonland_discard_condition(),
+            capabilities=NONLAND_DISCARD_DEPENDENCIES,
+        )
     match = re.fullmatch(r'Whenever you discard one or more cards, (?P<body>.+)', material_line, re.I)
     if match is None:
         return None
@@ -1348,6 +1367,7 @@ def fixed_public_action_event_binding_spec(
         or _source_mana_tap_damage_spec(material_line)
         or artifact_mana_tap_control_binding(material_line, _spec)
         or _land_mana_tap_damage_spec(material_line)
+        or _land_mana_tap_return_spec(material_line)
         or _mana_tapped_land_untap_spec(material_line)
         or _public_expend_spec(material_line)
         or _public_ring_spec(material_line)
@@ -1451,6 +1471,22 @@ def _land_mana_tap_damage_spec(material_line):
         LAND_MANA_TAP_EVENT, LAND_MANA_TAP_VARIANT, match["body"],
         "fixed-counter-land-mana-tap-trigger-v1", "trigger-event-normalized-public-action",
         condition=land_mana_tap_condition(nonbasic=match["nonbasic"] is not None),
+    )
+
+
+def _land_mana_tap_return_spec(material_line):
+    from ..triggered_mana_model import LAND_MANA_TAP_EVENT, LAND_MANA_TAP_RETURN_VARIANT
+
+    match = re.fullmatch(
+        r"Whenever a land is tapped for mana, (?P<body>return it to its owner['’]s hand\.)",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    return _spec(
+        LAND_MANA_TAP_EVENT, LAND_MANA_TAP_RETURN_VARIANT, match["body"],
+        "fixed-land-mana-tap-return-v1", "trigger-event-normalized-public-action",
+        condition=None,
     )
 
 

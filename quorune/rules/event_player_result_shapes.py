@@ -870,8 +870,11 @@ def event_player_damage_runtime_dependencies(program):
         return _opponent_other_land_arrival_dependencies(program)
     if program.event == LAND_MANA_TAP_EVENT:
         from .tap_state_capability_shapes import mana_tapped_land_untap_runtime_dependencies
+        from ..triggered_mana_model import land_mana_tap_return_runtime_dependencies
 
-        return mana_tapped_land_untap_runtime_dependencies(program) or _land_mana_tap_damage_dependencies(program)
+        return (mana_tapped_land_untap_runtime_dependencies(program)
+                or land_mana_tap_return_runtime_dependencies(program)
+                or _land_mana_tap_damage_dependencies(program))
     if any(uses_equipped_combat_hand_count(effect) for effect in nested_effects((program.effects, program.handlers))):
         return _equipped_combat_hand_count_runtime_dependencies(program)
     required=set();has_marker=EVENT_PLAYER_DAMAGE_MECHANIC in program.coverage

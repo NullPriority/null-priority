@@ -144,12 +144,33 @@ def uses_discarded_card_play(effect):
 
 
 def uses_discarded_card_exile(effect):
+    from .nonland_discard_cast import uses_nonland_discard_cast
+
     return isinstance(effect, Mapping) and (
-        DISCARD_EXILE_VERSION in effect or MADNESS_ARRIVAL in effect or uses_discarded_card_play(effect)
+        DISCARD_EXILE_VERSION in effect or MADNESS_ARRIVAL in effect
+        or uses_discarded_card_play(effect) or uses_nonland_discard_cast(effect)
     )
 
 
 def discarded_card_exile_node_capabilities(*, effects, target_schema, mechanics, cost_schema):
+    from .nonland_discard_cast import (
+        NONLAND_DISCARD_CAST_FIELD,
+        NONLAND_DISCARD_DEPENDENCIES,
+        nonland_discard_cast_effect,
+        uses_nonland_discard_cast,
+    )
+
+    if any(uses_nonland_discard_cast(effect) for effect in effects):
+        if (
+            DISCARD_EXILE_MECHANIC not in mechanics
+            or target_schema is not None
+            or cost_schema is not None
+            or len(effects) != 1
+            or thaw_value(effects[0]) != nonland_discard_cast_effect()
+            or type(effects[0].get(NONLAND_DISCARD_CAST_FIELD)) is not int
+        ):
+            return ()
+        return NONLAND_DISCARD_DEPENDENCIES
     if any(uses_discarded_card_play(effect) for effect in effects):
         if (DISCARD_EXILE_MECHANIC not in mechanics or target_schema is not None or cost_schema is not None
                 or len(effects) != 1 or thaw_value(effects[0]) != discarded_card_play_effect()
@@ -170,6 +191,10 @@ def discarded_card_exile_runtime_dependencies(program):
     from ..card_programs.admission import program_has_declared_complete_source_admission
 
     if program.event == DISCARD_BATCH_EVENT:
+        from .nonland_discard_cast import nonland_discard_cast_program_dependencies, uses_nonland_discard_cast
+
+        if any(uses_nonland_discard_cast(effect) for effect in program.effects):
+            return nonland_discard_cast_program_dependencies(program)
         if (program.active_zone != 'battlefield' or program.handlers or program.cost_schema is not None
                 or program.target_schema is not None or thaw_value(program.event_condition) != controller_discard_condition()
                 or len(program.effects) != 1):

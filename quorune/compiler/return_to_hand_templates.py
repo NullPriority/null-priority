@@ -286,11 +286,46 @@ class TargetedSameTurnPermanentReturnTemplate(TargetedOwnGraveyardReturnToHandEf
         return same_turn_own_permanent_return_schema()
 
 
+class TargetedSameTurnPermanentUpToOneRingTemplate(TargetedOwnGraveyardReturnToHandEffectTemplate):
+    @property
+    def template_id(self) -> str:
+        return "return-own-permanent-from-current-battlefield-arrival-up-to-one-ring-v1"
+
+    @property
+    def effects(self) -> tuple[Mapping[str, Any], ...]:
+        from ..ring_model import RING_TEMPTATION_OPERATION
+
+        return (
+            *super().effects,
+            {"op": RING_TEMPTATION_OPERATION, "player": "$controller"},
+        )
+
+    @property
+    def target_schema(self) -> Mapping[str, Any]:
+        from ..rules.graveyard_card_targets import same_turn_own_permanent_up_to_one_return_schema
+
+        return same_turn_own_permanent_up_to_one_return_schema()
+
+    @property
+    def mechanics(self) -> tuple[str, ...]:
+        from ..ring_model import RING_MECHANIC
+
+        return (*super().mechanics, RING_MECHANIC)
+
+    def compiled(self):
+        return (self.template_id, self.effects, self.target_schema, self.mechanics)
+
+
 def targeted_own_graveyard_return_to_hand_effect_template(
     text: str,
 ) -> (TargetedOwnGraveyardReturnToHandEffectTemplate | TargetedGraveyardReturnManaValueLifeTemplate
       | PerColorGraveyardReturnTemplate | None):
     normalized = ' '.join(text.strip().split())
+    if normalized.casefold() == (
+        "choose up to one target permanent card in your graveyard that was put there from the battlefield this turn. "
+        "return it to your hand. then the ring tempts you."
+    ):
+        return TargetedSameTurnPermanentUpToOneRingTemplate(GraveyardCardTargetKind.PERMANENT_CARD)
     if normalized.casefold() == (
         "choose target permanent card in your graveyard that was put there from the battlefield this turn. "
         "return it to your hand."

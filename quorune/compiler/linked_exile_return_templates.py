@@ -469,6 +469,7 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
         return None
     schema = None
     owned_creature = subject.casefold() == "another target creature you own"
+    owned_any_creature = subject.casefold() == "target creature you own"
     cards: Any = "$source.zone_object"
     if self_subject:
         if source_is_permanent is not True or match["reference"].casefold() not in {"it", "that card"}:
@@ -484,13 +485,16 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
             subject = ("another target " if cardinality["other"] else "target ") + _singularize_subject(cardinality["quality"])
         else:
             minimum = maximum = 1
-        target = direct_permanent_target_spec("another target creature" if owned_creature else "another target permanent" if owned_other else subject)
+        target = direct_permanent_target_spec(
+            "another target creature" if owned_creature
+            else "target creature" if owned_any_creature
+            else "another target permanent" if owned_other
+            else subject
+        )
         if target is None:
             return None
         schema = target.to_target_schema()
-        if owned_creature:
-            schema["owner_relation"] = "you"
-        if owned_other:
+        if owned_creature or owned_any_creature or owned_other:
             schema["owner_relation"] = "you"
         if minimum == 0:
             schema.pop("count")
@@ -502,14 +506,22 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
     timing = "controller_next_end_step" if "your next" in timing_text.casefold() else "next_end_step" if timing_text else "immediate"
     tail = match["tail"].strip()
     keywords: tuple[str, ...] = ()
+    ring_tempt = False
     if tail:
-        keyword = re.fullmatch(r"(?:It|That creature) gains (?P<keywords>.+?) until end of turn\.", tail, re.I)
-        if keyword is None:
-            return None
-        keywords = _keyword_list(keyword["keywords"]) or ()
-        if not keywords:
-            return None
+        from .ring_templates import fixed_ring_temptation_template
+
+        if owned_any_creature and fixed_ring_temptation_template(tail) is not None:
+            ring_tempt = True
+        else:
+            keyword = re.fullmatch(r"(?:It|That creature) gains (?P<keywords>.+?) until end of turn\.", tail, re.I)
+            if keyword is None:
+                return None
+            keywords = _keyword_list(keyword["keywords"]) or ()
+            if not keywords:
+                return None
     controller = "actor" if (match["controller"] or "").casefold() == "your" else "owner"
+    if owned_any_creature and (transformed or match["tapped"] or match["counter"] or timing != "immediate" or controller != "actor"):
+        return None
     version = 1
     if transformed:
         if controller == "owner" and not allow_owner_transform:
@@ -532,4 +544,10 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
         {"op": LINKED_EXILE_RETURN_OPERATION, "phase": "exile", "cards": cards, "binding_id": binding, "spec": spec.to_dict()},
         {"op": LINKED_EXILE_RETURN_OPERATION, "phase": "return", "binding_id": binding, "spec": spec.to_dict()},
     )
+    if ring_tempt:
+        from ..ring_model import RING_MECHANIC, RING_TEMPTATION_OPERATION
+
+        effects = (*effects, {"op": RING_TEMPTATION_OPERATION, "player": "$controller"})
+        return ("linked-exile-return-ring-v1", effects, schema,
+                (LINKED_EXILE_RETURN_MECHANIC, "cr-115-targets", RING_MECHANIC))
     return "linked-exile-return-v1", effects, schema, (LINKED_EXILE_RETURN_MECHANIC, *(("cr-115-targets",) if schema else ()))

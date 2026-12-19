@@ -256,6 +256,24 @@ def fixed_homogeneous_target_set_node_capabilities(
     elif operation == "return_graveyard_targets_to_owner_hand":
         if same_owner:
             return ()
+        shared_creature_type = singular.pop("shared_creature_type", False)
+        if type(shared_creature_type) is not bool:
+            return ()
+        if shared_creature_type:
+            from ..shared_creature_type_model import SHARED_CREATURE_TYPE_QUERY_CAPABILITY
+
+            if (
+                bounds != (2, 2)
+                or singular != {
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "you",
+                    "types_any": ["creature"],
+                    "count": 1,
+                }
+            ):
+                return ()
+            predicate_capabilities = (SHARED_CREATURE_TYPE_QUERY_CAPABILITY,)
         try:
             OwnGraveyardCardTargetSpec.from_target_schema(singular)
         except (GraveyardCardTargetError, TypeError):

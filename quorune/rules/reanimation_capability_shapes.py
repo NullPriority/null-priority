@@ -464,7 +464,59 @@ def ordered_graveyard_reanimation_runtime_dependencies(program):
 
 def _reanimation_followup_capabilities(effect, *, target_schema, mechanics):
     from ..reanimation_entry_counters import REANIMATION_ENTRY_COUNTER_MECHANIC
-    from .reanimation_followup import REANIMATION_FINALITY_HASTE_VERSION, QUALITY_VERSION, QUALITY_CAPABILITY
+    from .reanimation_followup import (
+        CONDITIONAL_ELF_WARRIORS_VERSION,
+        FINALITY_SPIRIT_TARGET_SCHEMA,
+        QUALITY_CAPABILITY,
+        QUALITY_VERSION,
+        REANIMATION_FINALITY_HASTE_VERSION,
+        REANIMATION_FINALITY_SPIRIT_VERSION,
+        ReturnedFinalitySpirit,
+    )
+
+    if effect.get("schema_version") == REANIMATION_FINALITY_SPIRIT_VERSION:
+        from ..replacement.immutable import thaw_value
+
+        if (
+            thaw_value(target_schema) != FINALITY_SPIRIT_TARGET_SCHEMA
+            or type((target_schema or {}).get("mana_value_max")) is not int
+            or type((target_schema or {}).get("up_to")) is not int
+            or not {FIXED_TARGET_REANIMATION_MECHANIC, "cr-115-targets"} <= mechanics
+        ):
+            return ()
+        try:
+            followup = validate_reanimation_followup(effect)
+        except (ValueError, TypeError):
+            return ()
+        if not isinstance(followup, ReturnedFinalitySpirit):
+            return ()
+        return (
+            FIXED_TARGET_REANIMATION_CAPABILITY,
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            *battlefield_entry_followup_capabilities(followup),
+        )
+
+    if effect.get("schema_version") == CONDITIONAL_ELF_WARRIORS_VERSION:
+        from ..replacement.immutable import thaw_value
+        from .reanimation_entry_subtype import OWN_CREATURE_TARGET
+
+        if (
+            thaw_value(target_schema) != OWN_CREATURE_TARGET
+            or type(target_schema.get("count")) is not int
+            or not {FIXED_TARGET_REANIMATION_MECHANIC, "cr-115-targets"} <= mechanics
+        ):
+            return ()
+        try:
+            validate_reanimation_followup(effect)
+        except (ValueError, TypeError):
+            return ()
+        return (
+            FIXED_TARGET_REANIMATION_CAPABILITY,
+            QUALITY_CAPABILITY,
+            "target.revalidate_resolution",
+            "token.creation.fixed_definition",
+        )
 
     if effect.get("schema_version") == QUALITY_VERSION:
         from ..replacement.immutable import thaw_value

@@ -477,14 +477,41 @@ def _damage_source_characteristics(host, source):
 
 def dispatch_committed_discard_groups(host, occurrences, *, trigger_batch):
     """Collect one group notification for each player that actually discarded."""
-    counts = Counter(occurrence.owner for occurrence in occurrences
+    from .characteristic_evaluation import type_parts
+    from .rules.discarded_card_exile import DISCARD_PLAY_CAPABILITY
+
+    discarded = tuple(
+        occurrence for occurrence in occurrences
         if occurrence.transition_kind is ZoneTransitionKind.DISCARD
-        and occurrence.origin == 'hand' and occurrence.destination != 'hand')
+        and occurrence.origin == 'hand' and occurrence.destination != 'hand'
+    )
+    counts = Counter(occurrence.owner for occurrence in discarded)
     if not counts or not event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, DISCARD_BATCH_CAPABILITY):
         return
+    track_nonland = event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, DISCARD_PLAY_CAPABILITY)
+    nonland_counts: Counter[str] = Counter()
+    public_nonlands: dict[str, list[dict[str, object]]] = {}
+    if track_nonland:
+        for occurrence in discarded:
+            types, _, _ = type_parts(str(occurrence.previous_characteristics.get("type_line") or ""))
+            if "land" in types:
+                continue
+            nonland_counts[occurrence.owner] += 1
+            # Hidden-information safety: expose ONLY public graveyard arrivals,
+            # never concealed-zone discards (e.g. Library of Leng to library top).
+            if occurrence.destination == "graveyard" and occurrence.card_object:
+                public_nonlands.setdefault(occurrence.owner, []).append({
+                    "object_id": occurrence.object_id,
+                    "ref": occurrence.card_ref,
+                    "owner": occurrence.owner,
+                    "zone_change_counter": occurrence.zone_change_counter,
+                })
     for player, count in counts.items():
-        _dispatch_live_event(host, DISCARD_BATCH_EVENT,
-            {'previous_controller': player, 'discard_count': count}, trigger_batch, player)
+        context = {'previous_controller': player, 'discard_count': count}
+        if track_nonland:
+            context['nonland_discard_count'] = nonland_counts.get(player, 0)
+            context['nonland_discard_graveyard_cards'] = list(public_nonlands.get(player, ()))
+        _dispatch_live_event(host, DISCARD_BATCH_EVENT, context, trigger_batch, player)
 
 
 def _same_counter_facts(sealed, original):

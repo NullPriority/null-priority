@@ -123,8 +123,20 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
     from .first_main_named_copy import first_main_named_copy_result
     from .per_player_query_life import controller_attack_opponent_live_attacker_life_result
     from .scouring_swarm_branches import template as scouring_swarm_template
-    from ..rules.discarded_card_exile import discard_batch_tapped_zombies_result
+    from ..rules.discarded_card_exile import DISCARD_EXILE_MECHANIC, discard_batch_tapped_zombies_result
+    from ..rules.nonland_discard_cast import NONLAND_DISCARD_BODY, nonland_discard_cast_effect
 
+    if (
+        binding.event.value == "card.discarded.batch"
+        and binding.variant == "controller_discards_one_or_more_nonland_cards"
+        and " ".join(body.casefold().split()) == NONLAND_DISCARD_BODY
+    ):
+        return (
+            "nonland-discard-batch-exile-cast-v1",
+            (nonland_discard_cast_effect(),),
+            None,
+            (DISCARD_EXILE_MECHANIC,),
+        ), False
     if tokens := discard_batch_tapped_zombies_result(binding, body):
         return tokens, False
     if life := controller_attack_opponent_live_attacker_life_result(binding, body):

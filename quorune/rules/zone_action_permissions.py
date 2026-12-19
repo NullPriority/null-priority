@@ -25,6 +25,11 @@ def _has_linked_graveyard_exile_permission(host, seat, card):
     return bool(controller_linked_graveyard_exile_permissions(host, seat, card))
 
 
+def _has_linked_exile_play_permission(host, seat, card):
+    from ..semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
+    return bool(controller_linked_exile_play_permissions(host, seat, card))
+
+
 def compiled_land_play_permission(
     host: Any, seat: str, card: Any, *, include_source_grants: bool = True,
     land_face: Mapping[str, Any] | None = None,
@@ -33,6 +38,11 @@ def compiled_land_play_permission(
     if permission is not None and bool(permission.get("allow_land", True)):
         return True
     if _has_linked_graveyard_exile_permission(host, seat, card):
+        return True
+    if include_source_grants and _has_linked_exile_play_permission(host, seat, card):
+        return True
+    from .owner_cast_exile import soul_partition_play_permission
+    if soul_partition_play_permission(card, seat) is not None:
         return True
     if card.owner != seat:
         return False
@@ -77,7 +87,13 @@ def compiled_zone_cast_permission(host: Any, seat: str, card: Any, *, include_so
     from .casting.escape_grants import compiled_granted_escape_permission
     from .casting.flashback_grants import granted_flashback_permission
     from .graveyard_cast_costs import compiled_paid_graveyard_specs
-    if include_source_grants and include_linked_exile and _has_linked_graveyard_exile_permission(host, seat, card):
+    if include_source_grants and include_linked_exile and (
+        _has_linked_graveyard_exile_permission(host, seat, card)
+        or _has_linked_exile_play_permission(host, seat, card)
+    ):
+        return True
+    from .owner_cast_exile import soul_partition_play_permission
+    if soul_partition_play_permission(card, seat) is not None:
         return True
     if card.zone == "graveyard" and include_source_grants and granted_flashback_permission(host, seat, card):
         return True

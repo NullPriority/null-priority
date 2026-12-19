@@ -86,6 +86,9 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
 
             return apply_mixed_owner_library(host, effect, actor=actor, operation=op, reason=reason)
     from ..rules.imprint_tokens import FIELD as TOKEN_PAIR
+    from ..rules.linked_exile_play import LINKED_EXILE_PLAY_FIELD, apply_linked_exile_play_effect
+    if op == "exile" and LINKED_EXILE_PLAY_FIELD in effect:
+        return apply_linked_exile_play_effect(host, effect, actor=actor, reason=reason)
     if op == "exile" and {PAIR, PAIR_FIELD, NONLAND_PAIR, TOKEN_PAIR}.intersection(effect):
         from .linked_hand_mana import apply_linked_hand_imprint
 
@@ -917,22 +920,37 @@ def _apply_reanimate(
     if effect.get("schema_version") in REANIMATION_FOLLOWUP_VERSIONS:
         from ..continuous_effect_state import ResolutionEffectSource
         from ..rules.reanimation_followup import (
-            ReanimationFinalityHaste, apply_saga_finality_haste, current_linked_subject, validate_reanimation_followup,
+            REANIMATION_FINALITY_SPIRIT_VERSION,
+            ReanimationFinalityHaste,
+            ReturnedFinalitySpirit,
+            apply_finality_spirit_reanimation,
+            apply_saga_finality_haste,
+            current_linked_subject,
+            validate_reanimation_followup,
         )
 
+        if effect.get("card") is None and effect.get("schema_version") == REANIMATION_FINALITY_SPIRIT_VERSION:
+            stack_item = host.state.stack[-1] if getattr(host.state, "stack", None) else None
+            if stack_item is not None and not stack_item.targets:
+                from ..semantic_runtime.values import _empty_scalar_target_is_optional
+
+                if _empty_scalar_target_is_optional(host, stack_item, "target_0"):
+                    return None
         try:
             followup = validate_reanimation_followup(effect, materialized=True)
             source = ResolutionEffectSource.from_effect(effect)
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
         subject = effect["target_snapshot"]
-        from ..rules.reanimation_followup import ReturnedCreatureQuality
-        if isinstance(followup, ReturnedCreatureQuality) and effect["controller"] != actor:
+        from ..rules.reanimation_followup import ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens
+        if isinstance(followup, (ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens)) and effect["controller"] != actor:
             raise GameRuleError("A returned creature must be controlled by the resolving player")
+        if isinstance(followup, ReturnedFinalitySpirit):
+            return apply_finality_spirit_reanimation(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if isinstance(followup, ReanimationFinalityHaste):
             return apply_saga_finality_haste(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if current_linked_subject(host, subject, zone="graveyard") is None:
-            if isinstance(followup, ReturnedCreatureQuality):
+            if isinstance(followup, (ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens)):
                 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
                 return CommittedQuantityFollowup(())
@@ -961,6 +979,23 @@ def _apply_reanimate(
         raise GameRuleError("Reanimation controller is malformed")
     host._require_seat(controller, in_game=True)
     card_ref = effect.get("card")
+    if card_ref is None:
+        stack_item = host.state.stack[-1] if getattr(host.state, "stack", None) else None
+        original_groups = (
+            stack_item.context.get("target_groups")
+            if stack_item is not None and isinstance(stack_item.context, Mapping)
+            else None
+        )
+        if (
+            stack_item is not None
+            and isinstance(original_groups, Mapping)
+            and original_groups.get("clause_0") == []
+        ):
+            from ..semantic_runtime.values import _empty_scalar_target_is_optional
+
+            if _empty_scalar_target_is_optional(host, stack_item, "clause_0"):
+                return None
+        raise GameRuleError("Reanimation card reference is malformed")
     if type(card_ref) is not str or not card_ref:
         raise GameRuleError("Reanimation card reference is malformed")
     tapped = effect.get("tapped", False)

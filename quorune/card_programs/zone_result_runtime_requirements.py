@@ -36,6 +36,29 @@ def collect_additional_zone_runtime_requirements(program, required, blockers):
         required.update(ring_color_search_runtime_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_ring_legendary_color_search:invalid:{exc}")
+    from ..ring_model import RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
+
+    if any(effect.get("op") == RING_TEMPTATION_OPERATION for effect in program.effects):
+        required.add(RING_TEMPTATION_CAPABILITY)
+    from ..compiler.legendary_sorcery_damage import (
+        OPTIONAL_REANIMATE_DESTROY_EFFECTS,
+        OPTIONAL_REANIMATE_DESTROY_SCHEMA,
+    )
+    from ..replacement.immutable import thaw_value
+
+    if (
+        len(program.effects) == 2
+        and [thaw_value(row) for row in program.effects] == list(OPTIONAL_REANIMATE_DESTROY_EFFECTS)
+        and thaw_value(program.target_schema) == OPTIONAL_REANIMATE_DESTROY_SCHEMA
+    ):
+        required.update((
+            "zone.reanimate.fixed_target",
+            "permanent.destroy.effect",
+            "resolution.effect.fixed_homogeneous_target_set",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "zone.exile.resolving_spell",
+        ))
 
 
 def target_death_return_runtime_dependencies(program):
@@ -240,6 +263,12 @@ def _linked_zone_move_requirements(program, required, blockers):
         required.update(committed_mill_counter_program_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_committed_nonland_mill:invalid:{exc}")
+    try:
+        from ..rules.linked_exile_play import linked_exile_play_dependencies
+
+        required.update(linked_exile_play_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_linked_exile_play:invalid:{exc}")
     try:
         required.update(linked_color_cast_exile_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:

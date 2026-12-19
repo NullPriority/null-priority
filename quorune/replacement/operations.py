@@ -975,6 +975,7 @@ class WinInsteadOfEmptyDraw:
 
 
 EXILE_TURN_PLAY_DRAW_RESULT = "exile_top_for_turn_play"
+LINKED_EXILE_TURN_PLAY_DRAW_RESULT = "linked_exile_for_turn_play"
 
 
 @dataclass(frozen=True, slots=True)
@@ -989,6 +990,35 @@ class ExileTopForTurnPlayInsteadOfDraw:
 
     def to_dict(self) -> dict[str, Any]:
         return {"op": EXILE_TURN_PLAY_DRAW_RESULT}
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedExileDrawInsteadOfDraw:
+    """Replace one draw by exiling the top card face up linked to its source."""
+
+    source_object_id: str
+    source_logical_object_id: str
+    ability_pair: str
+    schema_version: int = OPERATION_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != OPERATION_SCHEMA_VERSION:
+            raise ReplacementOperationError("Unsupported linked draw-to-exile result version")
+        for label, value in (
+            ("source_object_id", self.source_object_id),
+            ("source_logical_object_id", self.source_logical_object_id),
+            ("ability_pair", self.ability_pair),
+        ):
+            if type(value) is not str or not value or value != value.strip():
+                raise ReplacementOperationError(f"Linked draw-to-exile requires a nonempty {label}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "op": LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+            "source_object_id": self.source_object_id,
+            "source_logical_object_id": self.source_logical_object_id,
+            "ability_pair": self.ability_pair,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -1100,6 +1130,7 @@ ReplacementOperation: TypeAlias = (
     | ReplaceDrawWithLibraryChoice
     | CreateResultDraws
     | ExileTopForTurnPlayInsteadOfDraw
+    | LinkedExileDrawInsteadOfDraw
     | WinInsteadOfEmptyDraw
     | DiscardInsteadOfDraw
     | DredgeDraw
@@ -1145,6 +1176,7 @@ _TYPED_OPERATION_TYPES = (
     ReplaceDrawWithLibraryChoice,
     CreateResultDraws,
     ExileTopForTurnPlayInsteadOfDraw,
+    LinkedExileDrawInsteadOfDraw,
     WinInsteadOfEmptyDraw,
     DiscardInsteadOfDraw,
     DredgeDraw,
@@ -1419,6 +1451,17 @@ def _draw_operation_from_dict(value: Mapping[str, Any], operation: str) -> Repla
     if op == EXILE_TURN_PLAY_DRAW_RESULT:
         _exact_fields(value, {"op"}, operation=op)
         return ExileTopForTurnPlayInsteadOfDraw()
+    if op == LINKED_EXILE_TURN_PLAY_DRAW_RESULT:
+        _exact_fields(
+            value,
+            {"op", "source_object_id", "source_logical_object_id", "ability_pair"},
+            operation=op,
+        )
+        return LinkedExileDrawInsteadOfDraw(
+            source_object_id=value["source_object_id"],
+            source_logical_object_id=value["source_logical_object_id"],
+            ability_pair=value["ability_pair"],
+        )
     if op == "discard_instead_of_draw":
         _exact_fields(value, {"op"}, operation=op)
         return DiscardInsteadOfDraw()
