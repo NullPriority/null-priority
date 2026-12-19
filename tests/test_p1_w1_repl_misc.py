@@ -58,7 +58,7 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         result = game.act("pilot:A", {"action_id": "attack", "attackers": {attacker.ref: defender}})
         self.assertTrue(result.ok, result.summary)
 
-    def test_complete_original_and_fail_closed_mutations(self):
+    def test_olivia_complete_original_and_fail_closed_mutations(self):
         admitted, semantics = register_card(self.db, self.registry, "Olivia, Crimson Bride")
         self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
         record = self.db.lookup("Olivia, Crimson Bride", fuzzy=False)
@@ -117,10 +117,10 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         olivia.acquired_control_turn_count = -1
         bear = self.add(game.engine, "Fixture Graveyard Bear", zone="graveyard", ref="gy-bear-1")
         removal = self.add(game.engine, "Fixture Exile Target", seat="B", zone="hand", ref="exile-olivia")
+        self.add(game.engine, "Plains", seat="B", ref="b-plains-1")
         for card in (olivia, bear, removal):
             self.assert_closed(game, card)
         self.prepare(game, actor="A", active="A")
-        game.state.players["B"].mana_pool.update({"W": 1})
         self.checkpoint(game)
         self.attack_player(game, olivia, "B")
         self.target(game, "A", [bear.ref])
@@ -133,8 +133,7 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(current_bear.tapped)
         # Seat B exiles Olivia -> A no longer controls a legendary Vampire -> bear exiles.
         self.priority(game, "B")
-        self.cast_for(game, "B", removal)
-        self.target(game, "B", [olivia.ref])
+        self.cast_for(game, "B", removal, [olivia.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[olivia.object_id].zone)
         self.assertEqual("exile", game.state.cards[bear.object_id].zone)
@@ -147,10 +146,10 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         backup = self.add(game.engine, "Fixture Legendary Vampire", ref="backup-vamp")
         bear = self.add(game.engine, "Fixture Graveyard Bear", zone="graveyard", ref="gy-bear-2")
         removal = self.add(game.engine, "Fixture Exile Target", seat="B", zone="hand", ref="exile-olivia-2")
+        self.add(game.engine, "Plains", seat="B", ref="b-plains-2")
         for card in (olivia, backup, bear, removal):
             self.assert_closed(game, card)
         self.prepare(game, actor="A", active="A")
-        game.state.players["B"].mana_pool.update({"W": 1})
         self.checkpoint(game)
         self.attack_player(game, olivia, "B")
         self.target(game, "A", [bear.ref])
@@ -159,8 +158,7 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(choice.ok, choice.summary)
         self.assertIsNone(self.resolve(game))
         self.priority(game, "B")
-        self.cast_for(game, "B", removal)
-        self.target(game, "B", [olivia.ref])
+        self.cast_for(game, "B", removal, [olivia.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[olivia.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[bear.object_id].zone)
@@ -182,7 +180,7 @@ class CosmicInterventionP1Tests(InheritedNativeFixture, unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
-    def test_complete_original_and_fail_closed_mutations(self):
+    def test_cosmic_complete_original_and_fail_closed_mutations(self):
         admitted, semantics = register_card(self.db, self.registry, "Cosmic Intervention")
         self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
         record = self.db.lookup("Cosmic Intervention", fuzzy=False)
@@ -246,8 +244,7 @@ class CosmicInterventionP1Tests(InheritedNativeFixture, unittest.TestCase):
         opp_perm = self.add(game.engine, "Grizzly Bears", seat="B", ref="opp-bear")
         for card in (cosmic, own_perm, opp_perm):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A")
-        game.state.players["A"].mana_pool.update({"W": 1, "C": 3})
+        self.prepare(game, actor="A", active="A", mana={"W": 1, "C": 3})
         self.checkpoint(game)
         self.cast_for(game, "A", cosmic)
         self.assertIsNone(self.resolve(game))
@@ -257,8 +254,9 @@ class CosmicInterventionP1Tests(InheritedNativeFixture, unittest.TestCase):
         # Destroy opponent's permanent -> goes to graveyard normally.
         game.engine.move_card(opp_perm.object_id, "graveyard", reason="test_destroy", semantic_events=True)
         self.assertEqual("graveyard", game.state.cards[opp_perm.object_id].zone)
+        self.checkpoint(game)
         # Advance to end step -> own permanent returns under owner's control.
-        self.until(game, lambda s: s.state.phase == "end" and s.state.step == "end_step")
+        self.until(game, lambda s: s.state.phase == "ending" and s.state.step == "end_step")
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[own_perm.object_id].zone)
         self.assertEqual("A", game.state.cards[own_perm.object_id].controller)
