@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ..damage_recipient_types import guarantees_damageable
 from . import regex_working_set as re
 from dataclasses import dataclass
 from enum import Enum
@@ -512,13 +513,13 @@ _COLOR_WORDS = {
 def _direct_damage_target_is_damageable(
     spec: DirectPermanentTargetSpec,
 ) -> bool:
-    positive = set(spec.types_any or spec.types_all)
     if spec.combat_state is not None and spec.subtypes_any:
         return True
-    if spec.types_all:
-        return bool(positive.intersection({"battle", "creature", "planeswalker"}))
-    return bool(positive) and positive.issubset(
-        {"battle", "creature", "planeswalker"}
+    # Preserve direct targets' existing preference for types_any when both are set.
+    positive = spec.types_any or spec.types_all
+    return guarantees_damageable(
+        types_all=positive if spec.types_all else (),
+        types_any=() if spec.types_all else positive,
     )
 
 

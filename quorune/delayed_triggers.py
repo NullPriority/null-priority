@@ -75,6 +75,30 @@ def counter_next_turn_draw_effects(recipient: str) -> tuple[dict, dict]:
     )
 
 
+def delayed_stack_source(template, linked_identity):
+    """Rebound keeps its historical exile link on the waiting row (including legacy saves)."""
+    context = template.get("context", {})
+    if "rebound_exile_identity" not in context:
+        return linked_identity
+    from .cast_lifecycles import REBOUND_CAST_SEMANTIC_KEY
+    from .errors import GameRuleError
+
+    source = context.get("source_logical_object_id")
+    if (template.get("semantic_key") != REBOUND_CAST_SEMANTIC_KEY
+            or type(source) is not str or type(linked_identity) is not str
+            or context["rebound_exile_identity"] != linked_identity):
+        raise GameRuleError("Invalid Rebound exile link")
+    physical, _, generation = source.rpartition("@")
+    try:
+        index = int(generation)
+    except ValueError as exc:
+        raise GameRuleError("Malformed Rebound spell identity") from exc
+    if (not physical or index < 0 or generation != str(index)
+            or linked_identity != f"{physical}@{index + 1}"):
+        raise GameRuleError("Rebound requires the immediate exile successor of its spell")
+    return source
+
+
 def materialize_delayed_trigger(
     trigger: DelayedTrigger,
     *,
@@ -101,8 +125,8 @@ def materialize_delayed_trigger(
             "event": trigger.event_kind,
             **(
                 {
-                    "source_logical_object_id": (
-                        trigger.source_logical_object_id
+                    "source_logical_object_id": delayed_stack_source(
+                        template, trigger.source_logical_object_id,
                     )
                 }
                 if trigger.source_logical_object_id is not None
@@ -115,15 +139,12 @@ def materialize_delayed_trigger(
 
 
 def schedule_turn_creature_cast_draw(host, effect, *, actor):
-    from .continuous_effect_state import ResolutionEffectSource
     from .rules.delayed_draw_capability_shapes import is_closed_turn_creature_cast_draw_program
-    from .trigger_processing import schedule_delayed_trigger
+    from .trigger_processing import DelayedTriggerOrigin, schedule_delayed_trigger
 
     version = turn_draw_mode(effect, actor=actor)
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
-    if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
-            or item.context.get("currently_resolving") is not True):
+    item, origin = DelayedTriggerOrigin.resolve_parent(host, effect, require_runtime=True)
+    if item is None or origin is None or origin.kind != "spell" or origin.controller != actor:
         raise ValueError("Same-turn creature-cast draw requires the resolving spell's controller")
     program = host.semantics.get(item.semantic_key)
     if (program is None or not is_closed_turn_creature_cast_draw_program(program)
@@ -132,7 +153,8 @@ def schedule_turn_creature_cast_draw(host, effect, *, actor):
         raise ValueError("Same-turn creature-cast draw requires its original resolving program")
     event, label, condition = native_same_turn_draw_schedule(version)
     return schedule_delayed_trigger(
-        host, controller=actor, label=label, event_kind=event,
+        host,
+        controller=actor, label=label, event_kind=event,
         condition=condition, stack_template={},
         once=False, expires_turn_sequence=host.state.turn_sequence,
     ).ref
@@ -161,12 +183,14 @@ def collect_same_turn_entry_draws(host, context, pending):
     from .trigger_processing import TriggerProcessingOwner
 
     owner = TriggerProcessingOwner(host)
-    for trigger in host.state.delayed_triggers:
-        if (trigger.active and trigger.event_kind == "permanent.enter"
+    occurrences = []
+    for trigger in owner._active_delays():
+        if (trigger.event_kind == "permanent.enter"
                 and trigger.condition.get(TURN_CREATURE_CAST_DRAW_FIELD) == TURN_PERMANENT_ENTRY_DRAW_VERSION
                 and trigger.expires_turn_sequence == host.state.turn_sequence
                 and turn_creature_cast_draw_matches(trigger, context)):
-            pending.append(owner.materialize_delayed_trigger(trigger, event_context=context))
+            occurrences.append(owner.materialize_delayed_trigger(trigger, event_context=context))
+    pending.extend(occurrences)
 
 
 def expire_same_turn_entry_draws(state):

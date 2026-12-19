@@ -166,7 +166,7 @@ def certify_loop_undying_grant(
     ):
         raise ValueError("The loop has a missing grant or unsealed characteristic source.")
 
-    counter_paid = replace(ballista, counters={})
+    counter_paid = replace(ballista, counters={}, keyword_counter_timestamps={})
     variant = copy(state)
     variant.cards = {**state.cards, ballista.object_id: counter_paid}
     detached = CharacteristicReadHost(host, variant)

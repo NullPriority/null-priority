@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Mapping
-from ..cast_timing import CLASSIC_FLASH_HANDLER,CLASSIC_FLASH_MARK,cast_timing_is_legal
+from ..cast_timing import ActionWindow, CLASSIC_FLASH_HANDLER, CLASSIC_FLASH_MARK, cast_timing_is_legal
 from ..card_program_faces import program_matches_face
-from ..trigger_processing import schedule_delayed_trigger
+from ..trigger_processing import DelayedTriggerOrigin, schedule_delayed_trigger
 from quorune.native_rules import translated_wire as _generated_decode
 
 
@@ -44,10 +44,6 @@ def has_classic_flash_permission(host,card,face_name=None):
             active_zone='playable',event='cast.permission'))
 
 
-def _sorcery_window(state,actor):
-    return actor==state.active_player and not state.stack and state.phase in {'precombat_main','postcombat_main'}
-
-
 def classic_flash_proposal_details(host,request,card,face,*,permission_query):
     from .casting.model import CastProposalError
     choice=request.response().get('timing_permission')
@@ -60,7 +56,8 @@ def classic_flash_proposal_details(host,request,card,face,*,permission_query):
     if request.ignore_timing or request.during_resolution:
         if choice=='intrinsic':raise CastProposalError('This cast uses its resolution permission',reason='timing_permission')
         return {}
-    if _sorcery_window(host.state,request.actor):return {}
+    if ActionWindow.capture(host.state, request.actor).as_sorcery:
+        return {}
     external=permission_query(host,request.actor,card,face=face,face_name=face_name,face_down=False,include_classic=False)
     type_line=str(face.get('type_line') or '') if face else host.card_record(card).type_line
     normal_legal=cast_timing_is_legal(host.state,request.actor,type_line,external)
@@ -71,7 +68,10 @@ def classic_flash_proposal_details(host,request,card,face,*,permission_query):
 
 def classic_flash_offer_fields(host,actor,card,face,*,permission_query):
     face_name=str(face.get('name') or '') if face else None
-    if not has_classic_flash_permission(host,card,face_name) or _sorcery_window(host.state,actor):return {}
+    if not has_classic_flash_permission(host, card, face_name):
+        return {}
+    if ActionWindow.capture(host.state, actor).as_sorcery:
+        return {}
     external=permission_query(host,actor,card,face=face,face_name=face_name,face_down=False,include_classic=False)
     type_line=str(face.get('type_line') or '') if face else host.card_record(card).type_line
     values=['normal','intrinsic'] if cast_timing_is_legal(host.state,actor,type_line,external) else ['intrinsic']
@@ -87,11 +87,13 @@ def commit_classic_flash_permission(host,proposal,card):
     ClassicFlashCastMark.from_dict(raw)
     if card.zone!='stack' or card.is_spell_copy or not has_classic_flash_permission(host,card,proposal.face):
         raise ValueError('Intrinsic permission use requires its current accepted physical spell')
-    # The canonical cast-to-permanent transition retains this cast incarnation.
-    # Countering, redirecting, recasting, or blinking advances it instead.
+    from ..stack_resolution_authority_model import permanent_entry_counter
+    # The permission originates on the spell but refers to its immediate permanent successor.
+    expected = permanent_entry_counter(card.zone_change_counter, host.state.permanent_entry_identity_version)
     effect={'op':'move_if_in_zone','card':card.ref,'from':'battlefield','destination':'graveyard',
-        'transition_kind':'sacrifice','expected_zone_change_counter':card.zone_change_counter}
-    return schedule_delayed_trigger(host,controller=proposal.seat,label='Sacrifice the permanent at the next cleanup',
+        'transition_kind':'sacrifice','expected_zone_change_counter':expected}
+    origin = DelayedTriggerOrigin.static(card, kind="permission", committed=True)
+    return schedule_delayed_trigger(host,origin=origin,label='Sacrifice the permanent at the next cleanup',
         event_kind='step.begin',condition={'phase':'ending','step':'cleanup'},
         stack_template={'label':'Intrinsic timing — sacrifice the resulting permanent','context':{'dynamic_effects':[effect]}},
-        source_object_id=card.object_id,referred_object_ids=(card.object_id,),once=True)
+        referred_object_ids=(card.object_id,),once=True)

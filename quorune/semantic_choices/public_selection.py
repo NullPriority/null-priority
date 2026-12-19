@@ -842,7 +842,7 @@ class SpringheartLandfallChoiceHandler:
             quantity=1,
             characteristics=FrozenMap(
                 {
-                    "type_line": "Token Creature â€” Insect",
+                    "type_line": "Token Creature — Insect",
                     "colors": ["G"],
                     "power": "1",
                     "toughness": "1",

@@ -17,6 +17,11 @@ from .recipient_counter_occurrences import (
 
 def capture_counter_placement_occurrences(host,events,*,reason,recipient_totals=False,results=()):
     """Capture after all mutations in the containing instruction are committed."""
+    # CR 122.7 uses one interval per incarnation and kind, even across
+    # different placing players. Keep the actor-specific put events separate.
+    results = tuple(results)
+    intervals = {} if (any(row.committed_transition is not None for row in results)
+                       or counter_transitions_enabled(host)) else None
     grouped=OrderedDict()
     for event in events:
         amount=event.payload.get('amount')
@@ -36,6 +41,9 @@ def capture_counter_placement_occurrences(host,events,*,reason,recipient_totals=
         counter=event.payload.get('counter_name');actor=event.payload.get('placing_player')
         if type(actor) is not str or actor not in host.active_seats:
             raise ValueError('Counter placement occurrence placing player is unavailable')
+        if intervals is not None and event.payload.get("target_zone", "battlefield") == "battlefield":
+            subject = (object_id, card.logical_object_id, counter)
+            intervals.setdefault(subject, []).append((event.event_id, amount))
         key=(object_id,card.logical_object_id,counter,actor)
         if key not in grouped:
             grouped[key]={'card':card.ref,'card_object_identity':card.logical_object_id,
@@ -54,7 +62,26 @@ def capture_counter_placement_occurrences(host,events,*,reason,recipient_totals=
         occurrences.append(CounterPlacementOccurrence(FrozenMap(context)))
     if recipient_totals:
         occurrences.extend(recipient_counter_occurrences(host, events, reason=reason))
+    if intervals is not None:
+        _validate_transition_leaves(intervals, results)
     return (*occurrences, *group_counter_transitions(results))
+
+
+def _validate_transition_leaves(leaves, results):
+    """Prevent a stale or partial result batch from publishing an ordinal crossing."""
+    committed = {}
+    for result in results:
+        row = result.committed_transition
+        if row is None:
+            continue
+        if (result.subject_kind != "permanent"
+                or (result.subject_id, result.counter_name, result.before, result.after, result.placed)
+                != (row.object_id, row.counter_name, row.before, row.after, row.after - row.before)):
+            raise ValueError("Counter transition differs from its committed result")
+        subject = (row.object_id, row.incarnation, row.counter_name)
+        committed.setdefault(subject, []).append((row.event_id, result.placed))
+    if leaves != committed:
+        raise ValueError("Counter transition batch differs from its placement leaves")
 
 
 @characteristic_read_method
@@ -135,6 +162,8 @@ def capture_counter_damage_occurrences(host, events, *, reason, results=()):
 
 def _dispatch_counter_leaves(host, events, *, reason, trigger_batch, results=()):
     if not any(type(event.payload.get("amount")) is int and event.payload["amount"] > 0 for event in events):
+        if any(result.committed_transition is not None for result in results):
+            raise ValueError("Counter transition batch contains no positive placement leaves")
         return
     subscribers = counter_event_subscribers(host)
     if not any(subscribers.values()):

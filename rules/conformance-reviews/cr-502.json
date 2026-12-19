@@ -33,7 +33,7 @@
       "reviewed": true,
       "implementation_components": [
         "CardInstance.phased_out",
-        "CommanderEngine._unsupported_phasing_source_at_untap",
+        "quorune.phasing.plan_untap_phasing",
         "CommanderEngine._enter_step"
       ],
       "executable_test_ids": [
@@ -121,8 +121,8 @@
       "reviewed": true,
       "implementation_components": [
         "quorune.day_night.apply_untap_day_night_transition",
-        "CommanderEngine._untap_permanent",
-        "CommanderEngine._unsupported_untap_selection_source",
+        "quorune.tap_state.untap_permanent",
+        "quorune.untap_selection.begin_limited_untap_choice",
         "CommanderEngine._enter_step"
       ],
       "executable_test_ids": [
@@ -166,7 +166,7 @@
         "quorune.day_night.apply_untap_day_night_transition",
         "CommanderEngine._enter_step",
         "CommanderEngine._dispatch_semantic_event",
-        "CommanderEngine._enqueue_semantic_trigger_batch",
+        "quorune.trigger_processing.enqueue_trigger_batch",
         "CommanderEngine._grant_priority"
       ],
       "executable_test_ids": [

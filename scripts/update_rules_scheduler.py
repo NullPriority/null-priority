@@ -208,8 +208,17 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--check-history", action="store_true")
+    mode.add_argument("--update-history", action="store_true")
     mode.add_argument("--validate-policy", action="store_true")
+    parser.add_argument(
+        "--tracked-only",
+        action="store_true",
+        help="With --check-history, validate the tracked ledger schema and source identity without requiring artifact-delivered coverage reports.",
+    )
     args = parser.parse_args()
+    if args.tracked_only and not args.check_history:
+        parser.error("--tracked-only requires --check-history")
     catalog = json.loads(
         (ROOT / "platform" / "rules-subsystems.json").read_text(
             encoding="utf-8"
@@ -233,22 +242,80 @@ def main() -> int:
                     repository=ROOT,
                 )
         return 0
-    harvest_history = build_harvest_outcome_history(
-        ROOT,
-        work_policy.get("harvest_provenance"),
-        work_policy.get("semantic_transition_declaration"),
-        work_policy.get("forecast_corrections"),
-    )
+    if args.check_history or args.update_history:
+        if args.check_history and args.tracked_only:
+            if not HARVEST_HISTORY_OUTPUT.is_file():
+                print(
+                    "Tracked harvest outcome history is missing: "
+                    "coverage/harvest-outcome-history.json",
+                    file=sys.stderr,
+                )
+                return 1
+            history_payload = json.loads(
+                HARVEST_HISTORY_OUTPUT.read_text(encoding="utf-8")
+            )
+            if not isinstance(history_payload, dict) or not isinstance(
+                history_payload.get("entries"), list
+            ):
+                print(
+                    "Tracked harvest outcome history is malformed: "
+                    "coverage/harvest-outcome-history.json",
+                    file=sys.stderr,
+                )
+                return 1
+            declaration = work_policy.get("semantic_transition_declaration")
+            if declaration is not None:
+                validate_semantic_transition_source_identity(
+                    declaration,
+                    history_payload,
+                    repository=ROOT,
+                )
+            return 0
+        harvest_history = build_harvest_outcome_history(
+            ROOT,
+            work_policy.get("harvest_provenance"),
+            work_policy.get("semantic_transition_declaration"),
+            work_policy.get("forecast_corrections"),
+        )
+        expected_history = _json_text(harvest_history)
+        if args.update_history:
+            HARVEST_HISTORY_OUTPUT.write_text(
+                expected_history, encoding="utf-8", newline="\n"
+            )
+            return 0
+        actual = (
+            HARVEST_HISTORY_OUTPUT.read_text(encoding="utf-8")
+            if HARVEST_HISTORY_OUTPUT.exists()
+            else ""
+        )
+        if actual != expected_history:
+            print(
+                "Harvest outcome history is stale; run "
+                "python scripts/update_rules_scheduler.py --update-history: "
+                "coverage/harvest-outcome-history.json",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
+    if HARVEST_HISTORY_OUTPUT.is_file():
+        harvest_history = json.loads(
+            HARVEST_HISTORY_OUTPUT.read_text(encoding="utf-8")
+        )
+    else:
+        harvest_history = build_harvest_outcome_history(
+            ROOT,
+            work_policy.get("harvest_provenance"),
+            work_policy.get("semantic_transition_declaration"),
+            work_policy.get("forecast_corrections"),
+        )
     value = build_rules_dependency_queue_from_root(
         ROOT, harvest_outcome_history=harvest_history
     )
-    expected_history = _json_text(harvest_history)
     expected_json = _json_text(value)
     expected_markdown = _compact_markdown(value)
     if args.write:
-        HARVEST_HISTORY_OUTPUT.write_text(
-            expected_history, encoding="utf-8", newline="\n"
-        )
+        JSON_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        MARKDOWN_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
         JSON_OUTPUT.write_text(
             expected_json, encoding="utf-8", newline="\n"
         )
@@ -258,7 +325,6 @@ def main() -> int:
         return 0
     stale = []
     for path, expected in (
-        (HARVEST_HISTORY_OUTPUT, expected_history),
         (JSON_OUTPUT, expected_json),
         (MARKDOWN_OUTPUT, expected_markdown),
     ):

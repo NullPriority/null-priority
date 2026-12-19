@@ -104,6 +104,14 @@ def _live_nonlands(query, rows):
     return tuple(candidates)
 
 
+def _live_opponents(query, controller):
+    from ..rules.influence import opponents_for
+    try:
+        return opponents_for(query.active_seats, controller, getattr(query, "team_groups", ()))
+    except ValueError as error:
+        raise SemanticChoiceError(str(error)) from error
+
+
 def prepare_nonland_election(effect, context):
     stage, opponent, _, rows = validate_nonland_election_offer(effect)
     instruction = effect["instruction"]
@@ -115,7 +123,7 @@ def prepare_nonland_election(effect, context):
     if controller not in context.query.active_seats:
         return _continue(effect, reason="The resolving controller is no longer in the game.")
     candidates = _live_nonlands(context.query, rows)
-    opponents = tuple(seat for seat in context.query.active_seats if seat != controller)
+    opponents = _live_opponents(context.query, controller)
     if not candidates or not opponents:
         offer = nonland_election_offer(instruction, rows, stage="cast", remaining=2)
         return _continue(effect, offer, reason="There is no nonland card or opponent available to choose.")
@@ -149,13 +157,13 @@ def complete_nonland_election(continuation, response, query):
     fields = set(response) - {"action", "action_id", "choice_schema"}
     if stage == "elect":
         selected = response.get("choice")
-        if fields != {"choice"} or selected not in query.active_seats or selected == controller:
+        if fields != {"choice"} or selected not in _live_opponents(query, controller):
             raise SemanticChoiceError("Select a current opponent for the nonland election")
         next_effect = nonland_election_offer(instruction, rows, stage="exclude", opponent=selected)
     elif stage == "exclude":
         selection = response.get("objects")
         candidates = _live_nonlands(query, rows)
-        if (opponent not in query.active_seats or fields != {"objects"}
+        if (opponent not in _live_opponents(query, controller) or fields != {"objects"}
                 or not isinstance(selection, (list, tuple)) or len(selection) != 1
                 or selection[0] not in {card.ref for card in candidates}):
             raise SemanticChoiceError("Exclude one current nonland result from this resolution")

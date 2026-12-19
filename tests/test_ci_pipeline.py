@@ -97,6 +97,7 @@ runpy.run_path(path, run_name='__main__')
                 rows = selected_test_plan(classify_changes([path]))['python_matrix']['include']
                 selected = {row['shard'] for row in rows}
                 self.assertGreater(len(selected), 1)
+                self.assertNotIn('generated-validation', selected)
                 self.assertEqual([name for name in expected if name in selected], [row['shard'] for row in rows])
 
     def test_quick_gate_isolates_only_the_compile_step_bytecode_cache(self):
@@ -195,16 +196,11 @@ runpy.run_path(path, run_name='__main__')
     def test_stale_corpus_fails_plan_before_matrix_without_weakening_final_checks(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         plan = workflow.split("\n  plan:\n", 1)[1].split("\n  python:\n", 1)[0]
-        self.assertIn("run: python scripts/update_compiler_corpus_coverage.py --check", plan)
-        self.assertLess(plan.index("Require current compiler corpus"), plan.index("Classify exact changed-file impact"))
-        self.assertLess(plan.index("Require current compiler corpus"), plan.index("Classify completed main regression state"))
-        self.assertIn("run: python scripts/update_architecture_audit.py --check-source-readiness", plan)
-        self.assertLess(plan.index("Require current generated source"), plan.index("Classify exact changed-file impact"))
-        self.assertLess(plan.index("Require current generated source"), plan.index("Classify completed main regression state"))
-        self.assertIn(
-            "python scripts/finalize_generated.py --check --compact-artifact local/pr-compact-dependencies",
-            " ".join(workflow.split()),
-        )
+        self.assertIn("python scripts/build_test_database.py validate-ci", plan)
+        self.assertIn("python scripts/build_test_database.py build-ci --output local/pr-compact-db/test-ci.sqlite3", plan)
+        self.assertNotIn("run: python scripts/update_compiler_corpus_coverage.py --check", plan)
+        self.assertNotIn("run: python scripts/update_architecture_audit.py --check-source-readiness", plan)
+        self.assertIn("uses: ./.github/workflows/generated-artifacts.yml", workflow)
         self.assertIn("Create exact-head certification receipt", workflow)
         self.assertIn("run: python scripts/verify_ci_needs.py", workflow)
         self.assertIn("python scripts/pr_evidence.py", plan)
@@ -304,8 +300,8 @@ runpy.run_path(path, run_name='__main__')
 
     def test_pr_matrix_preserves_public_recovery_headroom(self):
         expected = {
-            False: (12, 1, 1, 17, 3),
-            True: (12, 1, 3, 19, 1),
+            False: (12, 1, 1, 18, 2),
+            True: (11, 1, 3, 19, 1),
         }
         for browser_full, values in expected.items():
             budget = ci_concurrency_budget(browser_full=browser_full)
@@ -339,6 +335,41 @@ runpy.run_path(path, run_name='__main__')
             changed.write_text("jobs:\n  unbudgeted_job:\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "budget review"):
                 workflow_job_ids(changed)
+
+    def test_nightly_and_main_broad_derive_budgets_from_yaml_and_fail_closed(self):
+        from scripts.main_broad_ci import main_broad_concurrency_budget
+        from scripts.nightly_ci import nightly_concurrency_budget
+
+        nightly_budget = nightly_concurrency_budget()
+        self.assertEqual(20, nightly_budget["public_job_limit"])
+        self.assertGreaterEqual(nightly_budget["headroom"], 2)
+        self.assertEqual(
+            nightly_budget["peak_jobs"],
+            nightly_budget["python_max_parallel"] + nightly_budget["other_parallel_jobs"],
+        )
+        broad_budget = main_broad_concurrency_budget()
+        self.assertGreaterEqual(broad_budget["headroom"], 2)
+        self.assertEqual(
+            broad_budget["peak_jobs"],
+            broad_budget["python_max_parallel"] + broad_budget["fixed_parallel_jobs"],
+        )
+        with TemporaryDirectory() as raw:
+            overflow_nightly = Path(raw) / "nightly.yml"
+            overflow_nightly.write_text(
+                "name: Overflow\njobs:\n  plan:\n    runs-on: ubuntu-latest\n"
+                + "".join(f"  extra_{i}:\n    runs-on: ubuntu-latest\n" for i in range(11)),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "concurrency budget"):
+                nightly_concurrency_budget(workflow_path=overflow_nightly)
+            overflow_broad = Path(raw) / "main-broad.yml"
+            overflow_broad.write_text(
+                "name: Overflow\njobs:\n  plan:\n    runs-on: ubuntu-latest\n"
+                + "".join(f"  extra_{i}:\n    runs-on: ubuntu-latest\n" for i in range(8)),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "public runner budget"):
+                main_broad_concurrency_budget(workflow_path=overflow_broad)
 
     def test_risk_plan_selects_owned_modules_and_fails_closed(self):
         ordinary = selected_test_plan(
@@ -547,9 +578,9 @@ runpy.run_path(path, run_name='__main__')
             [(row["platform"], row["shard"]) for row in rows],
         )
         budget = nightly_concurrency_budget()
-        self.assertEqual(6, budget["python_max_parallel"])
-        self.assertEqual(15, budget["peak_jobs"])
-        self.assertEqual(5, budget["headroom"])
+        self.assertEqual(9, budget["python_max_parallel"])
+        self.assertEqual(18, budget["peak_jobs"])
+        self.assertEqual(2, budget["headroom"])
 
     def test_certification_fails_for_any_non_success_dependency(self):
         self.assertEqual(
@@ -699,7 +730,10 @@ runpy.run_path(path, run_name='__main__')
         token_setting = "CI_CERTIFICATION_REPORT_TOKEN: " + "$" + "{{ github.token }}"
         self.assertEqual(1, workflow.count(token_setting))
         self.assertIn(token_setting, step)
-        results = set(re.findall(r'needs\.([a-z_]+)\.result', step))
+        results = {
+            "generated" if name == "artifact_verification" else name
+            for name in re.findall(r'needs\.([a-z_]+)\.result', step)
+        }
         self.assertEqual(verify_ci_needs.KNOWN_DEPENDENCIES, results)
 
     def test_windows_certification_requires_exact_mode_dependencies(self):
@@ -1214,10 +1248,10 @@ runpy.run_path(path, run_name='__main__')
             pr.index("python scripts/ci_plan.py"),
         )
         self.assertIn(
-            "python scripts/build_test_database.py validate-ci-dependencies", pr
+            "python scripts/build_test_database.py validate-ci", pr
         )
         self.assertLess(
-            pr.index("python scripts/build_test_database.py validate-ci-dependencies"),
+            pr.index("python scripts/build_test_database.py validate-ci"),
             pr.index("\n  python:"),
         )
         self.assertIn("fromJSON(needs.plan.outputs.browser_matrix)", pr)
@@ -1240,26 +1274,19 @@ runpy.run_path(path, run_name='__main__')
             "max-parallel: ${{ fromJSON(needs.plan.outputs.python_max_parallel) }}",
             pr,
         )
-        generated = pr.split("\n  generated:", 1)[1].split("\n  package:", 1)[0]
+        plan_section = pr.split("\n  plan:\n", 1)[1].split("\n  python:\n", 1)[0]
         package = pr.split("\n  package:", 1)[1].split("\n  windows_compatibility:", 1)[0]
         windows_compat = pr.split("\n  windows_compatibility:", 1)[1].split("\n  windows_package:", 1)[0]
-        self.assertIn("MTG_CARD_DB: data/test-ci.sqlite3", generated)
-        self.assertIn("scripts/build_test_database.py build-ci", generated)
-        self.assertIn("scripts/build_test_database.py validate-ci", generated)
-        self.assertIn("scripts/finalize_generated.py --check", generated)
-        self.assertIn("--compact-artifact local/pr-compact-dependencies", generated)
-        self.assertIn("scripts/validate_repository.py --source-contracts", generated)
-        self.assertLess(
-            generated.index("scripts/finalize_generated.py --check"),
-            generated.index("scripts/validate_repository.py --source-contracts"),
-        )
-        self.assertNotIn(
-            "scripts/update_reusable_piece_matrix.py --check", generated
-        )
+        artifact_verification = pr.split("\n  artifact_verification:", 1)[1].split("\n  certification:", 1)[0]
+        self.assertIn("scripts/build_test_database.py build-ci", plan_section)
+        self.assertIn("scripts/build_test_database.py validate-ci", plan_section)
+        self.assertIn("uses: ./.github/workflows/generated-artifacts.yml", artifact_verification)
+        self.assertIn("needs: plan", artifact_verification)
+        self.assertNotIn("\n  generated:\n", pr)
         self.assertIn("python -m pip install -e .", package)
         self.assertIn("needs.plan.outputs.package_full", package)
         self.assertIn(
-            "validate-ci-dependencies --verify-artifact local/pr-compact-dependencies",
+            "artifact-ids: ${{ needs.plan.outputs.compact_db_artifact_id }}",
             windows_compat,
         )
         self.assertIn("python scripts/test_shards.py run windows-compat", windows_compat)
@@ -1302,7 +1329,8 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("needs.plan.outputs.python_max_parallel", nightly)
         self.assertIn("--backend pytest-xdist", nightly)
         self.assertIn("MTG_PROPERTY_TRANSITIONS: \"33334\"", nightly)
-        self.assertGreaterEqual(nightly.count("validate-ci-dependencies"), 4)
+        self.assertIn("scripts/test_shards.py run", nightly)
+        self.assertIn("scripts/build_test_database.py build-ci", nightly)
         self.assertNotIn("unittest discover", nightly)
         combined = "\n".join((pr, main, broad, nightly))
         self.assertNotIn("--fixture tests/fixtures/", combined)
@@ -1350,18 +1378,17 @@ runpy.run_path(path, run_name='__main__')
         nightly = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
         plan = workflow.split("\n  plan:\n", 1)[1].split("\n  python:\n", 1)[0]
         windows = workflow.split("\n  windows_compatibility:\n", 1)[1].split("\n  windows_package:\n", 1)[0]
-        generated = workflow.split("\n  generated:\n", 1)[1].split("\n  package:\n", 1)[0]
-        self.assertIn("--emit-artifact local/pr-compact-dependencies", plan)
-        self.assertIn("${{ steps.compact_artifact.outputs.artifact-id }}", plan)
+        artifact_verification = workflow.split("\n  artifact_verification:\n", 1)[1].split("\n  certification:", 1)[0]
+        self.assertIn("build-ci --output local/pr-compact-db/test-ci.sqlite3", plan)
+        self.assertIn("${{ steps.compact_db_artifact.outputs.artifact-id }}", plan)
         self.assertNotIn("\n  windows_full:", workflow)
-        for consumer in (windows, generated):
+        for consumer in (windows, artifact_verification):
             self.assertIn("needs: plan", consumer)
-            self.assertIn(
-                "artifact-ids: ${{ needs.plan.outputs.compact_dependency_artifact_id }}",
-                consumer,
-            )
-        self.assertLess(windows.index("--verify-artifact"), windows.index("build-ci"))
-        self.assertLess(generated.index("artifact-ids:"), generated.index("--compact-artifact"))
+        self.assertIn(
+            "artifact-ids: ${{ needs.plan.outputs.compact_db_artifact_id }}",
+            windows,
+        )
+        self.assertNotIn("build-ci", windows)
         self.assertIn("scripts/test_shards.py run windows-compat", windows)
         self.assertIn("17 7 * * *", nightly)
         actual = {row["shard"] for row in nightly_python_matrix()["include"] if row["platform"] == "windows"}
@@ -1448,15 +1475,16 @@ runpy.run_path(path, run_name='__main__')
         from scripts.validate_cloud_generation import validate_cloud_schedule
 
         text = (ROOT / ".github/workflows/generated-artifacts.yml").read_text(encoding="utf-8")
-        missing = re.sub(r"\n  dependent_foundations:\n.*?(?=\n  corpus:)", "", text, flags=re.DOTALL)
+        missing = text.replace(" dungeon-room-programs; do", "; do", 1)
+        self.assertNotEqual(text, missing)
         with self.assertRaisesRegex(ValueError, "missing=.*dungeon-room-programs"):
             validate_cloud_schedule(workflow_text=missing)
         mutations = (
-            text.replace("          - capability-evidence\n", "          - capability-evidence\n          - capability-evidence\n", 1),
-            text.replace("needs: [plan, foundations]", "needs: plan", 1),
-            text.replace("needs: [plan, database, foundations, dependent_foundations]", "needs: [plan, database, foundations]", 1),
-            text.replace("owner: [dungeon-room-programs]", "owner: [unknown-owner]", 1),
-            text.replace("needs: [plan, foundations]", "needs: [plan, foundations, corpus]", 1),
+            text.replace("capability-evidence rules-derived", "capability-evidence capability-evidence rules-derived", 1),
+            text.replace("needs: [plan, database, foundations, corpus]", "needs: [plan, database, foundations]", 1),
+            text.replace("dungeon-room-programs; do", "unknown-owner; do", 1),
+            text.replace("needs: [plan, foundations, corpus]", "needs: [plan, foundations, corpus, frontier]", 1).replace("needs: [plan, database, foundations, corpus]", "needs: [plan, database, foundations, corpus, platform_status]", 1),
+            text.replace("needs: [plan, database, foundations, corpus, frontier]", "needs: [plan, database, foundations, corpus]", 1),
         )
         for changed in mutations:
             self.assertNotEqual(text, changed)
@@ -1467,8 +1495,8 @@ runpy.run_path(path, run_name='__main__')
         from scripts.quick_gate import build_plan
 
         text = (ROOT / ".github/workflows/generated-artifacts.yml").read_text(encoding="utf-8")
-        self.assertLess(text.index("scripts/validate_cloud_generation.py --check"),
-            text.index("scripts/cloud_generated_artifacts.py plan"))
+        self.assertLess(text.index("--phase pre-corpus"), text.index("\n  database:\n"))
+        self.assertLess(text.index("--phase pre-corpus"), text.index("\n  corpus:\n"))
         plan = build_plan([".github/workflows/generated-artifacts.yml"], phase="pre-corpus")
         names = [step.name for step in plan["steps"]]
         self.assertLess(names.index("cloud-owner-schedule"), names.index("generated-owner-plan"))
@@ -1491,14 +1519,12 @@ runpy.run_path(path, run_name='__main__')
                 "plan",
                 "database",
                 "foundations",
-                "dependent_foundations",
                 "corpus",
-                "fanout",
-                "architecture",
+                "frontier",
+                "platform_status",
                 "measurements",
                 "reusable",
-                "compact",
-                "scheduler",
+                "architecture_and_compact",
                 "bundle",
             },
             jobs,
@@ -1508,10 +1534,19 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("  workflow_call:", cloud)
         pr = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         child = pr.split("  artifact_verification:", 1)[1].split("  certification:", 1)[0]
-        self.assertIn("needs: [plan, package, windows_package]", child)
-        self.assertIn("needs.plan.result == 'success'", child)
+        self.assertIn("needs: plan", child)
         self.assertIn("uses: ./.github/workflows/generated-artifacts.yml", child)
-        self.assertIn("always() && needs.plan.result == 'success'", pr)
+        self.assertIn("compact_db_artifact_id: ${{ needs.plan.outputs.compact_db_artifact_id }}", child)
+        self.assertIn("generated_test_modules: ${{ needs.plan.outputs.generated_test_modules }}", child)
+        bundle = cloud.split("\n  bundle:\n", 1)[1]
+        self.assertLess(
+            bundle.index("python scripts/finalize_generated.py --assemble"),
+            bundle.index("Run generated-validation shard with assembled artifacts"),
+        )
+        self.assertLess(
+            bundle.index("Run generated-validation shard with assembled artifacts"),
+            bundle.index("Stage immutable generated-reports bundle"),
+        )
         final = pr.split("  certification:", 1)[1]
         self.assertIn("needs.plan.result != 'success'", final)
         self.assertIn("needs.artifact_verification.result != 'success'", final)
@@ -1523,23 +1558,24 @@ runpy.run_path(path, run_name='__main__')
         self.assertNotIn("contents: write", cloud)
         self.assertNotIn("pull-requests: write", cloud)
         self.assertIn("--from-rules-manifest", cloud)
-        self.assertIn("max-parallel: ${{ github.event_name == 'pull_request' && 1 || 5 }}", cloud)
-        self.assertIn("max-parallel: 2", cloud)
-        self.assertIn("owner: [card-unlock-frontier, platform-status]", cloud)
+        self.assertIn("for owner in capability-evidence rules-derived module-classifications ci-escape-report protocol-reference dungeon-room-programs; do", cloud)
         self.assertIn("--owner compiler-corpus-coverage", cloud)
         self.assertIn("--owner work-selection-cohort-measurements", cloud)
         self.assertIn("--owner reusable-pieces", cloud)
+        self.assertIn("--owner architecture-audit", cloud)
+        self.assertIn("--owner compact-ci-card-dependencies", cloud)
+        self.assertIn("--owner rules-scheduler", cloud)
         self.assertIn("actions/download-artifact@v4", cloud)
         self.assertIn("merge-multiple: true", cloud)
         self.assertIn("scripts/finalize_generated.py --assemble", cloud)
         self.assertIn("--phase pre-corpus", cloud)
-        self.assertIn("generated-owner-v1-", cloud)
+        self.assertIn("generated-owner-v2-", cloud)
         self.assertIn("find_reusable_workflow_artifact.py", cloud)
-        self.assertIn("generated-owner-cache-v1-", cloud)
-        self.assertIn("pinned-card-database-v1-", cloud)
+        self.assertIn("generated-owner-cache-v2-", cloud)
+        self.assertIn("pinned-card-database-v2-", cloud)
         self.assertIn("--affected-owners-json", cloud)
         self.assertIn("--require-owner-receipts", cloud)
-        self.assertIn("cloud-generated-${{ needs.plan.outputs.source_sha }}", cloud)
+        self.assertIn("generated-reports-${{ needs.plan.outputs.source_sha }}", cloud)
         self.assertIn("git diff --exit-code --", cloud)
 
         def job(name: str, following: str | None) -> str:
@@ -1552,14 +1588,12 @@ runpy.run_path(path, run_name='__main__')
             "plan",
             "database",
             "foundations",
-            "dependent_foundations",
             "corpus",
-            "fanout",
-            "architecture",
+            "frontier",
+            "platform_status",
             "measurements",
             "reusable",
-            "compact",
-            "scheduler",
+            "architecture_and_compact",
             "bundle",
         ]
         sections = {
@@ -1574,41 +1608,34 @@ runpy.run_path(path, run_name='__main__')
         for name in (
             "database",
             "foundations",
-            "dependent_foundations",
             "corpus",
-            "fanout",
-            "architecture",
+            "frontier",
+            "platform_status",
             "measurements",
             "reusable",
-            "compact",
+            "architecture_and_compact",
         ):
             self.assertIn("fetch-depth: 1", sections[name])
             self.assertNotIn("fetch-depth: 0", sections[name])
-        for name in ("plan", "scheduler"):
+        for name in ("plan", "bundle"):
             self.assertIn("fetch-depth: 0", sections[name])
-        # The source sentinel reads historical blob sizes. Partial history
-        # would turn that complete safety scan into one fetch per missing blob.
-        self.assertIn("--phase pre-corpus", sections["plan"])
-        self.assertNotIn("filter:", sections["plan"])
-        self.assertIn("filter: blob:none", sections["scheduler"])
-        self.assertIn("fetch-depth: 0", sections["bundle"])
-        self.assertNotIn("filter: blob:none", sections["bundle"])
+            self.assertNotIn("filter:", sections[name])
+        self.assertNotIn("cloud-database-", sections["platform_status"])
+        self.assertNotIn("platform_status", sections["measurements"].split("runs-on:", 1)[0])
         reusable = sections["measurements"]
         for marker in (
             "id: cohort-key",
             "id: cohort-cache",
             "id: cohort-remote-cache",
-            "generated-owner-v1-work-selection-cohort-measurements-",
-            "generated-owner-cache-v1-work-selection-cohort-measurements-",
+            "generated-owner-v2-work-selection-cohort-measurements-",
+            "generated-owner-cache-v2-work-selection-cohort-measurements-",
             "steps.cohort-cache.outputs.cache-hit",
             "steps.cohort-remote-cache.outputs.run_id",
         ):
             self.assertIn(marker, reusable)
         self.assertLess(
             reusable.index("id: cohort-key"),
-            reusable.index(
-                "Generate current work-selection cohort measurements"
-            ),
+            reusable.index("Generate cohort measurements"),
         )
 
 
@@ -1685,12 +1712,14 @@ class NativeReuseTests(unittest.TestCase):
     def test_plan_native_reuse_is_high_risk_only_and_bound_to_plan(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         plan, shards = workflow.split("\n  python:\n", 1)
-        shards = shards.split("\n  generated:\n", 1)[0]
+        shards = shards.split("\n  package:\n", 1)[0]
         producer = plan.split("- id: native_publish", 1)[1]
         self.assertIn("if: steps.impact.outputs.risk_class == 'high_risk_source'", producer)
+        self.assertIn("build-ci --output local/pr-compact-db/test-ci.sqlite3", plan)
         self.assertIn("artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}", shards)
         self.assertIn("needs.plan.outputs.native_manifest_sha256", shards)
-        self.assertLess(shards.index("ci_native.py install"), shards.index("build-ci"))
+        self.assertIn("artifact-ids: ${{ needs.plan.outputs.compact_db_artifact_id }}", shards)
+        self.assertLess(shards.index("ci_native.py install"), shards.index("Download shared compact card database"))
 
 
 if __name__ == "__main__":

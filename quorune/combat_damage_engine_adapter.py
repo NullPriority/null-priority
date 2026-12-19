@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Sequence
+from .combat_relationship_state import sealed_attack_recipient
 from .characteristic_read_frames import characteristic_read_frame
 from .as_unblocked import can_assign_as_unblocked
 from .as_unblocked_rule import active_as_unblocked_rule
@@ -18,6 +20,13 @@ from .combat_damage_snapshot import (
 if TYPE_CHECKING:
     from .combat_damage_assignment import CombatDamageAssignmentProposal
     from .engine import CommanderEngine
+
+
+@dataclass(frozen=True, slots=True)
+class EffectiveCombatParticipant(CombatDamageParticipant):
+    """Additional current characteristics kept private to the damage query."""
+    colors: frozenset[str] = frozenset()
+    subtypes: frozenset[str] = frozenset()
 
 
 class EngineCombatDamageQuery:
@@ -46,6 +55,12 @@ class EngineCombatDamageQuery:
     def first_strike_step(self) -> bool:
         return self._engine.state.combat.first_strike_step
 
+    def shared_combat(self):
+        from .rules.team_combat import TeamCombat
+
+        sides = TeamCombat.read(self._engine)
+        return sides if sides.shared else None
+
     def active_player(self) -> str:
         active = self._engine.state.active_player
         if active is None:
@@ -73,7 +88,7 @@ class EngineCombatDamageQuery:
                 f"Combat participant {card.ref} is not on the battlefield"
             )
         data = engine._effective_card_data(card)
-        card_types, _, supertypes = engine._type_parts(str(data.get("type_line") or ""))
+        card_types, subtypes, supertypes = engine._type_parts(str(data.get("type_line") or ""))
         if "creature" not in card_types or "battle" in card_types:
             raise CombatDamageSnapshotError(
                 f"Combat participant {card.ref} is not a creature"
@@ -82,7 +97,7 @@ class EngineCombatDamageQuery:
         toughness = engine._numeric_stat(card.object_id, "toughness")
         if self._toughness_rule_sources is None:
             self._toughness_rule_sources = current_toughness_rule_sources(engine)
-        return CombatDamageParticipant(
+        return EffectiveCombatParticipant(
             object_id=card.object_id,
             logical_object_id=card.logical_object_id,
             reference=card.ref,
@@ -93,6 +108,8 @@ class EngineCombatDamageQuery:
             keywords=engine._combat_keywords(card),
             assigns_damage=engine._assigns_combat_damage_this_step(card),
             legendary='legendary' in supertypes,
+            colors=frozenset(data.get("colors") or ()),
+            subtypes=frozenset(subtypes),
             assign_as_unblocked=can_assign_as_unblocked(engine._effective_ability_fragments(card,error_type=CombatDamageSnapshotError)),
             must_assign_as_unblocked=active_as_unblocked_rule(engine.state,card),
             assigns_using_toughness=current_toughness_assignment(engine,card,power=power,toughness=toughness,rule_sources=self._toughness_rule_sources),
@@ -111,7 +128,9 @@ class EngineCombatDamageQuery:
             )
         context = combat.attack_target_context.get(attacker_object_id)
         if context is None:
-            context = engine._attack_target_details(engine.state.active_player, target)
+            context = engine._attack_target_details(
+                engine.state.cards[attacker_object_id].controller, target
+            )
         if not isinstance(context, dict):
             raise CombatDamageSnapshotError(
                 f"Attacker {attacker_object_id} has no recipient context"
@@ -122,15 +141,21 @@ class EngineCombatDamageQuery:
             raise CombatDamageSnapshotError(
                 f"Attacker {attacker_object_id} has malformed recipient context"
             )
-        if context.get("target") != target:
+        if not sealed_attack_recipient(engine, attacker_object_id, target, context):
             raise CombatDamageSnapshotError(
                 f"Attacker {attacker_object_id} recipient context is stale"
             )
+        defender_active = defender in engine.active_seats
+        # CR 800.4h transfers choices only, never the damage destination.
+        chooser = defender if defender_active else engine._next_active_after(defender)
         if kind == "player":
             return CombatDamageRecipient(
                 reference=target,
                 logical_object_id=f"player:{target}",
                 controller=defender,
+                defending_player=defender,
+                defender_active=defender_active,
+                defending_choice_player=chooser,
                 kind=kind,
                 legal=engine._combat_damage_target_exists(
                     target, attacker_id=attacker_object_id
@@ -144,6 +169,7 @@ class EngineCombatDamageQuery:
             raise CombatDamageSnapshotError(
                 f"Attacked permanent {target} has no physical identity"
             )
+        legal = engine._combat_damage_target_exists(target, attacker_id=attacker_object_id)
         return CombatDamageRecipient(
             reference=target,
             object_id=card.object_id,
@@ -152,9 +178,11 @@ class EngineCombatDamageQuery:
             ),
             controller=card.controller,
             kind=kind,
-            legal=engine._combat_damage_target_exists(
-                target, attacker_id=attacker_object_id
-            ),
+            legal=legal,
+            loyalty=card.counters.get("loyalty", 0) if legal and kind == "planeswalker" else None,
+            defending_player=defender,
+            defender_active=defender_active,
+            defending_choice_player=chooser,
         )
 
     def blocker_object_ids(self, attacker_object_id: str) -> Sequence[str]:

@@ -15,12 +15,16 @@ from .resolving_cast_payments import commit_resolving_cast
 
 
 def _live_item(host,actor,stack_ref,state):
-    item=next((i for i in host.state.stack if i.ref==stack_ref),None)
+    # A copied trigger can share cast facts with its siblings, never its stack identity.
+    matches = [i for i in host.state.stack if i.ref == stack_ref]
+    if len(matches) != 1:
+        raise GameRuleError("The revealed-library cast requires one resolving stack identity")
+    item, = matches
     context_field = MANA_VALUE_CAST_CONTEXT if state.casts_once else RIPPLE_CAST_CONTEXT
     kinds = ({"activated_ability", "activated_ability_copy"} if state.energy_look else
-             {"triggered_ability", "triggered_ability_copy"} if state.private_look else {"triggered_ability"})
-    if (item is None or actor not in host.active_seats or item.controller != actor
-            or (state.casts_once and item.kind not in kinds)
+             {"triggered_ability", "triggered_ability_copy"} if state.private_look or not state.casts_once else {"triggered_ability"})
+    if (actor not in host.active_seats or item.controller != actor
+            or item.kind not in kinds
             or not item.context.get('currently_resolving')
             or state.stack_ref != stack_ref or state.actor != actor
             or (not state.private_look and item.context.get(context_field) != state.source.to_dict())):

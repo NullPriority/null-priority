@@ -233,12 +233,20 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
             "This creature saddles legendary Mounts and crews Vehicles as though its power were 2 greater.",
             "Target Vehicle becomes crewed until end of turn.",
             "Whenever this Vehicle becomes crewed, draw a card.",
-            "This creature can't crew Vehicles.",
         ):
             with self.subTest(text=text):
                 ir = self.compile(text)
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
+
+        # activation.crew.prohibition is now promoted to trusted in the shipped registry.
+        prohibition_text = "This creature can't crew Vehicles."
+        prohibition_ir = self.compile(prohibition_text)
+        self.assertEqual("exact", prohibition_ir.status, prohibition_ir.material_residuals)
+        self.assertIn(
+            "activation.crew.prohibition",
+            prohibition_ir.faces[0].nodes[0].capability_dependencies,
+        )
 
     def test_fixed_crew_bonus_is_source_spanned_and_closed(self):
         text = "This creature crews Vehicles as though its power were 2 greater."

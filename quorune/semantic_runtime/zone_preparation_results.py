@@ -7,6 +7,20 @@ from ..entry_keyword_grants import EntryKeywordGrant
 from ..replacement import ReplaceableEvent,ReplacementEffect,ReplacementSelection
 from .zone_replacement_model import ZoneChangeSubjectSnapshot,PreparedZoneChange,ZoneReplacementError
 
+def zone_counter_events(event: ReplaceableEvent) -> tuple[ReplaceableEvent, ...]:
+    """Collect the resolved event tree in resolution order, including nested counters."""
+    counter_events: list[ReplaceableEvent] = []
+
+    def visit(current: ReplaceableEvent) -> None:
+        if current.kind == "counter.place":
+            counter_events.append(current)
+        for child in current.children:
+            visit(child)
+
+    visit(event)
+    return tuple(counter_events)
+
+
 def prepared_from_zone_event(
     subject: ZoneChangeSubjectSnapshot,
     event: ReplaceableEvent,
@@ -20,16 +34,10 @@ def prepared_from_zone_event(
 ) -> PreparedZoneChange:
     from ..replacement.entry_counter_types import retain_committed_zone_counters
 
-    event = retain_committed_zone_counters(event)
-    counter_events: list[ReplaceableEvent] = []
+    from ..entry_copy import finalized_copy_event
 
-    def visit(current: ReplaceableEvent) -> None:
-        if current.kind == "counter.place":
-            counter_events.append(current)
-        for child in current.children:
-            visit(child)
-
-    visit(event)
+    event = retain_committed_zone_counters(finalized_copy_event(event, effects, journal))
+    counter_events = zone_counter_events(event)
     from ..rules.entry_subtype_grants import entry_enchantment_form, entry_subtype_grants
     try:
         entry_subtype_grants(event)
@@ -97,7 +105,7 @@ def prepared_from_zone_event(
         entry_chosen_card_name=event.payload.get("entry_chosen_card_name"),
         event=event,
         effects=effects,
-        counter_events=tuple(counter_events),
+        counter_events=counter_events,
         keyword_grants=tuple(sorted(keyword_grants)),
         journal=journal,
         devour_sacrifices=devour_sacrifices,

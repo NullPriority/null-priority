@@ -2,9 +2,13 @@ from __future__ import annotations
 
 """The ordinary Saddle result and its declared-attack fact."""
 
-from typing import Any, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Mapping
 
 from .errors import GameRuleError
+
+if TYPE_CHECKING:
+    from .model import Event
 
 
 SADDLE_CAPABILITY = "activation.saddle.fixed_power"
@@ -12,6 +16,54 @@ SADDLED_ATTACK_CAPABILITY = "trigger.combat.source_attacks_while_saddled"
 SADDLE_OPERATION = "become_saddled"
 SADDLED_ATTACK_FIELD = "attacker_saddled"
 SADDLE_EFFECT_TEXT = "This permanent becomes saddled until end of turn."
+
+
+@dataclass(frozen=True, slots=True)
+class SaddlePayment:
+    """One CR 702.171c occurrence, identified within a committed cost event.
+
+    These public refs are historical, never selectors for a live permanent.
+    The activation context retains incarnation IDs for rules that require them.
+    """
+
+    event_id: int
+    actor: str
+    source_ref: str
+    payer_ref: str
+
+    @classmethod
+    def from_event(cls, event: Event) -> tuple[SaddlePayment, ...]:
+        """Expand the ordered payment ledger without consulting current tap state."""
+        if event.code != "cost.saddle":
+            return ()
+        details = event.details
+        if not isinstance(details, Mapping):
+            raise GameRuleError("Missing saddle payment details")
+        if set(details) != {"source", "objects", "threshold", "total_power"}:
+            raise GameRuleError("Unexpected saddle payment details")
+        # Older journals omit changed_players. When present it identifies
+        # the same seat as the cost actor, never the Mount's later controller.
+        players = getattr(event, "changed_players", ())
+        if not isinstance(players, (tuple, list)) or (players and tuple(players) != (event.actor,)):
+            raise GameRuleError("Inconsistent saddle payment actor")
+        source = details.get("source")
+        refs = details.get("objects")
+        threshold = details.get("threshold")
+        power = details.get("total_power")
+        if (type(event.event_id) is not int or event.event_id <= 0
+                or type(event.actor) is not str or not event.actor
+                or type(source) is not str or not source
+                or type(threshold) is not int or threshold < 0
+                or type(power) is not int or power < threshold
+                or not isinstance(refs, (tuple, list)) or not refs
+                or any(type(ref) is not str or not ref or ref == source for ref in refs)
+                or len(set(refs)) != len(refs)
+                or not isinstance(event.changed_objects, (tuple, list))
+                or len(event.changed_objects) != len(refs)
+                or any(type(key) is not str or not key for key in event.changed_objects)
+                or len(set(event.changed_objects)) != len(refs)):
+            raise GameRuleError("Invalid saddle payment event")
+        return tuple(cls(event.event_id, event.actor, source, ref) for ref in refs)
 
 
 def validate_saddle_ability(ability: Any) -> None:

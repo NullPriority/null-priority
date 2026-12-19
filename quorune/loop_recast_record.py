@@ -9,6 +9,7 @@ from .loop_rule_closure import fixed_loop_activation
 from .loop_shortcut import _RecastCycle
 from .permissions import current_turn_controller
 from .rules.evidence import _capability_validation_snapshot
+from .stack_resolution_authority_model import permanent_entry_counter
 
 
 def _closed_recast(engine, seat, card, source, payment, cast):
@@ -46,7 +47,11 @@ def _closed_recast(engine, seat, card, source, payment, cast):
         if candidate.zone == "outside":
             continue
         if candidate.zone == "battlefield" and (
-            candidate.face_down or candidate.phased_out or candidate.is_token or candidate.annotations
+            candidate.face_down or candidate.phased_out or candidate.is_token
+            or any(
+                key != "last_permanent_activation" or value != [candidate.logical_object_id, state.turn_sequence]
+                for key, value in candidate.annotations.items()
+            )
             or candidate.attachments or candidate.attached_to or candidate.active_face is not None
             or candidate.counters or candidate.temporary_keywords or candidate.marked_damage or candidate.deathtouch_damage
             or candidate.permanent_composition is not None or candidate.shared_type_doors is not None
@@ -95,15 +100,17 @@ def _project_recasts(session, before, seat, object_id, extra, holds):
     if len(facts) != 10:
         return False
     cast_history = ledger.cast_history
+    cycle_step = permanent_entry_counter(2, state.permanent_entry_identity_version)
     for index in range(extra):
-        counter = card.zone_change_counter + 2 * index
-        original, graveyard, returned = (f"{object_id}@{counter + offset}" for offset in range(3))
-        incarnations = (graveyard, original, original, original, original, original, graveyard, None, returned, returned)
+        counter = card.zone_change_counter + cycle_step * index
+        original, graveyard, stack_inc = (f"{object_id}@{counter + offset}" for offset in range(3))
+        returned = f"{object_id}@{counter + cycle_step}"
+        incarnations = (graveyard, original, original, original, original, original, graveyard, None, stack_inc, returned)
         history.events.extend(replace(fact, object_incarnation=ref) for fact, ref in zip(facts, incarnations, strict=True))
         cast_history = cast_history.note_cast(caster=seat, names=(card.printed_name,))
     state.spell_resolution_name_ledger = replace(ledger, cast_history=cast_history)
     state.timestamp_sequence += 3 * extra
-    card.zone_change_counter += 2 * extra
+    card.zone_change_counter += cycle_step * extra
     card.zone_timestamp = card.acquired_control_timestamp = state.timestamp_sequence
     return interval.reopen(
         session.engine, seat, extra, holds, summary=f"Repeated the approved sacrifice and recast {extra} times.",

@@ -126,6 +126,9 @@ class AnnouncedDamageTests(unittest.TestCase):
         self.private_replay(s, private)
 
     def test_actual_reverberate_copies_shares_to_new_targets_in_slot_order(self):
+        from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+        from quorune.rules.event_spell_copy import capture_event_spell_copy_source
+
         s = self.session(769002)
         source = self.add(s.engine, 'Arc Lightning', zone='hand')
         copier = self.add(s.engine, 'Reverberate', seat='B', zone='hand')
@@ -135,6 +138,8 @@ class AnnouncedDamageTests(unittest.TestCase):
         cast = s.act('pilot:A', {'action_id': self.action(s, source)['id'], 'targets': ['B', 'D'],
                                 'damage_allocation': {'D': 2, 'B': 1}, 'pay': 'auto'})
         self.assertTrue(cast.ok, cast.summary)
+        original = capture_event_spell_copy_source(s.engine, s.state.stack[-1])
+        self.assertEqual([1, 2], original.item().context[ANNOUNCED_DAMAGE_CONTEXT]["shares"])
         self.cast(s, 'B', copier, [s.state.stack[-1].ref])
         self.assertEqual('semantic.choice', self.resolve(s).kind)
         self.reject(s, {'action_id': 'choose', 'targets': ['A']}, 'pilot:B')
@@ -142,6 +147,10 @@ class AnnouncedDamageTests(unittest.TestCase):
         s = self.replay(s, load=True)
         copy = s.act('pilot:B', {'action_id': 'choose', 'targets': ['A', 'C']})
         self.assertTrue(copy.ok, copy.summary)
+        copied = capture_event_spell_copy_source(s.engine, s.state.stack[-1])
+        self.assertEqual(["A", "C"], copied.item().targets)
+        self.assertEqual(original.item().context[ANNOUNCED_DAMAGE_CONTEXT],
+                         copied.item().context[ANNOUNCED_DAMAGE_CONTEXT])
         self.assertIsNone(self.resolve(s))
         self.assertEqual([39, 39, 38, 38], [s.state.players[seat].life for seat in 'ABCD'])
         self.replay(s, load=True)
@@ -490,6 +499,9 @@ class AnnouncedDamageTests(unittest.TestCase):
         self.assertEqual('graveyard', s.state.cards[target.object_id].zone)
 
     def test_actual_jaws_of_stone_copies_sealed_public_count_in_slot_order(self):
+        from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+        from quorune.rules.event_spell_copy import capture_event_spell_copy_source
+
         s = self.session(843004)
         source = self.add(s.engine, 'Jaws of Stone', zone='hand')
         copier = self.add(s.engine, 'Reverberate', seat='B', zone='hand')
@@ -504,12 +516,18 @@ class AnnouncedDamageTests(unittest.TestCase):
         self.reject(s, {**command, 'x': 3, 'damage_allocation': {'B': 1, 'D': 2}})
         result = s.act('pilot:A', {**command, 'damage_allocation': {'B': 1, 'D': 2}})
         self.assertTrue(result.ok, result.summary)
+        original = capture_event_spell_copy_source(s.engine, s.state.stack[-1])
+        self.assertEqual([1, 2], original.item().context[ANNOUNCED_DAMAGE_CONTEXT]["shares"])
         self.cast(s, 'B', copier, [s.state.stack[-1].ref])
         self.assertEqual('semantic.choice', self.resolve(s).kind)
         self.reject(s, {'action_id': 'choose', 'targets': ['A']}, 'pilot:B')
         s = self.replay(s, load=True)
         copy = s.act('pilot:B', {'action_id': 'choose', 'targets': ['A', 'C']})
         self.assertTrue(copy.ok, copy.summary)
+        copied = capture_event_spell_copy_source(s.engine, s.state.stack[-1])
+        self.assertEqual(["A", "C"], copied.item().targets)
+        self.assertEqual(original.item().context[ANNOUNCED_DAMAGE_CONTEXT],
+                         copied.item().context[ANNOUNCED_DAMAGE_CONTEXT])
         self.assertIsNone(self.resolve(s))
         self.assertEqual([39, 39, 38, 38], [s.state.players[seat].life for seat in 'ABCD'])
         self.replay(s, load=True)

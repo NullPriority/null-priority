@@ -1009,6 +1009,13 @@ def compile_early_material_nodes(
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
     if composed_triggers is not None:
         return composed_triggers
+    from .designated_construction import PREFIX, designated_construction_node
+    if line.startswith(PREFIX):
+        construction = designated_construction_node(
+            record=record, node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=residuals)
+        if construction is not None:
+            return (construction,)
     if material_line.casefold().startswith(DECK_COPY_LIMIT_PREFIX):
         deck_limit = printed_deck_copy_limit_node(record=record, node_id=node_id, line=line,
             material_line=material_line, span=span, capability_registry=capability_registry,

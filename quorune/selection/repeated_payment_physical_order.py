@@ -14,9 +14,9 @@ FIELD = "_payment_round_physical_order"
 
 
 def _frame(request, orders):
-    request.ordered_ids((*orders, *(refs for _, refs in request.choices[len(orders):])))
+    request.validate_responses(orders)
     return SimpleNamespace(request=request, orders=orders,
-        current_choice=request.choices[len(orders)] if len(orders) < len(request.choices) else None)
+        current_choice=request.decisions[len(orders)] if len(orders) < len(request.decisions) else None)
 
 
 def _offer(host, effect, resume, frame):
@@ -45,10 +45,10 @@ def commit_or_offer_payment_physical_order(owner, *, item, changes, kinds, origi
         try:
             if CompositionDepartureBatchRequest.from_dict(saved["request"]) != batch.request:
                 raise ValueError("Repeated payment's physical order changed")
-            ordered = batch.with_orders(saved["orders"])
+            ordered = batch.with_responses(saved["orders"])
         except (TypeError, ValueError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
-    elif batch.request.choices:
+    elif batch.request.decisions:
         _offer(host, effect, resume, _frame(batch.request, ()))
         return False
     else:

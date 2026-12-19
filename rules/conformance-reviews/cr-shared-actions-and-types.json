@@ -1,0 +1,1733 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "Shared actions, types, multiplayer and state changes",
+  "cases": [
+    {
+      "rule_id": "802.1",
+      "rule_text_sha256": "36adf744b8a0be7892b580e86a640274bba1111ec778c82cb5a0352d66ee3d3b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._issue_attackers",
+        "CommanderEngine._complete_attackers",
+        "CommanderEngine._attack_target_details"
+      ],
+      "executable_test_ids": [
+        "tests.test_declared_attacker_controller_life.DeclaredAttackerControllerLifeTests.test_actual_attacks_distinguish_player_planeswalker_battle_and_other_seat",
+        "tests.test_declared_attacker_controller_life.DeclaredAttackerControllerLifeTests.test_actual_marchesa_keeps_monarch_and_ignores_a_token_put_onto_battlefield_attacking",
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_structured_attack_list_reaches_authoritative_combat_state",
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_multiple_defenders_block_sequentially",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_planeswalker_is_labeled_attackable_and_replays_exactly",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_phased_out_battle_is_not_an_attack_target",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_duplicate_structured_attacker_is_rejected",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_is_defender_independent_in_four_player_combat",
+        "tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_zero_block_assignments_still_create_one_trigger_and_source_blink_keeps_it"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "One declaration can attack B and C, while a lone direct attack on B is valid without attacking every opponent. Duplicating a creature cannot supply another attack. The public event preserves the selected mapping."
+      ]
+    },
+    {
+      "rule_id": "802.2",
+      "rule_text_sha256": "a53d5781f818720345f3ba06000b7a25727401a611e3617a7de4df56a114fc54",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._enter_step",
+        "CommanderEngine._complete_attackers"
+      ],
+      "executable_test_ids": [
+        "tests.test_beginning_of_combat_rules.BeginningOfCombatRuleTests.test_supported_commander_profiles_have_no_defender_choice",
+        "tests.test_beginning_of_combat_rules.BeginningOfCombatRuleTests.test_single_defender_multiplayer_variants_fail_closed",
+        "tests.test_beginning_of_combat_rules.BeginningOfCombatRuleTests.test_priority_round_advances_to_attackers_and_replays_exactly",
+        "tests.test_combat_phase_rules.CombatPhaseRuleTests.test_supported_attacking_and_defending_roles_are_authoritative",
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_structured_attack_list_reaches_authoritative_combat_state",
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_multiple_defenders_block_sequentially"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Combat opens with priority and all live opponents as defenders without a choice. Elimination removes C. When only B and C are attacked D remains a defender. Single-defender profiles are outside this option."
+      ]
+    },
+    {
+      "rule_id": "802.3",
+      "rule_text_sha256": "5510887188c5d3cbb46baa30e5e7e716c99980c917b661fb41e645266c91e2bb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._issue_attackers",
+        "CommanderEngine._complete_attackers",
+        "CommanderEngine._attack_target_details",
+        "CommanderEngine._attackable_battles",
+        "CommanderEngine._attackable_planeswalkers"
+      ],
+      "executable_test_ids": [
+        "tests.test_declared_attacker_controller_life.DeclaredAttackerControllerLifeTests.test_actual_attacks_distinguish_player_planeswalker_battle_and_other_seat",
+        "tests.test_declared_attacker_controller_life.DeclaredAttackerControllerLifeTests.test_actual_marchesa_keeps_monarch_and_ignores_a_token_put_onto_battlefield_attacking",
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_structured_attack_list_reaches_authoritative_combat_state",
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_multiple_defenders_block_sequentially",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_planeswalker_is_labeled_attackable_and_replays_exactly",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_phased_out_battle_is_not_an_attack_target",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_duplicate_structured_attacker_is_rejected",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_is_defender_independent_in_four_player_combat",
+        "tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_all_three_paid_poison_sources_keep_their_own_defenders",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_is_attackable_and_its_protector_blocks"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "One declaration attacks a player, a planeswalker, a battle and another player independently. Protector and controller select the defending seat. A phased Siege is absent from the offer and rejected on submission."
+      ]
+    },
+    {
+      "rule_id": "300.2",
+      "rule_text_sha256": "253e1fcc4d6fad3ef9a167171a9e4498df341a47de2289385f7d0e9256d802b4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.type_parts",
+        "quorune.damage.apply_damage_results_to_permanent",
+        "quorune.damage.prepare_damage_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_graveyard_exile_type_outcomes.GraveyardExileTypeOutcomeNativeTests.test_actual_paid_entry_uses_both_dryad_types_and_combat_damage_uses_the_life_fallback",
+        "tests.test_graveyard_exile_type_outcomes.GraveyardExileTypeOutcomeNativeTests.test_actual_creature_only_and_land_only_each_create_their_own_token_without_life",
+        "tests.test_graveyard_exile_type_outcomes.GraveyardExileTypeOutcomeNativeTests.test_actual_fault_after_second_token_restores_both_and_the_public_graveyard_then_replays",
+        "tests.test_graveyard_exile_type_outcomes.GraveyardExileTypeOutcomeNativeTests.test_fresh_native_losing_the_land_type_breaks_the_dryad_two_token_witness",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_damage_to_multityped_permanent_applies_every_result",
+        "tests.test_damage_result_events.DamageResultEventTests.test_multitype_permanent_receives_every_applicable_result"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Creature and land predicates independently match Dryad Arbor. Single types receive one outcome. A creature planeswalker battle takes all applicable damage results, including with infect."
+      ]
+    },
+    {
+      "rule_id": "302.5",
+      "rule_text_sha256": "2c6b5e52fad38ea28be38722f6d3a2e2326ff4d24086272b75f51dbca74a957f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._issue_attackers",
+        "quorune.engine.CommanderEngine._complete_attackers",
+        "quorune.engine.CommanderEngine._complete_blockers"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_only_currently_eligible_creatures_are_offered",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attack_requirement_is_projected_maximized_and_replayed",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_malicious_phased_attacker_rolls_back_valid_partial_attack",
+        "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_ordinary_block_becomes_blocking_then_grants_priority",
+        "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_phased_or_tapped_creature_is_not_offered_as_blocker",
+        "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_malicious_phased_block_rolls_back_valid_partial_block",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_is_attackable_and_its_protector_blocks"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Creature declarations accept legal attackers and blockers and roll back mixed phased declarations. Four-player Siege combat exercises both sides."
+      ]
+    },
+    {
+      "rule_id": "306.6",
+      "rule_text_sha256": "d11a560fc6b6fcf3f23fe3198cdd6a25707f97454c5aea7cf0901cde967e4a0d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._issue_attackers",
+        "quorune.engine.CommanderEngine._complete_attackers",
+        "quorune.engine.CommanderEngine._attackable_planeswalkers"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_planeswalker_is_labeled_attackable_and_replays_exactly",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_departed_planeswalker_keeps_defender_but_not_damage_target",
+        "tests.test_event_player_optional_draw.EventOptionalDrawRuntimeTests.test_planeswalker_controller_and_battle_protector_are_the_specific_defenders",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_unblocked_attacker_damages_planeswalker_loyalty"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A walker is offered and declared as the attack target. Its controller defends. Departure preserves the defender without leaving a recipient for damage."
+      ]
+    },
+    {
+      "rule_id": "306.8",
+      "rule_text_sha256": "71c386709f5a2a3181835ebc3807d9bf0f6d7dc29360dd0cf8d3477815d405cc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.damage.apply_damage_results_to_permanent",
+        "quorune.damage.prepare_damage_batch",
+        "quorune.engine.CommanderEngine._begin_combat_damage",
+        "quorune.combat_damage_assignment.build_combat_damage_assignment_proposal"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_planeswalker_damage_removes_loyalty_counters",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_damage_to_multityped_permanent_applies_every_result",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_unblocked_attacker_damages_planeswalker_loyalty",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_lethal_planeswalker_combat_damage_applies_state_action",
+        "tests.test_damage_result_events.DamageResultEventTests.test_multitype_permanent_receives_every_applicable_result",
+        "tests.test_damage_result_events.DamageResultEventTests.test_keyword_damage_results_replay_from_combat_assignment",
+        "tests.test_damage_planeswalker_exile.DamagePlaneswalkerExileTests.test_prevented_damage_still_locks_the_announced_planeswalker"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Ordinary walker damage reduces loyalty instead of marking damage. Combat and multi-type recipients exercise the same result. Prevention and excess damage bound the actual removal."
+      ]
+    },
+    {
+      "rule_id": "305.1",
+      "rule_text_sha256": "9ca432b7783eaed534bc3a12eb325470c8bc1e6b8acee83e58468087d86b45f2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._play_land",
+        "quorune.rules.land_play_permissions.land_play_timing_window"
+      ],
+      "executable_test_ids": [
+        "tests.test_main_phase_rules.MainPhaseRuleTests.test_land_play_is_stackless_atomic_and_uses_allowance",
+        "tests.test_main_phase_rules.MainPhaseRuleTests.test_land_hints_require_the_actual_active_main_phase",
+        "tests.test_land_entry_putting_player.LandEntryPuttingPlayerTests.test_actual_swamp_play_records_its_actor_and_legacy_replay_keeps_the_old_event",
+        "tests.test_browser_gameplay_regressions.CommanderDuelTurnStateTests.test_nonactive_player_cannot_play_land_while_holding_priority",
+        "tests.test_temporary_cast_timing.TemporaryCastTimingTests.test_scouts_warning_plays_dryad_through_split_second_and_uses_both_grants"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Ordinary active-main land entry is immediate and leaves priority with the player, with no spell to answer. Reject wrong seat and occupied stack. A specific timing grant leaves only the earlier spell on stack."
+      ]
+    },
+    {
+      "rule_id": "305.3",
+      "rule_text_sha256": "e74af8d7d7d0777d3924178b2f4f1b630e9e6e8a79350965064d0baf85ebbea4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._play_land",
+        "quorune.rules.land_play_permissions.land_play_timing_window",
+        "quorune.semantic_runtime.action_permissions.land_play_accounting",
+        "quorune.semantic_runtime.action_permissions.land_play_quota",
+        "quorune.rules.land_play_permissions.resolving_land_play_options"
+      ],
+      "executable_test_ids": [
+        "tests.test_main_phase_rules.MainPhaseRuleTests.test_land_play_is_stackless_atomic_and_uses_allowance",
+        "tests.test_main_phase_rules.MainPhaseRuleTests.test_land_hints_require_the_actual_active_main_phase",
+        "tests.test_land_entry_putting_player.LandEntryPuttingPlayerTests.test_actual_swamp_play_records_its_actor_and_legacy_replay_keeps_the_old_event",
+        "tests.test_browser_gameplay_regressions.CommanderDuelTurnStateTests.test_nonactive_player_cannot_play_land_while_holding_priority",
+        "tests.test_temporary_cast_timing.TemporaryCastTimingTests.test_scouts_warning_allows_creature_suspend_and_cast_but_no_land_on_opponent_turn",
+        "tests.test_announced_opponent_resolving_play.AnnouncedOpponentResolvingPlayTests.test_actual_off_turn_excludes_lands_and_keeps_additional_cast_costs",
+        "tests.test_discover_rules.FixedTopExileTests.test_runestone_off_turn_allows_paid_sorcery_and_excludes_land"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Opposing-turn priority and special permissions allow the relevant spells but never a land play. The attempted Dryad play preserves the authoritative hash."
+      ]
+    },
+    {
+      "rule_id": "305.4",
+      "rule_text_sha256": "99e1777a5d1e5fc581f036e275ed1647b8485df85ef96bc9a55b43c60ae0a3f6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._play_land",
+        "quorune.rules.land_play_permissions.land_play_timing_window",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_private_top_land_battlefield.PrivateTopLandBattlefieldTests.test_actual_equipped_attack_puts_one_land_tapped_and_preserves_the_turn_land_play",
+        "tests.test_private_top_land_battlefield.PrivateTopLandBattlefieldTests.test_actual_nonland_is_seen_privately_and_empty_library_does_not_offer_a_move",
+        "tests.test_land_entry_putting_player.LandEntryPuttingPlayerTests.test_actual_burgeoning_places_a_land_for_its_controller_during_an_opponents_turn",
+        "tests.test_kinship_revealed_play.KinshipRevealedPlayTests.test_actual_matching_land_is_played_during_upkeep_and_spends_one_land_play",
+        "tests.test_kinship_revealed_play.KinshipRevealedPlayTests.test_declining_a_play_or_having_no_land_play_keeps_the_revealed_card_in_the_library",
+        "tests.test_kinship_revealed_play.KinshipRevealedPlayTests.test_revealed_land_keeps_its_placement_through_entry_replacement_replay",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_play_land_uses_current_land_quota"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "The private top land enters tapped and the ordinary postcombat play remains. Burgeoning can put a land during another turn. A resolving instruction to play one spends the allowance."
+      ]
+    },
+    {
+      "rule_id": "305.8",
+      "rule_text_sha256": "b0342a6dbcba012cf6a63ec8838ef162d4365ceab43f6aec380b87dda6f5821a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.targets.TargetGroup.matches_type_characteristics",
+        "quorune.object_query.object_matches_query"
+      ],
+      "executable_test_ids": [
+        "tests.test_enchant_public_state.EnchantPublicStateContractTests.test_nonbasic_is_supertype_exclusion_and_basic_land_types_never_substitute_for_basic",
+        "tests.test_enchant_public_state.EnchantPublicStateNativeTests.test_actual_infestation_printed_one_red_cast_rejects_basic_but_destroys_nonbasic_basic_land_type_after_actual_mana_tap",
+        "tests.test_enchant_public_state.EnchantPublicStateNativeTests.test_actual_already_tapped_attachment_does_not_trigger_and_island_type_changes_preserve_nonbasic_vs_basic",
+        "tests.test_fixed_basic_type_setting.FixedBasicTypeSettingKernelTests.test_nonbasic_query_is_supertype_based_and_preserves_older_serialization"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Basic is tested on the supertype axis. A Forest without Basic remains nonbasic, a snow basic is excluded, and a live Island type change does not alter eligibility."
+      ]
+    },
+    {
+      "rule_id": "704.8",
+      "rule_text_sha256": "03dc9e2d892e058d62a3e5899b397f6d458b56f1b6e414fad978b98c3b034c0a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.prepare_state_based_pass",
+        "quorune.state_based_execution.commit_state_based_zone_and_attachment_changes",
+        "quorune.zone_trigger_events.normalized_zone_trigger_events"
+      ],
+      "executable_test_ids": [
+        "tests.test_departure_counter_mutagen.DepartureCounterMutagenTests.test_ooze_uses_counter_lki_for_bounce_and_simultaneous_sba_departures",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_simultaneous_move_captures_all_lki_before_mutation",
+        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneActionTests.test_simultaneous_counter_deaths_keep_departing_observers_apnap_and_replay",
+        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneActionTests.test_zero_wrong_counter_and_previous_controller_do_not_qualify"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Black Sun’s Zenith induces simultaneous departures and opposing counters. The Ooze sees the original positive counters, excluding plain and foreign creatures. A departing static source still contributes to the other departure snapshot."
+      ]
+    },
+    {
+      "rule_id": "700.2b",
+      "rule_text_sha256": "02445a4d5ca02301b629025dea735fdbb0dcd734fed0d827782dba254053e71a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.trigger_processing.place_trigger_items",
+        "quorune.trigger_targeting.begin_pending_trigger_target_selection",
+        "quorune.trigger_targeting.remove_declined_optional_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_nonrepeating_modal_programs.FixedNonrepeatingModalRuntimeTests.test_modal_entry_trigger_selects_target_resolves_and_replays",
+        "tests.test_fixed_nonrepeating_modal_programs.MeldFrontModalNativeTests.test_native_draw_is_the_only_mode_without_creatures_and_remains_private",
+        "tests.test_optional_cast_trigger_modes.OptionalCastTriggerModeTests.test_actual_trigger_with_no_legal_modes_is_removed_without_a_decision",
+        "tests.test_optional_cast_trigger_modes.OptionalCastTriggerModeTests.test_actual_flash_counter_prohibition_and_zero_modes_replay",
+        "tests.test_distinct_turn_trigger_modes.DistinctTurnTriggerModeTests.test_greeters_simultaneous_creatures_consume_three_modes_during_placement"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Placement offers only legal modes to the trigger controller. No creature removes the targeted option. Explicit zero selection and no options remove the trigger, and successive placements observe spent choices."
+      ]
+    },
+    {
+      "rule_id": "700.3",
+      "rule_text_sha256": "e6abd96a39b7cae26c6922f734bc9d51040bbbca20eea83672dcc1475c476009",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_library_piles_model.PublicLibraryPileState.split",
+        "quorune.semantic_choices.public_library_piles._commit"
+      ],
+      "executable_test_ids": [
+        "tests.test_public_library_piles.PublicLibraryPilesNativeTests.test_four_player_cast_reveal_divide_select_and_owner_order_replay",
+        "tests.test_public_library_piles.PublicLibraryPilesNativeTests.test_duel_short_library_can_route_all_cards_to_either_destination",
+        "tests.test_public_library_piles.PublicLibraryPilesNativeTests.test_mirror_controller_divides_before_opponent_selects",
+        "tests.test_public_library_piles.PublicLibraryPilesNativeTests.test_empty_library_resolves_without_seat_choice_or_failed_draw"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Fact or Fiction and Steam Augury alternate who divides and who chooses. Groups last through selection only and the empty library does not prompt a split."
+      ]
+    },
+    {
+      "rule_id": "701.2a",
+      "rule_text_sha256": "3f2642bfc1a460b8e55b0f45e93c60967140bfbb1223e5a846eb2a91fd19ac79",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._activate",
+        "quorune.rules.activation.commit.commit_activation"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_activation_permission_follows_control_even_at_the_same_priority",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_countering_paid_untap_removes_ability_without_refunding_mana",
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_activation",
+        "tests.test_transmute.TransmuteRuntimeTests.test_original_transmute_uses_actual_cost_private_search_reveal_shuffle_and_replay",
+        "tests.test_transmute.TransmuteRuntimeTests.test_transmute_timing_zone_and_unpayable_offers_match_rejection_and_rollback"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "At the same priority, controller and owner differ for a borrowed permanent. Transmute exercises the owner’s hand activation. Paid untap uses the stack and resolves unless countered. Illegal timing or insufficient payment cannot commit."
+      ]
+    },
+    {
+      "rule_id": "701.4a",
+      "rule_text_sha256": "40abb8d038a198f95e0472bed80f0d30191caf078ef88113c8df3fc040fce9a7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.casting.behold_costs.behold_cost_candidates",
+        "quorune.rules.casting.behold_costs.behold_cost_selection",
+        "quorune.rules.casting.behold_costs.commit_behold_additional_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_behold_quality_is_checked_at_payment_then_frozen",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_paid_behold_spell_countered_before_token_entry",
+        "tests.test_fixed_behold_additional_costs.FixedBeholdCostNativeTests.test_actual_caustic_hand_permanent_and_mana_prices_keep_one_targeted_result",
+        "tests.test_fixed_behold_additional_costs.FixedBeholdCostNativeTests.test_actual_lys_chooses_borrowed_noncreature_kindred_and_keeps_conditional_green_mana",
+        "tests.test_fixed_behold_additional_costs.FixedBeholdCostNativeTests.test_actual_failed_disclosure_rolls_back_and_retry_preserves_principal_and_private_projections",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_counter_either_behold_spell_replays_survivor_then_restores_hand"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Reveal a matching hand card or choose a matching controlled permanent without moving it. Borrowed Kindred qualifies, ownership alone fails, and overlapping disclosures unwind on counter or rollback."
+      ]
+    },
+    {
+      "rule_id": "701.5a",
+      "rule_text_sha256": "d730e214cf12e3b4ae94227d048dd610a79c6ae129ee7acd36b512556fc6050b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._cast",
+        "quorune.rules.casting.commit.commit_cast",
+        "quorune.rules.casting.commit._commit_cast_costs_and_stack"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_paid_behold_spell_countered_before_token_entry",
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_instant",
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_priority_alone_cannot_cast_an_ordinary_artifact",
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment",
+        "tests.test_activated_abilities.ActivatedAbilityAndCostTests.test_pilot_cannot_cast_from_graveyard_without_compiled_permission",
+        "tests.test_source_entry_cast_information.SourceCastGuardNativeTests.test_original_appraiser_cast_from_exile_retains_its_caster_and_triggers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Priority permits the instant but does not bypass timing or zone permission. The hand card reaches the stack as a paid spell before any entry effect. A failed payment restores state and authorized exile casting uses the other origin."
+      ]
+    },
+    {
+      "rule_id": "701.5b",
+      "rule_text_sha256": "3d0b5ebdcd3c3dbc069f5480720bff6bb7fd90da030179b26aebf4f9de258a75",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._cast",
+        "quorune.rules.casting.commit.commit_cast",
+        "quorune.rules.casting.commit._commit_cast_costs_and_stack"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_paid_behold_spell_countered_before_token_entry",
+        "tests.test_source_entry_cast_information.SourceCastGuardNativeTests.test_original_appraiser_cast_from_exile_retains_its_caster_and_triggers",
+        "tests.test_activated_abilities.ActivatedAbilityAndCostTests.test_pilot_cannot_cast_from_graveyard_without_compiled_permission",
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_cast_trigger_is_queued_above_spell_before_priority_returns"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Casting the card binds its physical identity to a spell stack item and queues a cast trigger above it. Countering prevents entry. Zone permission still gates the cast."
+      ]
+    },
+    {
+      "rule_id": "701.6a",
+      "rule_text_sha256": "ae1cdb5bfb3a0166abe77128e534454999581a71a341b4c13bec2b2975561715",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.stack_counter.counter_stack_item",
+        "quorune.stack_counter.stack_item_can_be_countered"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_paid_behold_spell_countered_before_token_entry",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_countering_paid_untap_removes_ability_without_refunding_mana",
+        "tests.test_graveyard_rules.GraveyardRuleTests.test_rules_countered_permanent_spell_uses_graveyard_not_resolution_destination",
+        "tests.test_cast_spell_suspend.CastSpellSuspendTests.test_delay_respects_counter_prohibition_and_flashback",
+        "tests.test_energy_activation_costs.EnergyActivationRuntimeTests.test_actual_turret_energy_persists_phases_and_countering_never_refunds_the_cost"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Successful counters empty the relevant stack without entry, untap or damage. The physical spell goes to its owner’s graveyard while the activated source remains. Prohibited counters cannot cancel a protected spell."
+      ]
+    },
+    {
+      "rule_id": "701.6b",
+      "rule_text_sha256": "71ed98ea54a2cc3fb8f212b78864325a6d25a8e60d7eebe372697230cc8c1724",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.stack_counter.counter_stack_item",
+        "quorune.stack_counter.stack_item_can_be_countered",
+        "quorune.rules.casting.commit.commit_cast",
+        "quorune.rules.activation.commit.commit_activation"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_paid_behold_spell_countered_before_token_entry",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_countering_paid_untap_removes_ability_without_refunding_mana",
+        "tests.test_energy_activation_costs.EnergyActivationRuntimeTests.test_actual_turret_energy_persists_phases_and_countering_never_refunds_the_cost",
+        "tests.test_announced_x_additional_costs.AnnouncedAdditionalXRuntimeTests.test_countering_original_hatred_does_not_refund_declared_life"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Mana, declared life, energy and tapping remain paid after countering. Matched resolving and countered branches distinguish loss of effects from refunding costs."
+      ]
+    },
+    {
+      "rule_id": "701.8a",
+      "rule_text_sha256": "b4fb9b5253fd469f5823f72ca187be20a4d1e6a5467de964ab978f2751f235d6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.destruction.destroy_permanent_refs",
+        "quorune.destruction.commit_destruction_plan",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_paid_activation_protects_once_and_only_from_destruction",
+        "tests.test_graveyard_rules.GraveyardRuleTests.test_graveyards_start_empty_and_common_causes_use_owner_top",
+        "tests.test_state_based_destination_replacements.StateBasedDestinationReplacementTests.test_actual_effect_destruction_keeps_both_replacement_stages_atomic",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_prohibited_mass_destruction_is_atomic_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Destroying a borrowed permanent uses its owner’s graveyard. Shields and destination replacements alter that result before commitment and mass destruction replays atomically."
+      ]
+    },
+    {
+      "rule_id": "701.8b",
+      "rule_text_sha256": "2b67784947e2d1f8a11bca5176ea9257972bdc75fb9cde7f6f928e39da585952",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.destruction.destroy_permanent_refs",
+        "quorune.destruction.commit_destruction_plan",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.prepare_state_based_pass"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_paid_activation_protects_once_and_only_from_destruction",
+        "tests.test_indestructible_rules.IndestructibleRuntimeTests.test_state_based_lethal_and_deathtouch_share_typed_destruction",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_does_not_replace_sacrifice_exile_or_zero_toughness",
+        "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_four_player_deathtouch_result_is_source_derived_and_replays",
+        "tests.test_state_based_destination_replacements.StateBasedDestinationReplacementTests.test_actual_zero_toughness_destination_choice_does_not_require_destruction"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Effect destruction, lethal damage and deathtouch share destruction protection. Sacrifice, exile and zero toughness bypass that protection, even when the destination is the same."
+      ]
+    },
+    {
+      "rule_id": "701.8c",
+      "rule_text_sha256": "6dbb9a8c637182832c1a908de4e3f5b82fd9ac8aa7be6b4170d20ce44203cc4d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.destruction.destroy_permanent_refs",
+        "quorune.destruction.commit_destruction_plan",
+        "quorune.regeneration.apply_regeneration_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_paid_activation_protects_once_and_only_from_destruction",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_replaces_effect_and_state_based_destruction",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_does_not_replace_sacrifice_exile_or_zero_toughness",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_attached_regeneration_composes_with_destination_replacement_and_replay",
+        "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_regeneration_replaces_sublethal_deathtouch_destruction"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "One shield replaces effect or state-based destruction including sublethal deathtouch. A sacrifice or zero toughness cannot consume it as a destruction replacement."
+      ]
+    },
+    {
+      "rule_id": "701.9a",
+      "rule_text_sha256": "a98dd8f7a885f7c684cb0005c35d972533336c41d593b089301fbb1891dfe4de",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously",
+        "quorune.zone_trigger_events._committed_discard_context",
+        "quorune.effect_runtime.zones_and_attachments._apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_affected_discarder_routes_only_chosen_cards_to_own_graveyard",
+        "tests.test_graveyard_rules.GraveyardRuleTests.test_graveyards_start_empty_and_common_causes_use_owner_top",
+        "tests.test_fixed_affected_player_discards.FixedAffectedPlayerDiscardRuntimeTests.test_stale_and_malformed_private_discard_reject_before_mutation",
+        "tests.test_fixed_affected_player_discards.FixedAffectedPlayerDiscardRuntimeTests.test_private_apnap_discard_aura_attachment_zone_replacement_and_replay",
+        "tests.test_discard_result_native.DiscardResultNativeTests.test_actual_windfall_redirected_discard_pending_privacy_rollback_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Only the affected hand’s selected cards move to its graveyard. Invalid selections cannot mutate state. Replacement redirects actual arrivals without revealing unrelated hands and replay preserves the private choices."
+      ]
+    },
+    {
+      "rule_id": "701.24d",
+      "rule_text_sha256": "68bd77591e016affb3109f3a7dbcbdadb51f11f1e2c740700dd8a16c6486cae5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.graveyard_recycling.resolve_graveyard_recycling",
+        "quorune.zone_transitions.ZoneTransitionOwner.shuffle_library"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_empty_graveyard_sets_shuffle_independently_in_multiplayer",
+        "tests.test_graveyard_recycling.GraveyardRecyclingNativeTests.test_original_clear_mind_shuffles_target_once_before_controller_draw_even_empty",
+        "tests.test_graveyard_recycling.GraveyardRecyclingNativeTests.test_player_hexproof_response_skips_recycling_and_draw_without_refunding_archive_cost",
+        "tests.test_graveyard_recycling.GraveyardRecyclingNativeTests.test_empty_target_library_and_graveyard_still_shuffle_once_without_a_target_size_requirement",
+        "tests.test_graveyard_recycling.GraveyardRecyclingNativeTests.test_canonical_shuffle_owner_omission_is_killed_by_fresh_complete_original_actions"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Empty and populated sets each shuffle exactly once, even with an empty library. An illegal player target instead prevents the instruction. A missing shuffle is detected independently of population."
+      ]
+    },
+    {
+      "rule_id": "708.1",
+      "rule_text_sha256": "fe5f489f6624ec0d3bbd859d1faa4447ca6faf465b593cd7f113c0381bc5966d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiled_morph.compiled_fixed_mana_morph_spec",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.projection.StateProjector"
+      ],
+      "executable_test_ids": [
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_partial_card_does_not_receive_a_morph_cast_offer",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_stale_morph_cast_contract_rolls_back_before_payment",
+        "tests.test_face_down_copy.FaceDownCopyNativeTests.test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
+        "tests.test_face_down_copy.FaceDownCopyNativeTests.test_actual_morph_land_resolves_as_current_creature_then_turns_up_as_land"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Morph produces an anonymous spell and then a face-down creature even for a printed land. Opponents cannot see the backing identity. Partial programs receive no cast option and stale proposals roll back."
+      ]
+    },
+    {
+      "rule_id": "715.2",
+      "rule_text_sha256": "edd3965017fd63a4417a5dc1caf7435b6efa3f5367b235ec64c488b3f0ba515e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.read_ahead.saga_chapter_line",
+        "quorune.saga_progression.dispatch_saga_chapters"
+      ],
+      "executable_test_ids": [
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_ordinary_saga_chapter_programs_compile_exact",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_ordinary_saga_chapter_grammar_fails_closed",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_compiled_ordinary_saga_chapter_dispatches_and_resolves",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_compiled_saga_chapters_batch_in_apnap_order_and_round_trip",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_removed_current_chapter_abilities_do_not_dispatch_or_block_lore",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_precombat_saga_progression_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Compiled chapter I queues a trigger and gains life on resolution. Removed abilities do not dispatch. Two controllers batch the resulting triggers in APNAP order."
+      ]
+    },
+    {
+      "rule_id": "719.2",
+      "rule_text_sha256": "11c8e526f3ebe864b2fa927a59b12bde1643efabf5f95e7397932b18cf72db14",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.prototype.prototype_cast_view",
+        "quorune.rules.prototype.prototype_characteristic_values",
+        "quorune.rules.prototype.commit_prototype_cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_prototype_offer_cost_color_size_persist_to_battlefield_and_replay",
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_prototype_blink_restores_printed_characteristics_and_replays",
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_countered_prototype_restores_graveyard_values_and_replay",
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_omitting_prototype_characteristics_mutant_is_killed",
+        "tests.test_prototype_rules.PrototypeCompilerTests.test_fixed_prototype_compiles_closed_alternate_characteristics_and_full_admission"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Blitz Automaton uses red 3/2 instead of printed 6/4 on the stack and battlefield. Countering or blinking clears the selected alternative. Omitting the selected values breaks the witness."
+      ]
+    },
+    {
+      "rule_id": "721.3",
+      "rule_text_sha256": "41f498f1b91be2ca23cf8737ddd2f6b4058877f5b96709bfaaf9cbe773d6d49b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen.omen_faces",
+        "quorune.omen.omen_stack_context",
+        "quorune.omen.omen_characteristic_face"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_resolution.OmenRuntimeTests.test_original_and_opponent_copy_shuffle_their_owners_libraries_and_replay",
+        "tests.test_omen_resolution.OmenRuntimeTests.test_countered_fizzled_and_normal_face_casts_do_not_shuffle",
+        "tests.test_omen_resolution.OmenContractTests.test_omen_capability_is_bound_only_to_the_typed_alternative_face"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A player casts Charring Bite using its own cost and target, or Twinmaw Stormbrood normally. The normal cast omits Omen context and enters as a Dragon. Opponent copy and counter paths exercise distinct selections."
+      ]
+    },
+    {
+      "rule_id": "722.2",
+      "rule_text_sha256": "d4ae0cb44523b5f16f9a19b008e038cfa0e532daaf31be4d43c7fda2df753acc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.station_symbol_model.StationSymbolSpec",
+        "quorune.semantic_runtime.station_symbols.StationSymbolsHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_station_symbols.StationSymbolModelTests.test_station_symbols_roundtrip_reject_ambiguous_boxes_members_and_counter_facts",
+        "tests.test_station_symbols.StationSymbolModelTests.test_station_symbols_emit_cumulative_members_and_separate_type_ability_base_layers",
+        "tests.test_station_symbols.StationSymbolModelTests.test_station_threshold_predicate_mutant_is_killed",
+        "tests.test_station_symbols.StationSymbolCompilerTests.test_station_symbols_preserve_spans_and_members_without_promoting_unknown_children",
+        "tests.test_station_symbol_native.StationSymbolNativeTests.test_actual_lumen_cumulative_anthem_animation_counter_loss_and_pending_replay",
+        "tests.test_station_symbol_native.StationSymbolNativeTests.test_dawnsire_crosses_attack_threshold_and_allows_zero_or_one_recipient",
+        "tests.test_station_symbol_native.StationSymbolNativeTests.test_actual_sawship_attack_legality_changes_at_exact_station_threshold_on_cast_turn",
+        "tests.test_station_symbol_choices.StationSymbolChoiceTests.test_actual_seedship_and_infinite_station_keep_threshold_attack_children_private_and_counted"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The static descriptor binds each row to its own threshold and members. Duplicate keys and incomplete stat pairs fail. Below threshold the corresponding fragments disappear and at threshold separate type, ability and base-stat operations apply."
+      ]
+    },
+    {
+      "rule_id": "205.4c",
+      "rule_text_sha256": "b8d3dfb0bcb72703803de2b46ad12f15c4e3ca232479caca06184b8e48cfa32d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.enchant_public_state_model.EnchantPublicStateSpec",
+        "quorune.targets.TargetGroup.matches_type_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_enchant_public_state.EnchantPublicStateContractTests.test_nonbasic_is_supertype_exclusion_and_basic_land_types_never_substitute_for_basic",
+        "tests.test_enchant_public_state.EnchantPublicStateNativeTests.test_actual_infestation_printed_one_red_cast_rejects_basic_but_destroys_nonbasic_basic_land_type_after_actual_mana_tap"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A Forest subtype without basic qualifies for Infestation. A basic land with no subtype and a basic snow Forest both fail the same target predicate. The live cast rejects the basic target without mutation."
+      ]
+    },
+    {
+      "rule_id": "205.4d",
+      "rule_text_sha256": "e174ed5485fa5aa9ce9472d6f80a60ead7ad68bedf51425626ca870127ca534f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.legend_rule.detect_legend_conflicts"
+      ],
+      "executable_test_ids": [
+        "tests.test_legend_state_based_choices.LegendStateBasedChoiceNativeTests.test_current_apnap_keeps_precede_all_departures_and_commander_choices",
+        "tests.test_legend_state_based_choices.LegendStateBasedChoiceNativeTests.test_failed_batch_commit_rolls_back_and_does_not_leak_scoped_keeps",
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_legend_rule_asks_controller_to_keep_one",
+        "tests.test_legend_rule_exemptions.LegendRuleGroupingOwnerTests.test_current_names_live_player_order_and_distinct_controllers_are_retained",
+        "tests.test_legend_rule_exemptions.LegendRuleGroupingOwnerTests.test_exempt_token_never_enters_the_nonexempt_keep_group",
+        "tests.test_legend_rule_exemptions.LegendRuleGroupingOwnerTests.test_source_departure_ability_removal_and_phasing_restore_the_conflict",
+        "tests.test_legend_rule_exemptions.LegendRuleCurrentSnapshotTests.test_current_choice_owner_uses_exemption_filtered_groups"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The controller keeps one Mishra after creation of a same-name legendary copy. Separate controllers and exempt tokens do not form that conflict. Loss of the exemption restores it."
+      ]
+    },
+    {
+      "rule_id": "205.4f",
+      "rule_text_sha256": "506679ba8f8a7e744e1536157280248ea7a86775d55ccab2246c59b9d94eb658",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.prepare_state_based_pass"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_world_rule_keeps_only_the_unique_newest_world",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_tied_newest_world_permanents_all_leave_order_independently",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_losing_and_regaining_world_gets_a_new_since_time",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_world_control_change_preserves_age_and_owner_destination",
+        "tests.test_static_land_animation.StaticLandAnimationTests.test_living_plane_keeps_world_rule_when_a_new_original_resolves"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A second Living Plane sends the older World to its graveyard. Tied newest Worlds leave together. Control changes preserve age while losing and regaining World resets it."
+      ]
+    },
+    {
+      "rule_id": "209.2",
+      "rule_text_sha256": "3e647f9f3249ec756bd053d1e669bbca86c9b175eab85946c5ca1afb779f5f5a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.abilities.parse_activated_abilities",
+        "quorune.loyalty_usage.committed_loyalty_uses",
+        "quorune.engine.CommanderEngine._ability_availability"
+      ],
+      "executable_test_ids": [
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_loyalty_symbol_defines_ability_on_any_permanent",
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_loyalty_timing_control_and_once_per_permanent",
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_negative_loyalty_cost_requires_enough_counters",
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_tyvar_initializes_loyalty_grants_activation_haste_and_resolves_both_abilities"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "A loyalty symbol distinguishes this cost even on a nonplaneswalker. Exercise the controlling player’s empty-stack main phase and reject repeat use across abilities of the same permanent, wrong control, timing and insufficient counters."
+      ]
+    },
+    {
+      "rule_id": "108.2",
+      "rule_text_sha256": "a3f0cadb3b05fa29dcf366aaf74292f6428f35dc3d58e3ecd154093f05137aca",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.model.CardInstance",
+        "quorune.object_query.query_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_self_cost_surfaces.FixedSelfCostSurfaceRuntimeTests.test_current_graveyard_card_queries_exclude_tokens_and_legacy_descriptors_still_decode",
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_nonbattlefield_token_is_not_a_card_target",
+        "tests.test_copy_objects.CopyObjectLifecycleTests.test_card_copy_is_not_a_card_and_ceases_from_graveyard",
+        "tests.test_fixed_qualified_stack_copy.QualifiedStackCopyNativeTests.test_actual_permanent_spell_copy_becomes_token_and_instant_copy_sibling_retains_targets"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Graveyard card queries exclude tokens even before cleanup. The original and its permanent spell copy share characteristics but only the original is a card."
+      ]
+    },
+    {
+      "rule_id": "111.7",
+      "rule_text_sha256": "8e33434f8ef873c0ba11349428ac881138b68c7f20bc3632427cc5f54422c1b4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.evaluate_state_based_actions",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_token_changes_zone_before_ceasing_at_next_state_check",
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_token_cost_cessation_replays_exactly",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_token_cleanup_zone_matrix_and_native_parity",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_nonbattlefield_tokens_cease_from_the_shared_snapshot",
+        "tests.test_event_creature_controller_results.DeadCreatureControllerNativeTests.test_actual_created_token_death_still_offers_its_controller_one_draw_after_token_ceases"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Graveyard arrival precedes cleanup. The death trigger survives, battlefield tokens remain, and replay preserves cessation."
+      ]
+    },
+    {
+      "rule_id": "111.9",
+      "rule_text_sha256": "a5696b9dabcdbd531040eb61ace1478a60c37472af680246427a8033ec46f1e7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.token_templates.fixed_token_creation_effect_template",
+        "quorune.token_creation.create_tokens"
+      ],
+      "executable_test_ids": [
+        "tests.test_intrinsic_token_compositions.IntrinsicTokenCompilerTests.test_named_legendary_tokens_preserve_independent_card_types",
+        "tests.test_intrinsic_token_compositions.IntrinsicTokenNativeTests.test_fresh_omitted_legendary_mutant_is_killed",
+        "tests.test_threshold_named_optional_token.ThresholdNamedOptionalTokenTests.test_kiora_checks_threshold_twice_and_offers_its_exact_legendary_token"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Explicit names accompany the listed characteristics without forcing ordinary named tokens to be legendary. Scion of the Deep enters only after a valid choice with its name, color, size and subtype intact."
+      ]
+    },
+    {
+      "rule_id": "101.4",
+      "rule_text_sha256": "be53b8c25dc79c900d2870e605f9f609c69342d5f526a30de18da6b7047b7c8e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_priority_model.apnap_participants",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._apply_apnap_choices"
+      ],
+      "executable_test_ids": [
+        "tests.test_turn_priority_owner.ContinuingTurnApnapTests.test_apnap_rotates_from_retained_anchor_over_only_survivors",
+        "tests.test_fixed_affected_player_discards.FixedAffectedPlayerHandExileRuntimeTests.test_mind_swords_collects_private_apnap_choices_and_exiles_simultaneously",
+        "tests.test_announced_x_public_damage_sets.AnnouncedXDamageSetTests.test_actual_replacement_choices_follow_apnap_and_reload_before_one_batch_commit",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_discretionary_assignments_are_collected_in_apnap_order_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Choices rotate from the active seat, skipping ineligible participants. Invalid selectors cannot commit and a single simultaneous batch follows the final selection."
+      ]
+    },
+    {
+      "rule_id": "102.1",
+      "rule_text_sha256": "29195f9f1053bf4258e410b85310d286e35f6afa7fd13f52000ff91cd37027df",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_priority_model.apnap_participants",
+        "quorune.engine.CommanderEngine.apnap_order"
+      ],
+      "executable_test_ids": [
+        "tests.test_turn_priority_owner.TurnPriorityDecisionOwnerTests.test_turn_owner_selects_extra_turns_lifo_then_normal_order",
+        "tests.test_turn_priority_owner.ContinuingTurnApnapTests.test_apnap_rotates_from_retained_anchor_over_only_survivors",
+        "tests.test_turn_priority_owner.TurnPriorityDecisionOwnerTests.test_departed_active_player_turn_continues_through_step_boundary",
+        "tests.test_turn_priority_owner.ConcessionPriorityRoundRuntimeTests.test_actual_last_seat_concession_allows_wrapped_priority_pass_and_replays",
+        "tests.test_opening_hand_battlefield.OpeningHandBattlefieldRuntimeTests.test_starting_player_order_and_entry_trigger_wait_for_first_upkeep",
+        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_priority_rotates_all_four_seats"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The turn owner anchors APNAP independently of the current priority holder. Nonactive seats rotate while a departed turn owner remains the ordering anchor."
+      ]
+    },
+    {
+      "rule_id": "700.8",
+      "rule_text_sha256": "a97b04ce74e987e4c463c205792ce32a52c919042867ff83a2c971ff2b58794f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.self_cast_reductions._party_size"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_size_uses_maximum_distinct_creature_assignment",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_assignment_shares_offer_commit_control_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Match controlled creatures to distinct Cleric, Rogue, Warrior and Wizard slots. Multiple eligible roles cannot double-count a creature. Revalidate control at payment and replay."
+      ]
+    },
+    {
+      "rule_id": "309.4",
+      "rule_text_sha256": "319f9ee3cb98b03f84d3a2ee53956eabb5faafcf2a3c64351d441520fb848444",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_progress.DungeonVisit",
+        "quorune.dungeon_progress.accept_venture"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_pinned_room_names_and_edges_match_the_printed_sources",
+        "tests.test_dungeon_progress.DungeonProgressTests.test_catalog_rejects_backward_edges_and_unreachable_rooms",
+        "tests.test_dungeon_progress.DungeonProgressTests.test_choice_round_trip_rejects_stale_owner_position_and_forged_edges",
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_venture_announces_targets_and_completes_after_the_last_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The visit records the room on the printed graph. Round trips preserve the marker, while foreign owners, obsolete positions and forged arrows fail. Reload a live visit before completion."
+      ]
+    },
+    {
+      "rule_id": "309.5",
+      "rule_text_sha256": "22ad54d28f3b25ab290a964e0871135dc1a0afd010c3ece5c3b521a35bf627a6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_progress.prepare_venture",
+        "quorune.dungeon_progress.accept_venture",
+        "quorune.dungeon_runtime.commit_venture_progress"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
+        "tests.test_dungeon_progress.DungeonProgressTests.test_choice_round_trip_rejects_stale_owner_position_and_forged_edges",
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_venture_announces_targets_and_completes_after_the_last_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Venture offers forward destinations from the current marker. Traverse each printed edge and reject a stale or backward selection. Reload and finish the actual room trigger."
+      ]
+    },
+    {
+      "rule_id": "118.13",
+      "rule_text_sha256": "c0f8f5f890b4cf84e7e7e7c807cb2d520412744359f93c8092926ae37e49b2d7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.activation_mana_cost.fixed_complex_activation_mana_options",
+        "quorune.activation_mana_cost.select_activation_mana_option"
+      ],
+      "executable_test_ids": [
+        "tests.test_complex_activation_mana_costs.ComplexActivationManaRuntimeTests.test_hybrid_offer_commit_and_stale_option_are_atomic",
+        "tests.test_complex_activation_mana_costs.ComplexActivationManaRuntimeTests.test_phyrexian_options_share_mana_and_life_owners",
+        "tests.test_complex_activation_mana_costs.ComplexActivationManaRuntimeTests.test_two_brid_offer_and_commit_preserve_the_unspent_color",
+        "tests.test_announced_activation_x.HybridAnnouncedSacrificeRuntimeTests.test_original_hybrid_announced_sacrifice_executes_both_arms_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Hybrid symbols offer distinct colors, two-brid also permits generic payment, and Phyrexian permits life or mana. A stale selection cannot consume resources. Replay both hybrid arms."
+      ]
+    },
+    {
+      "rule_id": "731.2",
+      "rule_text_sha256": "76c600df9d5f61c6396a550480d41f6ba718edbca441fd4eeccb47fcc1fd5110",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.mutate_resolution.commit_mutate_merge"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_merge_retains_controller_and_duplicate_mutation_abilities_after_pending_load",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_countered_original_still_has_a_legal_mutating_copy_that_becomes_the_top_token",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_blink_invalidates_incarnation_and_mutating_spell_enters_under_spell_control"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Bottom and top selections preserve the existing permanent and add the new component, including a copy. A blinked target cannot inherit the merge. Reload a pending choice under changed control."
+      ]
+    },
+    {
+      "rule_id": "731.3",
+      "rule_text_sha256": "072417da72be4326beccb9c87479d703a0ab32d2b5ac2b65562d230d0ca24e6c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_departure_commit.commit_prepared_composition_departures",
+        "quorune.composition_departure_batch.publish_composition_departure_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_split_kernel_restores_all_parts_in_owner_order_with_one_departure",
+        "tests.test_composition_state_based_departure.CompositionStateBasedDepartureTests.test_physical_departure_rolls_back_a_fault_after_the_first_card_arrives",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_merged_fixed_library_placement_uses_controller_then_private_owner_order"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "One permanent departs while its physical components move in owner order. Check private ordering under foreign control and roll back a fault after the first arrival."
+      ]
+    }
+  ]
+}

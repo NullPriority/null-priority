@@ -176,6 +176,8 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
         attack_recipient_updates = attack_recipient_departure_updates(host, frames, departing)
         from .sorcerer_class_cast_damage import departure_updates as cast_damage_departure_updates,SNAPSHOT as CAST_DAMAGE_SNAPSHOT
         cast_updates=cast_damage_departure_updates(host,frames,departing)
+        from .sectors import SCULPTOR_LKI, sculptor_departures
+        sector_updates = sculptor_departures(host, frames, departing)
         ordinary_frames = () if phase_out else frames
         for item in ordinary_frames:
             context = item.get('context', {})
@@ -202,6 +204,9 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
             data = batch.to_dict(); changed = False
             for group in data['groups']:
                 for item in group['items']:
+                    if item['ref'] in sector_updates:
+                        item.setdefault('context', {})[SCULPTOR_LKI] = deepcopy(sector_updates[item['ref']])
+                        changed = True
                     if item['ref'] in cast_updates:
                         item.setdefault('context', {})[CAST_DAMAGE_SNAPSHOT] = deepcopy(cast_updates[item['ref']]); changed = True
                     if item['ref'] in updates:
@@ -214,6 +219,8 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
             if changed:
                 pending.append((index, PendingTriggerBatch.from_dict(data)))
         for item in host.state.stack:
+            if item.ref in sector_updates:
+                item.context[SCULPTOR_LKI] = deepcopy(sector_updates[item.ref])
             if item.ref in cast_updates:
                 item.context[CAST_DAMAGE_SNAPSHOT] = deepcopy(cast_updates[item.ref])
             if item.ref in updates:

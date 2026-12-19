@@ -1158,6 +1158,554 @@ class RegenerationRuntimeTests(unittest.TestCase):
             "combat.remove", [event.code for event in engine.state.events]
         )
 
+    def test_single_shield_removes_only_the_regenerating_blocker(self):
+        session = self.session(7011926, players=4)
+        engine = session.engine
+        attacker = self.add_skeleton(session, ref="D-attacker", owner="D")
+        blocker = self.add_skeleton(session)
+        other = self.add_skeleton(session, ref="A-other")
+        combat = engine.state.combat
+        attacker.attacking = "A"
+        combat.attackers[attacker.object_id] = "A"
+        combat.attack_target_context[attacker.object_id] = {
+            "defender": "A", "target_kind": "player",
+        }
+        combat.blockers[attacker.object_id] = [blocker.object_id, other.object_id]
+        blocker.blocking = other.blocking = attacker.object_id
+        blocker.marked_damage = 3
+        blocker.deathtouch_damage = True
+        create_regeneration_shield(
+            engine, blocker.ref, actor="A", reason="blocker shield",
+            logical_object_id=blocker.logical_object_id,
+        )
+        first = destroy_permanent_refs(
+            engine, (blocker.ref,), actor="C", reason="first destruction",
+        )
+        self.assertEqual((blocker.object_id,), first.regenerated_object_ids)
+        self.assertEqual(
+            ("battlefield", True, 0, False, None, 0),
+            (blocker.zone, blocker.tapped, blocker.marked_damage,
+             blocker.deathtouch_damage, blocker.blocking, blocker.regeneration_shields),
+        )
+        self.assertEqual([other.object_id], combat.blockers[attacker.object_id])
+        self.assertEqual(attacker.object_id, other.blocking)
+        self.assertEqual("A", attacker.attacking)
+        second = destroy_permanent_refs(
+            engine, (blocker.ref,), actor="C", reason="second destruction",
+        )
+        self.assertEqual((), second.regenerated_object_ids)
+        self.assertEqual("graveyard", blocker.zone)
+
+    @staticmethod
+    def regeneration_source(engine, target, source, *, prohibit=False):
+        # Supply the evaluated relationship only, leaving replacement selection,
+        # identity checks, lifetime, and mutation to the actual engine.
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.regeneration import RegenerationSource
+
+        grant = RegenerationSource(
+            ContinuousObjectIdentity(source.object_id, source.logical_object_id),
+            ContinuousObjectIdentity(target.object_id, target.logical_object_id),
+            prohibits=prohibit,
+        )
+        effective = engine._effective_card_data
+
+        def with_grant(card, **options):
+            data = effective(card, **options)
+            if getattr(card, "object_id", None) == target.object_id:
+                return {**data, "regeneration_sources": (grant,)}
+            return data
+
+        return patch.object(engine, "_effective_card_data", side_effect=with_grant)
+
+    def test_static_regeneration_survives_effect_and_lethal_then_ends(self):
+        session = self.session(7011927, players=4)
+        engine = session.engine
+        source = self.add_skeleton(session, owner="C", ref="C-provider")
+        target = self.add_skeleton(session)
+        with self.regeneration_source(engine, target, source):
+            for cause in (DestructionCause.EFFECT, DestructionCause.STATE_BASED_ACTION):
+                target.marked_damage = 2
+                target.deathtouch_damage = True
+                plan = prepare_destructions(
+                    engine, (request_for_card(target),), cause=cause,
+                    actor=None if cause is DestructionCause.STATE_BASED_ACTION else "B",
+                    reason="repeat regeneration",
+                )
+                result = commit_destruction_plan(engine, plan)
+                self.assertEqual((target.object_id,), result.regenerated_object_ids)
+                self.assertEqual(
+                    ("battlefield", True, 0, False, 0),
+                    (target.zone, target.tapped, target.marked_damage,
+                     target.deathtouch_damage, target.regeneration_shields),
+                )
+            stale = prepare_destructions(
+                engine, (request_for_card(target),), cause=DestructionCause.EFFECT,
+                actor="D", reason="provider removal",
+            )
+            engine.move_card(source.object_id, "graveyard", reason="provider leaves")
+            before = authoritative_state_hash(engine.state)
+            with self.assertRaisesRegex(DestructionError, "stale"):
+                commit_destruction_plan(engine, stale)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            after = destroy_permanent_refs(
+                engine, (target.ref,), actor="D", reason="provider gone",
+            )
+            self.assertEqual((target.object_id,), after.destroyed_object_ids)
+            self.assertEqual("graveyard", target.zone)
+
+    def test_prior_prohibition_allows_announcement_and_resolution_only(self):
+        for casting in (False, True):
+            with self.subTest(casting=casting):
+                session = self.session(7011928, players=4)
+                engine = session.engine
+                target = self.add_skeleton(session)
+                source = self.add_skeleton(session, owner="D", ref="D-prohibition")
+                if casting:
+                    ward = self.add_card(session, name="Death Ward", ref="A-ward", zone="hand")
+                    command = {
+                        "action_id": f"cast:{ward.ref}", "targets": [target.ref],
+                        "pay": "manual", "payment": {"W": 1},
+                    }
+                    session.state.players["A"].mana_pool["W"] = 1
+                else:
+                    command = {"action_id": f"activate:{target.ref}:ab1"}
+                    session.state.players["A"].mana_pool["B"] = 1
+                with self.regeneration_source(engine, target, source, prohibit=True):
+                    self.prepare_priority(session)
+                    session.initial_checkpoint = checkpoint_envelope(session.state)
+                    session.commands.clear()
+                    session.decisions.clear()
+                    accepted = session.act("pilot:A", command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertEqual(1, len(engine.state.stack))
+                    self.pass_until_resolved(session)
+                    self.assertEqual(1, target.regeneration_shields)
+                    self.assertFalse(target.tapped)
+                    for seat in "ABCD":
+                        view = session.packet(f"pilot:{seat}", full=True)["state"]
+                        public = next(card for card in view["players"]["A"]["bf"]
+                                      if card["id"] == target.ref)
+                        self.assertEqual(1, public["regen"])
+                        self.assertNotIn(source.logical_object_id, json.dumps(public))
+                    self.assert_replays(session)
+                    result = destroy_permanent_refs(
+                        engine, (target.ref,), actor="C", reason="prohibited",
+                    )
+                    self.assertEqual((), result.regenerated_object_ids)
+                    self.assertEqual((target.object_id,), result.destroyed_object_ids)
+                    self.assertEqual("graveyard", target.zone)
+
+    def test_static_and_finite_regeneration_are_separate_choices(self):
+        from quorune.replacement.ordering import ReplacementChoiceRequired
+
+        for use_static in (True, False):
+            with self.subTest(use_static=use_static):
+                session = self.session(7011929, players=4)
+                engine = session.engine
+                source = self.add_skeleton(session, owner="D", ref="D-provider")
+                target = self.add_skeleton(session, owner="B", ref="B-target")
+                create_regeneration_shield(
+                    engine, target.ref, actor="A", reason="choice witness",
+                    logical_object_id=target.logical_object_id,
+                )
+                target.marked_damage = 1
+                with self.regeneration_source(engine, target, source):
+                    def plan(selections=()):
+                        return prepare_destructions(
+                            engine, (request_for_card(target),),
+                            cause=DestructionCause.EFFECT, actor="C",
+                            reason="competing regeneration",
+                            replacement_selections=selections,
+                        )
+
+                    before = authoritative_state_hash(engine.state)
+                    with self.assertRaises(ReplacementChoiceRequired) as raised:
+                        plan()
+                    self.assertEqual("B", raised.exception.pending.choice.chooser)
+                    self.assertEqual(2, len(raised.exception.pending.choice.options))
+                    self.assertEqual(before, authoritative_state_hash(engine.state))
+                    chosen = next(effect.effect_id for effect in raised.exception.effects
+                                  if (":static_regeneration:" in effect.effect_id) == use_static)
+                    selected = plan((chosen,))
+                    self.assertEqual(selected, plan((chosen,)))
+                    self.assertEqual(before, authoritative_state_hash(engine.state))
+                    result = commit_destruction_plan(engine, selected)
+                    self.assertEqual((target.object_id,), result.regenerated_object_ids)
+                    self.assertEqual(int(use_static), target.regeneration_shields)
+                    self.assertTrue(target.tapped)
+                    self.assertEqual(0, target.marked_damage)
+
+    def add_regeneration_aura(self, session, target, *, prohibit=False, ref="C-grant"):
+        from quorune.continuous_effect_model import ContinuousOperation, Layer
+        from quorune.continuous_effect_state import (
+            ResolutionEffectSource, create_resolution_continuous_effect,
+        )
+        from quorune.regeneration import AURA_PROHIBITS_REGENERATION, AURA_REGENERATES
+
+        engine = session.engine
+        aura = self.add_card(
+            session, name="Strands of Undeath", owner="C", ref=ref, zone="hand",
+        )
+        engine.move_card(
+            aura.object_id, "battlefield", controller="C", aura_target_ref=target.ref,
+            reason="attach prior to the continuous grant", log=False,
+        )
+        self.assertEqual(target.object_id, aura.attached_to)
+        ability = AURA_PROHIBITS_REGENERATION if prohibit else AURA_REGENERATES
+        grant = create_resolution_continuous_effect(
+            engine, source=ResolutionEffectSource("S-grant", aura.object_id, aura.logical_object_id),
+            targets=(aura,), layer=Layer.ABILITY, sublayer="6",
+            operations=(ContinuousOperation("add_ability", ability),),
+        )
+        self.assertIsNotNone(grant)
+        return aura
+
+    def test_attached_grant_replaces_twice_and_ends_on_departure(self):
+        session = self.session(7011943, players=4)
+        engine = session.engine
+        target = self.add_skeleton(session)
+        aura = self.add_regeneration_aura(session, target)
+        for cause in (DestructionCause.EFFECT, DestructionCause.STATE_BASED_ACTION):
+            target.marked_damage = 2
+            target.deathtouch_damage = True
+            target.tapped = False
+            plan = prepare_destructions(
+                engine, (request_for_card(target),), cause=cause,
+                actor="D" if cause is DestructionCause.EFFECT else None,
+                reason="attached regeneration",
+            )
+            self.assertEqual(aura.object_id, plan.entries[0].static_source.source.object_id)
+            result = commit_destruction_plan(engine, plan)
+            self.assertEqual((target.object_id,), result.regenerated_object_ids)
+            self.assertEqual(("battlefield", True, 0, False, 0), (
+                target.zone, target.tapped, target.marked_damage,
+                target.deathtouch_damage, target.regeneration_shields,
+            ))
+        engine.move_card(aura.object_id, "graveyard", reason="provider gone")
+        result = destroy_permanent_refs(engine, (target.ref,), actor="D", reason="third")
+        self.assertEqual((target.object_id,), result.destroyed_object_ids)
+
+    def test_attached_ban_preserves_counter_and_suppresses_both_grants(self):
+        session = self.session(7011944, players=4)
+        engine = session.engine
+        target = self.add_skeleton(session)
+        self.add_regeneration_aura(session, target)
+        self.add_regeneration_aura(session, target, prohibit=True, ref="C-ban")
+        target.counters["shield"] = 1
+        create_regeneration_shield(
+            engine, target.ref, actor="A", reason="shield while banned",
+            logical_object_id=target.logical_object_id,
+        )
+        result = destroy_permanent_refs(engine, (target.ref,), actor="D", reason="first")
+        self.assertEqual((target.object_id,), result.shielded_object_ids)
+        self.assertEqual((False, 1, 0), (
+            target.tapped, target.regeneration_shields, target.counters.get("shield", 0),
+        ))
+        result = destroy_permanent_refs(engine, (target.ref,), actor="D", reason="second")
+        self.assertEqual((target.object_id,), result.destroyed_object_ids)
+
+    def test_changed_aura_invalidates_even_the_pending_finite_choice(self):
+        from quorune.replacement.ordering import ReplacementChoiceRequired
+
+        session = self.session(7011945, players=4)
+        engine = session.engine
+        target = self.add_skeleton(session, owner="B", ref="B-target")
+        first = self.add_regeneration_aura(session, target)
+        create_regeneration_shield(
+            engine, target.ref, actor="B", reason="finite alternative",
+            logical_object_id=target.logical_object_id,
+        )
+
+        def prepare(selections=()):
+            return prepare_destructions(
+                engine, (request_for_card(target),), cause=DestructionCause.EFFECT,
+                actor="D", reason="pending finite choice", replacement_selections=selections,
+            )
+
+        def finite_option():
+            with self.assertRaises(ReplacementChoiceRequired) as pending:
+                prepare()
+            choice = pending.exception.pending.choice
+            self.assertEqual("B", choice.chooser)
+            return next(item for item in choice.options if item.endswith(":regeneration"))
+
+        old = finite_option()
+        self.assertEqual(old, finite_option())
+        engine.move_card(first.object_id, "graveyard", reason="old grant ends")
+        self.add_regeneration_aura(session, target, ref="C-new-grant")
+        before = authoritative_state_hash(engine.state)
+        current = finite_option()
+        self.assertNotEqual(old, current)
+        with self.assertRaises(DestructionError):
+            prepare((old,))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        result = commit_destruction_plan(engine, prepare((current,)))
+        self.assertEqual((target.object_id,), result.regenerated_object_ids)
+        self.assertEqual(0, target.regeneration_shields)
+
+    def test_attached_ban_permits_cast_and_activation_with_replay(self):
+        for casting in (False, True):
+            with self.subTest(casting=casting):
+                session = self.session(7011946, players=4)
+                engine = session.engine
+                target = self.add_skeleton(session)
+                source = self.add_regeneration_aura(session, target, prohibit=True)
+                if casting:
+                    spell = self.add_card(session, name="Death Ward", ref="A-ward", zone="hand")
+                    session.state.players["A"].mana_pool["W"] = 1
+                    command = {
+                        "action_id": f"cast:{spell.ref}", "targets": [target.ref],
+                        "pay": "manual", "payment": {"W": 1},
+                    }
+                else:
+                    session.state.players["A"].mana_pool["B"] = 1
+                    command = {"action_id": f"activate:{target.ref}:ab1"}
+                self.prepare_priority(session)
+                session.initial_checkpoint = checkpoint_envelope(session.state)
+                session.commands.clear()
+                session.decisions.clear()
+                result = session.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.pass_until_resolved(session)
+                self.assertEqual(1, target.regeneration_shields)
+                for seat in "ABCD":
+                    view = session.packet(f"pilot:{seat}", full=True)["state"]
+                    public = next(row for row in view["players"]["A"]["bf"]
+                                  if row["id"] == target.ref)
+                    self.assertEqual(1, public["regen"])
+                    self.assertNotIn(source.logical_object_id, json.dumps(public))
+                self.assert_replays(session)
+                result = destroy_permanent_refs(
+                    engine, (target.ref,), actor="D", reason="continuous prohibition",
+                )
+                self.assertEqual((target.object_id,), result.destroyed_object_ids)
+
+    def test_lost_regeneration_ban_invalidates_commit_without_suspending(self):
+        from quorune.replacement.ordering import ReplacementChoiceRequired
+
+        session = self.session(7011941, players=4)
+        engine = session.engine
+        source = self.add_skeleton(session, owner="D", ref="D-ban")
+        target = self.add_skeleton(session, owner="B", ref="B-warded")
+        other = self.add_skeleton(session)
+        target.counters["shield"] = 1
+        target.marked_damage = 1
+        create_regeneration_shield(
+            engine, target.ref, actor="B", reason="shield before ban",
+            logical_object_id=target.logical_object_id,
+        )
+
+        def prepare():
+            return prepare_destructions(
+                engine, tuple(request_for_card(card) for card in (target, other)),
+                cause=DestructionCause.EFFECT, actor="C", reason="ban expires",
+            )
+
+        with self.regeneration_source(engine, target, source, prohibit=True):
+            stale = prepare()
+            engine.move_card(source.object_id, "graveyard", reason="ban expires")
+            before = authoritative_state_hash(engine.state)
+            with self.assertRaisesRegex(DestructionError, "stale") as caught:
+                commit_destruction_plan(engine, stale)
+            self.assertIsInstance(caught.exception.__cause__, ReplacementChoiceRequired)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            self.assertEqual(("battlefield", "battlefield"), (target.zone, other.zone))
+            self.assertEqual((1, 1, 1), (
+                target.regeneration_shields, target.counters["shield"], target.marked_damage,
+            ))
+            with self.assertRaises(ReplacementChoiceRequired) as fresh:
+                prepare()
+            self.assertEqual("B", fresh.exception.pending.choice.chooser)
+            self.assertEqual(2, len(fresh.exception.pending.choice.options))
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_departed_static_choice_cannot_become_a_destination_selection(self):
+        from quorune.replacement.ordering import ReplacementChoiceRequired
+
+        session = self.session(7011942, players=4)
+        engine = session.engine
+        source = self.add_skeleton(session, owner="C", ref="C-grant")
+        target = self.add_skeleton(session, owner="D", ref="D-warded")
+        create_regeneration_shield(
+            engine, target.ref, actor="D", reason="alternative",
+            logical_object_id=target.logical_object_id,
+        )
+
+        def prepare(selections=()):
+            return prepare_destructions(
+                engine, (request_for_card(target),), cause=DestructionCause.EFFECT,
+                actor="B", reason="departed grant", replacement_selections=selections,
+            )
+
+        with self.regeneration_source(engine, target, source):
+            with self.assertRaises(ReplacementChoiceRequired) as pending:
+                prepare()
+            chosen = next(option for option in pending.exception.pending.choice.options
+                          if ":static_regeneration:" in option)
+            selected = prepare((chosen,))
+            engine.move_card(source.object_id, "graveyard", reason="grant expires")
+            before = authoritative_state_hash(engine.state)
+            for selection in (chosen, {"effect_id": chosen}):
+                with self.subTest(selection=selection):
+                    with self.assertRaisesRegex(DestructionError, "stale"):
+                        prepare((selection,))
+                    self.assertEqual(before, authoritative_state_hash(engine.state))
+            with self.assertRaisesRegex(DestructionError, "stale"):
+                commit_destruction_plan(engine, selected)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            fresh = prepare()
+            self.assertEqual(fresh, prepare())
+            result = commit_destruction_plan(engine, fresh)
+            self.assertEqual((target.object_id,), result.regenerated_object_ids)
+            self.assertEqual((0, True), (target.regeneration_shields, target.tapped))
+
+    def test_static_regeneration_uses_pre_move_snapshot_for_source_and_recipient(self):
+        session = self.session(7011930, players=4)
+        engine = session.engine
+        source = self.add_skeleton(session, owner="B", ref="B-provider")
+        target = self.add_skeleton(session)
+        with self.regeneration_source(engine, target, source):
+            result = destroy_permanent_refs(
+                engine, (source.ref, target.ref), actor="D", reason="same destruction batch",
+            )
+            self.assertEqual((source.object_id,), result.destroyed_object_ids)
+            self.assertEqual((target.object_id,), result.regenerated_object_ids)
+            self.assertEqual("graveyard", source.zone)
+            self.assertTrue(target.tapped)
+            engine.move_card(source.object_id, "battlefield", reason="new incarnation")
+            retry = destroy_permanent_refs(
+                engine, (target.ref,), actor="D", reason="old provider remains gone",
+            )
+            self.assertEqual((target.object_id,), retry.destroyed_object_ids)
+
+    def test_continuous_prohibition_preserves_counter_then_blocks_lethal_regeneration(self):
+        session = self.session(7011931, players=4)
+        engine = session.engine
+        source = self.add_skeleton(session, owner="C", ref="C-prohibition")
+        target = self.add_skeleton(session)
+        target.counters["shield"] = 1
+        with self.regeneration_source(engine, target, source, prohibit=True):
+            create_regeneration_shield(
+                engine, target.ref, actor="A", reason="pending prohibition",
+                logical_object_id=target.logical_object_id,
+            )
+            effect = destroy_permanent_refs(
+                engine, (target.ref,), actor="D", reason="counter still available",
+            )
+            self.assertEqual((target.object_id,), effect.shielded_object_ids)
+            self.assertEqual(0, target.counters.get("shield", 0))
+            self.assertEqual(1, target.regeneration_shields)
+            self.assertFalse(target.tapped)
+            target.marked_damage = 3
+            lethal = prepare_destructions(
+                engine, (request_for_card(target),), cause=DestructionCause.STATE_BASED_ACTION,
+                actor=None, reason="prohibited lethal regeneration",
+            )
+            result = commit_destruction_plan(engine, lethal)
+            self.assertEqual((target.object_id,), result.destroyed_object_ids)
+            self.assertEqual((), result.regenerated_object_ids)
+            self.assertEqual("graveyard", target.zone)
+
+    def test_new_static_provider_invalidates_ordinary_batch_before_mutation(self):
+        session = self.session(7011932, players=4)
+        engine = session.engine
+        source = self.add_skeleton(session, owner="B", ref="B-provider")
+        target = self.add_skeleton(session)
+        other = self.add_skeleton(session, owner="C", ref="C-other")
+        stale = prepare_destructions(
+            engine, tuple(request_for_card(card) for card in (target, other)),
+            cause=DestructionCause.EFFECT, actor="D", reason="changed before commit",
+        )
+        before = authoritative_state_hash(engine.state)
+        with self.regeneration_source(engine, target, source):
+            with self.assertRaisesRegex(DestructionError, "stale"):
+                commit_destruction_plan(engine, stale)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(("battlefield", "battlefield"), (target.zone, other.zone))
+
+    def test_invalid_regeneration_source_aborts_the_whole_batch(self):
+        session = self.session(7011933, players=4)
+        engine = session.engine
+        target = self.add_skeleton(session, owner="C", ref="C-target")
+        other = self.add_skeleton(session)
+        other.counters["shield"] = 1
+        effective = engine._effective_card_data
+
+        def malformed(card, **options):
+            data = effective(card, **options)
+            if getattr(card, "object_id", None) == target.object_id:
+                return {**data, "regeneration_sources": ({"prohibits": True},)}
+            return data
+
+        before = authoritative_state_hash(engine.state)
+        with patch.object(engine, "_effective_card_data", side_effect=malformed):
+            with self.assertRaisesRegex(DestructionError, "typed effective sources"):
+                destroy_permanent_refs(
+                    engine, (other.ref, target.ref), actor="B", reason="invalid source",
+                )
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(1, other.counters["shield"])
+        self.assertEqual(("battlefield", "battlefield"), (other.zone, target.zone))
+
+    def test_bad_regeneration_damage_aborts_before_companion_destruction(self):
+        session = self.session(7011934, players=4)
+        engine = session.engine
+        target = self.add_skeleton(session)
+        other = self.add_skeleton(session, owner="B", ref="B-other")
+        create_regeneration_shield(
+            engine, target.ref, actor="A", reason="preflight",
+            logical_object_id=target.logical_object_id,
+        )
+        plan = prepare_destructions(
+            engine, tuple(request_for_card(card) for card in (other, target)),
+            cause=DestructionCause.EFFECT, actor="D", reason="bad damage snapshot",
+        )
+        target.marked_damage = -1
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(DestructionError, "damage state"):
+            commit_destruction_plan(engine, plan)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual("battlefield", other.zone)
+        self.assertEqual(1, target.regeneration_shields)
+        target.marked_damage = 1
+        result = commit_destruction_plan(engine, plan)
+        self.assertEqual((other.object_id,), result.destroyed_object_ids)
+        self.assertEqual((target.object_id,), result.regenerated_object_ids)
+        self.assertEqual(0, target.marked_damage)
+
+    def test_prohibition_phasing_out_restores_the_unconsumed_shield(self):
+        session = self.session(7011935, players=4)
+        engine = session.engine
+        target = self.add_skeleton(session)
+        source = self.add_skeleton(session, owner="B", ref="B-restriction")
+        with self.regeneration_source(engine, target, source, prohibit=True):
+            create_regeneration_shield(
+                engine, target.ref, actor="A", reason="currently prohibited",
+                logical_object_id=target.logical_object_id,
+            )
+            stale = prepare_destructions(
+                engine, (request_for_card(target),), cause=DestructionCause.EFFECT,
+                actor="C", reason="prohibited",
+            )
+            self.assertEqual((target.object_id,), stale.destroyed_object_ids)
+            source.phased_out = True
+            before = authoritative_state_hash(engine.state)
+            with self.assertRaisesRegex(DestructionError, "stale"):
+                commit_destruction_plan(engine, stale)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            with patch(
+                "quorune.regeneration.tap_state.set_permanent_tapped",
+                wraps=tap_state.set_permanent_tapped,
+            ) as tap_owner:
+                result = destroy_permanent_refs(
+                    engine, (target.ref,), actor="C", reason="prohibition phased out",
+                )
+            self.assertEqual((target.object_id,), result.regenerated_object_ids)
+            self.assertEqual("A", tap_owner.call_args.kwargs["actor"])
+            self.assertEqual(0, target.regeneration_shields)
+            self.assertTrue(target.tapped)
+
     def test_regeneration_shields_expire_at_cleanup_and_zone_change(self):
         session = self.session(7011904)
         engine = session.engine

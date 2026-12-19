@@ -12,8 +12,10 @@ maintenance: "hand-maintained"
 Read the [agent development workflow](../docs/development/agent-workflow.md)
 and the [CI pipeline](../docs/development/ci-pipeline.md). Use
 [generated-artifacts policy](../platform/generated-artifacts.json) to find
-the owner, cache inputs, and generated-output contract. Use
+the owner, storage mode (`tracked` vs `artifact`), cache inputs, and
+generated-output contract. Use
 [change-impact policy](../platform/change-impact-policy.json) and the
 quick-gate dry run to find affected checks. Preserve fail-closed artifact
-validation and exact-source evidence. Use the canonical finalizer for writing
-and freshness checks.
+validation and exact-source evidence. Ordinary pushes do not require a
+separate generation branch or pre-push finalization receipt; CI builds and
+publishes `artifact` reports automatically.

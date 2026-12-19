@@ -195,7 +195,18 @@ def _collect_fixture_records(fixture_paths):
             name = str(card.get("name") or "")
             if not oracle_id or not name:
                 raise ValueError(f"Card fixture entry is missing identity: {fixture}")
+            # Some fixtures explicitly spell out the empty list for single-face cards.
+            if card.get("faces") == []:
+                card = {key: value for key, value in card.items() if key != "faces"}
             existing = cards_by_oracle.get(oracle_id)
+            if existing is not None and existing != card:
+                # Prefer the most recent printing only when release date is
+                # the sole difference and both snapshots specify a date.
+                if ("released_at" in existing and "released_at" in card
+                        and {**existing, "released_at": card["released_at"]} == card
+                        and all(isinstance(row["released_at"], str) for row in (existing, card))):
+                    card = max((existing, card), key=lambda row: row["released_at"])
+                    existing = card
             if existing is not None and existing != card:
                 raise ValueError(
                     f"Conflicting card fixture for Oracle ID {oracle_id}"

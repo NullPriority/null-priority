@@ -55,6 +55,9 @@ class TurnBoundaryHost:
     def active_seats(self):
         return [seat for seat in self.state.turn_order if self.state.players[seat].in_game]
 
+    def apnap_order(self):
+        return list(self.active_seats)
+
     def _next_ref(self, prefix):
         self.next_reference += 1
         return f"{prefix}{self.next_reference}"
@@ -68,6 +71,7 @@ class NextTurnJournalTests(unittest.TestCase):
         self.host = TurnBoundaryHost()
         self.state = self.host.state
         self.owner = TurnStepOwner(self.host)
+        self.host.turn_steps = self.owner
         locked = (ContinuousObjectIdentity("object", "incarnation"),)
         expiry = dict(duration=ContinuousEffectDuration.UNTIL_NEXT_TURN, expires_on_next_turn_of="B")
         self.stats = ContinuousEffect(

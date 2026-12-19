@@ -6,6 +6,7 @@ from ..query_effect_amount_model import (
 from ..replacement.immutable import FrozenMap, thaw_value
 from .casting_additional_costs import announced_cost_x
 from .discover_capability_shapes import original_source_cast_condition
+from .game_numbers import nonnegative_integer, ordinary_fraction
 
 
 def cast_x_half_life_draw_effects():
@@ -60,8 +61,7 @@ def resolve_cast_x_half_life_draw_amount(item):
         or context.get("has_x_cost") is not True
         or not item.source_object_id
         or context.get("object_id") != item.source_object_id
-        or type(amount) is not int
-        or amount < 0
+        or not nonnegative_integer(amount)
     ):
         raise PublicQueryAmountError("The triggered ability lost its original committed cast X")
-    return amount // 2
+    return ordinary_fraction(amount, 2, "down")

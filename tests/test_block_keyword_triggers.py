@@ -174,6 +174,37 @@ class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
         )
         self.assertTrue(batch.placement_started)
 
+    def test_empty_final_defender_seals_only_prior_block_triggers(self):
+        session = self.make_session(702_045_005)
+        attacker_b, attacker_c, blocker_b, _ = self.prepare_multiplayer_transition(session)
+        first = self.submit_block(session, "B", blocker_b, attacker_b)
+        self.assertTrue(first.ok, first.summary)
+        self.assertEqual(["C"], session.state.pending_decision.actors)
+        self.assertEqual("combat.blockers", session.state.pending_decision.kind)
+        self.assertFalse(session.state.combat.blockers_declared)
+        self.assertEqual([], session.state.pending_trigger_batches)
+        self.assertFalse(any(e.code == "combat.block_transition" for e in session.state.events))
+
+        final = session.act("pilot:C", {"a": "block", "blk": {}})
+        self.assertTrue(final.ok, final.summary)
+        combat = session.state.combat
+        self.assertTrue(combat.blockers_declared)
+        self.assertEqual([blocker_b.object_id], list(combat.blockers[attacker_b.object_id]))
+        self.assertFalse(combat.blockers.get(attacker_c.object_id))
+        self.assertEqual(1, sum(e.code == "combat.block_transition" for e in session.state.events))
+        self.assertEqual("trigger.order", session.state.pending_decision.kind)
+        self.assertEqual(["A"], session.state.pending_decision.actors)
+        self.assertEqual(1, len(session.state.pending_trigger_batches))
+        batch = session.state.pending_trigger_batches[0]
+        self.assertTrue(batch.placement_started)
+        self.assertEqual(
+            [("A", 3), ("B", 1)],
+            [(group.controller, len(group.items)) for group in batch.groups],
+        )
+        labels = [item.label for item in batch.groups[0].items]
+        self.assertEqual(2, sum("Flanking" in label for label in labels))
+        self.assertEqual(1, sum("Bushido" in label for label in labels))
+
     def test_flanking_and_bushido_share_one_sealed_apnap_batch(self):
         session = self.make_session(702_045_001)
         attacker_b, attacker_c, blocker_b, blocker_c = (

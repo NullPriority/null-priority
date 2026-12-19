@@ -4,7 +4,7 @@ import copy
 from collections.abc import Mapping
 from typing import Any, Protocol
 
-from ..semantic_runtime.action_permissions import land_play_permission_options
+from .land_play_permissions import current_land_play_options
 from ..mana_undo import priority_actions_with_mana_undo
 from ..util import unique_preserving_order
 from ..model import CardInstance, GameState
@@ -23,7 +23,7 @@ from .casting.face_queries import offered_cast_methods,candidate_zone_cast_permi
 from ..morph import FACE_DOWN_CAST_METHODS
 from .morph_actions import build_turn_face_up_offers
 from ..suspend import build_suspend_offer
-from .staged_cast_lifecycles import build_staged_cast_offer
+from .staged_cast_lifecycles import build_staged_cast_offer, staged_candidates
 from .room_unlock import build_room_unlock_offers
 
 
@@ -132,13 +132,15 @@ def _cast_offers(
 
 
 def _land_candidates(
-    host: ActionCatalogHost, seat: str
+    host: ActionCatalogHost, seat: str, *, permissions: tuple[str, ...] | None = None
 ) -> list[tuple[Any, Mapping[str, Any] | None]]:
     from .land_play_permissions import land_play_timing_matches, land_play_timing_window
     from ..semantic_runtime.entry_admission import creature_card_entry_is_prohibited
 
     timing = land_play_timing_window(host.state, seat)
-    if timing is None or not land_play_permission_options(host, seat):
+    if permissions is None:
+        permissions = current_land_play_options(host, seat)
+    if timing is None or not permissions:
         return []
     player = host.state.players[seat]
     result = []
@@ -169,13 +171,13 @@ def _land_candidates(
 def _land_offers(
     host: ActionCatalogHost, seat: str
 ) -> tuple[list[str], list[dict[str, Any]]]:
-    candidates = _land_candidates(host, seat)
+    permission_options = current_land_play_options(host, seat)
+    candidates = _land_candidates(host, seat, permissions=permission_options)
     lands = unique_preserving_order([card.ref for card, _face in candidates])
     face_counts = {
         ref: sum(1 for card, _face in candidates if card.ref == ref)
         for ref in lands
     }
-    permission_options = land_play_permission_options(host, seat)
     offers = []
     for card, face in candidates:
         record = host.card_record(card)
@@ -350,8 +352,7 @@ def _staged_cast_offers(
 ) -> tuple[list[str], list[dict[str, Any]]]:
     refs: list[str] = []
     offers: list[dict[str, Any]] = []
-    for object_id in host.state.players[seat].zones["hand"]:
-        card = host.state.cards[object_id]
+    for card in staged_candidates(host, seat):
         offer = build_staged_cast_offer(host, seat, card)
         if offer is None:
             continue
@@ -369,6 +370,165 @@ def _room_unlock_offers(host: ActionCatalogHost, seat: str) -> list[dict[str, An
         for object_id in host.state.players[seat].zones["battlefield"]
         for offer in build_room_unlock_offers(host, seat, host.state.cards[object_id])
     ]
+
+
+def discover_granted_specials(host, seat):
+    """Only nominate the actor's hand. GrantedSpecial.current verifies Oracle text."""
+    from ..semantic_runtime.action_permissions import GrantedKind, GrantedSpecial, has_instant_speed_self_discard
+
+    for object_id in host.state.players[seat].zones["hand"]:
+        card = host.state.cards[object_id]
+        if (card.annotations.get("copy_overrides") is None
+                and has_instant_speed_self_discard(host.card_record(card))):
+            yield GrantedSpecial(
+                GrantedKind.DISCARD, seat, object_id, card.logical_object_id,
+                card.oracle_id, host.state.turn_sequence,
+            )
+
+
+def _granted_actions(host, seat):
+    """Discover through the priority owner only when it can dispatch this action."""
+    from ..semantic_runtime.action_permissions import GrantedKind, GrantedSpecial
+
+    discover = getattr(getattr(host, "turn_priority", None), "granted_special_permissions", None)
+    if not callable(discover) or host.state.priority_player != seat or seat not in host.active_seats:
+        return {}
+    grants = tuple(discover(seat))
+    if any(type(grant) is not GrantedSpecial for grant in grants):
+        return {}
+    labels = {
+        GrantedKind.STOP: "Stop delayed trigger",
+        GrantedKind.IGNORE: "Ignore static effect this turn",
+        GrantedKind.DISCARD: "Discard Circling Vultures",
+    }
+    result = {}
+    for grant in grants:
+        if not grant.current(host, seat):
+            continue
+        card = host.state.cards[grant.object_id]
+        key = f"granted_special:{grant.kind}:{card.ref}:{grant.authority}"
+        if key in result:
+            return {}
+        offer = ActionOffer(
+            action_id=key, action="granted_special", seat=seat,
+            label=labels[grant.kind], expiry_revision=host.state.revision,
+            payload=freeze_json({
+                "grant_id": key, "kind": grant.kind.value, "card": card.ref,
+                "source_identity": grant.incarnation,
+                **({"before_event": grant.before_event} if grant.before_event is not None else {}),
+                "turn": grant.turn, "requirements": grant.requirements,
+            }),
+        )
+        result[key] = (grant, offer)
+    return result
+
+
+def commit_granted_special(host, *, seat, response):
+    """Called within a rollback-capable priority transaction."""
+    from dataclasses import replace
+    from ..errors import GameRuleError
+    from ..semantic_runtime.action_permissions import GrantedKind
+
+    host._check_priority(seat)
+    key = response.get("grant_id")
+    expiry = response.get("expiry_revision")
+    if (type(key) is not str or type(expiry) is not int or expiry < 0
+            or host.state.revision not in (expiry, expiry + 1)):
+        raise GameRuleError("Invalid granted action")
+    selected = _granted_actions(host, seat).get(key)
+    if selected is None:
+        raise GameRuleError("Unavailable granted action")
+    grant, offer = selected
+    # Session._expand_action_id strips only the ID and action. Reconstruct
+    # that payload and reject every client override, even bool-as-int.
+    from ..util import stable_json
+    expected = replace(offer, expiry_revision=expiry).to_dict()
+    del expected["id"], expected["action"]
+    if stable_json(dict(response)) != stable_json(expected):
+        raise GameRuleError("Stale granted action")
+    if grant.kind is GrantedKind.IGNORE:
+        host._pay_for_cost(seat, grant.requirements, {"auto_pay": True}, spend_context=None)
+        # Payment may move the source. Never bind the exception to a successor.
+        source = host.state.cards.get(grant.object_id)
+        if source is None or source.logical_object_id != grant.incarnation:
+            raise GameRuleError("Static source changed during payment")
+        grant.record_payment(host.state)
+    elif grant.kind is GrantedKind.STOP:
+        grant.target_trigger(host.state).active = False
+    else:
+        return _discard_special(host, grant, offer, ())
+    _finish_granted_special(host, grant, offer)
+
+
+def _discard_special(host, grant, offer, selections):
+    from ..replacement.ordering import ReplacementChoiceRequired, replacement_choice_payload
+    from ..zone_transitions import ZoneTransitionOwner
+    from ..zone_trigger_events import ZoneTransitionKind
+
+    try:
+        ZoneTransitionOwner(host).move_card(
+            grant.object_id, "graveyard", reason="Circling Vultures special action",
+            semantic_events=True, transition_kind=ZoneTransitionKind.DISCARD,
+            replacement_selections=selections,
+        )
+    except ReplacementChoiceRequired as required:
+        chooser = required.pending.choice.chooser
+        host.permissions.issue(
+            kind="replacement.order", role="pilot", actors=[chooser], allowed_actions=["choose"],
+            payload_by_actor={chooser: replacement_choice_payload(required.pending, required.effects)},
+            continuation={
+                "replacement_resume_kind": "special_discard",
+                "special_discard": {"seat": grant.actor, "key": offer.action_id,
+                                    "identity": grant.incarnation, "turn": grant.turn},
+                "replacement_selections": list(selections),
+                "replacement_batch": required.batch.to_dict(),
+                "replacement_effects": [effect.to_dict() for effect in required.effects],
+            },
+        )
+        return
+    _finish_granted_special(host, grant, offer)
+
+
+def resume_special_discard(host, restored, selection, *, error_type):
+    from ..drawing.discard_coordination import same_draw_movement_choice
+    from ..replacement.immutable import thaw_value
+    from ..replacement.ordering import ReplacementChoiceRequired
+    from ..semantic_runtime.action_permissions import GrantedKind, hold_library_tops
+    from ..semantic_runtime.zone_replacements import prepare_zone_change_replacement
+    from ..zone_trigger_events import ZoneTransitionKind
+
+    sealed = restored.thaw_effect()
+    seat = sealed["seat"]
+    current = _granted_actions(host, seat).get(sealed["key"])
+    if current is None:
+        raise error_type("Discard permission expired")
+    grant, offer = current
+    if (grant.kind is not GrantedKind.DISCARD or grant.incarnation != sealed["identity"]
+            or grant.turn != sealed["turn"]):
+        raise error_type("Discard source changed")
+    selections = tuple(thaw_value(value) for value in restored.replacement_selections)
+    with hold_library_tops(host.state):
+        try:
+            prepare_zone_change_replacement(
+                host, host.state.cards[grant.object_id], "graveyard",
+                transition_kind=ZoneTransitionKind.DISCARD, selections=selections, error_type=error_type,
+            )
+        except ReplacementChoiceRequired as required:
+            if not same_draw_movement_choice(required, restored):
+                raise error_type("Discard replacement changed") from required
+        else:
+            raise error_type("Discard replacement is no longer pending")
+        _discard_special(host, grant, offer, (*selections, selection))
+
+
+def _finish_granted_special(host, grant, offer):
+    from ..mana_undo import clear_mana_undo_stack
+
+    seat = grant.actor
+    clear_mana_undo_stack(host.state.players[seat].stats)
+    host._log(seat, "granted_special", offer.label, {"kind": grant.kind.value}, importance=2)
+    host.turn_priority.complete_special_action(seat)
+
 
 
 def _pass_only_actions(host, seat, companion):
@@ -409,7 +569,8 @@ def build_priority_action_catalog(
     from .activated_companion_action import companion_action_offer
 
     companion = companion_action_offer(host, seat)
-    pass_only = _pass_only_actions(host, seat, companion)
+    granted = [offer.to_dict() for _, offer in _granted_actions(host, seat).values()]
+    pass_only = None if granted else _pass_only_actions(host, seat, companion)
     if pass_only is not None:
         return pass_only
     castable, cast_offers, cast_diagnostics = _cast_offers(host, seat)
@@ -429,6 +590,7 @@ def build_priority_action_catalog(
     actions.extend(suspend_offers)
     actions.extend(staged_cast_offers)
     actions.extend(room_unlocks)
+    actions.extend(granted)
     if companion is not None:actions.append(companion.to_dict())
     actions.append(_concede_offer(host, seat))
     return {
@@ -436,7 +598,7 @@ def build_priority_action_catalog(
         "lands": lands,
         "abilities": abilities,
         "mana_abilities": mana_abilities,
-        "special_actions": [*turn_face_up, *suspend, *staged_cast, *(row["card"] for row in room_unlocks), *((companion.to_dict()["card"],) if companion is not None else ())],
+        "special_actions": [*(row["card"] for row in granted), *turn_face_up, *suspend, *staged_cast, *(row["card"] for row in room_unlocks), *((companion.to_dict()["card"],) if companion is not None else ())],
         "actions": actions,
         "diagnostic": {
             "unpayable": [

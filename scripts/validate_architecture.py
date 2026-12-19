@@ -156,10 +156,16 @@ def state_write_identity(item: Mapping[str, Any]) -> tuple[Any, ...]:
 
 
 def module_classification_failures(
-    analyses: Mapping[str, Any], policy: Mapping[str, Any]
+    analyses: Mapping[str, Any],
+    policy: Mapping[str, Any],
+    *,
+    classifications: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    path = ROOT / str(policy["module_classifications"])
-    value = _load_json(path)
+    if classifications is not None:
+        value = dict(classifications)
+    else:
+        path = ROOT / str(policy["module_classifications"])
+        value = _load_json(path)
     required_top = {
         "schema_version",
         "classification_policy",
@@ -981,14 +987,19 @@ def _guard_metrics(
     return metrics
 
 
-def evaluate_architecture() -> dict[str, Any]:
+def evaluate_architecture(*, allow_missing_classifications: bool = False) -> dict[str, Any]:
     policy = _load_json(POLICY)
     baseline = _load_json(ROOT / str(policy["baseline"]))
     source, paths, analyses = analyze_production()
     production = _production_metrics(paths, analyses, source)
     engine = _engine_metrics(analyses, source)
     state = _state_and_dispatch_metrics(analyses, source)
-    module_classifications = _load_json(MODULE_CLASSIFICATIONS)
+    if MODULE_CLASSIFICATIONS.is_file() or not allow_missing_classifications:
+        module_classifications = _load_json(MODULE_CLASSIFICATIONS)
+    else:
+        from scripts.update_module_classifications import build_classifications
+
+        module_classifications = build_classifications()
     write_inventory = classify_state_writes(
         state["direct_game_state_write_heuristic"]["locations"],
         source=source,
@@ -1001,7 +1012,11 @@ def evaluate_architecture() -> dict[str, Any]:
         policy, baseline, analyses, state, write_inventory, runtime_text
     )
     failures.extend(exception_binding_failures(policy, baseline))
-    failures.extend(module_classification_failures(analyses, policy))
+    failures.extend(
+        module_classification_failures(
+            analyses, policy, classifications=module_classifications
+        )
+    )
     identity_failures, identity = _card_identity_failures(
         policy,
         baseline,
@@ -1096,7 +1111,7 @@ def main() -> int:
         )
     if args.adr or args.exception_id:
         parser.error("--adr/--exception-id require --refresh-baseline")
-    result = evaluate_architecture()
+    result = evaluate_architecture(allow_missing_classifications=bool(args.source_check))
     if args.source_check:
         result = source_policy_result(result)
     print(json.dumps(result, indent=2, sort_keys=True))

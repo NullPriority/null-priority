@@ -1,5 +1,5 @@
 #!/bin/sh
-# quorune-generated-finalization-hook
+# null-priority-fast-pre-push-hook
 set -eu
 
 ROOT=$(git rev-parse --show-toplevel)
@@ -8,56 +8,16 @@ if [ -x "$ROOT/.venv/bin/python" ]; then
 elif [ -x "$ROOT/.venv/Scripts/python.exe" ]; then
     PYTHON="$ROOT/.venv/Scripts/python.exe"
 else
-    echo "Quorune pre-push: create the worktree-local .venv with CPython 3.12 first." >&2
+    echo "Null Priority pre-push: create the worktree-local .venv with CPython 3.12 first." >&2
     exit 1
 fi
 
-# Git supplies the actual outgoing refs on standard input. Bind the checks to
-# those objects before starting any expensive work.
+# Verify outgoing refs match the checked-out commit (no separate generation
+# branch, no finalization receipt, and no full corpus scan required locally).
 HEAD_OID=$(git rev-parse HEAD)
 BRANCH=$(git branch --show-current)
-if [ -n "${QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON:-}" ]; then
-    "$PYTHON" "$ROOT/scripts/validate_push_refs.py" --head "$HEAD_OID" --branch "$BRANCH" --source-checkpoint
-    if ! git diff --quiet --ignore-submodules -- ||
-       ! git diff --cached --quiet --ignore-submodules --; then
-        echo "Quorune pre-push: cloud source checkpoints require a clean tracked worktree." >&2
-        exit 1
-    fi
-else
-    "$PYTHON" "$ROOT/scripts/validate_push_refs.py" --head "$HEAD_OID" --branch "$BRANCH"
-fi
+"$PYTHON" "$ROOT/scripts/validate_push_refs.py" --head "$HEAD_OID" --branch "$BRANCH"
 
-# Do not transmit unreviewed local artifacts. CPU-intensive readiness
-# checks run on the exact source in the generation workflow before writers.
-"$PYTHON" "$ROOT/scripts/validate_repository.py" --tracked-only
-
-verify_generated_receipt() {
-    if [ -n "${MTG_CARD_DB:-}" ]; then
-        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --verify-receipt --db "$MTG_CARD_DB"
-    else
-        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --verify-receipt
-    fi
-}
-
-# Checkpoints only seed the read-only generation workflow. A normal
-# publication still requires an exact receipt, never a local rewrite.
-if [ -n "${QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON:-}" ]; then
-    echo "Null Priority: source validation and generation will run in CI."
-elif ! verify_generated_receipt; then
-    echo "Null Priority: missing or stale receipt. Generate and install the exact cloud bundle as documented in docs/development/ci-pipeline.md." >&2
-    exit 1
-fi
-
-# Match PR / Plan against the committed source and reports that Git will send.
-if [ "$(git rev-parse HEAD)" != "$HEAD_OID" ]; then
-    echo "Quorune pre-push: HEAD changed during validation." >&2
-    exit 1
-fi
-if ! git diff --quiet --ignore-submodules -- ||
-   ! git diff --cached --quiet --ignore-submodules --; then
-    echo "Quorune pre-push: commit the generated outputs before publishing the PR head." >&2
-    exit 1
-fi
-if [ -z "${QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON:-}" ]; then
-    "$PYTHON" "$ROOT/scripts/update_architecture_audit.py" --check-source-readiness
-fi
+# Fast tracked-only safety scan (secrets, forbidden paths, 10 MiB blob cap).
+# Full history scan, generation, architecture audit, and broad tests run in CI.
+"$PYTHON" "$ROOT/scripts/validate_repository.py" --fast-push

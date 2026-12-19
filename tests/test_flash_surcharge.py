@@ -183,6 +183,10 @@ class FlashSurchargeNativeTests(InheritedNativeFixture,unittest.TestCase):
         witness()
         def omit(host,seat,card,options,**kwargs):return options
         with patch('quorune.rules.casting.surcharge_flash_costs.mana_surcharge_flash_variants',side_effect=omit):
+            witness()
+        with patch('quorune.rules.casting.surcharge_flash_costs.mana_surcharge_flash_variants',side_effect=omit),patch(
+            'quorune.rules.casting.proposal._timed_prices',side_effect=lambda _h,_s,_c,_f,_l,options,**_kw:options
+        ):
             with self.assertRaises(AssertionError):witness()
         self.finish(s,private)
 

@@ -1233,6 +1233,13 @@ class EliminatePlayersIntent:
 
 
 @dataclass(frozen=True, slots=True)
+class SimultaneousResultIntent(EliminatePlayersIntent):
+    """One instruction, never a sequence of independently resolved effects."""
+
+    win_for_actor: bool
+
+
+@dataclass(frozen=True, slots=True)
 class WinGameIntent:
     actor: str
     player: str

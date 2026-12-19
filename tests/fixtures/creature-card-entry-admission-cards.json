@@ -55,7 +55,7 @@
       }
     },
     {"fixture_card": "Manifest Dread"},
-    {"fixture_card": "Lightning Bolt (3921a798c6)"},
+    {"fixture_card": "Lightning Bolt"},
     {"fixture_card": "Grizzly Bears"},
     {
       "oracle_id": "e4e61fe3-27a4-4149-bdfb-67dcfc8eb32c",
@@ -153,7 +153,7 @@
       }
     },
     {"fixture_card": "Ornithopter"},
-    {"fixture_card": "Sol Ring (187c22a446)"},
+    {"fixture_card": "Sol Ring"},
     {"fixture_card": "Open the Vaults"},
     {
       "oracle_id": "bb95db4d-5017-4121-bf79-d68476602d8c",

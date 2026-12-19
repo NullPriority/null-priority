@@ -933,6 +933,139 @@ class WayOfThePyromancerTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, way)
         return game, way
 
+    def _empower_program(self):
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Way of the Pyromancer", fuzzy=False)
+        report, registry = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        programs = registry.programs_for_oracle(card.oracle_id)
+        outer, = (program for program in programs if program.event == "permanent.enter.self")
+        return outer
+
+    def test_empower_three_preserves_the_amount_across_creation_and_choice(self):
+        from quorune.replacement.immutable import FrozenMap
+        from quorune.rules.token_creation_reflexive import empower_jace_effect, empower_jace_instruction
+        from quorune.semantic_choices.context import ChoiceObjectView, SemanticChoiceContext, SnapshotSemanticChoiceQuery
+        from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
+        from quorune.semantic_choices.public_selection import PublicObjectChoiceHandler
+
+        handler = PublicObjectChoiceHandler()
+        outer = self._empower_program()
+        fragments = empower_jace_instruction(outer.effects[0]).token["ability_fragments"]
+        effect = FrozenMap(empower_jace_effect(fragments, player="A", source="way", amount=3))
+        first = ChoiceObjectView("one", "j1", "Jace", "A", "A", "battlefield", token=True,
+                                 types=("planeswalker",), subtypes=("jace",), logical_object_id="one:1")
+        second = replace(first, object_id="two", ref="j2", logical_object_id="two:1")
+        seats = tuple("ABCD")
+        query = SnapshotSemanticChoiceQuery(seat_order=seats, active_order=seats, object_rows=(
+            replace(first, token=False), replace(second, controller="B"),
+        ))
+        context = SemanticChoiceContext(actor="A", stack_ref="s", stack_controller="A", stack_label="Empower Jace",
+            semantic_program_id=outer.key, semantic_program_version=outer.version, source_ref="way", card_ref=None,
+            query=query)
+        plan = handler.prepare(effect, context)
+        creation, = plan.preparation_intents
+        self.assertEqual(("A", 1), (creation.controller, creation.quantity))
+        token = creation.characteristics
+        self.assertEqual(("Token Planeswalker — Jace", ("U",), "0"),
+                         (token["type_line"], token["colors"], token["loyalty"]))
+        self.assertEqual(fragments, token["ability_fragments"])
+        after, = plan.auto_continue.prepend_effects
+        action = empower_jace_instruction(after, runtime=True)
+        self.assertTrue(action.after_creation)
+        self.assertEqual(3, action.amount)
+        self.assertEqual([-3, -1], sorted(child.loyalty_delta for child in action.abilities))
+        bound = FrozenMap({**after, "player": "A", "source": "way"})
+        self.assertFalse(handler.prepare(bound, context).preparation_intents)
+
+        single = replace(context, query=replace(query, object_rows=(first,)))
+        for stage in (effect, bound):
+            placement, = handler.prepare(stage, single).preparation_intents
+            self.assertEqual((("j1",), "loyalty", 3, "way"),
+                             (placement.object_refs, placement.counter_name, placement.amount, placement.source_ref))
+        doubled = replace(query, object_rows=(second, first))
+        offer = handler.prepare(bound, replace(context, query=doubled))
+        self.assertEqual(("j1", "j2"), offer.request.choice.legal_refs)
+        self.assertFalse(offer.preparation_intents)
+        frame = SemanticChoiceFrame(outer.key, outer.version, "s", 0, "A")
+        pending = SemanticChoiceContinuation(
+            handler.handler_id, handler.schema_version, "s", offer.continuation_effect, (), None, "", frame,
+        ).with_pending_choice("decision-3")
+        continuation = SemanticChoiceContinuation.from_dict(json.loads(json.dumps(pending.to_dict())))
+        self.assertEqual(pending, continuation)
+        response = {"objects": ["j2"]}
+        for invalid in (replace(second, logical_object_id="two:2"), replace(second, controller="D"),
+                        replace(second, phased_out=True), replace(second, token=False),
+                        replace(second, types=("creature",)), replace(second, subtypes=("other",))):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(continuation, response, replace(query, object_rows=(invalid, first)))
+        for invalid_refs in ([], ["j3"], ["j1", "j2"], ["j2", "j2"]):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(continuation, {"objects": invalid_refs}, doubled)
+        self.assertEqual(offer.continuation_effect, continuation.effect)
+        chosen, = handler.complete(continuation, response, doubled).intents
+        self.assertEqual((("j2",), 3), (chosen.object_refs, chosen.amount))
+        zero = FrozenMap(empower_jace_effect(fragments, player="A", source="way", amount=0))
+        self.assertFalse(handler.prepare(zero, single).preparation_intents)
+        self.assertEqual(1, len(handler.prepare(zero, context).preparation_intents))
+        zero_offer = handler.prepare(zero, replace(context, query=doubled))
+        self.assertEqual(("j1", "j2"), zero_offer.request.choice.legal_refs)
+        zero_pending = replace(continuation, effect=zero_offer.continuation_effect)
+        self.assertFalse(handler.complete(zero_pending, response, doubled).intents)
+
+    def test_empower_amount_rejects_schema_drift_and_legacy_authority(self):
+        from types import SimpleNamespace
+        from quorune.replacement.immutable import FrozenMap, thaw_value
+        from quorune.rules.token_creation_reflexive import (
+            EMPOWER_JACE_AMOUNT_CAPABILITY, EMPOWER_JACE_FIELD, bind_empower_jace, empower_jace_effect,
+            empower_jace_instruction, empower_jace_runtime_dependencies, is_closed_empower_jace_program,
+        )
+
+        outer = self._empower_program()
+        legacy = empower_jace_instruction(outer.effects[0])
+        self.assertEqual(2, legacy.amount)
+        self.assertNotIn("amount", outer.effects[0][EMPOWER_JACE_FIELD])
+        explicit = FrozenMap(empower_jace_effect(legacy.token["ability_fragments"], amount=3))
+        changed = replace(outer, effects=[thaw_value(explicit)])
+        self.assertIn(EMPOWER_JACE_AMOUNT_CAPABILITY, empower_jace_runtime_dependencies(changed))
+        self.assertFalse(is_closed_empower_jace_program(changed))
+        host = SimpleNamespace(semantics={outer.key: outer}, semantic_program_is_current_trusted=lambda p: p is outer)
+        item = SimpleNamespace(semantic_key=outer.key, context={"currently_resolving": True})
+        with self.assertRaisesRegex(ValueError, "amount"):
+            bind_empower_jace(host, item, explicit)
+        for value in (None, -1, True, 3.0, "3", 2):
+            drift = thaw_value(explicit)
+            drift[EMPOWER_JACE_FIELD]["amount"] = value
+            with self.assertRaises(ValueError):
+                empower_jace_instruction(drift)
+        for version in (1, 3, True):
+            drift = thaw_value(explicit)
+            drift[EMPOWER_JACE_FIELD]["schema_version"] = version
+            with self.assertRaises(ValueError):
+                empower_jace_instruction(drift)
+        drift = thaw_value(explicit)
+        del drift[EMPOWER_JACE_FIELD]["amount"]
+        with self.assertRaises(ValueError):
+            empower_jace_instruction(drift)
+
+    def test_empower_compiler_never_borrows_two_counter_permission(self):
+        from quorune.rules import token_creation_reflexive as owner
+
+        card = self.db.lookup("Way of the Pyromancer", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        for amount in ("3", "0", "12", "03", "-1", "X", "3.5"):
+            text = f"When Way of the Pyromancer enters, empower Jace {amount}."
+            with self.subTest(amount=amount), patch.object(
+                owner, "empower_jace_dependencies", wraps=owner.empower_jace_dependencies
+            ) as dependencies:
+                ir = compile_oracle_card(replace(card, oracle_text=text), **options)
+                if amount in ("3", "0", "12"):
+                    dependencies.assert_any_call(int(amount))
+                else:
+                    dependencies.assert_not_called()
+                self.assertNotEqual("exact", ir.status)
+
     def test_actual_entry_creates_once_and_stacked_red_loyalty_can_be_countered(self):
         game, way = self.world(182001)
         flicker = self.add(game.engine, "Flicker of Fate", zone="hand")
@@ -990,17 +1123,34 @@ class WayOfThePyromancerTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         first, second = self.jaces(game)
         self.assertEqual([0, 0], [card.counters.get("loyalty", 0) for card in (first, second)])
+        def projections(session):
+            views = []
+            for seat in "ABCD":
+                packet = session.packet("pilot:" + seat, full=True)
+                self.assertNotIn(private.ref, json.dumps(packet))
+                self.assertNotIn("_empower_jace_candidates", json.dumps(packet))
+                decision = packet.get("decision") or {}
+                choices = (decision.get("ctx") or {}).get("objects") or ()
+                views.append((decision.get("kind"), tuple(row["id"] for row in choices)))
+            return views
+
+        offered = projections(game)
         ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
         self.assertEqual({first.ref, second.ref}, {row["id"] for row in ctx["objects"]})
         self.act(game, "B", {"action_id": "choose", "objects": [second.ref]}, accepted=False)
         self.act(game, "A", {"action_id": "choose", "objects": []}, accepted=False)
         game = self.replay(game, load=True)
+        self.assertEqual(offered, projections(game))
         self.act(game, "A", {"action_id": "choose", "objects": [second.ref]})
         only, = self.jaces(game)
         self.assertEqual((second.object_id, 4), (only.object_id, only.counters["loyalty"]))
         self.assertNotIn(first.object_id, game.state.players["A"].zones["battlefield"])
 
+        self.act(game, "A", {"action_id": "choose", "objects": [second.ref]}, accepted=False)
+        committed = projections(game)
         drawing = self.replay(game, load=True)
+        self.assertEqual(committed, projections(drawing))
+        self.assertEqual(4, self.current(drawing, only).counters["loyalty"])
         before = set(drawing.state.players["A"].zones["hand"])
         self.act(drawing, "A", {"action_id": self.action_id(drawing, only, -3), "pay": "auto"})
         self.assertIsNone(self.resolve(drawing))
@@ -1092,7 +1242,7 @@ class WayOfThePyromancerTests(InheritedNativeFixture, unittest.TestCase):
             blocked = bind_semantic_program_runtime(changed, capability_registry=self.registry,
                                                     profile="commander_review")
             self.assertIn("capability:undeclared_runtime_dependency:" + capability, blocked["blockers"])
-        token, _, _ = empower_jace_instruction(outer.effects[0])
+        token = empower_jace_instruction(outer.effects[0]).token
         query = SnapshotSemanticChoiceQuery(seat_order=("A", "B"), active_order=("A", "B"))
         context = SemanticChoiceContext(actor="A", stack_ref="s", stack_controller="A", stack_label="Empower Jace",
             semantic_program_id=outer.key, semantic_program_version=outer.version, source_ref="way", card_ref=None,

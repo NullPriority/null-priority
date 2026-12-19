@@ -2071,19 +2071,43 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
+    mode.add_argument("--write-and-verify", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--verify-metadata", action="store_true")
     mode.add_argument("--check-source-readiness", action="store_true")
     args = parser.parse_args()
-    if args.check_source_readiness:
+    if args.check_source_readiness or args.verify_metadata:
         errors = _source_readiness_errors(ROOT)
+        if args.verify_metadata and not errors:
+            for path in (JSON_OUTPUT, ARCHITECTURE_STATUS, COMPILER_STATUS):
+                if not path.is_file() or path.stat().st_size == 0:
+                    errors.append(f"Architecture output missing or empty: {path.relative_to(ROOT).as_posix()}")
+            if not errors:
+                report = json.loads(JSON_OUTPUT.read_text(encoding="utf-8"))
+                if report.get("schema_version") != 3:
+                    errors.append("Architecture audit schema_version is unsupported")
+                for path, expected in (
+                    (ARCHITECTURE_STATUS, render_compact_architecture_status(report)),
+                    (COMPILER_STATUS, render_compact_compiler_status(report)),
+                ):
+                    if path.read_text(encoding="utf-8") != expected:
+                        errors.append(f"Architecture summary mirror is stale: {path.relative_to(ROOT).as_posix()}")
         if errors:
             print("; ".join(errors), file=sys.stderr)
             return 1
-        print(json.dumps({"ok": True, "source_readiness_only": True}))
+        print(json.dumps({"ok": True, "source_readiness_only": args.check_source_readiness, "verified": "metadata" if args.verify_metadata else "source-readiness"}))
         return 0
     report = build_report()
-    if args.write:
+    if args.write or args.write_and_verify:
         _write_outputs(report)
+        if args.write_and_verify:
+            stale = _check_outputs(report)
+            if stale:
+                print(
+                    "architecture audit write verification failed: " + ", ".join(stale),
+                    file=sys.stderr,
+                )
+                return 1
         print(
             json.dumps(
                 {

@@ -11,7 +11,7 @@ from .counter_placement import validate_counter_placement_commit
 from .counter_state import CounterChange, apply_counter_changes, commit_counter_changes, plan_counter_changes
 from .damage import DamageProposal, damage_proposal
 from .engine import CommanderEngine
-from .life_state import _LIFE_ADAPTER, validate_life_changes
+from .life_state import _LifeAdapter, validate_life_changes
 from .loop_observer_closure import certify_loop_observers
 from .loop_sba_closure import certify_loop_state_based_actions
 from .loop_turn_fact_program import LoopTurnFactBindings
@@ -127,7 +127,7 @@ def _project_compiled_loop_segment(
 
     apply_counter_changes(engine, resources.counter_placements.state_plan)
     if resources.nonlethal_repetitions:
-        apply_state_plan(engine, resources.sequence_of_life_losses.transitions, _LIFE_ADAPTER)
+        apply_state_plan(engine, resources.sequence_of_life_losses.transitions, _LifeAdapter(engine, resources.sequence_of_life_losses))
     state.turn_history.events.extend(facts)
     engine._assert_invariants()
     return state, terminal_proposal
@@ -142,7 +142,7 @@ def _capture_terminal_damage(
     paid = copy(state)
     paid.cards = {
         **state.cards,
-        moving.object_id: replace(moving, counters={}),
+        moving.object_id: replace(moving, counters={}, keyword_counter_timestamps={}),
         feeder.object_id: replace(feeder, counters={**feeder.counters, "+1/+1": feeder.counters.get("+1/+1", 0) + completed}),
     }
     paid.players = {**state.players, resources.target: replace(state.players[resources.target], life=1)}

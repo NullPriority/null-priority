@@ -21,7 +21,7 @@ from .rules.casting.face_queries import offered_cast_methods, prospective_cast_c
 from .rules.casting.proposal import _static_cast_rule_state, build_cast_offer
 from .rules.resolving_cast_payments import commit_resolving_exile_cast
 from .rules.linked_exile_copy_cast import (
-    LINKED_EXILE_COPY_AUTHORITY, LINKED_EXILE_CAST_PRODUCER, require_linked_copy_cast, require_linked_copy_program,
+    LINKED_EXILE_COPY_AUTHORITY, require_linked_copy_cast, require_linked_copy_program,
 )
 
 
@@ -346,7 +346,9 @@ def _subset_limit(host, item):
 
 
 def copy_producer(card):
-    return LINKED_EXILE_CAST_PRODUCER if LINKED_EXILE_COPY_AUTHORITY in card.annotations else "graveyard-copy"
+    from .rules.named_card_copy import exile_copy_origin
+
+    return exile_copy_origin(card).prefix
 
 
 @characteristic_read_method
@@ -391,6 +393,10 @@ def _fixed_top_cast_option_pairs(host, *, actor, card, progress, authorized_face
 
 
 def execute_discover_cast(host,intent):
+    if intent.progress.copy_parent_ref is not None:
+        from .rules.named_card_copy import execute_settlement
+
+        return execute_settlement(host, intent)
     item = require_discover_resolution(host, actor=intent.actor, stack_ref=intent.stack_ref, progress=intent.progress)
     pairs=_discover_cast_option_pairs(host,item=item,actor=intent.actor,effect={'progress':intent.progress.to_dict()})
     options=tuple(public for public,_canonical in pairs)
@@ -410,7 +416,7 @@ def execute_discover_cast(host,intent):
             raise GameRuleError("The casting method changed from the selected option")
         if method is not None:
             response["cast_method"] = method
-        producer = copy_producer(card) if intent.progress.copy_parent_ref is not None else "fixed-top-exile"
+        producer = "fixed-top-exile"
     elif intent.progress.private_search_parent is not None:
         if response.get("cast_method") is not None:
             raise GameRuleError("The private search cast uses its offered free price and face")
@@ -456,6 +462,3 @@ def execute_discover_cast(host,intent):
             mark_cast_grant_rider(cast_card, CastGrantRiderBinding(
                 "graveyard_exile", cast_card.logical_object_id, intent.actor, item.ref, owner=cast_card.owner,
             ))
-    if intent.progress.copy_parent_ref is not None and spell.default_destination == "battlefield":
-        from .zone_object_state import mark_resolving_graveyard_copy
-        mark_resolving_graveyard_copy(host.state.cards[card.object_id], item.ref, zone="stack")

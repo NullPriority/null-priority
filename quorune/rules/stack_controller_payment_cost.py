@@ -265,14 +265,109 @@ def resolved_stack_controller_payment_cost(
     return payment.to_dict()
 
 
-def _target_spell_mana_value(host, target) -> int:
-    from ..selection.exile_cast import mana_value_of_cost
+def _live_announcement(host, *, ref: str, stack_id: str):
+    """Reject colliding identities before interpreting any price, including zero."""
+    if type(ref) is not str or not ref or type(stack_id) is not str or not stack_id:
+        raise ValueError("Missing referenced stack identity")
+    matches = [row for row in host.state.stack if row.ref == ref or row.stack_id == stack_id]
+    if len(matches) != 1 or (matches[0].ref, matches[0].stack_id) != (ref, stack_id):
+        raise ValueError("Stale or ambiguous referenced stack identity")
+    return matches[0]
 
+
+def live_spell_for_card(host, card, *, entry=False):
+    """A spell and its card must uniquely identify each other on the stack."""
+    cards = getattr(host.state, "cards", None)
+    if card.zone != "stack" or (cards is None and not entry) or (cards is not None and cards.get(card.object_id) is not card):
+        raise ValueError("Expected a current stack card")
+    spells = [row for row in host.state.stack
+              if row.kind in {"spell", "spell_copy"} and row.card_object_id == card.object_id]
+    if len(spells) != 1:
+        raise ValueError("Expected one live spell per stack card")
+    spell, = spells
+    # Entry projections may expose only the card link and cost facts.
+    if entry and cards is None and not hasattr(spell, "ref") and not hasattr(spell, "stack_id"):
+        return spell
+    return _live_announcement(host, ref=spell.ref, stack_id=spell.stack_id)
+
+
+def _announcement_x(row) -> int:
+    from .casting_additional_costs import valid_announced_x
+
+    if row.kind not in {"spell", "spell_copy", "activated_ability"} or not valid_announced_x(row.x_value):
+        raise ValueError("Referenced cost lacks a valid announced X")
+    return row.x_value
+
+
+def referenced_cost_x(host, *, ref: str, stack_id: str) -> int:
+    """CR 107.3e. Read only the named live announcement, including copies."""
+    return _announcement_x(_live_announcement(host, ref=ref, stack_id=stack_id))
+
+
+@dataclass(frozen=True, slots=True)
+class _ReferencedManaCost:
+    printed: str
+    x: int
+
+    @classmethod
+    def effective(cls, printed, announced):
+        """Keep the caller's layer-specific face, validating X before valuation."""
+        from .casting_additional_costs import valid_announced_x
+
+        if printed is None:
+            printed = ""
+        if type(printed) is not str:
+            raise ValueError("Malformed referenced mana cost")
+        if announced is None and "{X}" not in printed.upper():
+            announced = 0
+        if not valid_announced_x(announced):
+            raise ValueError("Invalid X for effective mana cost")
+        return cls(printed, announced if "{X}" in printed.upper() else 0)
+
+    @classmethod
+    def read(cls, host, card, *, spell=None):
+        if host.state.cards.get(card.object_id) is not card:
+            raise ValueError("Stale mana cost object")
+        if card.zone == "stack":
+            if spell is None or live_spell_for_card(host, card) is not spell:
+                raise ValueError("Missing live spell for stack mana cost")
+        elif spell is not None:
+            raise ValueError("Referenced spell left the stack")
+        printed = host._effective_card_data(card).get("mana_cost")
+        # CR 107.3g/h. A spell's unrelated additional X never changes
+        # a fixed mana cost. Elsewhere even a text-defined X is zero.
+        if spell is None:
+            return cls.effective(printed, 0)
+        if type(printed) is str and "{X}" in printed.upper():
+            return cls(printed, referenced_cost_x(host, ref=spell.ref, stack_id=spell.stack_id))
+        return cls.effective(printed, spell.x_value)
+
+    def mana_value(self) -> float:
+        from ..selection.exile_cast import mana_value_of_cost
+
+        return mana_value_of_cost(self.printed, x_value=self.x)
+
+    def ordinary_payment(self) -> dict[str, int]:
+        from ..util import ORDINARY_VARIABLE_MANA_PATTERN, mana_cost_to_vector
+
+        if not re.fullmatch(ORDINARY_VARIABLE_MANA_PATTERN, self.printed):
+            raise ValueError("Expected an ordinary payable mana cost")
+        vector, symbols = mana_cost_to_vector(self.printed)
+        if any(symbol != "X" for symbol in symbols):
+            raise ValueError("Unsupported payment symbol")
+        vector["GENERIC"] += len(symbols) * self.x
+        return StackControllerPaymentCost(vector).to_dict()
+
+
+def stack_mana_value(printed, announced) -> float:
+    return _ReferencedManaCost.effective(printed, announced).mana_value()
+
+
+def _target_spell_mana_value(host, target) -> int:
     card = host.state.cards.get(target.card_object_id or "")
     if card is None or card.zone != "stack":
         raise ValueError("Target spell lacks its current public face")
-    data = host._effective_card_data(card)
-    amount = mana_value_of_cost(str(data.get("mana_cost") or ""), x_value=target.x_value or 0)
+    amount = _ReferencedManaCost.read(host, card, spell=target).mana_value()
     if not amount.is_integer():
         raise ValueError("The target spell requires an integer mana value")
     return int(amount)
@@ -297,7 +392,9 @@ def bind_stack_controller_quantity_payment(host, effect, *, resolve):
         return {**effect, "stack": None}
     payer = resolve(payer_reference)
     target = next((row for row in host.state.stack if row.ref == target_ref), None)
-    if target is None or target.kind not in {"spell", "spell_copy"} or target.controller != payer:
+    if target is not None:
+        target = _live_announcement(host, ref=target_ref, stack_id=target.stack_id)
+    if type(payer) is not str or not payer or target is None or target.kind not in {"spell", "spell_copy"} or target.controller != payer:
         raise ValueError("Controller quantity payment requires its current legal spell and payer")
     amount = cost.requirements["GENERIC"]
     generic = _target_spell_mana_value(host, target) if amount == TARGET_SPELL_TAX_MANA_VALUE else resolve(amount)

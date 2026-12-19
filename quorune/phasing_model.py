@@ -17,10 +17,11 @@ PHASING_CAPABILITY = "untap.phasing.keyword"
 PHASING_EVENT = "untap.phasing"
 PHASING_HANDLER_ID = "untap.phasing.printed.v1"
 PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION = 2
+PREPARED_PHASE_IN_VERSION = 3
 
 
 def phasing_lifecycle_version(value):
-    if value is not None and (type(value) is not int or value not in {1, PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION}):
+    if value is not None and (type(value) is not int or value not in {1, PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION, PREPARED_PHASE_IN_VERSION}):
         raise ValueError("Unsupported phasing lifecycle version")
     return value
 

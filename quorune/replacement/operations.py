@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, TypeAlias
+from typing import TYPE_CHECKING, Any, Mapping, TypeAlias
+
+if TYPE_CHECKING:
+    from .model import EntryReplacementScope
 
 from .immutable import FrozenMap, freeze_value, thaw_value
 from ..entry_designations import ENTRY_CARD_NAME_OPERATION, EntryCardNameChoice
@@ -60,6 +63,19 @@ def _integer(value: Any, *, field: str, minimum: int | None = None) -> int:
     return value
 
 
+def entry_object_references(value: object, *, wire: bool = False) -> tuple[str, ...]:
+    """Only JSON arrays cross the wire. Internal replay also accepts tuples."""
+    from .model import ReplacementEffectError
+
+    if (not isinstance(value, list if wire else (list, tuple))
+            or any(type(ref) is not str or not ref for ref in value)
+            or len(set(value)) != len(value)):
+        raise ReplacementEffectError(
+            "Replacement object selections must be distinct nonempty references"
+        )
+    return tuple(value)
+
+
 @dataclass(frozen=True,slots=True)
 class DevourEntryOperation:
     controller: str
@@ -71,6 +87,21 @@ class DevourEntryOperation:
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version!=1:raise ReplacementOperationError('Unsupported Devour entry operation version')
         DevourProposal(self.controller,self.component_id,self.spec,self.candidates)
+
+    def eligible_cards(
+        self, scope: EntryReplacementScope | None, entrant_id: str | None
+    ) -> tuple[DevourObject, ...]:
+        """Use the same simultaneous boundary for the offer and the sacrifice."""
+        from .model import ReplacementEffectError
+
+        if scope is None or entrant_id not in scope.entering_objects:
+            raise ReplacementEffectError(
+                "Devour requires a scope containing the entering object"
+            )
+        eligible = set(scope.eligible_zone_choices(
+            card.object_id for card in self.candidates
+        ))
+        return tuple(card for card in self.candidates if card.object_id in eligible)
 
     def to_dict(self):return {'op':'prepare_devour_entry','controller':self.controller,'component_id':self.component_id,
         'spec':self.spec.to_dict(),'candidates':[c.to_dict() for c in self.candidates]}
@@ -419,9 +450,9 @@ class RedirectDamage:
                 "Damage redirection requires a player or permanent snapshot"
             )
         if self.maximum_damage is not None and (
-            type(self.maximum_damage) is not int or self.maximum_damage != 1 or target_kind != "permanent"
+            type(self.maximum_damage) is not int or self.maximum_damage <= 0 or target_kind != "permanent"
         ):
-            raise ReplacementOperationError("Finite redirection requires one damage and a permanent recipient")
+            raise ReplacementOperationError("Finite redirection requires positive damage and a permanent recipient")
         object_id = str(self.target_object_id or "") or None
         logical_id = str(self.target_logical_object_id or "") or None
         owner = str(self.target_owner or "") or None
@@ -449,7 +480,8 @@ class RedirectDamage:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            **({"maximum_damage": self.maximum_damage} if self.maximum_damage is not None else {}),
+            **({"maximum_damage" if self.maximum_damage == 1 else "maximum_damage_v2": self.maximum_damage}
+               if self.maximum_damage is not None else {}),
             **({'target_scope_facts':list(self.target_scope_facts)} if self.target_scope_facts else {}),
             **({'target_combat_partners':list(self.target_combat_partners)} if self.target_combat_partners else {}),
             **({'target_colors':list(self.target_colors)} if self.target_colors else {}),
@@ -1280,8 +1312,17 @@ def _redirect_damage_from_dict(
     operation: str,
 ) -> RedirectDamage:
     optional = {key: value[key] for key in (
-        'target_scope_facts', 'target_combat_partners', 'target_colors', 'target_supertypes', 'maximum_damage',
+        'target_scope_facts', 'target_combat_partners', 'target_colors', 'target_supertypes',
+        'maximum_damage', 'maximum_damage_v2',
     ) if key in value}
+    if "maximum_damage_v2" in optional:
+        if "maximum_damage" in optional:
+            raise ReplacementOperationError("Conflicting redirection limits")
+        optional["maximum_damage"] = _integer(
+            optional["maximum_damage_v2"], field="multi-point redirection", minimum=2,
+        )
+    elif "maximum_damage" in optional and optional["maximum_damage"] != 1:
+        raise ReplacementOperationError("Legacy redirection requires one damage")
     value={key:val for key,val in value.items() if key not in optional}
     _exact_fields(
         value,

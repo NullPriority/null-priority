@@ -233,7 +233,11 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         current = game.state.cards[source.object_id]
         emblem, = (card for card in game.state.cards.values() if card.object_kind == "emblem")
         self.assertEqual(("A", "A", "command"), (emblem.owner, emblem.controller, emblem.zone))
-        self.assertIn(emblem.object_id, game.state.players["A"].zones["command"])
+        self.assertEqual(1, game.state.players["A"].zones["command"].count(emblem.object_id))
+        self.assertFalse(emblem.is_card_object)
+        effective = game.engine._effective_card_data(emblem)
+        self.assertEqual(("", "", "", []), tuple(effective[key] for key in ("name", "mana_cost", "type_line", "colors")))
+        self.assertEqual("Linked exile emblem", emblem.annotations["display_label"])
         identity = ContinuousObjectIdentity(current.object_id, current.logical_object_id)
         self.assertEqual({"schema_version": 1, "source": identity.to_dict(), "controller": "A"},
                          emblem.annotations.get(EMBLEM_FIELD), "the emblem must record the actual entering incarnation")
@@ -261,6 +265,62 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         witness = LinkedLoyaltyExileReceipt(identity, ContinuousObjectIdentity(current.object_id, current.logical_object_id))
         self.assertEqual(witness.to_dict(), current.annotations.get(EXILE_FIELD),
                          "linked exile must record the actual public arrival")
+
+    def test_linked_entry_rejects_stale_source_and_wrong_holder_before_allocation(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.emblems import create_linked_loyalty_emblem
+        from quorune.errors import GameRuleError
+
+        game = self.session(927154)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        before_entry = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+        identity = self._enter(game, source)
+        self.assertNotEqual(identity, before_entry)
+        for seat, origin in (("A", before_entry), ("C", identity)):
+            with self.subTest(seat=seat):
+                before = authoritative_state_hash(game.state)
+                with self.assertRaisesRegex(GameRuleError, "current entering source"):
+                    create_linked_loyalty_emblem(game.engine, seat, origin)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
+
+    def test_linked_play_belongs_only_to_original_emblem_after_control_change(self):
+        from quorune.rules.linked_loyalty_emblem_play import current_linked_emblem_play_source
+
+        game = self.session(927155)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        top = self.add(game.engine, self.SCOUT, seat="D", zone="library", ref="linked-foreign-top")
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        identity = self._enter(game, source)
+        self._activate(game, source, 2)
+        self.assertIsNone(self.resolve(game))
+        self._assert_receipt(game, identity, top)
+        game = self.replay(game, load=True)
+        original, = (card for card in game.state.cards.values() if card.object_kind == "emblem")
+        # Mutate only the loaded copy to isolate the lookup from actual entry.
+        game.engine.change_control(source.object_id, "C", reason="linked origin control transfer")
+        self.assertEqual("C", game.state.cards[source.object_id].controller)
+        game.engine.create_emblem("C", abilities=tuple(original.annotations["emblem_abilities"]),
+                                  display_label=original.annotations["display_label"])
+        current = game.state.cards[top.object_id]
+        before = authoritative_state_hash(game.state)
+        for seat in "ABCD":
+            with self.subTest(seat=seat):
+                self.assertEqual(identity if seat == "A" else None,
+                                 current_linked_emblem_play_source(game.state, seat, current))
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        from quorune.rules.linked_loyalty_emblem_play import EMBLEM_FIELD
+
+        marker = original.annotations[EMBLEM_FIELD]
+        for invalid in (dict(marker, controller="C"), dict(marker, schema_version=True),
+                        dict(marker, source={}), dict(marker, extra=True)):
+            with self.subTest(invalid=invalid), patch.dict(original.annotations, {EMBLEM_FIELD: invalid}):
+                self.assertIsNone(current_linked_emblem_play_source(game.state, "A", current))
+        self.assertEqual(identity, current_linked_emblem_play_source(game.state, "A", current))
 
     def test_all_player_library_tops_join_the_original_emblem_and_replay(self):
         from quorune.rules.linked_loyalty_emblem_play import EXILE_FIELD
@@ -396,14 +456,52 @@ class CompiledEmblemValueTests(unittest.TestCase):
                 self.assertEqual(before, host.snapshot())
         host = creation_fixture.EmblemCreationHostFixture()
         host.semantics = SimpleNamespace(get=lambda key: original)
-        host.semantic_program_is_current_trusted = lambda p: True
-        create_compiled_emblem(host, 'A', spec, reason='valid reference witness')
+        from unittest.mock import Mock
+        from quorune.semantic_runtime.command_object_execution import execute_command_object_intent
+        from quorune.semantic_runtime.creation_intents import CreateCompiledEmblemIntent
+
+        host.semantic_program_is_current_trusted = Mock(return_value=True)
+        intent = CreateCompiledEmblemIntent("C", spec, "valid reference witness")
+        recipient, ref = execute_command_object_intent(host, intent)
+        host.semantic_program_is_current_trusted.assert_called_once_with(original)
+        self.assertEqual(("C", "E1"), (recipient, ref))
         from quorune.emblem_programs import command_emblem_programs
         emblem, = host.state.cards.values()
+        self.assertEqual(("C", "C", "command"), (emblem.owner, emblem.controller, emblem.zone))
+        self.assertEqual([emblem.object_id], host.state.players["C"].zones["command"])
+        self.assertEqual([], host.state.players["A"].zones["command"])
+        self.assertEqual((reference.text,), tuple(emblem.annotations["emblem_abilities"]))
         self.assertEqual((original,), command_emblem_programs(host.semantics, emblem, program_is_trusted=lambda p: True))
         emblem.object_kind = 'card'
         with self.assertRaises(GameRuleError):
             command_emblem_programs(host.semantics, emblem, program_is_trusted=lambda p: True)
+
+    def test_invalid_ability_containers_never_allocate_command_objects(self):
+        from quorune.emblems import create_emblem
+        from quorune.errors import GameRuleError
+
+        host = creation_fixture.EmblemCreationHostFixture()
+        before = host.snapshot()
+        for invalid in ("Draw a card.", b"draw", {"draw": 1}, [None], [1], ["Valid text.", False]):
+            with self.subTest(abilities=invalid):
+                with self.assertRaises(GameRuleError):
+                    create_emblem(host, "B", abilities=invalid)
+                self.assertEqual(before, host.snapshot())
+
+    def test_emblem_is_not_a_card_type_in_target_alternatives(self):
+        from quorune.target_forms import TargetCharacteristicForm
+
+        form = TargetCharacteristicForm(types_all=("Creature",))
+        self.assertTrue(form.matches(types={"creature"}, subtypes=set(), supertypes=set()))
+        self.assertFalse(form.matches(types=set(), subtypes=set(), supertypes=set()))
+        plane = TargetCharacteristicForm(types_all=("Plane",))
+        self.assertEqual(plane, TargetCharacteristicForm.from_mapping(plane.to_dict()))
+        for invalid in (("emblem",), ("creature", " EmBlEm "), ("marker",)):
+            with self.subTest(types=invalid):
+                with self.assertRaisesRegex(ValueError, "card type"):
+                    TargetCharacteristicForm(types_all=invalid)
+                with self.assertRaisesRegex(ValueError, "card type"):
+                    TargetCharacteristicForm.from_mapping({**form.to_dict(), "types_all": list(invalid)})
 
     def test_source_prevention_validates_the_complete_instruction_before_absent_source_noop(self):
         from quorune.source_prevention import source_prevention_dependencies, source_prevention_subject_unavailable
@@ -526,7 +624,7 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
                 binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
                 self.assertTrue(binding['strict_capability_ready'], {'card': name, 'blockers': binding['blockers']})
 
-    def test_original_huatli_emblem_triggers_after_creator_dies_and_replays_private_draw(self):
+    def _huatli_after_creator_dies(self):
         session = self.session(402140)
         creator = self.add(session.engine, 'Huatli, Radiant Champion', ref='actual-huatli-emblem-creator')
         creator.counters['loyalty'] = 8
@@ -540,7 +638,16 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         self.resolve(session)
         emblem, = [card for card in session.state.cards.values() if card.object_kind == 'emblem']
         self.assertEqual(('A', 'A', 'command'), (emblem.owner, emblem.controller, emblem.zone))
+        ability = "Whenever a creature you control enters, you may draw a card."
+        self.assertEqual([ability], emblem.annotations["emblem_abilities"])
+        self.assertEqual(ability, session.engine._effective_card_data(emblem)["oracle_text"])
+        self.assertEqual(1, session.state.players["A"].zones["command"].count(emblem.object_id))
         session = self.replay(session, load=True)
+        self.assertEqual(emblem.logical_object_id, session.state.cards[emblem.object_id].logical_object_id)
+        return session, creator, entrant, private, emblem
+
+    def test_original_huatli_emblem_triggers_after_creator_dies_and_replays_private_draw(self):
+        session, creator, entrant, private, emblem = self._huatli_after_creator_dies()
         before = len(session.state.players['A'].draw_history)
         self.cast(session, 'A', entrant)
         decision = self.resolve(session)
@@ -557,10 +664,111 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         self.replay(session, load=True)
 
     def test_command_program_provider_omission_is_killed_by_original_huatli(self):
-        from unittest.mock import patch
-        with patch('quorune.emblem_programs.command_emblem_programs', return_value=()):
-            with self.assertRaises(AssertionError):
-                self.test_original_huatli_emblem_triggers_after_creator_dies_and_replays_private_draw()
+        session, _, entrant, _, emblem = self._huatli_after_creator_dies()
+        before = len(session.state.players["A"].draw_history)
+        with patch("quorune.emblem_programs.command_emblem_programs", return_value=()) as provider:
+            self.cast(session, "A", entrant)
+            self.assertIsNone(self.resolve(session))
+            self.assertTrue(any(call.args[1].object_id == emblem.object_id for call in provider.call_args_list))
+        self.assertEqual("battlefield", session.state.cards[entrant.object_id].zone)
+        self.assertEqual(before, len(session.state.players["A"].draw_history))
+        self.assertFalse(session.state.stack)
+
+    def test_duplicate_provider_identity_rolls_back_without_losing_the_original_trigger(self):
+        from quorune.errors import GameRuleError
+
+        session, _, entrant, _, emblem = self._huatli_after_creator_dies()
+        engine = session.engine
+        before = authoritative_state_hash(engine.state)
+        with patch.object(engine, "_stable_runtime_id", return_value=emblem.object_id):
+            with self.assertRaisesRegex(GameRuleError, "fresh object identity"):
+                with engine.transaction():
+                    engine.create_emblem("B", abilities=["Creatures you control have flying."])
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(1, engine.state.players["A"].zones["command"].count(emblem.object_id))
+        self.assertNotIn(emblem.object_id, engine.state.players["B"].zones["command"])
+        self.cast(session, "A", entrant)
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.assertEqual([emblem.object_id], [item.source_object_id for item in session.state.stack])
+        self.replay(session, load=True)
+
+    def test_ring_retention_ignores_same_label_and_rejects_another_emblems_identity(self):
+        from quorune.ring_model import RingStateError
+        from quorune.ring_state import (
+            RING_STATE_ANNOTATION, commit_ring_bearer_choice, current_ring_state, prepare_ring_temptation,
+        )
+
+        engine = self.session(402148).engine
+        fake_ref = engine.create_emblem("B", abilities=("Creatures you control have flying.",),
+                                        display_label="The Ring")
+        self.assertIsNone(current_ring_state(engine, "B"))
+        plan = prepare_ring_temptation(engine, player="B", reason="named command emblem")
+        commit_ring_bearer_choice(engine, plan, None)
+        real = engine.state.cards[plan.state.emblem.object_id]
+        fake, = (card for card in engine.state.cards.values() if card.ref == fake_ref)
+        self.assertEqual(real.printed_name, fake.printed_name)
+        self.assertNotEqual(real.object_id, fake.object_id)
+        self.assertEqual(plan.state, current_ring_state(engine, "B"))
+        self.assertEqual((), engine._public_object_query_result(fake).public_rules_names)
+        before = authoritative_state_hash(engine.state)
+        with patch.dict(fake.annotations, {RING_STATE_ANNOTATION: real.annotations[RING_STATE_ANNOTATION]}):
+            with self.assertRaisesRegex(RingStateError, "does not match"):
+                current_ring_state(engine, "B")
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_command_target_snapshots_keep_only_the_commander_in_card_category(self):
+        from quorune.selection.target_query import target_snapshot
+
+        engine = self.session(402147).engine
+        command = engine.state.players["B"].zones["command"]
+        commander_id, = command
+        commander = engine.state.cards[commander_id]
+        ref = engine.create_emblem("B", abilities=("Creatures you control have flying.",),
+                                   display_label=commander.printed_name)
+        before = authoritative_state_hash(engine.state)
+        self.assertEqual("card", target_snapshot(engine, commander.ref)["category"])
+        self.assertEqual("emblem", target_snapshot(engine, ref)["category"])
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_command_counts_and_public_names_distinguish_a_label_from_a_card(self):
+        from quorune.object_query import ObjectQuerySpec, object_matches_query
+        from quorune.projection import StateProjector
+        from quorune.rules.distinct_public_names import distinct_public_name_count
+
+        session = self.session(402146)
+        engine = session.engine
+        body = self.add(engine, "Generic Optional Ground", seat="B", ref="public-namesake")
+        command = engine.state.players["B"].zones["command"]
+        commander_id, = command
+        ability = "Creatures you control have flying."
+        engine.apply_effect({
+            "op": "create_emblem", "controller": "B", "abilities": [ability],
+            "display_label": body.printed_name,
+        }, actor="A")
+        emblem, = (engine.state.cards[key] for key in command if key != commander_id)
+        ref = emblem.ref
+        self.assertEqual(("B", "B", "command"), (emblem.owner, emblem.controller, emblem.zone))
+        self.assertEqual("emblem", emblem.object_kind)
+        self.assertFalse(emblem.is_card_object)
+        self.assertTrue(engine.state.cards[commander_id].is_commander)
+        self.assertNotIn(emblem.object_id, engine.state.players["A"].zones["command"])
+        effective = engine._effective_card_data(emblem)
+        self.assertEqual(("", "", "", []), tuple(effective[key] for key in ("name", "mana_cost", "type_line", "colors")))
+        rows = [engine._public_object_query_result(engine.state.cards[key]) for key in (*command, body.object_id)]
+        self.assertEqual([commander_id], [row.object_id for row in rows if row.zone == "command" and row.physical_card])
+        permanents = ObjectQuerySpec(zones=("battlefield",))
+        self.assertEqual([body.ref], [row.ref for row in rows if object_matches_query(row, permanents)])
+        self.assertEqual([body.ref], [row.ref for row in rows if body.printed_name in row.public_rules_names])
+        emblem_row, = (row for row in rows if row.ref == ref)
+        self.assertEqual((), emblem_row.types)
+        self.assertEqual(0, distinct_public_name_count([emblem_row.public_rules_names]))
+        self.assertEqual(1, distinct_public_name_count(row.public_rules_names for row in rows if row.ref in {body.ref, ref}))
+        projector = StateProjector(self.db, engine.state)
+        for observer in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            players = projector._snapshot(observer)["players"]
+            shown, = (item for item in players["B"]["cmd"] if item["id"] == ref)
+            self.assertEqual(("emblem", body.printed_name, ability), (shown["kind"], shown["n"], shown["o"]))
+            self.assertNotIn("hand", players["B"])
 
     def test_original_koth_emblem_is_a_colorless_command_damage_source_after_creator_dies(self):
         session = self.session(402145)
@@ -613,6 +821,10 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         self.cast(session, 'B', control, [creator.ref])
         self.resolve(session)
         self.assertEqual('B', session.state.cards[creator.object_id].controller)
+        original, = (card for card in session.state.cards.values() if card.object_kind == "emblem")
+        self.assertEqual(("A", "A"), (original.owner, original.controller))
+        self.assertIn(original.object_id, session.state.players["A"].zones["command"])
+        self.assertNotIn(original.object_id, session.state.players["B"].zones["command"])
         self.assertEqual(3, session.engine._numeric_stat(creature.object_id, 'power'))
         self.assertEqual(2, session.engine._numeric_stat(foreign.object_id, 'power'))
         self.cast(session, 'A', bounce, [creator.ref])
@@ -625,6 +837,8 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         self.resolve(session)
         emblems = [card for card in session.state.cards.values() if card.object_kind == 'emblem']
         self.assertEqual(2, len(emblems))
+        self.assertTrue(all((card.owner, card.controller, card.zone) == ("A", "A", "command") for card in emblems))
+        self.assertIn(original.logical_object_id, {card.logical_object_id for card in emblems})
         self.assertEqual(2, len({card.logical_object_id for card in emblems}))
         self.assertEqual((4, 8), tuple(session.engine._numeric_stat(creature.object_id, stat) for stat in ('power', 'toughness')))
         self.assertEqual((2, 6), tuple(session.engine._numeric_stat(foreign.object_id, stat) for stat in ('power', 'toughness')))

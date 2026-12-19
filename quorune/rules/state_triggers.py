@@ -51,6 +51,16 @@ def _same_occurrence(value,source,program):
 
 
 def state_trigger_available(host,source,program,trigger_batch=None):
+    # This gate runs on selected face programs before creating stack items.
+    # A granted trigger already on the stack does not revisit this gate.
+    if program.event == "step.begin":
+        from ..permanent_designations import effective_infinity_programs
+        from ..errors import GameRuleError
+
+        try:
+            return bool(effective_infinity_programs(source, (program,)))
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
     if program.event!=STATE_TRIGGER_EVENT:return True
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
     if source.zone!='battlefield' or source.phased_out:return False

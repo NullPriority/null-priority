@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any,Mapping
 
 from .errors import GameRuleError
-from .opening_hand_model import OpeningHandSubject,OpeningHandFrame,OpeningHandRevealed
+from .opening_hand_model import OpeningHandSubject,OpeningHandFrame,OpeningHandRevealed,OpeningOrder
 from .card_program_faces import program_matches_face
 from .card_programs.admission import program_has_complete_card_program_admission
 from .semantic_runtime.action_permissions import (
@@ -36,7 +36,7 @@ def _permissions(host,card,seat):
     programs=tuple(host.semantics.runtime_handler_programs_for_oracle(record.oracle_id,
         active_zone='hand',event='action.permission'))
     handler_ids = {OPENING_HAND_BATTLEFIELD_HANDLER_ID, OPENING_REVEAL_HANDLER}
-    if seat != host.state.turn_order[0]:
+    if seat not in OpeningOrder.read(host.state).blocks[0]:
         handler_ids.add(OPENING_HAND_LUCK_HANDLER_ID)
     if not any(any(d.get('handler_id') in handler_ids for d in p.handlers) for p in programs):return ()
     registry=default_action_permission_registry()
@@ -58,19 +58,35 @@ def _permission_for_subject(host,card,subject):
         and (not subject.semantic_key or p.source_semantic_key==subject.semantic_key)),None)
 
 
+def _prepare_starting_plane(host):
+    state = host.state
+    if state.config.format_name.strip().casefold() != "planechase" or state.planar_table is not None:
+        return
+    finish = getattr(host, "finish_planar_opening", None)
+    if finish is None:
+        raise GameRuleError("Missing Planechase opening plan")
+    finish()
+    if state.planar_table is None:
+        raise GameRuleError("Starting plane was not committed")
+
+
 def begin_opening_hand_actions(host):
     if host.state.started:raise GameRuleError('Opening-hand actions cannot begin after the first turn')
-    seats=tuple(host.state.turn_order)
+    order = OpeningOrder.read(host.state)
+    seats = order.seats
     subjects=tuple(OpeningHandSubject(c.object_id,c.logical_object_id,c.ref,seat,
         _ACTION_KINDS[p.kind],p.source_semantic_key)
         for seat in seats for oid in host.state.players[seat].zones['hand'] for c in (host.state.cards[oid],)
         for p in _permissions(host,c,seat))
-    if not subjects:return False
-    version=2 if any(s.action_kind!='battlefield' for s in subjects) else 1
+    # The existence of the team consultation window must not signal a
+    # permission in somebody else's private hand. All partners may pass.
+    if not subjects and not order.shared:
+        _prepare_starting_plane(host)
+        return False
+    version=2 if order.shared or any(s.action_kind!='battlefield' for s in subjects) else 1
     if version==1:
         unique={s.object_id:replace(s,semantic_key='') for s in subjects};subjects=tuple(unique.values())
-    frame=OpeningHandFrame(seats,subjects,version=version);frame.validate_state(host)
-    _issue_next(host,frame)
+    _issue_next(host, OpeningHandFrame(seats,subjects,version=version), entering=True)
     return True
 
 
@@ -87,13 +103,46 @@ def _current_subjects(host,frame):
     return tuple(result)
 
 
-def _issue_next(host,frame):
-    frame.validate_state(host)
+def _action_id(subject: OpeningHandSubject) -> str:
+    import hashlib
+    identity = '|'.join((subject.object_id, subject.action_kind, subject.semantic_key))
+    return 'opening:' + hashlib.sha256(identity.encode('utf-8')).hexdigest()[:24]
+
+
+def _issue_options(host, frame, seat, prompt, options, *, ordering=False):
+    host.permissions.issue(kind='opening.hand',role='pilot',actors=[seat],allowed_actions=['choose'],
+        payload_by_actor={seat:{'prompt':prompt,'options':options,
+            'legal_actions':[{'id':'choose','action':'choose','choice_schema':{'opening_action':{
+                'type':'enum','label':'First teammate' if ordering else 'Opening action',
+                'required':True,'legal_values':[o['id'] for o in options],
+                'default':options[0]['id']}}}]}},
+        continuation={'opening_order' if ordering else 'opening_hand':frame.to_dict()})
+
+
+def _partners(host, order, frame):
+    return tuple(seat for seat in order.remaining(frame)
+                 if host.state.players[seat].in_game)
+
+
+def _issue_next(host,frame, *, entering=False, ordered=False):
+    order = frame.validate_state(host)
     while frame.index<len(frame.seats):
+        if entering and order.shared and not ordered:
+            partners = _partners(host, order, frame)
+            if len(partners) > 1:
+                # One pilot records the agreed order. No consultation text,
+                # source identities or private hand counts enter this prompt.
+                options = [{'id':order.first_choice(seat), 'label':seat+' first'} for seat in partners]
+                _issue_options(host, frame, order.order_pilot(frame, partners),
+                               'Consult your teammate and choose who acts first.',
+                               options, ordering=True)
+                return
         subjects=_current_subjects(host,frame)
-        if subjects and host.state.players[frame.seats[frame.index]].in_game:break
+        if (subjects or (entering and order.shared)) and host.state.players[frame.seats[frame.index]].in_game:break
         frame=replace(frame,subjects=tuple(s for s in frame.subjects if s.player!=frame.seats[frame.index]),index=frame.index+1)
+        entering, ordered = True, False
     if frame.index==len(frame.seats):
+        _prepare_starting_plane(host)
         if frame.revealed:
             from .opening_reveal import finish_opening_reveals
             finish_opening_reveals(host,frame)
@@ -101,16 +150,11 @@ def _issue_next(host,frame):
         return
     seat=frame.seats[frame.index];refs=[s.ref for s in subjects]
     if frame.version==2:
-        import hashlib
         options=[{'id':'finish','label':'Finish opening actions'}]
         for s in subjects:
-            key='opening:'+hashlib.sha256((s.object_id+'|'+s.action_kind+'|'+s.semantic_key).encode('utf-8')).hexdigest()[:24]
+            key=_action_id(s)
             options.append({'id':key,'label':('Reveal ' if s.action_kind=='reveal' else 'Begin with ')+host.state.cards[s.object_id].printed_name})
-        host.permissions.issue(kind='opening.hand',role='pilot',actors=[seat],allowed_actions=['choose'],
-            payload_by_actor={seat:{'prompt':'Choose an opening action, or finish.','options':options,
-                'legal_actions':[{'id':'choose','action':'choose','choice_schema':{'opening_action':{
-                    'type':'enum','label':'Opening action','required':True,'legal_values':[o['id'] for o in options],
-                    'default':'finish'}}}]}},continuation={'opening_hand':frame.to_dict()})
+        _issue_options(host, frame, seat, 'Choose an opening action, or finish.', options)
         return
     host.permissions.issue(kind='opening.hand',role='pilot',actors=[seat],allowed_actions=['choose'],
         payload_by_actor={seat:{'prompt':'Put one opening-hand card onto the battlefield, or finish.',
@@ -121,7 +165,42 @@ def _issue_next(host,frame):
         continuation={'opening_hand':frame.to_dict()})
 
 
+def _opening_selection(decision, pilot):
+    responses = decision.responses
+    if not isinstance(responses, Mapping) or set(responses) != {pilot}:
+        raise GameRuleError("Expected just the opening chooser's response")
+    response = responses[pilot]
+    if not isinstance(response, Mapping) or not isinstance(response.get("choices", {}), Mapping):
+        raise GameRuleError("Invalid opening response")
+    choices = response.get("choices", {})
+    selected = choices.get("opening_action", response.get("opening_action"))
+    if type(selected) is not str or response.get("opening_action", selected) != selected:
+        raise GameRuleError("Expected one unambiguous opening action")
+    return selected
+
+
+def _complete_order(host, decision):
+    frame = OpeningHandFrame.from_dict(decision.continuation['opening_order'])
+    order = frame.validate_state(host)
+    partners = _partners(host, order, frame)
+    pilot = order.order_pilot(frame, partners)
+    if decision.actors != [pilot]:
+        raise GameRuleError('Opening team order chooser changed')
+    selected = _opening_selection(decision, pilot)
+    frame = replace(frame, seats=order.select(frame, partners, selected))
+    _issue_next(host, frame, entering=True, ordered=True)
+
+
+def _finish_seat(host, frame):
+    seat = frame.seats[frame.index]
+    remaining = tuple(s for s in frame.subjects if s.player != seat)
+    _issue_next(host, replace(frame, subjects=remaining, index=frame.index+1), entering=True)
+
+
 def complete_opening_hand_action(host,decision):
+    if set(decision.continuation) == {'opening_order'}:
+        _complete_order(host, decision)
+        return
     if set(decision.continuation) == {"opening_luck_exile"}:
         from .rules.opening_hand_luck import complete_opening_luck_exile
 
@@ -132,19 +211,16 @@ def complete_opening_hand_action(host,decision):
     frame=OpeningHandFrame.from_dict(decision.continuation['opening_hand']);frame.validate_state(host)
     if frame.index==len(frame.seats) or decision.actors!=[frame.seats[frame.index]]:
         raise GameRuleError('Opening-hand chooser changed')
-    seat=decision.actors[0];response=decision.responses[seat]
-    choices=response.get('choices',{})
-    if not isinstance(choices,Mapping):raise GameRuleError('Opening-hand selection must be an object')
+    seat = decision.actors[0]
+    if not host.state.players[seat].in_game:
+        raise GameRuleError("Opening chooser has departed")
     if frame.version==2:
-        value=choices.get('opening_action',response.get('opening_action'))
-        if type(value) is not str:raise GameRuleError('Choose one offered opening action')
+        value = _opening_selection(decision, seat)
         subjects=_current_subjects(host,frame)
         if value=='finish':
-            _issue_next(host,replace(frame,subjects=tuple(s for s in frame.subjects if s.player!=seat),index=frame.index+1))
+            _finish_seat(host, frame)
             return
-        import hashlib
-        subject=next((s for s in subjects if value=='opening:'+hashlib.sha256(
-            (s.object_id+'|'+s.action_kind+'|'+s.semantic_key).encode('utf-8')).hexdigest()[:24]),None)
+        subject=next((s for s in subjects if value==_action_id(s)),None)
         if subject is None:raise GameRuleError('The opening action was not offered to this player')
         if subject.action_kind=='reveal':
             from .opening_reveal import commit_opening_reveal
@@ -152,12 +228,16 @@ def complete_opening_hand_action(host,decision):
             _issue_next(host,commit_opening_reveal(host,frame,subject,permission))
         else:_place(host,{'frame':frame.to_dict(),'subject':subject.to_dict(frame.version),'aura_target':None})
         return
+    response = decision.responses[seat]
+    choices = response.get("choices", {})
+    if not isinstance(choices, Mapping):
+        raise GameRuleError("Opening-hand selection must be an object")
     refs=choices.get('refs',response.get('refs',[]))
     if type(refs) is not list or len(refs)>1 or any(type(ref) is not str for ref in refs):
         raise GameRuleError('Choose at most one opening-hand card')
     subjects=_current_subjects(host,frame)
     if not refs:
-        _issue_next(host,replace(frame,subjects=tuple(s for s in frame.subjects if s.player!=seat),index=frame.index+1))
+        _finish_seat(host, frame)
         return
     subject=next((s for s in subjects if s.ref==refs[0]),None)
     if subject is None:raise GameRuleError('The selected card was not offered from this opening hand')

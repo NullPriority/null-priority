@@ -10,14 +10,14 @@ import subprocess
 from typing import Any, Mapping, Sequence
 
 try:
-    from scripts.generated_artifacts import GeneratorSpec, all_outputs
+    from scripts.generated_artifacts import GeneratorSpec, tracked_outputs
     from scripts.source_tree_fingerprint import (
         tracked_worktree_source_fingerprint,
     )
 except ModuleNotFoundError:  # Direct execution from scripts/.
     from generated_artifacts import (  # type: ignore[no-redef]
         GeneratorSpec,
-        all_outputs,
+        tracked_outputs,
     )
     from source_tree_fingerprint import (  # type: ignore[no-redef]
         tracked_worktree_source_fingerprint,
@@ -158,7 +158,7 @@ def generated_outputs_fingerprint(
     root: Path,
 ) -> str:
     entries: list[tuple[str, str]] = []
-    for relative in sorted(all_outputs(specs)):
+    for relative in sorted(tracked_outputs(specs)):
         path = root / relative
         if not path.is_file():
             raise GeneratedFinalizationReceiptError(

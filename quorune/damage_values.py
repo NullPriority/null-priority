@@ -89,6 +89,8 @@ class DamageProposal:
     unpreventable: bool = False
     damage_step: int | None = None
     first_strike_step: bool = False
+    # Preparation-only provenance. The sealed replacement event stores the cause.
+    effect_controller: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.source, DamageSourceSnapshot) or not isinstance(
@@ -97,6 +99,9 @@ class DamageProposal:
             raise DamageError(
                 "Damage proposals require typed source and recipient snapshots"
             )
+        if self.effect_controller is not None and (
+                self.combat or type(self.effect_controller) is not str or not self.effect_controller.strip()):
+            raise DamageError("Invalid noncombat damage controller")
         if not self.proposal_id or not self.reason:
             raise DamageError("Damage proposals require stable IDs and reasons")
         if type(self.amount) is not int or self.amount < 0:

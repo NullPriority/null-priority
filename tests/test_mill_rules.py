@@ -552,6 +552,144 @@ class FixedMillRuntimeTests(unittest.TestCase):
         self.assertEqual(3, event.details["count"])
         self.assertEqual(list(result.refs), event.details["objects"])
 
+    def test_short_snapshot_rechecks_full_amount_before_commit(self):
+        engine = self.session(70117121).engine
+        first, second = self.isolate_library(engine, "B", 2)
+        engine.move_card(second.object_id, "hand", log=False)
+        request = MillRequest("A", "B", 3, "mandatory short library")
+        plan = prepare_mill(engine, request)
+        self.assertEqual((first.ref,), tuple(card.ref for card in plan.top_first))
+        limited = prepare_mill(engine, request, effective_count=1)
+        engine.move_card(second.object_id, "library", position="bottom", log=False)
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(GameRuleError, "library top changed"):
+            commit_mill(engine, plan)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual((first.ref,), commit_mill(engine, limited).refs)
+        self.assertEqual((second.ref,), mill_cards(engine, request).refs)
+        self.assertEqual(0, mill_cards(engine, request).actual_count)
+
+    def test_doubled_short_snapshot_rechecks_resolved_amount(self):
+        from quorune.milling import resolve_mill_amounts
+        from quorune.semantic_runtime.mill_replacements import (
+            MillAmountHandler, MillAmountSource, mill_amount_descriptor,
+        )
+
+        engine = self.session(70117123).engine
+        first, second = self.isolate_library(engine, "B", 2)
+        engine.move_card(second.object_id, "hand", log=False)
+        request = MillRequest("A", "B", 1, "double short mill")
+        effects = MillAmountHandler().lower(
+            mill_amount_descriptor("double"), MillAmountSource("E1", "A", "double"),
+        )
+        (amount,), remaining = resolve_mill_amounts(engine, (request,), effects=tuple(effects))
+        self.assertEqual((2, ()), (amount, remaining))
+        plan = prepare_mill(engine, request, effective_count=amount)
+        engine.move_card(second.object_id, "library", position="bottom", log=False)
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(GameRuleError, "library top changed"):
+            commit_mill(engine, plan)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        result = commit_mill(engine, prepare_mill(engine, request, effective_count=amount))
+        self.assertEqual((1, 2, 2), (result.requested_count, result.effective_count, result.actual_count))
+        self.assertEqual((first.ref, second.ref), result.refs)
+
+    def test_linked_results_follow_only_original_public_arrivals(self):
+        from quorune.milling import current_public_milled_cards
+
+        for destination in ("graveyard", "exile"):
+            with self.subTest(destination=destination):
+                engine = self.session(70117122).engine
+                first, second = self.isolate_library(engine, "B", 2)
+                if destination == "exile":
+                    self.add_exile_replacement(engine)
+                result = mill_cards(engine, MillRequest("A", "B", 2, "linked mill"))
+                self.assertEqual((first, second), current_public_milled_cards(engine, result))
+                engine.move_card(first.object_id, "hand", log=False)
+                self.assertEqual((second,), current_public_milled_cards(engine, result))
+                engine.move_card(first.object_id, destination, log=False)
+                self.assertEqual((second,), current_public_milled_cards(engine, result))
+
+    def test_empty_snapshot_cannot_survive_a_new_arrival(self):
+        engine = self.session(70117124).engine
+        card, = self.isolate_library(engine, "B", 1)
+        engine.move_card(card.object_id, "hand", log=False)
+        request = MillRequest("C", "B", 1, "empty library grows")
+        stale = prepare_mill(engine, request)
+        self.assertEqual((), stale.top_first)
+        zero = prepare_mill(engine, MillRequest("C", "B", 0, "no mill"))
+        engine.move_card(card.object_id, "library", log=False)
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(GameRuleError, "library top changed"):
+            commit_mill(engine, stale)
+        self.assertEqual((), commit_mill(engine, zero).refs)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual((card.ref,), mill_cards(engine, request).refs)
+
+    def test_hidden_hand_arrival_does_not_supply_linked_information_or_public_refs(self):
+        from quorune.milling import current_public_milled_cards, mill_player_batch
+        from quorune.replacement.model import ReplacementClass, ReplacementEffect
+        from quorune.replacement.operations import SetField
+        from quorune.semantic_runtime import zone_replacements
+
+        engine = self.session(70117125).engine
+        secret, public = self.isolate_library(engine, "B", 2)
+        other, = self.isolate_library(engine, "C", 1)
+        untouched = {seat: list(engine.state.players[seat].zones["library"]) for seat in ("A", "D")}
+        collector = zone_replacements.collect_zone_change_replacement_effects
+        redirect = ReplacementEffect(
+            effect_id="fixture:mill-hand", source_id="fixture:mill-hand",
+            event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+            conditions={"origin": {"eq": "library"}, "destination": {"eq": "graveyard"},
+                        "logical_object_id": {"eq": secret.logical_object_id}},
+            operations=(SetField("destination", "hand"),),
+        )
+
+        def with_redirect(host, **kwargs):
+            return (*collector(host, **kwargs), redirect)
+
+        requests = tuple(MillRequest("A", seat, 3, "mixed destinations") for seat in ("B", "C"))
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", with_redirect):
+            first, second = mill_player_batch(engine, requests)
+        self.assertEqual(("hand", "graveyard"), tuple(row.destination for row in first.cards))
+        self.assertEqual(("B", "C"), (first.player, second.player))
+        self.assertIn(secret.object_id, engine.state.players["B"].zones["hand"])
+        self.assertEqual((public,), current_public_milled_cards(engine, first))
+        self.assertEqual((other,), current_public_milled_cards(engine, second))
+        self.assertEqual([("B", 2, [public.ref]), ("C", 1, [other.ref])], [
+            (event.details["player"], event.details["count"], event.details["objects"])
+            for event in engine.state.events if event.code == "card.mill"
+        ])
+        for seat, original in untouched.items():
+            self.assertEqual(original, engine.state.players[seat].zones["library"])
+            snapshot = StateProjector(self.db, engine.state)._snapshot(f"pilot:{seat}")
+            self.assertNotIn(secret.ref, json.dumps(snapshot))
+        engine.move_card(secret.object_id, "graveyard", log=False)
+        self.assertEqual((public,), current_public_milled_cards(engine, first))
+
+    def test_linked_result_rejects_foreign_or_mismatched_identity_before_reading_types(self):
+        from quorune.milling import current_public_milled_cards
+        from quorune.rad_counters import RadMillFollowup
+        from quorune.rules.token_mill_repeat import has_public_milled_subtype
+
+        engine = self.session(70117126).engine
+        card, = self.isolate_library(engine, "B", 1)
+        result = mill_cards(engine, MillRequest("A", "B", 1, "bind linked identity"))
+        outcome, = result.cards
+        with self.assertRaises(GameRuleError):
+            replace(result, requested_count=2, cards=(outcome, outcome))
+        with self.assertRaises(GameRuleError):
+            replace(result, player="")
+        wrong = replace(outcome.identity, ref=card.ref + "-wrong")
+        for invalid in (replace(result, player="A"),
+                        replace(result, cards=(replace(outcome, identity=wrong),))):
+            with patch.object(type(engine), "_effective_card_data", side_effect=AssertionError("read stale card")):
+                self.assertEqual((), current_public_milled_cards(engine, invalid))
+                self.assertFalse(has_public_milled_subtype(engine, invalid, "insect"))
+                with self.assertRaisesRegex(GameRuleError, "committed destination"):
+                    RadMillFollowup().from_committed_result(engine, invalid)
+        self.assertEqual((card,), current_public_milled_cards(engine, result))
+
     def test_stale_plan_and_malformed_intent_fail_before_mutation(self):
         session = self.session(7011702)
         engine = session.engine
@@ -1299,6 +1437,37 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
         cls.deck = DeckDefinition("Mill quantities", [
             DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
+
+    def test_bruvac_expanded_single_mill_sums_only_current_public_arrivals(self):
+        from quorune.rules.committed_mill_cards import MilledManaDamage, public_milled_mana_value
+
+        game = self.session(70117127)
+        source = self.add(game.engine, "Bruvac the Grandiloquent", seat="A", ref="sum-bruvac")
+        self.assert_closed(game, source)
+        prior = self.add(game.engine, "Millikin", seat="B", zone="graveyard", ref="sum-prior")
+        second = self.add(game.engine, "Millikin", seat="B", zone="library", ref="sum-second")
+        top = self.add(game.engine, "Leyline of the Void", seat="B", zone="library", ref="sum-top")
+        self.prepare(game, actor="B", active="B")
+        result = mill_cards(game.engine, MillRequest("B", "B", 1, "expanded information"))
+        self.assertEqual((top.ref, second.ref), result.refs)
+        self.assertEqual((1, 2), (result.requested_count, result.effective_count))
+        self.assertEqual(6, public_milled_mana_value(game.engine, result))
+        self.assertEqual(6, public_milled_mana_value(game.engine, result, require_record=True))
+        with patch.object(type(game.engine), "card_record", return_value=None), patch.object(
+            type(game.engine), "_effective_card_data", return_value={"mana_value": 0}
+        ) as fallback:
+            with self.assertRaises(ValueError):
+                public_milled_mana_value(game.engine, result, require_record=True)
+            fallback.assert_not_called()
+        damage, = MilledManaDamage("C").from_committed_result(game.engine, result).effects
+        self.assertEqual(("C", 6), (damage["target"], damage["amount"]))
+        self.assertEqual((), MilledManaDamage("B").from_committed_result(game.engine, result).effects)
+        game.engine.move_card(top.object_id, "hand", log=False)
+        game.engine.move_card(top.object_id, "graveyard", log=False)
+        self.assertEqual(2, public_milled_mana_value(game.engine, result))
+        self.assertIn(prior.object_id, game.state.players["B"].zones["graveyard"])
+        game.engine.move_card(second.object_id, "exile", log=False)
+        self.assertEqual((), MilledManaDamage("C").from_committed_result(game.engine, result).effects)
 
     def test_positive_mill_order_uses_affected_seat_and_preserves_original_amount(self):
         from types import SimpleNamespace

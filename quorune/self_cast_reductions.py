@@ -774,7 +774,8 @@ def _turn_value(
             event.actor == seat for event in host._current_turn_history("spell_cast")
         )
     if fact is CastReductionTurnFact.CONTROLLER_COMMANDER_CAST_COUNT:
-        return sum(int(value) for value in host.state.players[seat].commander_casts.values())
+        from .commander_cast_counts import controller_commander_cast_count
+        return controller_commander_cast_count(host.state, seat)
     if fact is CastReductionTurnFact.OPPONENT_LIFE_LOST_AMOUNT:
         return sum(
             int(event.amount)
@@ -804,30 +805,106 @@ def _domain(host: SelfCastReductionHost, seat: str) -> int:
     return len(present)
 
 
-def _party_size(host: SelfCastReductionHost, seat: str) -> int:
-    party_roles = ("cleric", "rogue", "warrior", "wizard")
-    eligible_roles: list[frozenset[str]] = []
-    for object_id in host.state.players[seat].zones["battlefield"]:
-        card = host.state.cards.get(object_id)
-        if card is None or card.controller != seat or card.phased_out:
-            continue
-        effective = host._effective_card_data(card)
-        types, subtypes, _supertypes = host._type_parts(
-            str(effective.get("type_line") or "")
-        )
-        if "creature" in types:
-            eligible = frozenset(subtypes).intersection(party_roles)
-            if eligible:
-                eligible_roles.append(frozenset(eligible))
-    assignments = {0}
-    for eligible in eligible_roles:
-        assignments.update(
-            mask | (1 << index)
-            for mask in tuple(assignments)
-            for index, role in enumerate(party_roles)
-            if role in eligible and not mask & (1 << index)
-        )
-    return max(mask.bit_count() for mask in assignments)
+_PARTY_ROLES = ("cleric", "rogue", "warrior", "wizard")
+
+
+@dataclass(frozen=True, slots=True)
+class PartyRoles:
+    """Current CR 700.8 eligibility, keyed by battlefield incarnation."""
+
+    candidates: tuple[tuple[str, frozenset[str]], ...]
+
+    def __post_init__(self) -> None:
+        if type(self.candidates) is not tuple:
+            raise SelfCastReductionError("Invalid party candidates")
+        seen: set[str] = set()
+        for candidate in self.candidates:
+            if type(candidate) is not tuple or len(candidate) != 2:
+                raise SelfCastReductionError("Invalid party candidate")
+            logical_id, roles = candidate
+            if (
+                type(logical_id) is not str
+                or not logical_id
+                or logical_id in seen
+                or type(roles) is not frozenset
+                or not roles
+                or not roles.issubset(_PARTY_ROLES)
+            ):
+                raise SelfCastReductionError("Invalid party candidate")
+            seen.add(logical_id)
+
+    @classmethod
+    def for_player(cls, host: SelfCastReductionHost, seat: str) -> PartyRoles:
+        player = host.state.players.get(seat) if type(seat) is str else None
+        if player is None or not player.in_game:
+            raise SelfCastReductionError("Party requires a current player")
+        candidates: dict[str, frozenset[str]] = {}
+        for object_id in player.zones["battlefield"]:
+            card = host.state.cards.get(object_id)
+            if (
+                card is None
+                or card.zone != "battlefield"
+                or card.controller != seat
+                or card.phased_out
+            ):
+                continue
+            effective = host._effective_card_data(card)
+            types, subtypes, _ = host._type_parts(str(effective.get("type_line") or ""))
+            if "creature" in types:
+                roles = frozenset(subtypes).intersection(_PARTY_ROLES)
+                if roles:
+                    candidates[card.logical_object_id] = roles
+        return cls(tuple(candidates.items()))
+
+    @property
+    def size(self) -> int:
+        """CR 700.8a–b. Extend only prior masks so each creature counts once."""
+        assignments = {0}
+        for _, eligible in self.candidates:
+            assignments.update(
+                mask | (1 << index)
+                for mask in tuple(assignments)
+                for index, role in enumerate(_PARTY_ROLES)
+                if role in eligible and not mask & (1 << index)
+            )
+        return max(mask.bit_count() for mask in assignments)
+
+    @property
+    def full(self) -> bool:
+        """CR 700.8c always uses the automatic count."""
+        return self.size == len(_PARTY_ROLES)
+
+    @classmethod
+    def choose(
+        cls,
+        host: SelfCastReductionHost,
+        seat: str,
+        choices: tuple[tuple[str, str], ...],
+    ) -> tuple[str, ...]:
+        """CR 700.8d. Validate (role, logical ID) pairs at resolution.
+
+        Omit unfilled roles. Return the chosen logical IDs in role order.
+        Keep duplicate submissions visible until they have been checked.
+        """
+        if type(choices) is not tuple or len(choices) > len(_PARTY_ROLES):
+            raise SelfCastReductionError("Invalid party choices")
+        eligible = dict(cls.for_player(host, seat).candidates)
+        selected: dict[str, str] = {}
+        for pair in choices:
+            if type(pair) is not tuple or len(pair) != 2:
+                raise SelfCastReductionError("Invalid party choice")
+            role, logical_id = pair
+            if (
+                type(role) is not str
+                or type(logical_id) is not str
+                or role in selected
+                or logical_id in selected.values()
+                or logical_id not in eligible
+                or role not in eligible[logical_id]
+            ):
+                raise SelfCastReductionError("Invalid party choice")
+            selected[role] = logical_id
+        return tuple(selected[role] for role in _PARTY_ROLES if role in selected)
 
 
 def _source_cost_multiplier(host, metric, source):
@@ -936,7 +1013,7 @@ def cast_reduction_multiplier(
         assert metric.turn_fact is not None
         return _turn_value(host, seat, metric.turn_fact)
     if metric.kind is CastReductionMetricKind.PARTY_SIZE:
-        return _party_size(host, seat)
+        return PartyRoles.for_player(host, seat).size
     if metric.kind is CastReductionMetricKind.PERMANENT_COLOR_COUNT:
         return _permanent_colors(host, seat)
     if metric.kind is CastReductionMetricKind.DISTINCT_NAME_COUNT:
@@ -1040,6 +1117,7 @@ __all__ = [
     "CastReductionObjectQuery",
     "CastReductionQueryScope",
     "CastReductionTurnFact",
+    "PartyRoles",
     "SelfCastReductionError",
     "SelfSpellCostReductionSpec",
     "SelfSpellCostReductionTerm",

@@ -469,6 +469,66 @@ class HarnessInfinityNativeTests(actions.InheritedNativeFixture, unittest.TestCa
             self.assertTrue(result.ok, result.summary)
         self.fail("The native timeline did not reach the expected upkeep")
 
+    def assert_infinity_available(self, game, card, expected):
+        from quorune.permanent_designations import InfinityGrant, effective_infinity_programs
+        from quorune.projection import StateProjector
+
+        source = game.state.cards[card.object_id]
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id, active_zone="battlefield")
+        child, = (program for program in programs if InfinityGrant.is_candidate(program))
+        self.assertEqual("step.begin", child.event)
+        grant = InfinityGrant(child)
+        self.assertEqual((child,) if expected else (), grant.effective_children(source))
+        available = effective_infinity_programs(source, programs)
+        self.assertEqual([p.key for p in programs if expected or p.key != child.key],
+                         [p.key for p in available])
+        projector = StateProjector(self.db, game.state)
+        for seat in ("A", "B", "C", "D"):
+            public = projector._obj(source, "pilot:" + seat)
+            self.assertEqual(expected, public.get("harnessed", False))
+
+    def test_infinity_needs_a_complete_child_and_current_harnessed_permanent(self):
+        from quorune.permanent_designations import (
+            InfinityGrant, PermanentDesignationError, effective_infinity_programs,
+        )
+        from quorune.errors import GameRuleError
+        from quorune.semantics import SemanticProgram
+        from quorune.trigger_discovery import semantic_event_condition_matches
+
+        with self.assertRaises(PermanentDesignationError):
+            InfinityGrant(SemanticProgram(key="bare", label="∞"))
+        for index, name in enumerate((self.original, "The Mind Stone")):
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                bare = replace(record, oracle_text=record.oracle_text.rsplit("\n", 1)[0] + "\n∞")
+                ir = compile_oracle_card(bare, capability_registry=self.registry,
+                                         capability_profile="commander_review")
+                self.assertFalse(any(node.event == "step.begin" for node in ir.faces[0].nodes))
+                game = self.session(70218601 + index)
+                source = self.add(game.engine, name)
+                self.assert_infinity_available(game, source, False)
+                programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+                child, = (p for p in programs if InfinityGrant.is_candidate(p))
+                with self.assertRaises(ValueError):
+                    InfinityGrant(replace(child, effects=[]))
+                stripped = replace(child, capability_dependencies=[], capability_closure=None)
+                with self.assertRaises(PermanentDesignationError):
+                    effective_infinity_programs(source, [stripped])
+                grant = InfinityGrant(child)
+
+                leaf = child.event_condition["all"][-1]
+                for mutation in ({"op": "eq"}, {"value": 1}, {"extra": "unexpected"}):
+                    with self.assertRaises(GameRuleError):
+                        semantic_event_condition_matches(
+                            game.engine, {**leaf, **mutation}, source=source, context={},
+                        )
+                self.assertEqual((child,), grant.effective_children(replace(source, harnessed=True)))
+                phased = replace(source, harnessed=True, phased_out=True)
+                self.assertEqual((), grant.effective_children(phased))
+                self.assertEqual((), grant.effective_children(replace(source, zone="graveyard")))
+                with self.assertRaises(ValueError):
+                    replace(source, zone="graveyard", harnessed=True)
+
     def test_soul_stone_exact_owners_malformed_conditions_and_lowerer_mutations(self):
         from unittest.mock import patch
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -545,12 +605,13 @@ class HarnessInfinityNativeTests(actions.InheritedNativeFixture, unittest.TestCa
         self.activate_harness(game, offer, first)
         self.assertEqual("exile", game.state.cards[first.object_id].zone)
         self.assertTrue(game.state.cards[source.object_id].tapped)
-        self.assertFalse(game.state.cards[source.object_id].harnessed)
+        self.assert_infinity_available(game, source, False)
         self.assertEqual([], self.harness_offer(game, source))
         self.resolve_top(game)
-        self.assertTrue(game.state.cards[source.object_id].harnessed)
+        self.assert_infinity_available(game, source, True)
         self.assertNotIn("harnessed", game.engine._copyable_characteristics(game.state.cards[source.object_id]))
         game = self.replay(game, load=True)
+        self.assert_infinity_available(game, source, True)
         self.cast_for(game, "A", untap, reserve={"C": 6, "B": 1})
         self.resolve_top(game)
         repeat, = self.harness_offer(game, source)
@@ -565,6 +626,8 @@ class HarnessInfinityNativeTests(actions.InheritedNativeFixture, unittest.TestCa
         self.assertNotEqual("semantic.target", game.state.pending_decision.kind)
         self.reach_upkeep(game, "A")
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        for seat in ("B", "C", "D"):
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [foreign_target.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
@@ -576,9 +639,11 @@ class HarnessInfinityNativeTests(actions.InheritedNativeFixture, unittest.TestCa
         self.resolve_top(game)
         current = game.state.cards[source.object_id]
         self.assertNotEqual(original_incarnation, current.logical_object_id)
-        self.assertFalse(current.harnessed)
+        self.assert_infinity_available(game, current, False)
         self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
         game = self.replay(game, load=True)
+        self.assert_infinity_available(game, current, False)
+        self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[own_target.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[other_target.object_id].zone)
@@ -684,7 +749,7 @@ class HarnessInfinityNativeTests(actions.InheritedNativeFixture, unittest.TestCa
                     self.assertTrue(game.state.cards[stone.object_id].tapped)
                     self.assertFalse(game.state.cards[stone.object_id].harnessed)
                     self.resolve_top(game)
-                    self.assertTrue(game.state.cards[stone.object_id].harnessed)
+                self.assert_infinity_available(game, stone, outcome != "unharnessed")
 
                 self.until(game, lambda session: session.state.active_player == "A" and session.state.step == "end_step")
                 if outcome == "unharnessed":

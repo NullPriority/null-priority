@@ -88,7 +88,7 @@ _ALLOWED_EVENTS = {
 _VOLATILE_OFFER_FIELDS = {"expiry_revision", "proposal_fingerprint"}
 _MANA_EVENTS = {
     "priority.pass", "stack.activate", "stack.resolve", "counter.add",
-    "replacement.apply", "mana.ability", "mana.triggered", "permanent.tap", "permanent.untap",
+    "replacement.apply", "mana.ability", "mana.remaining", "mana.triggered", "permanent.tap", "permanent.untap",
 }
 _CYCLE_JOURNAL_FIELDS = {
     "action_opportunities", "capabilities", "events", "event_sequence", "opportunity_sequence", "pending_decision",
@@ -1836,6 +1836,20 @@ def _cycle_player_mana_gain(
             for field in fields(previous) if field.name not in {"stats", "mana_pool", "life"}
         ):
             return ()
+        if player_seat == seat:
+            prev_prov = previous.stats.get("mana_provenance_v1")
+            next_prov = latest.stats.get("mana_provenance_v1")
+            if prev_prov != next_prov:
+                if not isinstance(next_prov, list) or (prev_prov is not None and not isinstance(prev_prov, list)):
+                    return ()
+                def _lot_flags(lots):
+                    return {
+                        (bool(lot.get("snow")), lot.get("restriction"), lot.get("retention"), bool(lot.get("treasure")))
+                        for lot in lots
+                    }
+                allowed = _lot_flags(prev_prov or ()) | {(False, None, None, False)}
+                if not _lot_flags(next_prov) <= allowed:
+                    return ()
         if _cycle_player_stats(previous.stats, mana_owner=player_seat == seat) != _cycle_player_stats(
             latest.stats, mana_owner=player_seat == seat,
         ):
@@ -1846,6 +1860,8 @@ def _cycle_player_mana_gain(
 def _cycle_player_stats(stats: Mapping[str, Any], *, mana_owner: bool) -> dict[str, Any]:
     result = dict(stats)
     result.pop("decision_optimization", None)
+    if mana_owner:
+        result.pop("mana_provenance_v1", None)
     if mana_owner and "reversible_mana_activations" in result:
         result["reversible_mana_activations"] = [
             {key: value for key, value in row.items() if key != "priority_epoch"}
@@ -2135,6 +2151,8 @@ class _Proposal:
     reason: str | None = None
     intervention_checkpoint: tuple[int, dict[str, PriorityWindowHolds], GameState] | None = field(default=None, repr=False)
     library_interventions: dict[str, tuple[LoopIntervention, str | None]] = field(default_factory=dict, repr=False)
+
+    exact_stops: set[str] = field(default_factory=set, repr=False)
 
     def public(self) -> dict[str, Any]:
         pattern = self.pattern
@@ -3050,6 +3068,7 @@ class LoopShortcut:
     def respond(
         self, session: CommanderSession, principal: str, data: Mapping[str, Any],
         *, intervention: LoopIntervention | None = None, holds: Mapping[str, PriorityWindowHolds] | None = None,
+        exact_ballot: bool = False,
     ) -> _Proposal | None:
         self.refresh(session)
         proposal = self.proposal
@@ -3076,10 +3095,11 @@ class LoopShortcut:
                         or any(not isinstance(target, str) or target not in proposal.eligible_targets for target in targets)
                         or len(targets) != len(set(targets))):
                     raise ValueError("Choose distinct opponents in their intended elimination order.")
-                proposal.segments = tuple(_Segment(target, session.state.players[target].life) for target in targets)
-                count = sum(part.repeats for part in proposal.segments)
+                segments = tuple(_Segment(target, session.state.players[target].life) for target in targets)
+                count = sum(part.repeats for part in segments)
                 if count > _MAX_PLAN_REPEATS:
                     raise ValueError("Choose a shorter elimination order.")
+                proposal.segments = segments
             proposal.repeat_count = count
             proposal.interval_requested = interval
             proposal.stage = "consent"
@@ -3098,11 +3118,18 @@ class LoopShortcut:
             ):
                 raise ValueError("Choose an available priority window within the proposed repeats.")
             hold = count < proposal.repeat_count or data.get("hold_after") is True
+            # A concrete action or an interval vote binds a specific stop,
+            # including direct callers. Only legacy source-only strategy hints
+            # may decline a hold when the engine finds no useful response.
+            exact_ballot = (exact_ballot or interval or proposal.interval_requested
+                            or selected_step is not None
+                            or data.get("hold_after") is True
+                            or (intervention is not None and intervention.action_id is not None))
             deferred = False
             if (isinstance(proposal.pattern, (_MillCycle, _DrawCycle, _KnownTopTurnCycle))
                     and intervention is not None and hold and 0 < count < proposal.repeat_count):
                 visible_source = any(
-                    card.ref == intervention.source_ref and card.zone not in {"library", "outside"}
+                    card.ref == intervention.source_ref and card.zone not in {"library", "outside", "outside_game"}
                     and session.projector._card_visible(card, principal) for card in session.state.cards.values()
                 )
                 first_window = ("before-turn-spell" if isinstance(proposal.pattern, _KnownTopTurnCycle)
@@ -3111,6 +3138,8 @@ class LoopShortcut:
                 unavailable = (isinstance(proposal.pattern, _MillCycle) and proposal.pattern.starts_at_choice
                                and window == "before-drain")
                 if visible_source and not unavailable:
+                    if exact_ballot:
+                        proposal.exact_stops.add(seat)
                     proposal.library_interventions[seat] = intervention, window
                     deferred = True
             if intervention is not None and hold and not deferred:
@@ -3119,6 +3148,8 @@ class LoopShortcut:
                     session, proposal, seat, count, intervention, vote_holds, window=selected_step,
                 )
                 if verified is None:
+                    if exact_ballot:
+                        raise ValueError("The requested loop intervention could not be verified.")
                     _LOG.info("Codex passed an unverified loop hold (seat=%s revision=%d repeats=%d).",
                               seat, proposal.revision, count)
                     count, hold = proposal.repeat_count, False
@@ -3235,6 +3266,13 @@ class LoopShortcut:
                 proposal.reason = f"Reached the requested priority window. {description}"
                 self._finish(session, proposal, count)
                 return
+            # The speculative window was rolled back. A failed intervention
+            # cannot authorize any additional repeats on the actor route.
+            if proposal.exact_stops.intersection(due):
+                proposal.reason = "Stopped at the approved prefix. The requested intervention was unavailable."
+                proposal.wants_hold.update(due)
+                self._finish(session, proposal, count)
+                return
             for seat in due:
                 del proposal.library_interventions[seat]
                 proposal.responses[seat] = proposal.repeat_count
@@ -3249,6 +3287,10 @@ class LoopShortcut:
         *, prepared: NativeLoopForecast | None = None,
         before_segment: Callable[[CommanderSession, _Pattern, int], None] | None = None,
     ) -> None:
+        # Native replay also enters here directly. A live ballot awaiting
+        # replies is never a replay certificate, even with a nonempty prefix.
+        if proposal.stage == "consent":
+            raise ValueError("Waiting for the remaining votes.")
         count = min(proposal.responses.values())
         if isinstance(proposal.pattern, _LinkedSpellCycle) and count:
             self._execute_linked_spell_prefix(session, proposal, count)

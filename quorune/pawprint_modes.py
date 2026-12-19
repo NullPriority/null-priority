@@ -1,4 +1,4 @@
-"""The five-pawprint budget and a separate slot for each chosen mode instance."""
+"""The printed pawprint budget and a separate slot for each chosen mode instance."""
 
 from collections.abc import Mapping
 from copy import deepcopy
@@ -30,43 +30,59 @@ REPEATABLE_MODE_SELECTION_FIELD = "repeatable_mode_instances"
 class PawprintModeBudget:
     mode_ids: tuple[str, ...] = ("mode_1", "mode_2", "mode_3")
     schema_version: int = 1
+    printed_limit: int = 5
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version != 1
+        # Preserve the v1 wire shape and the five-slot expansion bound.
+        if (type(self.printed_limit) is not int or not 1 <= self.printed_limit <= 5
+                or self.schema_version == 1 and self.printed_limit != 5):
+            raise ValueError("Unsupported printed pawprint limit")
+        if (type(self.schema_version) is not int or self.schema_version not in (1, 2)
                 or not isinstance(self.mode_ids, (list, tuple))
                 or tuple(self.mode_ids) != ("mode_1", "mode_2", "mode_3")):
             raise ValueError("Pawprint modes must retain their three ordered printed branches")
         object.__setattr__(self, "mode_ids", tuple(self.mode_ids))
 
     def to_dict(self):
-        return {"schema_version": self.schema_version, "mode_ids": list(self.mode_ids)}
+        result = {"schema_version": self.schema_version, "mode_ids": list(self.mode_ids)}
+        if self.schema_version == 2:
+            result["printed_limit"] = self.printed_limit
+        return result
 
     @classmethod
     def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {"schema_version", "mode_ids"}:
+        fields = {"schema_version", "mode_ids"}
+        if isinstance(value, Mapping) and value.get("schema_version") == 2:
+            fields.add("printed_limit")
+        if not isinstance(value, Mapping) or set(value) != fields:
             raise ValueError("Pawprint mode fields are closed")
-        return cls(value["mode_ids"], value["schema_version"])
+        return cls(**value)
 
     def validate_schema(self, schema):
         _validate_repeatable_mode_schema(schema, self.mode_ids)
 
+    # Both versions retain the printed costs. Never take these from an answer.
+    _costs = (1, 2, 3)
+
+    def _fits(self, counts):
+        return sum(cost * count for cost, count in zip(self._costs, counts, strict=True)) <= self.printed_limit
+
     def available_choices(self):
+        bounds = (range(self.printed_limit // cost + 1) for cost in self._costs)
         return tuple(
             tuple(mode for mode, count in zip(self.mode_ids, counts, strict=True) for _ in range(count))
-            for counts in product(range(6), range(3), range(2))
-            if sum(weight * count for weight, count in enumerate(counts, 1)) <= 5
+            for counts in product(*bounds) if self._fits(counts)
         )
 
     def selection(self, submitted):
-        instances = _repeat_mode_instances(submitted, self.mode_ids, max_modes=5)
-        weights = {mode: index for index, mode in enumerate(self.mode_ids, 1)}
-        if sum(weights[mode] for _, mode in instances) > 5:
-            raise ValueError("The selected modes exceed five pawprints")
+        instances = _repeat_mode_instances(submitted, self.mode_ids, max_modes=self.printed_limit)
+        printed = tuple(mode for _, mode in instances)
+        if not self._fits(tuple(printed.count(mode) for mode in self.mode_ids)):
+            raise ValueError("The selected modes exceed the printed pawprint limit")
         return instances
 
     def selected_schema(self, schema, instances):
-        self.validate_schema(schema)
-        return _selected_mode_schema(schema, instances, marker=PAWPRINT_SELECTION_FIELD)
+        return _selected_mode_schema(self, schema, instances, marker=PAWPRINT_SELECTION_FIELD)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,8 +123,7 @@ class FixedRepeatableModeChoices:
         return instances
 
     def selected_schema(self, schema, instances):
-        self.validate_schema(schema)
-        return _selected_mode_schema(schema, instances, marker=REPEATABLE_MODE_SELECTION_FIELD)
+        return _selected_mode_schema(self, schema, instances, marker=REPEATABLE_MODE_SELECTION_FIELD)
 
 
 def has_repeatable_mode_slots(schema):
@@ -132,7 +147,15 @@ def _repeat_mode_instances(submitted, mode_ids, *, max_modes):
     return instances
 
 
-def _selected_mode_schema(schema, instances, *, marker):
+def _selected_mode_schema(owner, schema, instances, *, marker):
+    """Only expand an exact, ordered quote, including its alias-to-branch binding."""
+    owner.validate_schema(schema)
+    if not isinstance(instances, tuple) or any(
+        not isinstance(pair, tuple) or len(pair) != 2 for pair in instances
+    ):
+        raise ValueError("A quoted mode requires an immutable alias and printed branch")
+    if instances != owner.selection(tuple(mode for _, mode in instances)):
+        raise ValueError("Mode instances must match their quoted printed branches")
     modes = {}
     for alias, mode in instances:
         definition = deepcopy(dict(schema["modes"][mode]))

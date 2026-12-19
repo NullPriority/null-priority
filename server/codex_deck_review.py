@@ -12,7 +12,7 @@ from .review_brackets import bracket_issues, bracket_guidance, review_target
 from quorune import CardDatabase, DeckLoader
 from quorune.carddb import CardRecord
 from quorune.commander_pairing import validated_commander_counts
-from quorune.deck import CommanderDeckConstraints, DeckDefinition, DeckEntry
+from quorune.deck import CommanderDeckConstraints, CommanderDeckInventory, DeckDefinition, DeckEntry
 
 from .request_auth import StrictModel
 
@@ -154,7 +154,7 @@ additions, combining dependent cards in one package. Packages are cumulative and
 the mainboard. For a whole-deck review with missing_slots greater than zero, make the first
 package fill every open slot with adds and no cuts. Count quantities, including repeatable basic
 lands, and preserve the commander configuration. Then propose the most useful balanced swaps
-as separate cumulative packages. The final starting deck should have exactly 100 cards.
+as separate cumulative packages. Target 100 starting cards. Preserve a legal larger list if the commander removes the maximum.
 For a single-card replacement, only propose packages that replace the selected row.
 Keep commander changes in the discussion if the brief asks for them. For each package
 explain the jobs gained and lost, prerequisites and timing of first useful return, a
@@ -223,17 +223,14 @@ def _look_up_cards(card_db: CardDatabase, entries: list[DeckEntry], boards=REVIE
 
 def _construction_issues(loader: DeckLoader, deck: DeckDefinition) -> list[str]:
     starting = [entry for entry in deck.entries if entry.board in STARTING_BOARDS]
-    count = sum(entry.quantity for entry in starting)
     setting = replace(deck, entries=starting)
-    if count > 150:
-        return [f"The commander and mainboard contain {count} cards. Construction checks need a Commander-sized list."]
     cards = _look_up_cards(loader.card_db, deck.entries)
     unresolved = list(dict.fromkeys(entry.name for entry in deck.entries
                                     if entry.board in REVIEW_BOARDS and entry.name not in cards))
     if unresolved:
         return ["Cards unavailable in the pinned catalog: " + ", ".join(unresolved)]
-    issues = loader.validate_commander_deck(setting, check_legality=False)
     eligible = replace(deck, entries=[entry for entry in deck.entries if entry.board in REVIEW_BOARDS])
+    issues = loader.validate_commander_deck(eligible, check_legality=False)
     issues.extend(issue["message"] for issue in loader.commander_legality_issues(eligible))
     if deck.commanders:
         try:
@@ -258,9 +255,10 @@ def validate_commander_review_seed(loader: DeckLoader, deck: DeckDefinition, bra
 
 def commander_build_issues(report: dict, bracket: int | None) -> list[str]:
     validation = report["validation"]
-    if validation["starting_count"] != 100 or validation["issues"]:
-        return [f"The proposal contains {validation['starting_count']} starting cards. Exactly 100 are required.",
-                *validation["issues"]]
+    if validation["issues"]:
+        return list(validation["issues"])
+    if not validation.get("starting_size_permitted", validation["starting_count"] == 100):
+        return [f"The proposal contains {validation['starting_count']} starting cards. Check the commander size limits."]
     return bracket_issues(
         [entry["name"] for entry in report["proposed_entries"] if entry["board"] in STARTING_BOARDS], bracket,
     )
@@ -278,8 +276,10 @@ def deck_advice_prompt(
     metadata = loader.card_db.metadata()
     facts = {name: _card_facts(cards[name]) if name in cards else None
              for name in dict.fromkeys(entry.name for _, entry in indexed)}
-    for name in deck.commanders:
-        if name in cards:
+    from quorune.card_printing import normalized_printing_name
+    leader_names = {normalized_printing_name(name) for name in deck.commanders}
+    for name in cards:
+        if normalized_printing_name(name) in leader_names:
             facts[name]["rulings"] = [
                 {"date": ruling.published_at, "text": ruling.comment}
                 for ruling in loader.card_db.rulings(cards[name])[-8:]
@@ -389,17 +389,24 @@ def _cut_rows(package: ReviewPackage, entries: list[DeckEntry], remaining: dict[
     return dict(requested)
 
 
-def _add_rows(
-    package: ReviewPackage, loader: DeckLoader, commanders: list[str], counts: Counter[str],
-) -> tuple[list[DeckEntry], dict[str, dict]]:
-    if package.adds and not commanders:
-        raise ValueError("Select the commander configuration before checking additions.")
+def _review_constraints(loader: DeckLoader, commanders: list[str]) -> CommanderDeckConstraints:
     try:
-        constraints = CommanderDeckConstraints.from_commanders(
+        return CommanderDeckConstraints.from_commanders(
             loader.card_db.lookup(name, fuzzy=False) for name in commanders
         )
     except KeyError as exc:
         raise ValueError("The commander configuration is incomplete in the pinned catalog.") from exc
+
+
+def _add_rows(
+    package: ReviewPackage, loader: DeckLoader, commanders: list[str], counts: Counter[str],
+    *, constraints: CommanderDeckConstraints | None = None,
+) -> tuple[list[DeckEntry], dict[str, dict]]:
+    if package.adds and not commanders:
+        raise ValueError("Select the commander configuration before checking additions.")
+    if constraints is None:
+        constraints = _review_constraints(loader, commanders)
+    records = {}
     added = {}
     catalog = {}
     for addition in package.adds:
@@ -409,14 +416,21 @@ def _add_rows(
             raise ValueError(f"{addition.name} is unavailable in the pinned catalog.") from exc
         if card.legalities.get("commander") != "legal":
             raise ValueError(f"The pinned catalog does not list {card.name} as Commander-legal.")
-        if not constraints.permits_identity(card):
-            raise ValueError(f"{card.name} is outside the designated commanders’ color identity.")
+        records[card.name] = card
         quantity = added.get(card.name, 0) + addition.quantity
         total = counts[card.name] + quantity
         if constraints.copy_issue(card, total):
             raise ValueError(f"Adding {card.name} would exceed its permitted copy count.")
         added[card.name] = quantity
         catalog[card.name] = _card_facts(card)
+    if records:
+        if constraints.permissions:
+            for name, count in counts.items():
+                if count > 0 and name not in records:
+                    records[name] = loader.card_db.lookup(name, fuzzy=False)
+        invalid = [card for card in constraints.invalid_inclusions(records.values()) if card.name in added]
+        if invalid:
+            raise ValueError(f"{invalid[0].name} is outside the designated commanders’ color identity.")
     return [DeckEntry(name, quantity) for name, quantity in added.items()], catalog
 
 
@@ -442,6 +456,8 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
     packages = []
     skipped = []
     added_entries = []
+    constraints = None
+    designated = []
     for package in review.packages:
         try:
             cuts = _cut_rows(package, deck.entries, remaining)
@@ -452,7 +468,17 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
                 name = deck.entries[index].name
                 if name in cards:
                     adjusted[cards[name].name] -= quantity
-            additions, catalog = _add_rows(package, loader, deck.commanders, adjusted)
+            if constraints is None:
+                try:
+                    inventory = CommanderDeckInventory.resolve(loader.card_db, deck)
+                    leaders = inventory.commanders(required=bool(package.adds))
+                except KeyError as exc:
+                    raise ValueError("Incomplete starting card inventory.") from exc
+                designated = [leader.name for leader in leaders]
+                constraints = CommanderDeckConstraints.from_commanders(leaders)
+            if Counter(designated) - adjusted:
+                raise ValueError("A package cannot cut the designated commander.")
+            additions, catalog = _add_rows(package, loader, designated, adjusted, constraints=constraints)
             cut_names = {cards[deck.entries[index].name].name for index in cuts if deck.entries[index].name in cards}
             if cut_names.intersection(catalog):
                 raise ValueError("A package repeats the same card on both sides of the swap.")
@@ -460,7 +486,7 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
             next_count = current_count + sum(row.quantity for row in additions) - sum(cuts.values())
             if not (cuts or additions):
                 raise ValueError("The package does not specify any card changes.")
-            if not min(current_count, 100) <= next_count <= max(current_count, 100):
+            if not constraints.permits_progress(current_count, next_count):
                 raise ValueError("The package needs to keep a full list at 100 cards or move a partial list toward 100.")
         except ValueError as exc:
             skipped.append({"title": package.title, "reason": str(exc)})
@@ -505,6 +531,7 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
         "validation": {
             "oracle_updated_at": loader.card_db.metadata().get("scryfall_oracle_updated_at"),
             "original_starting_count": baseline_count, "starting_count": current_count, "issues": issues,
+            "starting_size_permitted": (constraints or CommanderDeckConstraints(frozenset())).permits_size(current_count),
         },
     }
 

@@ -84,11 +84,19 @@ def _candidates(
             (
                 row
                 for row in rows
-                if row.ref in legal_refs
+                if row.ref in legal_refs and row.known_to_actor and not row.phased_out
+                and (not row.face_down or row.zone in {"battlefield", "stack"})
             ),
             key=lambda row: row.ref,
         )
     )
+
+
+def _source_identity(row) -> str:
+    """Bind the public ref to its offered occurrence without exposing internal IDs."""
+    from ..replacement.immutable import immutable_fingerprint
+
+    return immutable_fingerprint((row.ref, row.object_id, row.logical_object_id, row.zone))
 
 
 def _chosen_source_followup(effect):
@@ -125,6 +133,7 @@ class ChooseDamageSourceHandler:
         "redirection",
         "source_predicate",
         "_legal_refs",
+        "_source_identities",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -171,6 +180,8 @@ class ChooseDamageSourceHandler:
                 "No legally known damage source is available to choose"
             )
         legal_refs = tuple(row.ref for row in candidates)
+        if len(set(legal_refs)) != len(legal_refs):
+            raise SemanticChoiceError("Ambiguous damage source reference")
         canonical_effect = {
             key: thaw_value(value)
             for key, value in effect.items()
@@ -182,6 +193,7 @@ class ChooseDamageSourceHandler:
                 **canonical_effect,
                 "source_predicate": predicate.to_dict(),
                 "_legal_refs": list(legal_refs),
+                "_source_identities": {row.ref: _source_identity(row) for row in candidates},
             }
         )
         return SemanticChoicePreparation(
@@ -202,7 +214,11 @@ class ChooseDamageSourceHandler:
                         "objects": [
                             {
                                 "id": row.ref,
-                                "name": row.printed_name,
+                                "name": (
+                                    row.printed_name if not row.face_down
+                                    else "Face-down spell" if row.zone == "stack"
+                                    else "Face-down permanent"
+                                ),
                                 "zone": row.zone,
                             }
                             for row in candidates
@@ -230,14 +246,12 @@ class ChooseDamageSourceHandler:
                 "The selected damage source was not offered to this seat"
             )
         predicate = _source_predicate(continuation.effect)
-        current = {
-            row.ref: row
-            for row in _candidates(
-                query,
-                predicate=predicate,
-            )
-        }
-        if selected not in current:
+        matches = tuple(
+            row for row in _candidates(query, predicate=predicate) if row.ref == selected
+        )
+        identities = continuation.effect.get("_source_identities")
+        if (len(matches) != 1 or not isinstance(identities, Mapping)
+                or identities.get(selected) != _source_identity(matches[0])):
             raise SemanticChoiceError(
                 "The selected damage source is no longer a legal candidate"
             )

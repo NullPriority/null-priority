@@ -152,7 +152,14 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame, SemanticChoiceCompletion
         from quorune.semantic_choices.completed_choice import encode_remaining_completion, decode_remaining_completion
         continuation = SemanticChoiceContinuation(handler_id='choice.payment.optional-fixed-effect.v1', handler_version=1,
-            stack_ref='parent-frame', effect=FrozenMap({'op':'offer_optional_mana_payment'}), remaining=(),
+            stack_ref='parent-frame',
+            effect=FrozenMap({
+                'op': 'offer_optional_mana_payment',
+                '_choice_actor': 'A',
+                '_parent_stack_ref': 'parent-frame',
+                'reflexive_program': raw,
+            }),
+            remaining=(),
             destination=None, note='', semantic_frame=SemanticChoiceFrame(semantic_program_id='fixture:trigger',
                 semantic_program_version=1, stack_object='parent-frame', instruction_pointer=0, controller='A'))
         completion = SemanticChoiceCompletion(intents=(QueueReflexiveTriggerIntent(controller='A',
@@ -315,7 +322,8 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact', unsupported.status)
 
         continuation = SemanticChoiceContinuation(handler_id='choice.payment.optional-fixed-effect.v1',
-            handler_version=1, stack_ref='parent', effect=FrozenMap(parent), remaining=(),
+            handler_version=1, stack_ref='parent',
+            effect=FrozenMap({**parent, '_choice_actor': 'A', '_parent_stack_ref': 'parent'}), remaining=(),
             destination=None, note='', semantic_frame=SemanticChoiceFrame(semantic_program_id='fixture:trigger',
                 semantic_program_version=1, stack_object='parent', instruction_pointer=0, controller='A'))
         receipt = ReflexivePaidCreatureSnapshot(PaidCreatureStatSnapshot('paid-incarnation', -2, 4), ('giant',))
@@ -574,6 +582,59 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                     packet = json.dumps(session.packet('pilot:' + viewer, full=True))
                     for ref in drawn:
                         self.assertNotIn(ref, packet)
+                self.replay(session, load=True)
+
+    def test_payment_intent_cannot_create_a_child_before_resolution_or_after_completion(self):
+        from quorune.errors import GameRuleError
+        from quorune.reflexive_trigger_model import QueueReflexiveTriggerIntent
+        from quorune.rules.reflexive_triggers import enqueue_reflexive_trigger
+
+        session = self.session(603_125_128)
+        source = self.add(session.engine, 'Generic Reflexive Spell', zone='hand', ref='payment-frame')
+        self.assert_closed(session, source)
+        self.prepare(session)
+        self.checkpoint(session)
+        self.cast(session, 'A', source)
+        parent, = session.state.stack
+        program = session.engine.semantics.get(parent.semantic_key)
+        effect, = [effect for effect in program.effects if 'reflexive_program' in effect]
+        intent = QueueReflexiveTriggerIntent('A', parent.ref, effect['reflexive_program'])
+
+        def reject_stale():
+            before = authoritative_state_hash(session.state)
+            with self.assertRaises(GameRuleError):
+                enqueue_reflexive_trigger(session.engine, intent)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+
+        reject_stale()
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        self.choose(session, pay=True)
+        session = self.replay(session, load=True)
+        reject_stale()
+        child, = session.state.stack
+        self.assertEqual(('A', parent.ref), (child.controller, child.context['reflexive_parent']))
+        self.assertEqual(38, session.state.players['A'].life)
+
+    def test_reflexive_spell_requires_completed_payment_with_legal_targets(self):
+        for pay in (False, True):
+            with self.subTest(pay=pay):
+                session = self.session(400031)
+                source = self.add(session.engine, 'Generic Reflexive Spell', zone='hand', ref='payment-control')
+                self.assert_closed(session, source)
+                self.prepare(session)
+                self.checkpoint(session)
+                self.cast(session, 'A', source)
+                self.assertEqual('semantic.choice', self.resolve(session).kind)
+                session = self.replay(session, load=True)
+                self.choose(session, pay=pay)
+                self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
+                self.assertEqual(38 if pay else 40, session.state.players['A'].life)
+                self.assertEqual(int(pay), len(session.state.stack))
+                if pay:
+                    self.assertEqual('semantic.target', session.state.pending_decision.kind)
+                    self.assertEqual(source.object_id, session.state.stack[-1].source_object_id)
+                else:
+                    self.assertNotEqual('semantic.target', getattr(session.state.pending_decision, 'kind', None))
                 self.replay(session, load=True)
 
     def test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity(self):

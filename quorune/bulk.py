@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from .carddb import CardDatabase, build_card_database, file_sha256
+from .carddb import CardDatabase, _configured_oracle_pin, build_card_database, file_sha256
 from .util import stable_json
 from .version import __version__
 
@@ -250,6 +250,7 @@ def build_discovered_database(
             oracle_path,
             rulings_path,
             temporary,
+            expected_oracle_sha256=_configured_oracle_pin(output, None),
             overwrite=True,
         )
         connection = sqlite3.connect(temporary)
@@ -403,6 +404,7 @@ def _build_pinned_database_file(
     items: Mapping[str, ScryfallBulkItem],
     expected_counts: Mapping[str, int],
     expected_schema_version: str,
+    expected_hashes: Mapping[str, str],
 ) -> dict[str, Any]:
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.name + ".building")
@@ -413,6 +415,7 @@ def _build_pinned_database_file(
             downloaded["oracle_cards"],
             downloaded["rulings"],
             temporary,
+            expected_oracle_sha256=_configured_oracle_pin(output, expected_hashes["oracle_cards"]),
             overwrite=True,
         )
         connection = sqlite3.connect(temporary)
@@ -444,8 +447,10 @@ def _build_pinned_database_file(
             connection.execute("PRAGMA journal_mode=DELETE")
         finally:
             connection.close()
-        with CardDatabase(temporary) as database:
+        with CardDatabase(temporary, expected_oracle_sha256=expected_hashes["oracle_cards"]) as database:
             metadata = database.metadata()
+        if metadata.get("rulings_source_sha256") != expected_hashes["rulings"]:
+            raise ScryfallBulkDataError("Imported rulings disagree with the pinned manifest")
         observed_counts = {
             "oracle_cards": int(metadata.get("card_count") or -1),
             "rulings": int(metadata.get("ruling_count") or -1),
@@ -502,6 +507,7 @@ def build_pinned_scryfall_database(
         items,
         expected_counts,
         expected_schema_version,
+        expected_hashes,
     )
 
     _prune_managed_bulk_cache(

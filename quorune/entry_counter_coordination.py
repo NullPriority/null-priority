@@ -70,8 +70,9 @@ def prepare_resolving_entry_replacement(
     selections: Sequence[str | Mapping[str, Any]],
     error_type: type[Exception],
 ) -> ResolvingEntryPreparation:
-    """Prepare a resolving permanent's final move or suspend once."""
+    """Prepare a resolving spell's final move or suspend once."""
 
+    failed_face_entry = False
     entry_card: Any | None = None
     entry_destination: str | None = None
     entry_characteristics: Mapping[str, Any] | None = None
@@ -95,11 +96,16 @@ def prepare_resolving_entry_replacement(
             )
             if entry_destination == "battlefield":
                 from .entry_counters import capture_prospective_entry_characteristics
-                from .permanent_transform import trusted_daybound_entry_face
+                from .permanent_transform import physical_entry_plan
 
                 chosen_face = item.chosen_face
-                entry_face = trusted_daybound_entry_face(host, entry_card, prospective_face=chosen_face)
-                if entry_face != chosen_face:
+                arrival = physical_entry_plan(host, entry_card, chosen_face)
+                if arrival.destination is None:
+                    raise error_type("Resolving double-faced spell lost its selected face")
+                entry_destination = arrival.destination
+                failed_face_entry = arrival.destination == "graveyard"
+                entry_face = arrival.face
+                if entry_destination == "battlefield" and entry_face != chosen_face:
                     prospective_name = entry_face
                     entry_characteristics, _ = capture_prospective_entry_characteristics(
                         host, card=entry_card, enter_face=entry_face,
@@ -136,6 +142,14 @@ def prepare_resolving_entry_replacement(
     else:
         frozen_amounts = dict(raw_amounts)
     try:
+        from .rules.buyback_exit import prepare_buyback_exit
+
+        buyback = prepare_buyback_exit(
+            host, item=item, card=entry_card, destination=entry_destination,
+            selections=selections, error_type=error_type,
+        )
+        if buyback is not None:
+            return ResolvingEntryPreparation(buyback.requested_destination, buyback)
         lifecycle = item.context.get("fixed_cast_lifecycle")
         requested_tapped = bool(
             isinstance(lifecycle, Mapping)
@@ -148,21 +162,22 @@ def prepare_resolving_entry_replacement(
         from .rules.casting.mana_spend_entry import paid_commander_entry_counters, paid_creature_entry_counters
         from .rules.next_creature_cast_entry import next_creature_cast_entry_counters
 
+        counters = (
+            *qualified_death_entry_counters(host, item),
+            *impending_entry_counters(item, entry_card, entry_destination),
+            *paid_commander_entry_counters(item, entry_card, entry_destination),
+            *paid_creature_entry_counters(item, entry_card, entry_destination),
+            *next_creature_cast_entry_counters(item, entry_card, entry_destination),
+        )
         prepared = prepare_zone_change_replacement(
             host,
             entry_card,
             entry_destination,
             destination_controller=item.controller,
             entry_characteristics=entry_characteristics,
-            effect_entry_counters=(
-                *qualified_death_entry_counters(host, item),
-                *impending_entry_counters(item, entry_card, entry_destination),
-                *paid_commander_entry_counters(item, entry_card, entry_destination),
-                *paid_creature_entry_counters(item, entry_card, entry_destination),
-                *next_creature_cast_entry_counters(item, entry_card, entry_destination),
-            ),
+            effect_entry_counters=() if failed_face_entry else counters,
             self_entry_counter_amounts=(
-                frozen_amounts if frozen_amounts else None
+                frozen_amounts if frozen_amounts and not failed_face_entry else None
             ),
             mana_colors_spent=item.mana_colors_spent,
             requested_tapped=requested_tapped,
@@ -206,6 +221,8 @@ def issue_resolving_entry_replacement_choice(
 ) -> None:
     """Suspend a permanent's final as-enters transaction before mutation."""
 
+    from .land_entry_coordination import validate_pending_entry_origins
+    validate_pending_entry_origins(host.state, required.batch, error_type=StateInvariantError)
     pending = required.pending
     chooser = pending.choice.chooser
     decision = host.permissions.issue(
@@ -262,6 +279,8 @@ def resume_resolving_entry_replacement(
         raise error_type(
             "Entry replacement continuation stack object no longer exists"
         )
+    from .land_entry_coordination import validate_pending_entry_origins
+    validate_pending_entry_origins(host.state, restored.batch, error_type=error_type)
     host._validate_semantic_frame(restored.thaw_semantic_frame(), item)
     host._continue_resolution(
         stack_ref=item.ref,

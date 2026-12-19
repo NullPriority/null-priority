@@ -143,9 +143,12 @@ def owned_commander_occurrence_holds(host, source, condition, context):
     controlled = field in (CONTROLLED_ENTRY_FIELD, CONTROLLED_ATTACK_FIELD)
     if controlled and controller != source.controller:
         return False
-    owners = host.state.players if controlled else (source.controller,)
+    commanders = current_commander_objects(
+        host.state, None if controlled else source.controller,
+        controller=controller, zone="battlefield",
+    )
     return any(
-        card.zone == "battlefield" and card.ref == reference and card.logical_object_id == identity
+        card.ref == reference and card.logical_object_id == identity
         and (object_id is None or card.object_id == object_id)
-        for owner in owners for card in current_commander_objects(host.state, owner)
+        for card in commanders
     )

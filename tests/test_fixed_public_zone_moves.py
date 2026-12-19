@@ -986,9 +986,11 @@ class _RuntimeBase(unittest.TestCase):
         )
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls._prepared_rules_by_spell = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_spell.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -998,6 +1000,7 @@ class _RuntimeBase(unittest.TestCase):
             next(
                 entry for entry in mishra.entries if entry.board == "mainboard"
             ).name = spell
+        prepared_rules = self._prepared_rules_by_spell.setdefault(spell, {})
         session = make_session(
             self.db,
             mishra,
@@ -1005,6 +1008,7 @@ class _RuntimeBase(unittest.TestCase):
             players=4,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=prepared_rules,
         )
         keep_all(session)
         engine = session.engine
@@ -3987,6 +3991,7 @@ class LegendarySpellExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         walker = self.add(engine, "Karn, Scion of Urza")
+        walker.counters["loyalty"] = 5
         self.prepare(session)
         self.assertEqual("payable", build_cast_offer(engine, "A", source).status)
         self.checkpoint(session)

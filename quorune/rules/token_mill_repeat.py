@@ -105,15 +105,9 @@ def is_closed_token_mill_repeat_program(program) -> bool:
 
 def has_public_milled_subtype(host, result, subtype: str) -> bool:
     from ..continuous_effect_model import Layer
-    from ..zone_transition_model import PUBLIC_ZONES
+    from ..milling import current_public_milled_cards
 
-    for outcome in result.cards:
-        if outcome.destination not in PUBLIC_ZONES:
-            continue
-        card = host.state.cards.get(outcome.identity.object_id)
-        if (card is None or card.face_down or card.zone != outcome.destination
-                or card.logical_object_id != outcome.destination_logical_object_id):
-            continue
+    for card in current_public_milled_cards(host, result):
         data = host._effective_card_data(card, maximum_layer=Layer.TYPE)
         _, subtypes, _ = host._type_parts(data["type_line"])
         if subtype in subtypes:

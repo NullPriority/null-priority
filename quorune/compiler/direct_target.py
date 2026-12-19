@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from . import regex_working_set as re
 from typing import Any, Mapping, Sequence
 
+from ..rules.general_object_qualities import CurrentQuality, outlaw_permanent_query
 from ..object_predicate import (
     ObjectQueryError,
     PermanentStatePredicateSpec,
@@ -71,7 +72,6 @@ _DIRECT_COLOR_WORDS = {
     "red": "R",
     "green": "G",
 }
-_OUTLAW_SUBTYPES = ("assassin", "mercenary", "pirate", "rogue", "warlock")
 _DIRECT_COMBAT_STATES = frozenset(
     {
         "attacking",
@@ -83,6 +83,8 @@ _DIRECT_COMBAT_STATES = frozenset(
         "blocking_or_tapped",
         "nonattacking",
         "attacking_alone",
+        "attacking_actor_alone",
+        "blocking_alone",
         "blocked_attacking",
         "blocking_source",
         "blocked_by_source",
@@ -313,6 +315,8 @@ def _strip_relative_combat_state(
         (" that's attacking you", "attacking_actor"),
         (" that's attacking you or a planeswalker you control", "attacking_actor_or_planeswalker"),
         (" that's attacking alone", "attacking_alone"),
+        (" that's attacking you alone", "attacking_actor_alone"),
+        (" that's blocking alone", "blocking_alone"),
         (" blocking or blocked by this creature", "blocking_or_blocked_by_source"),
         (" blocking or blocked by it", "blocking_or_blocked_by_source"),
         (" that's blocking it", "blocking_source"),
@@ -406,10 +410,18 @@ def _closed_direct_characteristic_fields(
             "types_any": ("creature", "enchantment"),
             "color_count_min": 2,
         }
-    if phrase == "non-outlaw creature":
+    if phrase in {"outlaw", "outlaw creature", "non-outlaw creature"}:
+        outlaw = outlaw_permanent_query(creature_only=phrase != "outlaw")
+        if phrase == "non-outlaw creature":
+            return {"types_any": outlaw.types_all, "subtypes_none": outlaw.subtypes_any}
+        return {"types_all": outlaw.types_all, "subtypes_any": outlaw.subtypes_any}
+    if phrase == "worthy creature":
+        worthy = CurrentQuality.WORTHY.queries[0]
         return {
-            "types_any": ("creature",),
-            "subtypes_none": _OUTLAW_SUBTYPES,
+            "types_all": worthy.types_all,
+            "supertypes_any": worthy.supertypes_all,
+            "subtypes_none": worthy.excluded_subtypes,
+            "colors_any": worthy.colors_any,
         }
     if phrase == "token":
         return {"token": True}

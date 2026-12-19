@@ -144,6 +144,28 @@ class ClassicFlashCastTests(unittest.TestCase):
         self.assertFalse(session.state.delayed_triggers)
         self.replay(session, load=True)
 
+    def test_cleanup_follows_only_the_versioned_permanent_successor(self):
+        for version, delta in ((None, 0), (1, 1)):
+            with self.subTest(version=version):
+                session = self.session(751555 + delta)
+                source = self.add(session.engine, "Lightning Reflexes", zone="hand")
+                body = self.add(session.engine, "Grizzly Bears")
+                self.prepare(session, actor="B", active="B")
+                session.state.permanent_entry_identity_version = version
+                session.state.players["A"].mana_pool.update({"R": 1, "C": 1})
+                self.checkpoint(session)
+                self.offered_cast(session, source, {"R": 1, "C": 1}, [body.ref])
+                spell = session.state.cards[source.object_id]
+                expected = spell.zone_change_counter + delta
+                self.assertEqual(spell.logical_object_id, session.state.delayed_triggers[0].source_logical_object_id)
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                permanent = session.state.cards[source.object_id]
+                self.assertEqual(("battlefield", expected), (permanent.zone, permanent.zone_change_counter))
+                self.next_cleanup_trigger(session, source)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
+
     def test_actual_lightning_reflexes_off_turn_grants_stats_then_sacrifices_at_next_cleanup(self):
         session=self.session(751500);source=self.add(session.engine,'Lightning Reflexes',zone='hand')
         body=self.add(session.engine,'Grizzly Bears');private=self.add(session.engine,'Generic Bound Growth',seat='C',zone='hand')

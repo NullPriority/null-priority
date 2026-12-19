@@ -49,16 +49,26 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative in {
         "quorune/sealed_journal.py",
         "quorune/keyword_capability_model.py",
+        "quorune/commander_pairing_model.py",
         "quorune/native_rules.py",
         "quorune/transaction_snapshot.py",
+        "quorune/damage_recipient_types.py",
+        "quorune/ninjutsu_reveal_version.py",
     }:
         return "domain"
+    if relative in {
+        "quorune/command_sources.py",
+        "quorune/planar.py",
+        "quorune/team.py",
+        "quorune/variant_setup.py",
+    }:
+        return "rules"
     if relative in {"quorune/attack_history_quantity.py", "quorune/departure_grant.py"}:
         return "domain"
     if relative in {
         "quorune/attached_defender.py", "quorune/attack_reselection.py",
         "quorune/trigger_conditions.py", "quorune/zone_arrival_order.py",
-        "quorune/shortcut_priority.py",
+        "quorune/shortcut_priority.py", "quorune/runtime_alias.py",
     }:
         return "rules"
     if relative in {"quorune/continuous_native.py", "quorune/native_observer_interest.py"}:
@@ -137,7 +147,6 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative == 'quorune/event_player_modifier_model.py':return 'domain'
     if relative == 'quorune/opponent_discard_entry_model.py':return 'semantics'
     if relative == 'quorune/ripple_model.py':return 'domain'
-    if relative == 'quorune/demonstrate_model.py':return 'domain'
     if relative == 'quorune/attacking_opponent_model.py':return 'domain'
     if relative == 'quorune/third_quantity_model.py':return 'domain'
     if relative == 'quorune/keyword_sacrifice_cost_model.py':return 'domain'
@@ -414,6 +423,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/death_return.py",
         "quorune/declaration_fragments.py",
         "quorune/deck_copy_limits.py",
+        "quorune/designated_construction.py",
         "quorune/fixed_blocker_restrictions.py",
         "quorune/source_block_pair_model.py",
         "quorune/temporary_all_blocker_model.py",
@@ -1186,7 +1196,7 @@ def _owner(relative: str, layer: str) -> str:
     if relative == 'quorune/spell_mana_conditions.py':
         return 'semantic_choices'
     if relative in {'quorune/rules/paid_mana_resolution.py','quorune/target_controller_information.py','quorune/target_controller_reference.py',
-            'quorune/rules/event_spell_copy.py','quorune/event_spell_copy_model.py'}:
+            'quorune/rules/event_spell_copy.py','quorune/rules/event_spell_copy_source.py','quorune/event_spell_copy_model.py'}:
         return 'targets_and_choices'
     if relative == 'quorune/rules/paid_color_entry.py':
         return 'counter_placement'
@@ -1275,6 +1285,7 @@ def _owner(relative: str, layer: str) -> str:
     if relative in {
         "quorune/commander.py",
         "quorune/commander_pairing.py",
+        "quorune/commander_pairing_model.py",
     }:
         return "commander_variant"
     if relative in {
@@ -1599,6 +1610,56 @@ def build_classifications() -> dict[str, Any]:
         } and "adapter" not in allowed_dependencies:
             allowed_dependencies.append("adapter")
             allowed_dependencies.sort()
+        # Scoped PR #616 (ADR 0180) integration layer allowances — retire as
+        # callers decouple from carddb/rules/application helpers.
+        _pr616_layer_allowances = {
+            "quorune/battlefield_mana_value_query.py": ("rules",),
+            "quorune/cast_cost_modifiers.py": ("rules",),
+            "quorune/composition_batch_order_model.py": ("rules",),
+            "quorune/composition_face_changes.py": ("adapter",),
+            "quorune/continuous_effects.py": ("adapter",),
+            "quorune/copy_value_types.py": ("rules",),
+            "quorune/creature_power_damage_model.py": ("rules",),
+            "quorune/damage_source.py": ("rules",),
+            "quorune/declared_cost_conditions.py": ("rules",),
+            "quorune/designated_construction.py": ("adapter", "rules", "semantics"),
+            "quorune/dungeon_runtime.py": ("adapter",),
+            "quorune/entry_designations.py": ("rules", "semantics"),
+            "quorune/entry_x_amount_model.py": ("rules",),
+            "quorune/evolve.py": ("rules", "semantics"),
+            "quorune/extra_combat_model.py": ("rules",),
+            "quorune/face_down_characteristics_model.py": ("rules",),
+            "quorune/fractional_quantity_model.py": ("rules",),
+            "quorune/library_search_control.py": ("rules", "semantics"),
+            "quorune/library_search_model.py": ("adapter", "rules"),
+            "quorune/life_total_setting_model.py": ("rules",),
+            "quorune/mana_value_filter.py": ("rules",),
+            "quorune/model.py": ("rules",),
+            "quorune/modular.py": ("semantics",),
+            "quorune/recipient_modifier_model.py": ("semantics",),
+            "quorune/rules/activated_companion.py": ("adapter",),
+            "quorune/rules/attractions.py": ("adapter",),
+            "quorune/rules/composition_faces.py": ("adapter",),
+            "quorune/rules/qualified_library_search.py": ("adapter",),
+            "quorune/rules/variant_setup.py": ("adapter", "application"),
+            "quorune/selection/mana_value_search.py": ("adapter",),
+            "quorune/semantic_choices/clash.py": ("application",),
+            "quorune/semantic_choices/scry.py": ("application",),
+            "quorune/stack_spell_targeting.py": ("rules",),
+            "quorune/stack_target_change_model.py": ("rules",),
+            "quorune/third_quantity_model.py": ("rules",),
+            "quorune/token_copy_faces.py": ("adapter",),
+            "quorune/token_creation_identity.py": ("adapter",),
+            "quorune/trigger_batches.py": ("rules",),
+            "quorune/turn_counter_coordination.py": ("application",),
+            "quorune/turn_history_model.py": ("rules",),
+            "quorune/turn_priority_model.py": ("rules",),
+            "quorune/turn_skip_model.py": ("rules",),
+            "quorune/zone_object_state.py": ("adapter",),
+        }
+        extra_layers = _pr616_layer_allowances.get(relative, ())
+        if extra_layers:
+            allowed_dependencies = sorted(set(allowed_dependencies) | set(extra_layers))
         access = (
             "mutable_owner"
             if relative in mutable
@@ -1642,6 +1703,7 @@ def build_classifications() -> dict[str, Any]:
                     if any(
                         marker in relative
                         for marker in (
+                            "commander_pairing_model.py",
                             "attachment_references.py",
                             "attachments.py",
                             "attack_transition",

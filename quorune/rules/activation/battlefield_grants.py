@@ -1,13 +1,14 @@
 """Live Layer 6 grants from battlefield creatures and graveyard creature cards."""
 
 from dataclasses import dataclass
+from json import dumps
 
 from ...ability_fragments import canonical_ability_fragments, StaticComponentSpec
-from ...carddb_characteristics import public_object_rules_names
+from ...carddb_characteristics import public_object_rules_names, same_rules_name
 from ...characteristic_read_frames import memoized_characteristic_read
 from ...continuous_effect_model import Layer
 from ...continuous_type_dependencies import live_dependency_effect_order
-from ...replacement.face_status_copy import current_copy_history
+
 
 
 BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY = 'continuous.ability.battlefield_creature_activation_grant'
@@ -27,6 +28,11 @@ _CREATURE_GRANT_HANDLERS = {
 
 def creature_activation_grant_descriptor(handler_id):
     return {"handler_id": handler_id, "schema_version": 1, "event": "characteristics.evaluate"}
+
+
+def _exact_grant(descriptor, handler_id):
+    return (descriptor == creature_activation_grant_descriptor(handler_id)
+            and type(descriptor.get("schema_version")) is int)
 
 
 def battlefield_activation_grant_descriptor():
@@ -63,8 +69,7 @@ class BattlefieldCreatureActivationGrantHandler:
     def validate(self, descriptor):
         from ...semantic_runtime.context import SemanticNodeError
 
-        if (descriptor != creature_activation_grant_descriptor(self.handler_id)
-                or type(descriptor.get("schema_version")) is not int):
+        if not _exact_grant(descriptor, self.handler_id):
             raise SemanticNodeError("A creature activation grant requires its closed static descriptor")
 
     def lower(self, descriptor, _context):
@@ -97,8 +102,8 @@ def battlefield_grant_runtime_dependencies(program):
         return ()
     if (len(marked) != 1 or program.event != "characteristics.evaluate" or program.active_zone != "battlefield"
             or program.effects or program.target_schema is not None or program.event_condition is not None
-            or program.cost_schema is not None or tuple(program.handlers) != (creature_activation_grant_descriptor(marked[0]),)
-            or type(program.handlers[0].get("schema_version")) is not int or not program.ability_id.startswith("static:")):
+            or program.cost_schema is not None or len(program.handlers) != 1
+            or not _exact_grant(program.handlers[0], marked[0]) or not program.ability_id.startswith("static:")):
         raise ValueError("A creature activation grant requires its exact battlefield static program")
     capability = _CREATURE_GRANT_HANDLERS[marked[0]]
     if declared - {capability}:
@@ -108,41 +113,61 @@ def battlefield_grant_runtime_dependencies(program):
     return (capability,)
 
 
-def _has_current_creature_grant(host, fragments, handler_id):
-    return any(
-        isinstance(fragment, StaticComponentSpec)
-        and (program := host.semantics.get(fragment.semantic_key)) is not None
-        and _CREATURE_GRANT_HANDLERS[handler_id] in program.capability_dependencies
-        and tuple(program.handlers) == (creature_activation_grant_descriptor(handler_id),)
-        and host.semantic_program_is_current_trusted(program)
-        for fragment in fragments
-    )
+def _grant_instances(host, fragments, handler_id):
+    # Native grants retain saved action IDs. Acquired components carry
+    # the Layer 6 timestamp and an ordinal local to identical components.
+    counts = {}
+    for fragment in fragments:
+        if not isinstance(fragment, StaticComponentSpec):
+            continue
+        program = host.semantics.get(fragment.semantic_key)
+        if (program is None or _CREATURE_GRANT_HANDLERS[handler_id] not in program.capability_dependencies
+                or len(program.handlers) != 1 or not _exact_grant(program.handlers[0], handler_id)
+                or not host.semantic_program_is_current_trusted(program)):
+            continue
+        stamp = fragment.grant_timestamp
+        key = (fragment.semantic_key if stamp is not None else None, stamp)
+        index = counts.get(key, 0)
+        counts[key] = index + 1
+        yield stamp, (None if key == (None, None) and not index else (*key, index))
+
+
+def _grant_binding(origin, donor, instance):
+    binding = origin.binding(donor)
+    return binding if instance is None else dumps(("component-v1", binding, instance), separators=(",", ":"))
 
 
 def _current_battlefield_grant_scopes(host, data):
     fragments = canonical_ability_fragments(data.get("ability_fragments", ()))
-    return tuple(scope for scope, handler in (
-        ("own", BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER),
-        ("opponent", OPPONENT_CREATURE_ACTIVATION_GRANT_HANDLER),
-    ) if _has_current_creature_grant(host, fragments, handler))
+    return tuple(scope if instance is None else (scope, stamp, instance)
+                 for scope, handler in (
+                     ("own", BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER),
+                     ("opponent", OPPONENT_CREATURE_ACTIVATION_GRANT_HANDLER),
+                 )
+                 for stamp, instance in _grant_instances(host, fragments, handler))
 
 
 def graveyard_creature_activated_abilities(host, recipient, fragments):
+    from ..linked_exile_activations import GrantOrigin
     from .query import bind_creature_donor_activations
 
-    if (recipient.zone != "battlefield" or recipient.phased_out
-            or not _has_current_creature_grant(host, fragments, GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER)):
+    if recipient.zone != "battlefield" or recipient.phased_out:
+        return ()
+    grants = tuple(_grant_instances(host, fragments, GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER))
+    if not grants:
         return ()
     abilities = []
+    origin = GrantOrigin.from_card(recipient)
     for seat in host.active_seats:
         for object_id in host.state.players[seat].zones["graveyard"]:
             donor = host.state.cards[object_id]
             if donor.zone != "graveyard" or donor.object_kind != "card" or donor.face_down:
                 continue
-            abilities.extend(bind_creature_donor_activations(
-                host, donor, binding_identity=recipient.logical_object_id,
-                ability_prefix="graveyard-creature", first_line_index=37_500 + len(abilities),
-            ))
+            for _, instance in grants:
+                abilities.extend(bind_creature_donor_activations(
+                    host, donor, binding_identity=_grant_binding(origin, GrantOrigin.from_card(donor), instance),
+                    ability_prefix="graveyard-creature", first_line_index=37_500 + len(abilities),
+                ))
     return tuple(abilities)
 
 
@@ -154,12 +179,15 @@ class BattlefieldActivationGrant:
     recipient_id: str
     scope: str
     characteristic_defining: bool = False
+    instance: tuple | None = None
 
 
 def _evaluate_battlefield_activation_grants(host):
+    from ..linked_exile_activations import GrantOrigin
     from .query import bind_donor_activation_catalog, current_activation_catalog, represented_donor_activation_catalog
 
     cards, names, concrete, grants = {}, {}, {}, []
+    origins = {}
     for controller in host.active_seats:
         for object_id in host.state.players[controller].zones["battlefield"]:
             card = host.state.cards[object_id]
@@ -167,27 +195,32 @@ def _evaluate_battlefield_activation_grants(host):
                 continue
             data = host._effective_card_data(card, maximum_layer=Layer.ABILITY)
             cards[object_id] = card
-            names[object_id] = frozenset(public_object_rules_names(card, data))
+            origins[object_id] = GrantOrigin.from_card(card)
+            names[object_id] = public_object_rules_names(card, data)
             types, subtypes, _ = host._type_parts(str(data.get("type_line") or ""))
             if "creature" in types:
                 catalog = current_activation_catalog(host, card, data)
                 concrete[object_id] = tuple(represented_donor_activation_catalog(
                     host, card, catalog, types=types, subtypes=subtypes,
                 ))
-            for scope in _current_battlefield_grant_scopes(host, data):
-                timestamp = max(card.zone_timestamp, current_copy_history(card).effective.timestamp)
-                grants.append((object_id, timestamp, scope))
+            for entry in _current_battlefield_grant_scopes(host, data):
+                scope, stamp, instance = (entry, None, None) if isinstance(entry, str) else entry
+                timestamp = max(card.zone_timestamp, origins[object_id].timestamp, stamp or 0)
+                identity = object_id if scope == "own" else f"opponent:{object_id}"
+                if instance is not None:
+                    identity = dumps(("grant", identity, instance), separators=(",", ":"))
+                grants.append((object_id, timestamp, scope, identity, instance))
 
     effects = tuple(
         BattlefieldActivationGrant(
-            receiver if scope == "own" else f"opponent:{receiver}", timestamp,
+            identity, timestamp,
             tuple(donor for donor in concrete if donor != receiver and (
-                (cards[donor].controller == cards[receiver].controller and names[receiver].isdisjoint(names[donor]))
+                (cards[donor].controller == cards[receiver].controller and not same_rules_name(names[receiver], names[donor]))
                 if scope == "own" else cards[donor].controller != cards[receiver].controller
             )),
-            receiver, scope,
+            receiver, scope, instance=instance,
         )
-        for receiver, timestamp, scope in grants
+        for receiver, timestamp, scope, identity, instance in grants
     )
     added = {}
 
@@ -198,13 +231,13 @@ def _evaluate_battlefield_activation_grants(host):
                 for effect_id, effect in remaining.items()}
 
     for effect in live_dependency_effect_order(effects, dependencies_for, []):
-        recipient = cards[effect.recipient_id]
+        origin = origins[effect.recipient_id]
         prefix = "battlefield-creature" if effect.scope == "own" else OPPONENT_CREATURE_ACTIVATION_PREFIX
         first_line_index = 35_000 if effect.scope == "own" else 38_000
         abilities = []
         for donor in effect.donor_ids:
             abilities.extend(bind_donor_activation_catalog(
-                cards[donor], concrete[donor], binding_identity=recipient.logical_object_id,
+                cards[donor], concrete[donor], binding_identity=_grant_binding(origin, origins[donor], effect.instance),
                 ability_prefix=prefix, first_line_index=first_line_index + len(abilities),
             ))
         added.setdefault(effect.recipient_id, []).extend(abilities)

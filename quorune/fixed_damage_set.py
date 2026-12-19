@@ -34,6 +34,8 @@ from .fixed_damage_set_model import (
 )
 from .object_query import ObjectQueryResult
 from .util import stable_json
+from .team import TeamLedger
+from .rules.influence_snapshot import EffectOrigin, influence_snapshot
 
 _REASON_FIELD = "".join(("rea", "son"))
 
@@ -146,6 +148,7 @@ def snapshot_fixed_damage_set(
     spec: FixedDamageSetSpec,
     source_ref: str | None = None,
     source_logical_object_id: str | None = None,
+    origin: EffectOrigin = EffectOrigin.ORDINARY,
 ) -> FixedDamageSetSnapshot:
     """Materialize one immutable simultaneous recipient set from public facts."""
 
@@ -165,6 +168,13 @@ def snapshot_fixed_damage_set(
             "Fixed damage recipient selection requires a complete APNAP view"
         )
     order_index = {seat: index for index, seat in enumerate(order)}
+    try:
+        state = getattr(query, "state", query)
+        ledger = TeamLedger.read(state)
+        influence = influence_snapshot(state)
+        reached = None if influence is None else influence.participants(actor, order, origin)
+    except ValueError as exc:
+        raise FixedDamageSetError(str(exc)) from exc
     rows = tuple(query.fixed_damage_object_rows(actor))
     recipients: list[FixedDamageSetRecipient] = []
     seen: set[str] = set()
@@ -176,10 +186,10 @@ def snapshot_fixed_damage_set(
 
     for group in spec.groups:
         if isinstance(group, PlayerDamageGroup):
-            for seat in order:
+            for seat in (order if reached is None else reached):
                 if (
                     group.relation is PlayerDamageRelation.OPPONENTS
-                    and seat == actor
+                    and not ledger.are_opponents(actor, seat)
                 ):
                     continue
                 append(
@@ -209,11 +219,15 @@ def snapshot_fixed_damage_set(
                 actor=actor,
                 active_seats=active,
                 apnap_order=order,
+                reached_seats=reached,
                 source_ref=source_ref,
             )
         except AffectedPermanentSetError as exc:
             raise FixedDamageSetError(str(exc)) from exc
         for row in selected:
+            if (affected_set.controller_relation is PermanentControllerRelation.OPPONENTS
+                    and not ledger.are_opponents(actor, row.controller)):
+                continue
             append(
                 FixedDamageSetRecipient(
                     kind="permanent",
@@ -274,12 +288,24 @@ def resolve_fixed_damage_set(
     if allocated_recipients is None:
         if spec is None:
             raise FixedDamageSetError("Fixed damage requires a recipient set")
+        from .rules.influence_snapshot import DamageCause
+
+        try:
+            origin = EffectOrigin.ORDINARY
+            if influence_snapshot(host.state) is not None:
+                cause = DamageCause.read(host.state, actor, source.zone, source.types, source.object_id, host=host)
+                if cause.controller != actor:
+                    raise FixedDamageSetError("Damage ability controller changed")
+                origin = cause.origin
+        except (ValueError, TypeError) as exc:
+            raise FixedDamageSetError(str(exc)) from exc
         snapshot = snapshot_fixed_damage_set(
             host,
             actor=actor,
             spec=spec,
             source_ref=source_ref,
             source_logical_object_id=source.logical_object_id,
+            origin=origin,
         )
         recipients = tuple((row.ref, row.logical_object_id, amount) for row in snapshot.recipients)
     else:
@@ -314,6 +340,7 @@ def resolve_fixed_damage_set(
                     source=source,
                     recipient=current,
                     amount=share,
+                    effect_controller=actor,
                     combat=False,
                     reason=reason,
                 )

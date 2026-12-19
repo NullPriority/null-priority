@@ -1,4 +1,4 @@
-"""Prepare and commit a resolving controllerâ€™s public counter-removal choice."""
+"""Prepare and commit a resolving controller’s public counter-removal choice."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from ..chosen_counter_removal_model import (

@@ -70,7 +70,13 @@ def entry_x_trigger_effect_compiler(record,material_line,*,card_name,ordinary,ma
                     return entry_x_zone_search_template(body) or ordinary(body, **kwargs)
 
                 return compile_zone_search
-    if '{X}' not in record.mana_cost or record.faces or re.search(r'\bX\b',material_line) is None:return ordinary
+    if record.faces or re.search(r'\bX\b', material_line) is None:
+        return ordinary
+    if "{X}" not in record.mana_cost:
+        from .permanent_additional_cost_nodes import permanent_announced_x_price
+
+        if permanent_announced_x_price(record) is None:
+            return ordinary
     if record.mana_cost.count("{X}") == 1 and "support" in material.casefold():
         from .oracle_source_text import without_parenthetical_reminder
 

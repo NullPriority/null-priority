@@ -110,6 +110,7 @@ class SourcePowerMonstrosityNativeTests(InheritedNativeFixture, TestCase):
         build_fixture_database([
             fixtures / "bound-effect-program-cards.json",
             fixtures / "source-power-monstrosity-witness-cards.json",
+            fixtures / "counter-replacement-cards.json",
         ], db_path)
         cls.db = CardDatabase(db_path)
         cls.registry = load_default_capability_registry()
@@ -185,6 +186,53 @@ class SourcePowerMonstrosityNativeTests(InheritedNativeFixture, TestCase):
                 amount = game.state.cards[recipient.object_id].counters.get("+1/+1", 0)
                 self.assertEqual(3 if mode in ("live", "departed") else 0, amount)
                 self.replay(game, load=True)
+
+    def test_first_x_survives_doubling_reload_and_second_activation(self):
+        from quorune.permanent_designations import permanent_numeric_designations
+        from quorune.projection import StateProjector
+        from quorune.trigger_discovery import semantic_event_condition_matches
+
+        for first in (0, 3):
+            with self.subTest(first=first):
+                game = self.session(81013151 + first)
+                source = self.add(game.engine, self.source_name)
+                ally = self.add(game.engine, self.body_name)
+                if first:
+                    ally.counters["charge"] = first
+                self.add(game.engine, "Doubling Season")
+                self.begin(game, source, mana={"C": 6, "G": 4})
+                self.assertNotIn("monstrosity_x", permanent_numeric_designations(source))
+                self.activate(game, source, check_cost=True)
+                self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                live = game.state.cards[source.object_id]
+                self.assertEqual(2 * first, live.counters.get("+1/+1", 0))
+                self.assertEqual(first, permanent_numeric_designations(live)["monstrosity_x"])
+                for seat in ("A", "B", "C", "D"):
+                    view = StateProjector(self.db, game.state)._obj(live, "pilot:" + seat)
+                    self.assertEqual(first, view["monstrous"])
+
+                # The dependent ability reads the source, even if the triggering
+                # event has a different numeric value of its own.
+                def matches(n, **context):
+                    return semantic_event_condition_matches(
+                        game.engine, {"field": "source_monstrosity_x", "op": "eq", "value": n},
+                        source=live, context=context,
+                    )
+
+                self.assertTrue(matches(first, value=5))
+                self.assertFalse(matches(5, value=5))
+                self.assertFalse(matches(first, source_logical_object_id="departed"))
+                if first:
+                    self.assertFalse(matches(6))
+                self.activate(game, live)
+                self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                live = game.state.cards[source.object_id]
+                self.assertTrue(matches(first))
+                self.assertEqual(2 * first, live.counters.get("+1/+1", 0))
+                self.assertEqual([first], [event.details["value"] for event in game.state.events
+                                           if event.code == "permanent.monstrous"])
 
     def test_monstrosity_reads_live_counter_total_and_cannot_designate_twice(self):
         game = self.session(81013111)

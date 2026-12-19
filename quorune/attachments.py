@@ -29,6 +29,20 @@ class PendingAttachment:
     target_zone: str
 
 
+def attachment_source_allowed(types: set[str], subtypes: set[str], *, enchanting: bool = False) -> bool:
+    """CR 310.10, 303.4d and 301.6. Apply before any kind-specific exceptions."""
+    return "battle" not in types and not (
+        "creature" in types and (enchanting or bool({"aura", "fortification"} & subtypes))
+    )
+
+
+def artifact_recipient_types(subtypes, *, equipment_type="creature") -> frozenset[str]:
+    """Intersect the recipient restrictions of every applicable artifact subtype."""
+    return frozenset(required for subtype, required in (
+        ("equipment", equipment_type), ("fortification", "land"),
+    ) if subtype in subtypes)
+
+
 def player_attachment_target_id(seat: str) -> str:
     if type(seat) is not str or not seat or seat.startswith(
         PLAYER_ATTACHMENT_PREFIX
@@ -49,13 +63,50 @@ def attached_player_seat(source: CardInstance) -> str | None:
     return seat or None
 
 
-def current_attached_player_seat(source: CardInstance, players: Mapping[str, PlayerState]) -> str | None:
+def attachment_player_matches(player: PlayerState | None, seat: str) -> bool:
+    """A public seat and its state must agree before reading or writing a relation."""
+    return (bool(seat) and not seat.startswith(PLAYER_ATTACHMENT_PREFIX)
+            and player is not None and getattr(player, "seat", seat) == seat)
+
+
+def _sole_host(holders, source, target):
+    return all(holder is target or source.object_id not in holder.attachments for holder in holders)
+
+
+def current_attached_player_seat(source: CardInstance, players: Mapping[str, PlayerState], *,
+                                 cards: Mapping[str, CardInstance] | None = None) -> str | None:
     """Read one present reciprocal player attachment without changing it."""
-    seat=attached_player_seat(source)
-    player=players.get(seat or '')
-    if (source.zone!='battlefield' or source.phased_out or player is None or not getattr(player,'in_game',True)
-            or source.object_id not in player.attachments):return None
+    seat = attached_player_seat(source)
+    player = players.get(seat or "")
+    if (not seat or not attachment_player_matches(player, seat)
+            or source.zone != "battlefield" or source.phased_out or not getattr(player, "in_game", True)
+            or player.attachments.count(source.object_id) != 1
+            or not _sole_host(players.values(), source, player)
+            or (cards is not None and (cards.get(source.object_id) is not source
+                                       or source.attached_to in cards
+                                       or not _sole_host(cards.values(), source, None)))):
+        return None
     return seat
+
+
+def _reciprocal_object(cards: Mapping[str, CardInstance], source: CardInstance, *,
+                       players: Mapping[str, PlayerState] | None = None) -> CardInstance | None:
+    """Object and public-reference consumers share identity checks across zones."""
+    if cards.get(source.object_id) is not source or source.zone != "battlefield" or source.phased_out:
+        return None
+    target = cards.get(source.attached_to or "")
+    if (source.attached_to and target is not None and target is not source and not target.phased_out
+            and target.object_id == source.attached_to and target.attachments.count(source.object_id) == 1
+            and _sole_host(cards.values(), source, target)
+            and (players is None or _sole_host(players.values(), source, None))):
+        return target
+    return None
+
+
+def current_attached_object_ref(cards: Mapping[str, CardInstance], source: CardInstance, *,
+                                players: Mapping[str, PlayerState] | None = None) -> str | None:
+    target = _reciprocal_object(cards, source, players=players)
+    return target.ref if target is not None else None
 
 
 def attachment_target_ref(
@@ -65,14 +116,8 @@ def attachment_target_ref(
 ) -> str | None:
     """Return the public ref of one reciprocal object or player relation."""
 
-    target = cards.get(source.attached_to or "")
-    if target is not None and source.object_id in target.attachments:
-        return target.ref
-    seat = attached_player_seat(source)
-    player = players.get(seat or "")
-    if player is not None and source.object_id in player.attachments:
-        return player.seat
-    return None
+    ref = current_attached_object_ref(cards, source, players=players)
+    return ref if ref is not None else current_attached_player_seat(source, players, cards=cards)
 
 
 def _previous_target(
@@ -85,14 +130,15 @@ def _previous_target(
         return None, None
     previous = cards.get(previous_id)
     if previous is not None:
-        if source.object_id not in previous.attachments:
+        if (previous is source or previous.object_id != previous_id
+                or previous.attachments.count(source.object_id) != 1):
             raise AttachmentRelationError(
                 "Attachment source and previous target are not reciprocal"
             )
         return previous, None
     seat = attached_player_seat(source)
     player = players.get(seat or "") if players is not None else None
-    if player is None or source.object_id not in player.attachments:
+    if not seat or not attachment_player_matches(player, seat) or player.attachments.count(source.object_id) != 1:
         raise AttachmentRelationError(
             "Attachment source names a missing or nonreciprocal previous target"
         )
@@ -127,6 +173,7 @@ def take_pending_attachment(source: CardInstance) -> PendingAttachment | None:
 def attached_object_identity(
     cards: Mapping[str, CardInstance],
     source: CardInstance,
+    *, players: Mapping[str, PlayerState] | None = None,
 ) -> ContinuousObjectIdentity | None:
     """Return the exact live object affected by an attached-source effect.
 
@@ -134,20 +181,8 @@ def attached_object_identity(
     one-sided object ID therefore cannot grant characteristics.
     """
 
-    target_id = source.attached_to
-    if (
-        source.zone != "battlefield"
-        or source.phased_out
-        or not target_id
-    ):
-        return None
-    target = cards.get(target_id)
-    if (
-        target is None
-        or target.zone != "battlefield"
-        or target.phased_out
-        or source.object_id not in target.attachments
-    ):
+    target = _reciprocal_object(cards, source, players=players)
+    if target is None or target.zone != "battlefield":
         return None
     return ContinuousObjectIdentity(
         object_id=target.object_id,
@@ -155,12 +190,13 @@ def attached_object_identity(
     )
 
 
-def current_protection_attachment(cards, attachment, target):
+def current_protection_attachment(cards, attachment, target, *, players=None):
     """Return the exact live relation used by source protection."""
     from .protection_attachment_exceptions import CurrentProtectionAttachment
 
-    identity = attached_object_identity(cards, attachment)
-    if identity is None or identity.logical_object_id != target.logical_object_id:
+    identity = attached_object_identity(cards, attachment, players=players)
+    if (identity is None or cards.get(identity.object_id) is not target
+            or identity.logical_object_id != target.logical_object_id):
         return None
     return CurrentProtectionAttachment(
         attachment.logical_object_id, target.logical_object_id, attachment.controller, attachment.zone_timestamp,
@@ -177,7 +213,7 @@ def record_simultaneous_protection_attachments(host, snapshots):
     groups = {}
     for source, departure in snapshots:
         if departure.origin != "battlefield" and source.zone == "battlefield":
-            target = attached_object_identity(host.state.cards, source)
+            target = attached_object_identity(host.state.cards, source, players=host.state.players)
             if target is not None:
                 groups.setdefault(target, []).append(source)
     for target, sources in groups.items():
@@ -197,6 +233,14 @@ def record_simultaneous_protection_attachments(host, snapshots):
                     "source": source.logical_object_id, "target": target.logical_object_id,
                     "timestamp": source.zone_timestamp, "cutoff": cutoff,
                 }
+
+
+def renew_attachment_stickers(host, source: CardInstance, transition: AttachmentTransition) -> None:
+    """CR 613.7k. A redundant instruction never renews sticker timestamps."""
+    if transition.changed:
+        from .zone_transitions import ZoneTransitionOwner
+
+        ZoneTransitionOwner(host)._renew_stickers(source)
 
 
 def attach_objects(
@@ -220,42 +264,7 @@ def attach_objects(
         raise AttachmentRelationError("Attachment source is not authoritative")
     if cards.get(target.object_id) is not target:
         raise AttachmentRelationError("Attachment target is not authoritative")
-    if type(source_timestamp) is not int or source_timestamp < 0:
-        raise AttachmentRelationError(
-            "Attachment timestamps must be nonnegative integers"
-        )
-
-    previous_id = source.attached_to
-    previous, previous_player = _previous_target(cards, players, source)
-    target_mentions_source = source.object_id in target.attachments
-    if previous_id == target.object_id:
-        if not target_mentions_source:
-            raise AttachmentRelationError(
-                "Attachment source and target are not reciprocal"
-            )
-        return AttachmentTransition(
-            source_id=source.object_id,
-            previous_target_id=previous_id,
-            target_id=target.object_id,
-            changed=False,
-            source_timestamp=source.zone_timestamp,
-        )
-    if target_mentions_source:
-        raise AttachmentRelationError(
-            "Attachment target already names an unrelated source relation"
-        )
-
-    _remove_previous(source, previous, previous_player)
-    source.attached_to = target.object_id
-    target.attachments.append(source.object_id)
-    source.zone_timestamp = source_timestamp
-    return AttachmentTransition(
-        source_id=source.object_id,
-        previous_target_id=previous_id,
-        target_id=target.object_id,
-        changed=True,
-        source_timestamp=source_timestamp,
-    )
+    return _commit_attachment(cards, players, source, target, target.object_id, source_timestamp)
 
 
 def attach_to_player(
@@ -271,20 +280,50 @@ def attach_to_player(
     if cards.get(source.object_id) is not source:
         raise AttachmentRelationError("Attachment source is not authoritative")
     target = players.get(seat)
-    if target is None:
+    if not attachment_player_matches(target, seat) or not target.in_game or player_attachment_target_id(seat) in cards:
         raise AttachmentRelationError("Attachment player is not authoritative")
+    return _commit_attachment(cards, players, source, target, player_attachment_target_id(seat), source_timestamp)
+
+
+def validate_attachment_sources(
+    cards: Mapping[str, CardInstance],
+    players: Mapping[str, PlayerState] | None,
+    sources: tuple[CardInstance, ...],
+) -> None:
+    """Validate all reverse links before a batch can spend timestamps or detach."""
+    expected = {}
+    for source in sources:
+        if cards.get(source.object_id) is not source or source.object_id in expected:
+            raise AttachmentRelationError("Attachment sources must be distinct current objects")
+        previous, player = _previous_target(cards, players, source)
+        expected[source.object_id] = previous if previous is not None else player
+    for holder in (*cards.values(), *(players or {}).values()):
+        for object_id in holder.attachments:
+            if object_id in expected and expected[object_id] is not holder:
+                raise AttachmentRelationError("Multiple or unrelated attachment hosts")
+
+
+def _commit_attachment(
+    cards: Mapping[str, CardInstance],
+    players: Mapping[str, PlayerState] | None,
+    source: CardInstance,
+    target: CardInstance | PlayerState,
+    target_id: str,
+    source_timestamp: int,
+) -> AttachmentTransition:
     if type(source_timestamp) is not int or source_timestamp < 0:
         raise AttachmentRelationError(
             "Attachment timestamps must be nonnegative integers"
         )
-    target_id = player_attachment_target_id(seat)
+
+    validate_attachment_sources(cards, players, (source,))
     previous_id = source.attached_to
     previous, previous_player = _previous_target(cards, players, source)
     target_mentions_source = source.object_id in target.attachments
     if previous_id == target_id:
-        if not target_mentions_source:
+        if target.attachments.count(source.object_id) != 1:
             raise AttachmentRelationError(
-                "Attachment source and player are not reciprocal"
+                "Attachment source and target are not reciprocal"
             )
         return AttachmentTransition(
             source_id=source.object_id,
@@ -295,8 +334,9 @@ def attach_to_player(
         )
     if target_mentions_source:
         raise AttachmentRelationError(
-            "Attachment player already names an unrelated source relation"
+            "Attachment target already names an unrelated source relation"
         )
+
     _remove_previous(source, previous, previous_player)
     source.attached_to = target_id
     target.attachments.append(source.object_id)
@@ -321,6 +361,11 @@ def detach_object(
     if cards.get(source.object_id) is not source:
         raise AttachmentRelationError("Attachment source is not authoritative")
     previous_id = source.attached_to
+    previous, previous_player = _previous_target(cards, players, source)
+    # A phased-out Aura may lose its host while absent. Only the return
+    # path (which calls detach even for a missing link) ends bestow then.
+    if source.zone == "battlefield" and not source.phased_out:
+        source.annotations.pop("bestowed", None)
     if previous_id is None:
         return AttachmentTransition(
             source_id=source.object_id,
@@ -329,7 +374,6 @@ def detach_object(
             changed=False,
             source_timestamp=source.zone_timestamp,
         )
-    previous, previous_player = _previous_target(cards, players, source)
     _remove_previous(source, previous, previous_player)
     source.attached_to = None
     return AttachmentTransition(
@@ -341,6 +385,30 @@ def detach_object(
     )
 
 
+def validate_departure_attachments(
+    cards: MutableMapping[str, CardInstance],
+    card: CardInstance,
+    *,
+    players: MutableMapping[str, PlayerState] | None = None,
+) -> tuple[CardInstance, ...]:
+    """Check outgoing and incoming relations without mutating departure state."""
+
+    if cards.get(card.object_id) is not card:
+        raise AttachmentRelationError("Departing card is not authoritative")
+    _previous_target(cards, players, card)
+    # Validate the full set before touching any links. A stale second
+    # source must not strand the first one or remove its bestow status.
+    sources = []
+    for source_id in tuple(card.attachments):
+        source = cards.get(source_id)
+        if (source is None or source is card or source.object_id != source_id
+                or source.attached_to != card.object_id):
+            raise AttachmentRelationError("Attached object and target are not reciprocal")
+        _previous_target(cards, players, source)
+        sources.append(source)
+    return tuple(sources)
+
+
 def clear_object_attachment_relations(
     cards: MutableMapping[str, CardInstance],
     card: CardInstance,
@@ -348,17 +416,11 @@ def clear_object_attachment_relations(
     players: MutableMapping[str, PlayerState] | None = None,
 ) -> tuple[AttachmentTransition, ...]:
     """Detach an object and everything attached to it before a zone change."""
-
+    sources = validate_departure_attachments(cards, card, players=players)
     transitions: list[AttachmentTransition] = []
     if card.attached_to is not None:
         transitions.append(detach_object(cards, card, players=players))
-    for source_id in tuple(card.attachments):
-        source = cards.get(source_id)
-        if source is None or source.attached_to != card.object_id:
-            raise AttachmentRelationError(
-                "Attached object and target are not reciprocal"
-            )
-        transitions.append(detach_object(cards, source, players=players))
+    transitions.extend(detach_object(cards, source, players=players) for source in sources)
     return tuple(transitions)
 
 
@@ -371,6 +433,7 @@ __all__ = [
     "attached_player_seat",
     "attached_object_identity",
     "attachment_target_ref",
+    "validate_departure_attachments",
     "clear_object_attachment_relations",
     "detach_object",
     "player_attachment_target_id",

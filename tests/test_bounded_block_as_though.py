@@ -78,7 +78,7 @@ class BlockAsThoughRuleTests(unittest.TestCase):
         from types import SimpleNamespace as Row
         from quorune.rules.block_as_though import current_block_as_though_assumptions
         source=Row(object_id='aura',logical_object_id='aura@1',ref='aura',controller='C',zone='battlefield',phased_out=False,
-                   attached_to='body',fragments=(Permission('attached_blocker','attacker_without_shadow'),))
+                   attached_to='body',attachments=(),fragments=(Permission('attached_blocker','attacker_without_shadow'),))
         blocker=Row(object_id='body',logical_object_id='body@1',ref='body',controller='A',zone='battlefield',phased_out=False,tapped=False,attachments=['aura'],fragments=())
         host=Row(state=Row(cards={'aura':source,'body':blocker}),_effective_ability_fragments=lambda card:card.fragments)
         self.assertTrue(current_block_as_though_assumptions(host,blocker).attacker_without_shadow)
@@ -282,6 +282,101 @@ class BlockAsThoughGameplayTests(InheritedNativeFixture,unittest.TestCase):
         self.reject(s,{'action_id':'block','blocks':{own.ref:attacker.ref,cannot.ref:attacker.ref}})
         s=self.replay(s,load=True);self.block(s,s.state.cards[own.object_id],s.state.cards[attacker.object_id])
         self.assertTrue(s.state.cards[own.object_id].tapped);self.replay(s,load=True)
+
+    def test_masako_block_assumption_cannot_pay_a_tap_cost(self):
+        from quorune.compiler.activated_tap_costs import fixed_tap_activation_cost_choice
+        from quorune.rules.activation_costs import (
+            FixedTapActivationCostError, fixed_tap_cost_candidates, prepare_fixed_tap_cost,
+        )
+
+        s, source, own, _, _, attacker, _, _, _ = self.masako_combat(933101)
+        self.assertIn(attacker.ref, self.blockers(s)[own.ref])
+        source = s.state.cards[source.object_id]
+        choice = fixed_tap_activation_cost_choice('Tap an untapped creature you control')
+        before = authoritative_state_hash(s.state)
+        candidates = fixed_tap_cost_candidates(
+            s.engine, actor='A', source=source, cost=choice.fixed_tap_cost(),
+        )
+        self.assertIn(source.ref, candidates)
+        self.assertNotIn(own.ref, candidates)
+        with self.assertRaisesRegex(FixedTapActivationCostError, 'untapped matching'):
+            prepare_fixed_tap_cost(
+                s.engine, seat='A', source=source, choice=choice, response={'cost_cards': [own.ref]},
+            )
+        self.assertEqual(before, authoritative_state_hash(s.state))
+        self.assertTrue(s.state.cards[own.object_id].tapped)
+
+    def test_masako_enables_tapped_dryad_against_shadow_only_for_its_controller(self):
+        from quorune.rules.block_as_though import current_block_as_though_assumptions
+
+        for index, seat in enumerate(('A', 'C', 'D')):
+            with self.subTest(seat=seat):
+                s = self.session(933110 + index)
+                dryad = self.add(s.engine, 'Heartwood Dryad', seat=seat, ref='dryad')
+                dryad.tapped = True
+                other = self.add(s.engine, 'Heartwood Dryad', seat='B', ref='other-dryad')
+                other.tapped = True
+                shadow = self.add(s.engine, 'Soltari Foot Soldier', seat='B')
+                flyer = self.add(s.engine, 'Wind Drake', seat='B')
+                for card in (shadow, flyer):
+                    card.acquired_control_turn_count = -1
+                self.assertEqual(Assumptions(), current_block_as_though_assumptions(s.engine, dryad, shadow))
+                # Vary the sorting position relative to the dependent grant.
+                self.add(s.engine, 'Masako the Humorless', seat=seat, ref='alpha' if index else 'zulu')
+                self.prepare(s, actor='B', active='B')
+                self.checkpoint(s)
+                self.attack_for(s, 'B', [(shadow, seat), (flyer, seat)])
+                legal = self.blockers(s, seat)
+                self.assertEqual([shadow.ref], legal[dryad.ref])
+                s = self.replay(s, load=True)
+                dryad = s.state.cards[dryad.object_id]
+                shadow = s.state.cards[shadow.object_id]
+                before = authoritative_state_hash(s.state)
+                expected = Assumptions(untapped=True, blocker_with_shadow=True)
+                self.assertEqual(expected, current_block_as_though_assumptions(s.engine, dryad, shadow))
+                self.assertEqual(Assumptions(), current_block_as_though_assumptions(
+                    s.engine, s.state.cards[other.object_id], shadow,
+                ))
+                self.assertEqual(before, authoritative_state_hash(s.state))
+                self.reject(s, {'action_id': 'block', 'blocks': {dryad.ref: flyer.ref}}, seat)
+                self.block(s, dryad, shadow, seat)
+                s = self.replay(s, load=True)
+                self.assertTrue(s.state.cards[dryad.object_id].tapped)
+                self.assertNotIn('shadow', s.engine._combat_keywords(s.state.cards[dryad.object_id]))
+
+    def test_tapped_dryad_cannot_use_an_opponents_masako_to_block_shadow(self):
+        s = self.session(933114)
+        dryad = self.add(s.engine, 'Heartwood Dryad', ref='tapped-dryad')
+        dryad.tapped = True
+        ready = self.add(s.engine, 'Heartwood Dryad', ref='ready-dryad')
+        self.add(s.engine, 'Masako the Humorless', seat='C')
+        shadow = self.add(s.engine, 'Soltari Foot Soldier', seat='B')
+        shadow.acquired_control_turn_count = -1
+        self.prepare(s, actor='B', active='B')
+        self.checkpoint(s)
+        self.attack_for(s, 'B', [(shadow, 'A')])
+        legal = self.blockers(s)
+        self.assertNotIn(dryad.ref, legal)
+        self.assertEqual([shadow.ref], legal[ready.ref])
+        self.reject(s, {'action_id': 'block', 'blocks': {dryad.ref: shadow.ref}})
+        self.block(s, ready, shadow)
+        s = self.replay(s, load=True)
+        self.assertTrue(s.state.cards[dryad.object_id].tapped)
+        self.assertFalse(s.state.cards[ready.object_id].tapped)
+
+    def test_block_grant_cycle_needs_an_independent_seed_in_this_query(self):
+        from quorune.rules.block_as_though import _BlockGrant, _resolve_block_grants
+
+        tap = Permission('controlled_tapped_blocker', 'untapped')
+        shadow = Permission('self', 'blocker_with_shadow')
+        cycle = [_BlockGrant(tap, 'blocker_with_shadow'), _BlockGrant(shadow, 'untapped')]
+        for grants in (cycle, cycle[::-1]):
+            self.assertEqual(Assumptions(), _resolve_block_grants(grants))
+            self.assertEqual(
+                Assumptions(untapped=True, blocker_with_shadow=True),
+                _resolve_block_grants([*grants, _BlockGrant(tap)]),
+            )
+            self.assertEqual(Assumptions(), _resolve_block_grants(grants))
 
     def test_actual_masako_source_ability_loss_blink_and_departure_recompute_the_tapped_block_offer(self):
         from quorune.rules.block_as_though import blocker_tap_allows_block

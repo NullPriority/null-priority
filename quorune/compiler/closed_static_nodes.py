@@ -154,6 +154,17 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
     )
     if redirection is not None:
         return redirection
+    if material_line.casefold().startswith("as an additional cost to cast this spell,"):
+        from .permanent_additional_cost_nodes import permanent_announced_x_price
+
+        price = permanent_announced_x_price(record)
+        if price is not None:
+            return permanent_additional_cost_node(
+                node_id=node_id, line=line, material_line=material_line, span=span,
+                card_types=card_types, capability_registry=capability_registry,
+                capability_profile=capability_profile, residuals=residuals,
+                announced_price=price,
+            )
     attached_combat = _attached_combat_template(material_line, card_types, subtypes)
     if attached_combat is not None:
         compiled, event, reason = attached_combat
@@ -273,24 +284,24 @@ def closed_static_or_replacement_node(
 ) -> OracleNode | None:
     """Give exact owners their full source before generic label fallback."""
     material = without_ability_word_label(material_line)
-    if material is None:return None
-    outcome = compile_match_outcome_component(material)
-    if outcome is not None and permanent_card_types.intersection(card_types):
-        return runtime_handler_node(
-            node_id=node_id, line=line, span=span,
-            compiled=(MATCH_OUTCOME_RESTRICTION_TEMPLATE, outcome.descriptor(), outcome.dependencies),
-            kind="static_ability", event="characteristics.evaluate",
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason="Match outcome restrictions require their live source and outcome owner.",
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-        )
+    if material is not None:
+        outcome = compile_match_outcome_component(material)
+        if outcome is not None and permanent_card_types.intersection(card_types):
+            return runtime_handler_node(
+                node_id=node_id, line=line, span=span,
+                compiled=(MATCH_OUTCOME_RESTRICTION_TEMPLATE, outcome.descriptor(), outcome.dependencies),
+                kind="static_ability", event="characteristics.evaluate",
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                dependency_reason="Match outcome restrictions require their live source and outcome owner.",
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            )
     arguments=dict(node_id=node_id,line=line,span=span,source_name=source_name,
         card_types=card_types,permanent_card_types=permanent_card_types,
         source_is_class=source_is_class,capability_registry=capability_registry,
         capability_profile=capability_profile,residuals=residuals,announced_x_available=announced_x_available)
     original=_closed_static_body_node(material_line=material_line,**arguments)
     if original is not None:return original
-    if material==material_line:
+    if material is None or material==material_line:
         return None
     return _closed_static_body_node(material_line=material,**arguments)
 

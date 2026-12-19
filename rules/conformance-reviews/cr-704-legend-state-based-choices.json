@@ -8,7 +8,7 @@
       "rule_id": "704.5j",
       "rule_text_sha256": "7f86d382ef140dbc80728d6e7369cc38e5585f9925b1f4942b5a9985b2f82d65",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -18,7 +18,9 @@
         "quorune.state_based_replacement_coordination.resume_state_based_replacement",
         "quorune.composition_state_based_order.complete_state_based_composition_order",
         "quorune.state_based_execution.commit_state_based_zone_changes",
-        "quorune.turn_priority_model.apnap_participants"
+        "quorune.turn_priority_model.apnap_participants",
+        "quorune.state_based_execution.prepare_state_based_execution",
+        "quorune.state_based_replacement_coordination.saga_transition_kinds"
       ],
       "executable_test_ids": [
         "tests.test_legend_state_based_choices.LegendStateBasedChoiceNativeTests.test_current_apnap_keeps_precede_all_departures_and_commander_choices",
@@ -28,7 +30,11 @@
         "tests.test_legend_state_based_choices.LegendStateBasedChoiceNativeTests.test_game_end_clears_pending_legend_choices_without_a_decision_participant",
         "tests.test_legend_state_based_choices.LegendStateBasedChoiceNativeTests.test_completed_keeps_survive_destination_choices_without_partial_movement",
         "tests.test_legend_state_based_choices.LegendStateBasedChoiceNativeTests.test_completed_keeps_survive_physical_ordering_before_the_shared_commit",
-        "tests.test_legend_state_based_choices.LegendStateBasedChoiceNativeTests.test_failed_batch_commit_rolls_back_and_does_not_leak_scoped_keeps"
+        "tests.test_legend_state_based_choices.LegendStateBasedChoiceNativeTests.test_failed_batch_commit_rolls_back_and_does_not_leak_scoped_keeps",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_completed_saga_and_legend_choice_share_one_departure",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_final_chapter_sacrifice_uses_destination_replacement",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_lifecycle_snapshot_staleness_rolls_back_before_mutation",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_four_player_completed_sagas_move_in_one_sba_batch"
       ],
       "required_scenarios": [
         "positive",
@@ -46,13 +52,12 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "Combined final-chapter Saga sacrifice and legend-rule movement of the same permanent require shared cause provenance and remain fail-closed; this review does not establish complete rule conformance."
-      ],
+      "blockers": [],
       "notes": [
         "Current ordinary conflicts collect keeps in the existing surviving APNAP order before any represented departure. Each player can order independent conflicts, and later participants see prior public keeps. Current names, control, logical incarnations, participants and turn facts are sealed before replacement or physical-ordering continuations resume.",
         "Decisive command witnesses start at explicit post-resolution owner snapshots with four normally admitted physical original commanders; no spell is claimed to create that initial state. Destination controls retain their existing reviewed trust basis. Direct elimination-owner cleanup is replayed in separate segments and is not a new player concession command.",
-        "The current record version preserves old single-group choice and replay behavior on historical absence. Malformed and stale frames, unauthorized principals and invalid keeps reject with rollback. Printed legend-rule exemption abilities remain separate unsupported feature work; no new original-card gain or general match readiness is claimed."
+        "Legacy choices, malformed continuations, invalid principals and rollback retain separate tests. This case concerns objects already determined eligible for a conflict. Exemption effects require separate evidence.",
+        "A staged same-name conflict with trusted chapter programs exercises both keep choices and an incomplete Saga. A completed nonkeep has one physical move, one sacrifice dispatch and both journal causes. Invalid pilot input preserves the state hash. Replay starts at the pending choice."
       ]
     }
   ]

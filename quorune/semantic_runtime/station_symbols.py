@@ -15,7 +15,7 @@ class StationSymbolsHandler:
     schema_version: int = 1
     family: str = STATION_SYMBOL_CAPABILITY
     event: str = 'characteristics.evaluate'
-    rule_references: tuple[str, ...] = ('721.2', '721.2a', '721.2b', '721.2c', '613.1d', '613.1f', '613.4b', '613.6')
+    rule_references: tuple[str, ...] = ('722.2', '722.2a', '722.2b', '722.2c', '613.1d', '613.1f', '613.4b', '613.6')
     capability_dependencies: tuple[str, ...] = (STATION_SYMBOL_CAPABILITY,)
 
     def validate(self, descriptor):
@@ -50,14 +50,16 @@ class StationSymbolsHandler:
             if operations:
                 effects.append(ContinuousEffect(effect_id=f'{context.source_object_id}:{context.component_id}:station-{label}',
                     layer=layer, sublayer=sublayer, operations=tuple(operations), **common))
-        creature = next((symbol for symbol in active if symbol.power is not None), None)
-        if creature is not None:
+        boxes = tuple(symbol for symbol in active if symbol.power is not None)
+        if boxes:
             effect('type', Layer.TYPE, '4', (ContinuousOperation('add_types', ['Creature'], field='card_types'),))
         effect('abilities', Layer.ABILITY, '6', (
             *(ContinuousOperation('add_ability', keyword) for symbol in active for keyword in symbol.keywords),
             *(ContinuousOperation('remove_ability_fragment', ability_fragment_to_dict(StaticComponentSpec(key)))
               for symbol in spec.symbols if symbol not in active for key in symbol.semantic_keys)))
-        if creature is not None:
+        if boxes:
+            # Preserve printed order within the source's layer 7b operations.
             effect('power-toughness', Layer.POWER_TOUGHNESS, '7b',
-                   (ContinuousOperation('set_power_toughness', [creature.power, creature.toughness]),))
+                   tuple(ContinuousOperation('set_power_toughness', [box.power, box.toughness])
+                         for box in boxes))
         return tuple(effects)

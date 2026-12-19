@@ -70,7 +70,7 @@ def _current_exiled_mana_value(host, card):
 
 
 def bind_linked_exile_owner_tokens(host, item, effect):
-    from ..linked_ability_exile_state import current_linked_ability_exile
+    from ..linked_ability_exile_state import linked_exile_snapshot
 
     instruction = {key: value for key, value in effect.items() if key != "_replacement_selections"}
     _validate_effect(instruction)
@@ -81,13 +81,12 @@ def bind_linked_exile_owner_tokens(host, item, effect):
             or FrozenMap(program.effects[0]) != FrozenMap(instruction)):
         raise ValueError("Linked owner tokens require their resolving source-departure ability")
     source = ContinuousObjectIdentity(item.source_object_id, item.context.get("source_logical_object_id"))
-    links = current_linked_ability_exile(host, source=source, ability_pair=instruction["binding_id"])
-    cards = tuple(host.state.cards[link.object_id] for link in links)
-    owners = {card.owner for card in cards}
+    snapshot = linked_exile_snapshot(host, source=source, ability_pair=instruction["binding_id"])
+    owners = set(snapshot.each(lambda link: host.state.cards[link.object_id].owner))
     creators = [seat for seat in host.apnap_order() if seat in owners]
     if not creators:
         return None
-    total = sum(_current_exiled_mana_value(host, card) for card in cards)
+    total = snapshot.variable(lambda link: _current_exiled_mana_value(host, host.state.cards[link.object_id]))
     return {
         "op": FIXED_DISTRIBUTED_TOKEN_OPERATION, "controller": item.controller, "token": _token(total),
         OWNERS_FIELD: creators,

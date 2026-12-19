@@ -2,6 +2,8 @@ from __future__ import annotations
 from quorune.native_rules import native as _native, translated_wire as _generated_wire
 
 from ..entry_copy import copiable_oracle_id
+from ..team import TeamLedger
+from ..rules.influence_snapshot import EffectOrigin, influence_snapshot, in_scope
 
 from dataclasses import dataclass, field, replace
 from typing import Any, TYPE_CHECKING, Callable, Mapping, Protocol, Sequence
@@ -163,8 +165,9 @@ class _FixedPublicStateSnapshotResolver:
         if self.public_object_resolver is None:
             return None
         rows = []
+        reached = _effect_seats(self.state, source)
         for card in self.state.cards.values():
-            if card.zone != "battlefield" or card.phased_out:
+            if card.zone != "battlefield" or card.phased_out or not in_scope(card, reached):
                 continue
             row = self._public_object(card)
             if row is None:
@@ -251,21 +254,12 @@ class _FixedPublicStateSnapshotResolver:
         fact = condition.fact
         if not isinstance(fact, FixedPublicStateFact):
             return None
-        if fact is FixedPublicStateFact.CURRENT_COMBAT:
-            return int(self.state.phase == "combat")
-        if fact is FixedPublicStateFact.CURRENT_COMBAT_BEFORE_BLOCKERS:
-            return int(self.state.phase == "combat"
-                       and self.state.step in {"beginning_combat", "declare_attackers"})
         if fact in BLOCK_DECLARATION_TIMING_FACTS:
-            from ..unblocked_attacker_model import CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
+            from ..rules.combat_window import combat_fact_holds
 
-            if (self.state.unblocked_attacker_event_version != CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
-                    or self.state.phase != "combat" or not self.state.combat.blockers_declared):
-                return 0
-            return int(fact is FixedPublicStateFact.CURRENT_COMBAT_AFTER_BLOCKERS
-                       or self.state.step == "declare_blockers")
+            return int(combat_fact_holds(self.state, getattr(source, "controller", None), fact))
         if fact is FixedPublicStateFact.PERMANENT_COLOR_IS_MOST_COMMON:
-            return self._most_common_color_quantity(condition)
+            return self._most_common_color_quantity(condition, source)
         if source is None:
             return None
         from ..initiative_model import DUNGEON_STATUS_FACTS, dungeon_status_value
@@ -322,12 +316,17 @@ class _FixedPublicStateSnapshotResolver:
             return self._player_fact_quantity(source, fact)
         return self._history_fact_quantity(source, condition)
 
-    def _most_common_color_quantity(self, condition: FixedPublicStateConditionSpec) -> int | None:
+    def _most_common_color_quantity(
+        self, condition: FixedPublicStateConditionSpec, source: Any = None,
+    ) -> int | None:
         if self.public_object_resolver is None:
             return None
+        if source is None and influence_snapshot(self.state) is not None:
+            return None
+        reached = _effect_seats(self.state, source)
         counts = dict.fromkeys('WUBRG', 0)
         for candidate in self.state.cards.values():
-            if candidate.zone != 'battlefield' or candidate.phased_out:
+            if candidate.zone != 'battlefield' or candidate.phased_out or not in_scope(candidate, reached):
                 continue
             row = self._public_object(candidate)
             assert row is not None
@@ -373,11 +372,19 @@ class _FixedPublicStateSnapshotResolver:
             return None
 
         def events(kind: str) -> tuple[Any, ...]:
-            return current_turn_history_events(
+            recorded = current_turn_history_events(
                 history,
                 turn_sequence=turn_sequence,
                 kind=kind,
             )
+            reached = _effect_seats(self.state, source)
+            if reached is None:
+                return recorded
+            # Life events belong to the player whose total changed. For
+            # permanent events use control at the event, never current control.
+            if kind in {"player_gained_life", "player_lost_life"}:
+                return tuple(event for event in recorded if event.target in reached)
+            return tuple(event for event in recorded if event.actor in reached)
 
         if fact is FixedPublicStateFact.ANY_CREATURE_DIED_THIS_TURN:
             return len(events("creature_died"))
@@ -394,8 +401,7 @@ class _FixedPublicStateSnapshotResolver:
                 return None
             return sum(event.actor == controller for event in events("permanent_left"))
         if fact is FixedPublicStateFact.OPPONENT_LOST_LIFE_THIS_TURN:
-            opponents = {seat for seat, player in self.state.players.items()
-                         if seat != controller and player.in_game}
+            opponents = _effect_opponents(self.state, source)
             return sum(event.amount for event in events("player_lost_life")
                        if event.target in opponents)
 
@@ -491,8 +497,7 @@ class _FixedPublicStateSnapshotResolver:
             controller_count = len(self.state.players[controller].zones["hand"])
             opponent_counts = tuple(
                 len(self.state.players[player].zones["hand"])
-                for player in self.state.turn_order
-                if player != controller and self.state.players[player].in_game
+                for player in _effect_opponents(self.state, source)
             )
             return int(
                 bool(opponent_counts)
@@ -573,9 +578,7 @@ class _FixedPublicStateSnapshotResolver:
         opponent_poison_counter_counts = (
             tuple(
                 max(0, int(getattr(self.state.players[other], "poison", 0)))
-                for other in self.state.turn_order
-                if other != source.controller
-                and self.state.players[other].in_game
+                for other in _effect_opponents(self.state, source)
             )
             if kind
             is FixedPublicStateConditionKind.OPPONENT_POISON_COUNTER_AT_LEAST
@@ -584,7 +587,7 @@ class _FixedPublicStateSnapshotResolver:
         player_hand_counts = (
             tuple(
                 len(self.state.players[player].zones["hand"])
-                for player in self.state.turn_order
+                for player in _effect_turn_order(self.state, source)
                 if self.state.players[player].in_game
             )
             if kind
@@ -603,6 +606,8 @@ class _FixedPublicStateSnapshotResolver:
             and getattr(source, "attached_to", None)
             else None
         )
+        if attached is not None and not in_scope(attached, _effect_seats(self.state, source)):
+            attached = None
         return FixedPublicStateConditionSnapshot(
             source_controller=source.controller,
             active_player=getattr(self.state, "active_player", None),
@@ -613,9 +618,7 @@ class _FixedPublicStateSnapshotResolver:
             controller_life=int(controller.life),
             opponent_life_totals=tuple(
                 int(self.state.players[other].life)
-                for other in self.state.turn_order
-                if other != source.controller
-                and self.state.players[other].in_game
+                for other in _effect_opponents(self.state, source)
             ),
             turn_sequence=turn_sequence,
             source_entered_battlefield_turn_sequence=max(
@@ -922,7 +925,7 @@ def _component_public_state_snapshot(
 
         node = FixedPublicStateCharacteristicsHandler().validate(descriptor)
         cards = public_state_resolver.state.cards
-        attachment = attached_object_identity(cards, source)
+        attachment = attached_object_identity(cards, source, players=public_state_resolver.state.players)
         if attachment is None:
             return True, None
         return False, public_state_resolver.snapshot(cards[attachment.object_id], node.source_condition)
@@ -952,6 +955,45 @@ def _descriptor_characteristic_quantity(source,descriptor,*,quantity_resolver,ma
     return None
 
 
+def _effect_seats(state, source) -> tuple[str, ...] | None:
+    snapshot = influence_snapshot(state)
+    if snapshot is None:
+        return None
+    return snapshot.scope(source.controller, EffectOrigin.from_types(getattr(source, "types", ())))
+
+
+def _effect_turn_order(state, source):
+    reached = _effect_seats(state, source)
+    if reached is None:
+        return state.turn_order
+    return tuple(seat for seat in state.turn_order if seat in reached)
+
+
+def _effect_opponents(state, source) -> tuple[str, ...]:
+    ledger = TeamLedger.read(state)
+    return tuple(seat for seat in _effect_turn_order(state, source)
+                 if state.players[seat].in_game and ledger.are_opponents(source.controller, seat))
+
+
+def _scope_shared_anthem(source, descriptor, effects, *, state):
+    from ..semantic_runtime.shared_type_anthems import SHARED_TYPE_ANTHEM_HANDLER
+
+    if descriptor.get("handler_id") != SHARED_TYPE_ANTHEM_HANDLER:
+        return effects
+    reached = _effect_seats(state, source)
+    if reached is None:
+        return effects
+    # Restrict recipients separately from the kin list. Keep controller
+    # evaluation in the existing layer predicate, after control changes.
+    excluded = set(state.turn_order).difference(reached)
+    if not excluded:
+        return effects
+    return tuple(replace(effect, applies=replace(
+        effect.applies,
+        excluded_controllers=tuple(sorted(excluded.union(effect.applies.excluded_controllers))),
+    )) for effect in effects)
+
+
 def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
     from ..semantic_runtime.fixed_characteristic_settings import CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID
     from ..semantic_runtime.shared_type_anthems import SHARED_NAME_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER
@@ -970,7 +1012,7 @@ def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
             raise SemanticNodeError("Controlled Aura settings need cycle-safe public attachment facts")
         participants = set()
         for card in state.cards.values():
-            identity = attached_object_identity(state.cards, card)
+            identity = attached_object_identity(state.cards, card, players=state.players)
             if identity is not None:
                 participants.update((card.object_id, identity.object_id))
         return tuple(resolver._public_object(state.cards[object_id]) for object_id in sorted(participants))
@@ -985,7 +1027,9 @@ def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
         return None
     if resolver.public_object_resolver is None:
         raise SemanticNodeError('Shared-type effects require a cycle-safe public object resolver')
-    objects=(card for card in state.cards.values() if card.zone=='battlefield' and not card.phased_out)
+    reached = _effect_seats(state, source)
+    objects = (card for card in state.cards.values()
+               if card.zone == "battlefield" and not card.phased_out and in_scope(card, reached))
     return tuple(resolver._public_object(card) for card in sorted(objects,key=lambda card:card.object_id))
 
 
@@ -1094,6 +1138,7 @@ def _continuous_component_source_context(
     public_state_resolver: _FixedPublicStateSnapshotResolver,
     linked_player: str | None,
     source_commander_colors: tuple[str, ...] | None,
+    source_without_commander: bool,
 ) -> ContinuousEffectSourceContext:
     """Prepare the typed current-source facts used by one registered component."""
     from ..entry_designations import LINKED_COLOR_PROTECTION_HANDLER_ID
@@ -1137,7 +1182,7 @@ def _continuous_component_source_context(
     )
 
     attached_object = (
-        attached_object_identity(state.cards, source) if getattr(source, "attached_to", None) else None
+        attached_object_identity(state.cards, source, players=state.players) if getattr(source, "attached_to", None) else None
     )
     protection_cutoff = None
     if descriptor.get("handler_id") == CONTROLLED_ATTACHMENT_PROTECTION_HANDLER and attached_object is not None:
@@ -1163,7 +1208,7 @@ def _continuous_component_source_context(
     resolved_quantity = experience_static_quantity(state, source, descriptor, resolved_quantity)
     return ContinuousEffectSourceContext(
         cipher_encoded_object=_cipher_encoded_object(state, source, descriptor),
-        enchanted_player=current_attached_player_seat(source,state.players),
+        enchanted_player=current_attached_player_seat(source,state.players, cards=state.cards),
         source_object_id=source.object_id,
         source_ref=source.ref,
         source_controller=source.controller,
@@ -1189,6 +1234,7 @@ def _continuous_component_source_context(
         linked_characteristic_cards=linked_characteristic_cards,
         linked_ability_pair=linked_ability_pair,
         source_commander_colors=source_commander_colors,
+        source_without_commander=source_without_commander,
         current_block_counterparts=_current_block_counterpart_identities(state, source, descriptor),
         counter_placement_recipients=_counter_placement_recipient_identities(state, source, descriptor),
         public_type_objects=_descriptor_public_type_objects(source,descriptor,state=state,
@@ -1206,7 +1252,7 @@ def collect_card_program_continuous_effects(
     metrics: ContinuousEffectCollectionMetrics | None = None,
     maximum_layer: Layer | None = None,
     public_object_resolver: Callable[[Any], ObjectQueryResult] | None = None,
-    commander_identity_resolver: Callable[[str], set[str]] | None = None,
+    commander_identity_resolver: Callable[[str], frozenset[str] | None] | None = None,
     quantity_resolver: Callable[[Any, CharacteristicQuantitySpec], int]
     | None = None,
     setting_quantity_resolver: Callable[[Any, CharacteristicQuantitySpec], int] | None = None,
@@ -1290,6 +1336,11 @@ def collect_card_program_continuous_effects(
                         descriptor.get("handler_id") or ""
                     ) not in registered_handler_ids:
                         continue
+                    if source.zone != "battlefield":
+                        from ..leveler_bands import LEVELER_BANDS_HANDLER_ID
+
+                        if descriptor.get("handler_id") == LEVELER_BANDS_HANDLER_ID:
+                            continue
                     if static_component_presence_only and not registry.may_affect_static_components(descriptor):
                         continue
                     skip, public_state = _component_public_state_snapshot(source, descriptor,
@@ -1299,16 +1350,28 @@ def collect_card_program_continuous_effects(
                         continue
                     resolved_quantity = _descriptor_characteristic_quantity(source,descriptor,
                         quantity_resolver=quantity_resolver,maximum_layer=maximum_layer)
-                    commander_colors = (tuple(sorted(commander_identity_resolver(source.controller)))
-                        if descriptor.get('handler_id') == COMMANDER_COMPLEMENT_PROTECTION_HANDLER
-                        and commander_identity_resolver is not None and getattr(source, 'attached_to', None) else None)
+                    commander_colors = None
+                    without_commander = False
+                    if (descriptor.get('handler_id') == COMMANDER_COMPLEMENT_PROTECTION_HANDLER
+                            and getattr(source, 'attached_to', None)):
+                        if commander_identity_resolver is None:
+                            raise SemanticNodeError("Missing commander identity resolver")
+                        identity = commander_identity_resolver(source.controller)
+                        if identity is None:
+                            without_commander = True
+                        elif type(identity) is frozenset and all(type(color) is str and color in {"W", "U", "B", "R", "G"} for color in identity):
+                            commander_colors = tuple(sorted(identity))
+                        else:
+                            raise SemanticNodeError("Malformed registered commander identity")
                     context = _continuous_component_source_context(state,source,program,descriptor,
                         descriptor_index=descriptor_index,grant_timestamp=grant_timestamp,occurrence=occurrence,
                         public_state=public_state,resolved_quantity=resolved_quantity,
                         public_state_resolver=public_state_resolver,
                         linked_player=_linked_protection_player(semantics, program_is_trusted, source, descriptor),
-                        source_commander_colors=commander_colors)
-                    lowered = registry.lower(descriptor, context)
+                        source_commander_colors=commander_colors, source_without_commander=without_commander)
+                    lowered = _scope_shared_anthem(
+                        source, descriptor, registry.lower(descriptor, context), state=state,
+                    )
                     if maximum_layer is not None:
                         lowered = tuple(
                             effect

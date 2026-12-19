@@ -177,7 +177,7 @@ class PublicCollectionReductionTests(unittest.TestCase):
             ('Creature',2,['R'], 'battlefield',False,False),
             ('Creature',2,['U'], 'battlefield',False,True),
         ])
-        values['0']['mana_cost']='{2}{R/U}{2/R}{R/P}{U/B}'
+        values['0']['mana_cost']='{2}{U/R}{2/R}{R/P}{U/B}'
         values['1']['mana_cost']='{G}'
         values['2']['mana_cost']='{U}{U}'
         host.card_record=lambda card:None
@@ -349,7 +349,7 @@ class PublicCollectionReductionTests(unittest.TestCase):
     def test_colored_mana_symbols_use_current_cost_not_color_or_mana_value(self):
         host, values, layers = self.host([("Artifact", 8, [], "battlefield", False, False),
                                          ("Creature", 2, ["R"], "battlefield", False, False)])
-        values["0"]["mana_cost"] = "{2}{R/U}{2/R}{R/P}{U/B}"
+        values["0"]["mana_cost"] = "{2}{U/R}{2/R}{R/P}{U/B}"
         values["1"]["mana_cost"] = "{2}"
         quantity = query_characteristic_quantity("red mana symbols in the mana costs of permanents you control", source_name="Generic Source")
         self.assertIsNotNone(quantity)

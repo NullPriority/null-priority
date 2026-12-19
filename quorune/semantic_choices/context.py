@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Protocol
 
 from ..replacement.immutable import FrozenMap, thaw_value
+from ..rules.influence import ChoiceKind, InfluenceChoice, opponents_for
+from ..rules.influence_snapshot import InfluenceError, InfluenceSnapshot
 from ..ring_model import RingBearerChoicePlan, RingStateError
 from ..drawing.restrictions import DrawPermission
 from ..object_query import ObjectQueryResult
@@ -121,6 +123,12 @@ class SemanticChoiceQuery(
 
     @property
     def active_seats(self) -> tuple[str, ...]: ...
+
+    @property
+    def influence_snapshot(self) -> InfluenceSnapshot | None: ...
+
+    @property
+    def team_groups(self) -> tuple[tuple[str, ...], ...]: ...
 
     @property
     def resolution_source(self) -> SemanticSourceContext | None: ...
@@ -273,7 +281,31 @@ class SnapshotSemanticChoiceQuery:
     manifest_dread_entry_prohibited: bool = False
     prohibited_library_entry_refs: frozenset[str] = frozenset()
 
+    influence_snapshot: InfluenceSnapshot | None = None
+    # VariantSpec.groups includes departed seats. Empty means free-for-all.
+    team_groups: tuple[tuple[str, ...], ...] = ()
+    target_chooser: str | None = None
+
     def __post_init__(self) -> None:
+        if self.team_groups or type(self.team_groups) is not tuple:
+            if not self.seat_order:
+                raise InfluenceError("Missing team seating")
+            opponents_for(self.seat_order, self.seat_order[0], self.team_groups)
+            if any(s not in self.seat_order for team in self.team_groups for s in team):
+                raise InfluenceError("Unknown team member")
+        if self.influence_snapshot is not None:
+            ring = self.influence_snapshot
+            if (type(ring) is not InfluenceSnapshot
+                    or not set(self.active_order) <= set(ring.seats) <= set(self.seat_order)):
+                raise InfluenceError("Invalid turn-start influence in semantic choice query")
+            # A rotated starting point is harmless. A reversal changes the
+            # 801.5c fallback even when every pairwise distance is unchanged.
+            ordered = tuple(seat for seat in self.seat_order if seat in ring.seats)
+            start = ordered.index(ring.seats[0])
+            if ordered[start:] + ordered[:start] != ring.seats:
+                raise InfluenceError("Inconsistent leftward seating")
+            if self.target_chooser is not None and self.target_chooser not in self.active_order:
+                raise InfluenceError("Unknown target chooser")
         if type(self.manifest_dread_entry_prohibited) is not bool:
             raise ValueError("Manifest Dread admission requires a boolean result")
         if type(self.attacking_token_entry_allowed) is not bool:
@@ -470,6 +502,28 @@ class SnapshotSemanticChoiceQuery:
         groups = value.get("groups")
         if not isinstance(targets, tuple) or not isinstance(groups, Mapping):
             raise ValueError("Materialized target validation is malformed")
+        if self.influence_snapshot is not None:
+            chooser = self.target_chooser
+            if chooser is None or actor not in self.active_order:
+                raise InfluenceError("Limited target validation requires both participants")
+            for ref in targets:
+                if type(ref) is not str:
+                    raise InfluenceError("Unknown limited range target")
+                candidates = [
+                    row for row in (*self.stack_rows, *self.object_rows) if row.ref == ref
+                ]
+                if ref in self.seat_order:
+                    if candidates or ref not in self.active_order:
+                        raise InfluenceError("Unavailable target")
+                    kind, subject = ChoiceKind.TARGET_PLAYER, ref
+                else:
+                    if len(candidates) != 1:
+                        raise InfluenceError("Unavailable target")
+                    kind, subject = ChoiceKind.TARGET_OBJECT, candidates[0]
+                if not InfluenceChoice(actor, chooser, kind).authorize(
+                    self.influence_snapshot, subject,
+                ):
+                    raise InfluenceError("Unavailable target")
         return tuple(str(target) for target in targets), dict(groups)
 
     def copied_target_snapshots(self, stack_ref: str, *, actor: str) -> Mapping[str, Any]:
@@ -519,6 +573,18 @@ class SnapshotSemanticChoiceQuery:
     def library_refs(self, seat: str, *, top_first: bool) -> tuple[str, ...]:
         values = tuple(str(value) for value in self.libraries_by_seat.get(seat, ()))
         return tuple(reversed(values)) if top_first else values
+
+    def additional_surveil_looks(self, seat: str) -> int:
+        """Count effective mandatory grants only. Optional permissions need an earlier choice."""
+        amounts = {
+            "look at an additional card while you surveil": 1,
+            "look at two additional cards while you surveil": 2,
+        }
+        return sum(
+            amounts.get(keyword.casefold(), 0)
+            for row in self.objects(zones=("battlefield",), controller=seat)
+            for keyword in row.keywords
+        )
 
     def library_search_allowed(self,seat:str)->bool:
         value=self.library_search_allowed_by_seat.get(seat,True)
@@ -608,3 +674,69 @@ class SemanticChoiceContext:
     query: SemanticChoiceQuery
     source_logical_object_id: str | None = None
     source_object_id: str | None = None
+
+
+def round_binding(query, stack, controller, program) -> tuple[ChoiceStackView | None, str | bool]:
+    """Bind both round handlers to a single resolving snapshot, including copies."""
+    from .defaults import round_source
+    from .model import SemanticChoiceError
+    from ..replacement.immutable import immutable_fingerprint
+
+    row = round_source(query, stack, controller, program)
+    origin = getattr(query, "resolution_source", None)
+    if row is None:
+        # Standalone rule queries have neither a stack nor a resolving origin.
+        if origin is not None or getattr(query, "stack_rows", ()):
+            raise SemanticChoiceError("Missing round source")
+        return None, False
+    if origin is not None and origin.stack_ref != stack:
+        raise SemanticChoiceError("Wrong round origin")
+    return row, immutable_fingerprint({
+        "stack": (row.ref, row.kind, row.controller, row.semantic_key, row.label,
+                  row.targets, row.modes, row.target_groups, row.target_snapshots,
+                  row.copy_source, row.announced_copy_scope),
+        "origin": None if origin is None else (
+            origin.object_id, origin.logical_object_id, origin.card_ref,
+        ),
+    })
+
+
+# Independent of the compiler schema and continuation envelope. V1 did
+# not commit to the full private window or resolving incarnation.
+PRIVATE_CHECKPOINT_VERSION = 2
+
+
+def round_checkpoint(effect: Mapping[str, Any], program: tuple[str, int | None]) -> FrozenMap:
+    from ..replacement.immutable import immutable_fingerprint
+
+    # Corruption detection only. The host must still authenticate the saved state.
+    state = {key: value for key, value in effect.items() if key != "_digest"}
+    state["_checkpoint_version"] = PRIVATE_CHECKPOINT_VERSION
+    # The engine stores a missing program as an empty string on the frame
+    # and None on the original query. Bind both to the same absent ID.
+    program_id, version = program
+    identity = (None if program_id == "" else program_id, version)
+    digest = immutable_fingerprint({"program": identity, "state": state})
+    return FrozenMap({**state, "_digest": digest})
+
+
+def require_private_checkpoint(saved):
+    from .model import SemanticChoiceError
+
+    version = saved.get("_checkpoint_version")
+    if type(version) is not int or version != PRIVATE_CHECKPOINT_VERSION:
+        raise SemanticChoiceError("Unsupported private checkpoint version")
+
+
+def round_answer(response, choice):
+    """Read only the answer field of the current projected round action."""
+    from .model import SemanticChoiceError
+
+    identifiers = ("action", "action_id", "id")
+    allowed = {choice.field_name, *identifiers, "a", "cap", "reason", "plan",
+               "next", "choice_schema", "label"}
+    if (not isinstance(response, Mapping) or set(response) - allowed
+            or any(response.get(key, "choose") != "choose" for key in identifiers)
+            or ("choice_schema" in response and response["choice_schema"] != choice.choice_schema())):
+        raise SemanticChoiceError("Unexpected round action or stale choice schema")
+    return response.get(choice.field_name)

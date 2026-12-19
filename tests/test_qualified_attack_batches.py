@@ -121,14 +121,588 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):attack_batch_conditions({**condition,'value':True})
         with self.assertRaises(ValueError):attack_batch_conditions({**condition,'value':2})
 
+    def attack_event(self, *recipients):
+        from test_attack_transitions import _Query, _participant
+        from quorune.attack_transition_model import build_attack_transition
+
+        query = _Query()
+        query.attackers = tuple(f"attacker-{i}" for i in range(len(recipients)))
+        query.sources = query.attackers
+        query.participants = {key: _participant(key, f"A0{i}") for i, key in enumerate(query.attackers)}
+        query.recipients = dict(zip(query.attackers, recipients))
+        return build_attack_transition(query)
+
+    def test_declared_keyword_instances_survive_removal_and_exclude_withdrawn_payer(self):
+        from test_attack_transitions import _Query, _participant, _spec
+        from quorune.ability_fragments import CombatKeywordTriggerKind
+        from quorune.attack_transition_model import (
+            AttackTransitionEvent, build_attack_transition, derive_attack_keyword_trigger_occurrences,
+        )
+
+        query = _Query()
+        spec = _spec(CombatKeywordTriggerKind.DECAYED)
+        query.participants["attacker-a"] = _participant("attacker-a", "A01", spec, spec)
+        query.participants["payer"] = _participant("payer", "A02", spec)
+        query.attackers = query.sources = ("attacker-a", "payer")
+        query.recipients["payer"] = query.recipients["attacker-a"]
+        from quorune.combat_relationship_state import AttackDeclarationAssignment, commit_attack_declaration
+        from quorune.model import CombatState
+
+        cards = {key: SimpleNamespace(zone="battlefield", controller="A", phased_out=False, attacking=None)
+                 for key in query.attackers}
+        proposed = tuple(AttackDeclarationAssignment(key, "B", "player", "B") for key in query.attackers)
+        cards["payer"].zone = "graveyard"
+        combat = CombatState()
+        committed = commit_attack_declaration(combat, cards, controller="A", assignments=proposed)
+        self.assertEqual({"attacker-a": "B"}, combat.attackers)
+        self.assertIsNone(cards["payer"].attacking)
+        query.attackers = tuple(a.attacker_object_id for a in committed)
+        query.sources = tuple(key for key in query.sources if cards[key].zone == "battlefield")
+        event = build_attack_transition(query)
+        query.participants.clear()
+        query.attackers = query.sources = ()
+        for declaration in (event, AttackTransitionEvent.from_dict(event.to_dict())):
+            triggers = derive_attack_keyword_trigger_occurrences(declaration)
+            self.assertEqual([("attacker-a", 0), ("attacker-a", 1)],
+                             [(t.source.object_id, t.instance_index) for t in triggers])
+        self.assertIsNone(build_attack_transition(query))
+
+    def test_dispatch_preserves_original_attacker_after_capture_and_rejects_stale_capture(self):
+        from test_attack_transitions import _Query, _participant, _spec
+        from quorune import attack_transition_engine_adapter as adapter
+        from quorune.ability_fragments import CombatKeywordTriggerKind
+        from quorune.attack_counter_triggers import AttackPlayerLifeSnapshot, PlayerLifeTotal
+        from quorune.errors import StateInvariantError
+
+        query = _Query()
+        spec = _spec(CombatKeywordTriggerKind.DECAYED)
+        original = _participant("attacker-a", "A01", spec, spec)
+        query.participants["attacker-a"] = original
+        seats = tuple("ABCD")
+        query.player_life_snapshot = lambda: AttackPlayerLifeSnapshot(
+            tuple(PlayerLifeTotal(p, 40) for p in seats))
+        refs, events = [], []
+        cards = {original.object_id: SimpleNamespace(
+            ref=original.reference, logical_object_id="new", zone="battlefield",
+            phased_out=False, annotations={}, hidden="private hand marker",
+        )}
+
+        def next_ref(prefix):
+            refs.append(prefix + str(len(refs)))
+            return refs[-1]
+
+        def dispatch(name, payload, **kwargs):
+            events.append((name, payload))
+            return ()
+
+        def remove_after_capture(*args):
+            cards.clear()
+            return (), ()
+
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards=cards), seats=seats,
+            semantics=SimpleNamespace(programs_for_event=lambda event: ()),
+            _next_ref=next_ref, _stable_runtime_id=lambda kind, ref: kind + ref,
+            _dispatch_semantic_event=dispatch, _log=lambda *args, **kwargs: None,
+        )
+        with (patch.object(adapter, "EngineAttackTransitionQuery", return_value=query),
+              patch.object(adapter, "_begin_attack_event_discovery", side_effect=remove_after_capture),
+              patch("quorune.ring_triggers.ring_attack_stack_items", return_value=()),
+              patch("quorune.rules.attack_trigger_copy.append_attack_trigger_observers")):
+            with self.assertRaises(StateInvariantError):
+                adapter.attack_transition_stack_items(host)
+            self.assertEqual(([], []), (refs, events))
+            cards[original.object_id].logical_object_id = original.logical_object_id
+            items = adapter.attack_transition_stack_items(host)
+        self.assertEqual({}, cards)
+        self.assertEqual(["attacker-a", "attacker-a"], [item.source_object_id for item in items])
+        self.assertEqual([0, 1], [item.context["attack_keyword_trigger"]["instance_index"] for item in items])
+        self.assertEqual([("creature.attacks", "A01", "B")],
+                         [(name, data["card"], data["defender"]) for name, data in events])
+        self.assertNotIn("private hand marker", repr((events, items)))
+
+    def test_attacks_with_matches_declared_walker_and_excludes_entries(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.rules.attack_batches import declared_attack_groups
+
+        walker = AttackRecipient(AttackRecipientKind.PLANESWALKER, "W", "B", "W@1")
+        other = replace(walker, reference="V", logical_object_id="V@1")
+        event = self.attack_event(walker, other)
+        groups = declared_attack_groups(event)
+        self.assertEqual((event.assignments[0],), groups.attacks_with("A", walker))
+        self.assertEqual((), groups.attacks_with("A", replace(walker, logical_object_id="W@2")))
+        self.assertEqual((), declared_attack_groups(self.attack_event()).attacks_with("A", walker))
+
+    def test_attacked_battle_occurs_once_and_conflicting_incarnations_fail(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.rules.attack_batches import declared_attack_groups
+
+        battle = AttackRecipient(AttackRecipientKind.BATTLE, "siege", "D", "siege@1")
+        event = self.attack_event(battle, battle)
+        self.assertEqual(((battle, event.assignments),), declared_attack_groups(event).by_recipient)
+        self.assertEqual((), declared_attack_groups(None).by_recipient)
+        for invalid in (replace(battle, logical_object_id="siege@2"),
+                        replace(battle, defending_player="C"), replace(battle, reference="alias")):
+            with self.assertRaises(ValueError):
+                declared_attack_groups(self.attack_event(battle, invalid))
+
+    def test_live_entry_relationships_never_extend_or_start_a_declaration(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.combat_relationship_state import AttackDeclarationAssignment, commit_attack_declaration
+        from quorune.model import CombatState
+        from quorune.rules.attack_batches import declared_attack_groups, direct_player_attack_facts
+
+        direct = AttackRecipient(AttackRecipientKind.PLAYER, "D", "D")
+        targets = (direct, AttackRecipient(AttackRecipientKind.PLANESWALKER, "W", "B", "W@1"),
+                   AttackRecipient(AttackRecipientKind.BATTLE, "S", "C", "S@1"))
+        for target in targets:
+            with self.subTest(kind=target.kind):
+                combat = CombatState()
+                late = SimpleNamespace(zone="battlefield", controller="A", phased_out=False, attacking=None)
+                empty = self.attack_event()
+                declaration = self.attack_event(target)
+                assignment = AttackDeclarationAssignment(
+                    "entrant", target.reference, target.kind.value, target.defending_player,
+                    target.logical_object_id,
+                )
+                commit_attack_declaration(
+                    combat, {"entrant": late}, controller="A", assignments=(assignment,), preserve_bands=True,
+                )
+                self.assertEqual(target.reference, late.attacking)
+                self.assertEqual({"entrant": target.reference}, combat.attackers)
+                self.assertEqual((), declared_attack_groups(empty).by_recipient)
+                self.assertEqual((), direct_player_attack_facts(empty, None))
+                self.assertEqual(declaration.assignments, declared_attack_groups(declaration).attacks_with("A", target))
+                self.assertEqual(["attacker-0"], [a.attacker_object_id for a in declaration.assignments])
+                self.assertEqual([1] if target == direct else [], [
+                    row["attacker_count"] for row in direct_player_attack_facts(declaration, None)
+                ])
+
+    def test_each_matching_creature_occurs_only_for_its_attacking_controller(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.rules.attack_batches import declared_attack_groups
+
+        player = AttackRecipient(AttackRecipientKind.PLAYER, "C", "C")
+        groups = declared_attack_groups(self.attack_event(player, player))
+        self.assertEqual(["attacker-0", "attacker-1"],
+                         [a.attacker_object_id for a in groups.attacks_with("A")])
+        self.assertEqual((), groups.attacks_with("B"))
+
+    def test_one_attacking_player_across_split_defenders_and_none_without_declaration(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.rules.attack_batches import declared_attack_groups
+
+        event = self.attack_event(*(AttackRecipient(AttackRecipientKind.PLAYER, p, p) for p in "BCD"))
+        self.assertEqual(("A",), declared_attack_groups(event).attacking_players)
+        self.assertEqual((), declared_attack_groups(self.attack_event()).attacking_players)
+
+    def test_direct_player_groups_replay_in_seat_order_without_permanent_or_entry_leaks(self):
+        from quorune.attack_transition_model import AttackRecipient, AttackRecipientKind, AttackTransitionEvent
+        from quorune.rules.attack_batches import direct_player_attack_facts
+
+        walker = AttackRecipient(AttackRecipientKind.PLANESWALKER, "W", "D", "W@1")
+        battle = AttackRecipient(AttackRecipientKind.BATTLE, "S", "B", "S@1")
+        b = AttackRecipient(AttackRecipientKind.PLAYER, "B", "B")
+        c = AttackRecipient(AttackRecipientKind.PLAYER, "C", "C")
+        event = self.attack_event(c, b, walker, battle, c)
+        expected = [
+            {"player": "A", "defender": "B", "attacker_count": 1, "defender_has_initiative": False},
+            {"player": "A", "defender": "C", "attacker_count": 2, "defender_has_initiative": True},
+        ]
+        for snapshot in (event, AttackTransitionEvent.from_dict(event.to_dict())):
+            self.assertEqual(expected, [dict(row) for row in direct_player_attack_facts(snapshot, "C")])
+        self.assertEqual((), direct_player_attack_facts(self.attack_event(walker, battle), "B"))
+        self.assertEqual((), direct_player_attack_facts(self.attack_event(), "B"))
+
+    def test_trigger_keys_coalesce_per_recipient_or_across_the_declaration(self):
+        from quorune.attack_transition_model import AttackRecipient, AttackRecipientKind, AttackTransitionEvent
+        from quorune.rules.aggregated_arrival_counters import capture_trigger_aggregation_context
+        from quorune.rules.attack_batches import seal_attack_declaration
+
+        walker = AttackRecipient(AttackRecipientKind.PLANESWALKER, "W", "B", "W@1")
+        second = replace(walker, reference="V", logical_object_id="V@1")
+        direct = AttackRecipient(AttackRecipientKind.PLAYER, "C", "C")
+        event = self.attack_event(walker, direct, walker, second)
+        query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+        source = SimpleNamespace(controller="A", ref="observer", logical_object_id="observer@1")
+
+        def keys(snapshot, grouping):
+            condition = self.condition(query, 1, grouping)
+            program = SimpleNamespace(event_condition=condition, effects=(), key="test-trigger",
+                                      coverage=("one_or_more_event_batch",))
+            facts = {p.object_id: self.row(p.reference)["characteristics"] for p in snapshot.participants}
+            rows = seal_attack_declaration(snapshot, facts)
+            result = []
+            for row in rows:
+                context = {
+                    "attack_transition": snapshot.to_dict(), "event_id": snapshot.transition_id,
+                    "card": row["reference"], "defender": row["recipient"],
+                    "attacked_recipient_kind": row["recipient_kind"], ATTACK_BATCH_CONTEXT: rows,
+                }
+                if qualified_attack_match_count(source, condition, context):
+                    stack = {}
+                    capture_trigger_aggregation_context(stack, program, source, "creature.attacks", context)
+                    result.append(stack["one_or_more_aggregation_id"])
+            return result
+
+        grouped = keys(event, "player_or_planeswalker")
+        self.assertEqual(4, len(grouped))
+        self.assertEqual(grouped[0], grouped[2])
+        self.assertEqual(3, len(set(grouped)))
+        self.assertEqual(grouped, keys(AttackTransitionEvent.from_dict(event.to_dict()), "player_or_planeswalker"))
+        self.assertEqual([grouped[1]], keys(event, "player"))
+        whole = keys(event, "declaration")
+        self.assertEqual([whole[0]] * 4, whole)
+        self.assertNotIn(whole[0], grouped)
+
+    def recipient_contexts(self, snapshot):
+        from quorune.rules.attack_batches import seal_attack_declaration
+
+        facts = {p.object_id: self.row(p.reference)["characteristics"] for p in snapshot.participants}
+        rows = seal_attack_declaration(snapshot, facts)
+        return tuple({
+            "attack_transition": snapshot.to_dict(), "event_id": snapshot.transition_id,
+            "card": row["reference"], "controller": row["controller"],
+            "defender": row["recipient"], "defending_player": row["defending_player"],
+            "attacked_recipient_kind": row["recipient_kind"], ATTACK_BATCH_CONTEXT: rows,
+        } for row in rows)
+
+    def test_qualified_occurrence_selects_only_specified_walker_assignments(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.attack_transition_model import AttackTransitionEvent
+        from quorune.rules.attack_batches import qualified_attack_incarnations
+
+        walker = AttackRecipient(AttackRecipientKind.PLANESWALKER, "W", "B", "W@1")
+        adjacent = replace(walker, reference="V", logical_object_id="V@1")
+        player = AttackRecipient(AttackRecipientKind.PLAYER, "B", "B")
+        battle = AttackRecipient(AttackRecipientKind.BATTLE, "S", "B", "S@1")
+        event = self.attack_event(walker, adjacent, player, walker, battle)
+        condition = self.condition(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+                                   grouping="player_or_planeswalker")
+        source = SimpleNamespace(controller="A", ref="observer")
+        for snapshot in (event, AttackTransitionEvent.from_dict(event.to_dict())):
+            contexts = self.recipient_contexts(snapshot)
+            before = repr(contexts)
+            matches = [tuple(ref for ref, _ in qualified_attack_incarnations(source, condition, ctx))
+                       for ctx in contexts]
+            self.assertEqual([("A00", "A03"), ("A01",), ("A02",), ("A00", "A03"), ()], matches)
+            self.assertEqual((), qualified_attack_incarnations(
+                SimpleNamespace(controller="D", ref="observer"), condition, contexts[0],
+            ))
+            for changed in ({"card": "late-entrant"}, {"defender": "V"},
+                            {"attacked_recipient_logical_object_id": "W@2"},
+                            {"defending_player": "C"}, {"controller": "D"}):
+                with self.subTest(changed=changed), self.assertRaises(ValueError):
+                    qualified_attack_incarnations(source, condition, {**contexts[0], **changed})
+            self.assertEqual(before, repr(contexts))
+
+    def attacked_source_binding(self, kind, *, grouped):
+        from quorune.attack_batch_model import ATTACKED_PERMANENT_CAPABILITY, QUALIFIED_ATTACK_BATCH_VARIANT
+        from quorune.compiler.fixed_public_action_event_bindings import fixed_public_action_event_binding_spec
+        from quorune.qualified_attack_model import QUALIFIED_ATTACK_VARIANT
+
+        head = f"this {kind} is attacked" if grouped else f"a creature attacks this {kind}"
+        binding = fixed_public_action_event_binding_spec(f"Whenever {head}, draw a card.")
+        self.assertIsNotNone(binding)
+        self.assertEqual("creature.attacks", binding.event)
+        self.assertEqual(QUALIFIED_ATTACK_BATCH_VARIANT if grouped else QUALIFIED_ATTACK_VARIANT, binding.variant)
+        self.assertEqual((ATTACKED_PERMANENT_CAPABILITY,), binding.capabilities)
+        return binding
+
+    def attacked_source_program(self, binding):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.attack_batch_model import QUALIFIED_ATTACK_BATCH_VARIANT
+
+        coverage = [CURRENT_ABILITY_FRAGMENT_COVERAGE]
+        if binding.variant == QUALIFIED_ATTACK_BATCH_VARIANT:
+            coverage.append("one_or_more_event_batch")
+        return SimpleNamespace(
+            key="on-source-attack", event=binding.event, active_zone=binding.active_zone,
+            event_condition=binding.condition, coverage=tuple(coverage), capability_dependencies=binding.capabilities,
+            effects=({"op": "draw", "player": "$controller", "count": 1, "private": True},),
+            target_schema=None, cost_schema=None, handlers=(), trigger_limit=None,
+        )
+
+    def test_attacked_source_fires_once_per_creature_or_once_per_recipient(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.attack_transition_model import AttackTransitionEvent
+        from quorune.rules.aggregated_arrival_counters import (
+            capture_trigger_aggregation_context, coalesce_trigger_aggregation,
+        )
+        from quorune.trigger_discovery import semantic_event_condition_matches
+
+        for kind in (AttackRecipientKind.PLANESWALKER, AttackRecipientKind.BATTLE):
+            target = AttackRecipient(kind, "X", "B", "X@1")
+            neighbor = replace(target, reference="Y", logical_object_id="Y@1")
+            player = AttackRecipient(AttackRecipientKind.PLAYER, "B", "B")
+            event = self.attack_event(target, neighbor, target, player)
+            # A battle's controller need not protect it or control the attackers.
+            controller = "C" if kind is AttackRecipientKind.BATTLE else "B"
+            source = SimpleNamespace(ref="X", logical_object_id="X@1", controller=controller,
+                                     owner=controller, object_id="source")
+            host = SimpleNamespace(state=SimpleNamespace(active_player="A"))
+            for grouped in (False, True):
+                with self.subTest(kind=kind, grouped=grouped):
+                    program = self.attacked_source_program(self.attacked_source_binding(kind.value, grouped=grouped))
+                    replay = []
+                    for snapshot in (event, AttackTransitionEvent.from_dict(event.to_dict())):
+                        pending = []
+                        for ctx in self.recipient_contexts(snapshot):
+                            matches = semantic_event_condition_matches(
+                                host, program.event_condition, source=source, context=ctx,
+                            )
+                            self.assertEqual(ctx["card"] in ("A00", "A02"), matches)
+                            if matches:
+                                stack = {"card": ctx["card"]}
+                                capture_trigger_aggregation_context(stack, program, source, program.event, ctx)
+                                item = SimpleNamespace(context=stack, source_object_id="source", semantic_key=program.key)
+                                if not coalesce_trigger_aggregation(item, pending):
+                                    pending.append(item)
+                        self.assertEqual(["A00"] if grouped else ["A00", "A02"],
+                                         [item.context["card"] for item in pending])
+                        self.assertEqual(grouped, "one_or_more_aggregation_id" in pending[0].context)
+                        replay.append([item.context for item in pending])
+                    self.assertEqual(*replay)
+
+    def test_attacked_battle_aggregation_keeps_incarnations_and_ability_instances_distinct(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.rules.aggregated_arrival_counters import (
+            capture_trigger_aggregation_context, coalesce_trigger_aggregation,
+        )
+
+        battle = AttackRecipient(AttackRecipientKind.BATTLE, "siege", "B", "siege@1")
+        neighbor = replace(battle, reference="other", logical_object_id="other@1")
+        player = AttackRecipient(AttackRecipientKind.PLAYER, "B", "B")
+        event = self.attack_event(battle, neighbor, battle, player)
+        first, adjacent, second, direct = self.recipient_contexts(event)
+        program = self.attacked_source_program(self.attacked_source_binding("battle", grouped=True))
+        expected = {"attacked_recipient_kind": "battle", "attacked_recipient": "siege",
+                    "attacked_recipient_logical_object_id": "siege@1"}
+        self.assertEqual(expected, attack_batch_aggregation_scope(program, first))
+        self.assertEqual(expected, attack_batch_aggregation_scope(program, second))
+        self.assertEqual("other@1", attack_batch_aggregation_scope(
+            program, adjacent)["attacked_recipient_logical_object_id"])
+        individual = self.attacked_source_program(self.attacked_source_binding("battle", grouped=False))
+        for subscription, ctx in ((individual, first), (program, direct),
+                                  (program, {**first, "attacked_recipient_logical_object_id": "siege@2"})):
+            with self.assertRaises(ValueError):
+                attack_batch_aggregation_scope(subscription, ctx)
+
+        source = SimpleNamespace(ref="siege", logical_object_id="siege@1", controller="C")
+        pending = []
+        for ctx in (first, second):
+            for key in ("printed", "granted"):
+                ability = SimpleNamespace(**{**vars(program), "key": key})
+                stack = {}
+                capture_trigger_aggregation_context(stack, ability, source, ability.event, ctx)
+                item = SimpleNamespace(context=stack, source_object_id="battle", semantic_key=key)
+                if not coalesce_trigger_aggregation(item, pending):
+                    pending.append(item)
+        self.assertEqual(["printed", "granted"], [item.semantic_key for item in pending])
+        self.assertEqual(2, len({item.context["one_or_more_aggregation_id"] for item in pending}))
+
+    def test_attacked_source_rejects_entry_only_and_stale_incarnations(self):
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.rules.attack_batches import attack_declaration_condition_actual
+
+        target = AttackRecipient(AttackRecipientKind.BATTLE, "X", "B", "X@1")
+        ctx, = self.recipient_contexts(self.attack_event(target))
+        source = SimpleNamespace(ref="X", logical_object_id="X@1", controller="A")
+        for grouped in (False, True):
+            condition = self.attacked_source_binding("battle", grouped=grouped).condition
+            for ref, logical in (("X", "X@2"), ("alias", "X@1"), ("B", "B@1")):
+                observer = SimpleNamespace(ref=ref, logical_object_id=logical, controller="A")
+                self.assertEqual((True, False), attack_declaration_condition_actual(
+                    None, condition, source=observer, context=ctx,
+                ))
+            walker = self.attacked_source_binding("planeswalker", grouped=grouped).condition
+            self.assertEqual((True, False), attack_declaration_condition_actual(
+                None, walker, source=source, context=ctx,
+            ))
+            unbound = {key: value for key, value in ctx.items() if key not in {"attack_transition", "event_id"}}
+            for altered in (unbound, {**ctx, "event": "permanent.enter"}, {**ctx, "card": "entrant"},
+                            {**ctx, "attacked_recipient_logical_object_id": "X@2"},
+                            {**ctx, "defending_player": "A"}, {**ctx, "event_id": "previous"}):
+                with self.assertRaises(ValueError):
+                    attack_declaration_condition_actual(None, condition, source=source, context=altered)
+            self.assertEqual((True, True), attack_declaration_condition_actual(
+                None, condition, source=source, context=ctx,
+            ))
+
+    def test_attacked_source_requires_separate_review_and_exact_subscription(self):
+        from quorune.attack_batch_model import ATTACKED_PERMANENT_CAPABILITY
+        from quorune.compiler.qualified_attack_batches import qualified_attack_batch_binding_spec
+        from quorune.rules.attack_batches import qualified_attack_batch_runtime_dependencies
+
+        registry = load_default_capability_registry()
+        for grouped in (True, False):
+            binding = self.attacked_source_binding("battle", grouped=grouped)
+            program = self.attacked_source_program(binding)
+            required = qualified_attack_batch_runtime_dependencies(program)
+            self.assertIn(ATTACKED_PERMANENT_CAPABILITY, required)
+            self.assertIn("missing:" + ATTACKED_PERMANENT_CAPABILITY,
+                          registry.closure(required, profile="commander_review").blockers)
+            text = ("Whenever this battle is attacked, draw a card." if grouped
+                    else "Whenever a creature attacks this battle, draw a card.")
+            ir = compile_oracle_card(query_record(text), capability_registry=registry)
+            self.assertNotEqual("exact", ir.status)
+            condition = binding.condition
+            for bad in ({"grouped": 1}, {"value": 1}, {"recipient_kind": "player"}, {"op": "ne"},
+                        {"schema_version": True}, {"schema_version": 2}, {"optional": True}):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    qualified_attack_batch_runtime_dependencies(SimpleNamespace(
+                        **{**vars(program), "event_condition": {**condition, **bad}},
+                    ))
+            wrong = self.attacked_source_program(self.attacked_source_binding("battle", grouped=not grouped))
+            for mutation in (
+                {"event_condition": {"all": [condition]}}, {"event_condition": None},
+                {"event": "permanent.enter"}, {"active_zone": "graveyard"}, {"coverage": wrong.coverage},
+                {"trigger_limit": 1}, {"target_schema": {}}, {"cost_schema": {}},
+                {"effects": ({**program.effects[0], "private": 1},)},
+                {"effects": ({**program.effects[0], "count": True},)},
+            ):
+                with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                    qualified_attack_batch_runtime_dependencies(SimpleNamespace(**{**vars(program), **mutation}))
+        for text in (
+            "Whenever a battle is attacked, draw a card.",
+            "Whenever a creature attacks a planeswalker, draw a card.",
+            "Whenever this battle is attacked, draw two cards.",
+            "Whenever this battle becomes a creature, draw a card.",
+            "Whenever one or more Halflings you control attack a battle, draw a card.",
+        ):
+            self.assertIsNone(qualified_attack_batch_binding_spec(text), text)
+
+    def test_dispatch_only_declared_members_to_attacked_source_after_live_entry(self):
+        from test_attack_transitions import _Query, _participant
+        from quorune import attack_transition_engine_adapter as adapter
+        from quorune.attack_counter_triggers import AttackPlayerLifeSnapshot, PlayerLifeTotal
+        from quorune.attack_recipient_model import AttackRecipient, AttackRecipientKind
+        from quorune.attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT
+        from quorune.qualified_attack_model import defended_player_condition
+        from quorune.trigger_discovery import semantic_event_condition_matches
+
+        seats = tuple("ABCD")
+        target = AttackRecipient(AttackRecipientKind.PLANESWALKER, "X", "D", "X@1")
+        other = replace(target, reference="Y", logical_object_id="Y@1")
+        query = _Query()
+        query.player_life_snapshot = lambda: AttackPlayerLifeSnapshot(
+            tuple(PlayerLifeTotal(seat, 40) for seat in seats))
+        direct = AttackRecipient(AttackRecipientKind.PLAYER, "D", "D")
+        battle = AttackRecipient(AttackRecipientKind.BATTLE, "S", "D", "S@1")
+        query.recipients = {"original": target, "different": other, "first": direct, "second": direct,
+                            "siege": battle, "second-siege": battle}
+        query.attackers = query.sources = tuple(query.recipients)
+        query.participants = {key: _participant(key, f"A0{i}") for i, key in enumerate(query.attackers, 1)}
+        cards = {p.object_id: SimpleNamespace(
+            ref=p.reference, logical_object_id=p.logical_object_id, zone="battlefield",
+            phased_out=False, annotations={}, private="unpublished card",
+        ) for p in query.participants.values()}
+        source = SimpleNamespace(ref="X", object_id="walker", logical_object_id="X@1", owner="D", controller="D")
+        binding = self.attacked_source_binding("planeswalker", grouped=False)
+        siege = SimpleNamespace(ref="S", object_id="battle", logical_object_id="S@1", owner="C", controller="C")
+        battle_binding = self.attacked_source_binding("battle", grouped=False)
+        events = []
+        direct_events = []
+        on_player = []
+        on_battle = []
+        fired = []
+
+        def discover(*args):
+            cards["late"] = SimpleNamespace(ref="LATE", attacking="X", logical_object_id="entrant")
+            cards.pop("original")
+            return (source, siege), ()
+
+        def dispatch(name, payload, **kwargs):
+            self.assertEqual((source, siege), kwargs["sources"])
+            if name == DIRECT_PLAYER_ATTACK_EVENT:
+                direct_events.append(dict(payload))
+                return ()
+            self.assertEqual("creature.attacks", name)
+            events.append((name, payload))
+            if semantic_event_condition_matches(host, battle_binding.condition, source=siege, context=payload):
+                on_battle.append(payload["card"])
+            if semantic_event_condition_matches(host, defended_player_condition(), source=source, context=payload):
+                on_player.append(payload["card"])
+            if semantic_event_condition_matches(host, binding.condition, source=source, context=payload):
+                fired.append(payload["card"])
+            return ()
+
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards=cards, active_player="A"), seats=seats,
+            semantics=SimpleNamespace(programs_for_event=lambda event: event == DIRECT_PLAYER_ATTACK_EVENT),
+            _dispatch_semantic_event=dispatch, _log=lambda *args, **kwargs: None,
+        )
+        with (patch.object(adapter, "EngineAttackTransitionQuery", return_value=query),
+              patch.object(adapter, "_begin_attack_event_discovery", side_effect=discover),
+              patch("quorune.rules.qualified_attacks.attack_characteristic_context",
+                    side_effect=lambda host, card: self.row(card.ref)["characteristics"]),
+              patch("quorune.ring_triggers.ring_attack_stack_items", return_value=()),
+              patch("quorune.rules.attack_trigger_copy.append_attack_trigger_observers")):
+            self.assertEqual((), adapter.attack_transition_stack_items(host))
+            self.assertEqual(["A01"], fired)
+            self.assertCountEqual(["A03", "A04"], on_player)
+            self.assertCountEqual(["A05", "A06"], on_battle)
+            self.assertEqual([{"player": "A", "defender": "D", "attacker_count": 2,
+                               "defender_has_initiative": False}], direct_events)
+            self.assertEqual(6, len(events))
+            self.assertNotIn("unpublished card", repr(events))
+            self.assertNotIn("LATE", repr(events))
+            query.attackers = query.sources = ()
+            self.assertEqual((), adapter.attack_transition_stack_items(host))
+            self.assertEqual(6, len(events))
+            self.assertEqual(1, len(direct_events))
+            self.assertEqual(["A01"], fired)
+
+    def test_grouped_attack_cannot_rebind_sealed_member_or_recipient(self):
+        from quorune.attack_transition_model import AttackRecipient, AttackRecipientKind
+        from quorune.rules.attack_batches import seal_attack_declaration
+
+        walker = AttackRecipient(AttackRecipientKind.PLANESWALKER, "W", "B", "W@1")
+        event = self.attack_event(walker, walker)
+        facts = {p.object_id: self.row(p.reference)["characteristics"] for p in event.participants}
+        rows = seal_attack_declaration(event, facts)
+        context = {
+            "attack_transition": event.to_dict(), "event_id": event.transition_id, "card": "A00",
+            "defender": "W", "attacked_recipient_kind": "planeswalker", ATTACK_BATCH_CONTEXT: rows,
+        }
+        query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+        condition = self.condition(query, 1, "player_or_planeswalker")
+        source = SimpleNamespace(controller="A", ref="observer")
+        program = SimpleNamespace(event_condition=condition)
+        self.assertEqual(2, qualified_attack_match_count(source, condition, context))
+        scope = attack_batch_aggregation_scope(program, context)
+        self.assertEqual("W@1", scope["attacked_recipient_logical_object_id"])
+        for mutation in (
+            {"defender": "V"}, {"attacked_recipient_logical_object_id": "W@2"},
+            {"event_id": "later"}, {ATTACK_BATCH_CONTEXT: rows[:1]},
+            {ATTACK_BATCH_CONTEXT: [dict(row, recipient_logical_object_id="W@2") for row in rows]},
+            {ATTACK_BATCH_CONTEXT: [rows[0], dict(rows[1], logical_object_id="returned")]},
+        ):
+            altered = {**context, **mutation}
+            with self.assertRaises(ValueError):
+                qualified_attack_match_count(source, condition, altered)
+            with self.assertRaises(ValueError):
+                attack_batch_aggregation_scope(program, altered)
+        for omitted in ("event_id", "attack_transition"):
+            incomplete = {key: value for key, value in context.items() if key != omitted}
+            with self.assertRaises(ValueError):
+                qualified_attack_match_count(source, condition, incomplete)
+            with self.assertRaises(ValueError):
+                attack_batch_aggregation_scope(program, incomplete)
+        legacy = {key: value for key, value in context.items() if key not in {"event_id", "attack_transition"}}
+        self.assertEqual(scope, attack_batch_aggregation_scope(program, legacy))
+        mixed = {**legacy, ATTACK_BATCH_CONTEXT: [rows[0], dict(rows[1], recipient_logical_object_id="W@2")]}
+        with self.assertRaises(ValueError):
+            qualified_attack_match_count(source, condition, mixed)
+        self.assertEqual(scope, attack_batch_aggregation_scope(program, context))
+
     def test_declaration_collection_is_immutable_and_legacy_context_stays_omitted(self):
         from quorune.rules.attack_batches import seal_attack_declaration
         from quorune.rules.qualified_attacks import attack_characteristic_context
-        from quorune.attack_transition_model import AttackRecipientKind
-        participant=SimpleNamespace(object_id='a',reference='a',logical_object_id='a@1',controller='A')
-        event=SimpleNamespace(participants=(participant,),assignments=(SimpleNamespace(attacker_object_id='a',
-            recipient=SimpleNamespace(kind=AttackRecipientKind.PLAYER,reference='B',defending_player='B',logical_object_id=None)),))
-        facts=self.row('a')['characteristics'];sealed=seal_attack_declaration(event,{'a':facts})
+        from quorune.attack_transition_model import AttackRecipient, AttackRecipientKind
+        event = self.attack_event(AttackRecipient(AttackRecipientKind.PLAYER, "B", "B"))
+        facts = self.row("a")["characteristics"]
+        sealed = seal_attack_declaration(event, {"attacker-0": facts})
         facts['attacker_characteristics_keywords'].clear()
         self.assertEqual(('flying',),sealed[0]['characteristics']['attacker_characteristics_keywords'])
         with self.assertRaises(TypeError):sealed[0]['controller']='B'

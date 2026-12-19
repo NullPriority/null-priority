@@ -44,6 +44,8 @@ from quorune.self_cast_reductions import (
     CastReductionMetricKind,
     CastReductionObjectQuery,
     CastReductionQueryScope,
+    PartyRoles,
+    SelfCastReductionError,
     cast_reduction_multiplier,
 )
 from quorune.semantic_runtime.cast_costs import (
@@ -1068,6 +1070,285 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             self.cost_option(party_engine, party_spell)["requirements"][
                 "GENERIC"
             ],
+        )
+
+    def party_member(self, session, ref, roles, *, seat="B", zone="battlefield"):
+        card = self.add_card(
+            session, name="Birds of Paradise", ref=ref, zone=zone, seat=seat,
+        )
+        card.annotations["copy_overrides"] = {"type_line": f"Creature — {roles}"}
+        return card
+
+    def test_party_counts_automatically_from_zero_to_four(self):
+        from common import assert_fixture_replays
+
+        session = self.session(601_520_051, players=3)
+        engine = session.engine
+        spell = self.add_card(
+            session, name="Public Party Cost Spell Fixture", ref="PRIVATE-PARTY-SPELL",
+        )
+        members = [
+            self.party_member(session, f"PARTY-AUTO-{role}", role)
+            for role in ("Cleric", "Rogue", "Warrior", "Wizard")
+        ]
+        self.party_member(session, "OTHER-WIZARD", "Wizard", seat="A")
+        self.party_member(session, "UNRELATED", "Bird")
+        noncreature = self.party_member(session, "KINDRED", "Warrior")
+        noncreature.annotations["copy_overrides"] = {"type_line": "Kindred Artifact — Warrior"}
+        hidden = self.party_member(session, "PRIVATE-ROGUE", "Rogue", zone="hand")
+        engine.state.players["B"].mana_pool.update({"C": 5, "U": 1})
+        self.prepare_main(session)
+        for count in range(5):
+            with self.subTest(count=count):
+                for index, member in enumerate(members):
+                    member.phased_out = index >= count
+                engine.permissions.invalidate_current()
+                before = authoritative_state_hash(engine.state)
+                party = PartyRoles.for_player(engine, "B")
+                self.assertEqual(count, party.size)
+                self.assertIs(count == 4, party.full)
+                from quorune.turn_priority_owner import inspection_telemetry_scope
+                with inspection_telemetry_scope(engine.state):
+                    option = self.cost_option(engine, spell)
+                self.assertEqual(5 - count, option["requirements"]["GENERIC"])
+                self.assertEqual(1, option["requirements"]["U"])
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        # Identical subtypes on distinct bodies do not fill different slots.
+        for member in members:
+            member.annotations["copy_overrides"] = {"type_line": "Creature — Cleric"}
+        engine.permissions.invalidate_current()
+        party = PartyRoles.for_player(engine, "B")
+        self.assertEqual(1, party.size)
+        self.assertFalse(party.full)
+        self.assertEqual(4, self.cost_option(engine, spell)["requirements"]["GENERIC"])
+        # Cast at exactly the four-member price without declaring a party.
+        for member, role in zip(members, ("Cleric", "Rogue", "Warrior", "Wizard")):
+            member.annotations["copy_overrides"] = {"type_line": f"Creature — {role}"}
+        # A fifth eligible body cannot reduce the spell any further.
+        self.party_member(session, "PARTY-EXTRA", "Cleric Rogue Warrior Wizard")
+        engine.state.players["B"].mana_pool["C"] = 1
+        self.prepare_main(session)
+        self.assertEqual(4, PartyRoles.for_player(engine, "B").size)
+        self.assertEqual(1, self.cost_option(engine, spell)["requirements"]["GENERIC"])
+        observer = session.packet("pilot:C", full=True)
+        self.assertIsNone(observer["decision"])
+        self.assertNotIn(hidden.ref, json.dumps(observer))
+        self.assertNotIn(spell.ref, json.dumps(observer))
+        actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action = next(
+            item for item in actions
+            if item.get("kind") == "cast" and item.get("card") == spell.ref
+        )
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        result = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("stack", engine.state.cards[spell.object_id].zone)
+        self.resolve_stack_with_passes(session)
+        self.assertEqual("graveyard", engine.state.cards[spell.object_id].zone)
+        assert_fixture_replays(self, session, self.db, "automatic-full-party")
+
+    def test_party_multitype_count_matches_exhaustive_assignments(self):
+        from itertools import combinations, combinations_with_replacement, product
+
+        roles = ("cleric", "rogue", "warrior", "wizard")
+        # Every multiset of four subtype profiles, including empty slots for
+        # smaller parties. Enumerate choices independently of the mask solver.
+        profiles = [
+            subset
+            for n in range(len(roles) + 1)
+            for subset in combinations(roles, n)
+        ]
+        for group in combinations_with_replacement(profiles, 4):
+            choices = [(None, *profile) for profile in group]
+            expected = max(
+                len(set(assignment) - {None})
+                for assignment in product(*choices)
+            )
+            candidates = tuple(
+                (str(index), frozenset(profile))
+                for index, profile in enumerate(group) if profile
+            )
+            party = PartyRoles(candidates)
+            self.assertEqual(expected, party.size, group)
+            self.assertEqual(expected == 4, party.full, group)
+            self.assertEqual(expected, PartyRoles(candidates[::-1]).size, group)
+
+    def test_party_candidates_require_unique_identities_and_closed_roles(self):
+        flexible = ("one@0", frozenset(("wizard", "cleric")))
+        self.assertEqual(1, PartyRoles((flexible,)).size)
+        for candidates in (
+            (flexible, flexible),
+            (flexible, ("one@0", frozenset(("rogue",)))),
+            (("two@0", frozenset(("bird",))),),
+            (("two@0", frozenset()),),
+            (("two@0", {"wizard"}),),
+        ):
+            with self.subTest(candidates=candidates):
+                with self.assertRaises(SelfCastReductionError):
+                    PartyRoles(candidates)
+
+    def test_party_choices_are_optional_and_scoped_to_each_player(self):
+        from quorune import CommanderSession
+
+        session = self.session(601_520_052, players=3)
+        engine = session.engine
+        flexible = self.party_member(session, "CHOOSE-FLEX", "Cleric Wizard")
+        cleric = self.party_member(session, "CHOOSE-CLERIC", "Cleric")
+        warrior = self.party_member(session, "CHOOSE-WARRIOR", "Warrior")
+        rogue = self.party_member(session, "CHOOSE-ROGUE", "Rogue")
+        other = self.party_member(session, "CHOOSE-OTHER", "Rogue", seat="A")
+        third = self.party_member(session, "CHOOSE-THIRD", "Wizard", seat="C")
+        secret = self.party_member(session, "SECRET-WIZARD", "Wizard", zone="hand")
+        self.prepare_main(session)
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        before = authoritative_state_hash(engine.state)
+        wizard_choice = ("wizard", flexible.logical_object_id)
+        cleric_choice = ("cleric", cleric.logical_object_id)
+        warrior_choice = ("warrior", warrior.logical_object_id)
+        rogue_choice = ("rogue", rogue.logical_object_id)
+        for seat in ("A", "B", "C"):
+            self.assertEqual((), PartyRoles.choose(engine, seat, ()))
+        self.assertEqual(
+            (other.logical_object_id,),
+            PartyRoles.choose(engine, "A", (("rogue", other.logical_object_id),)),
+        )
+        self.assertEqual(
+            (third.logical_object_id,),
+            PartyRoles.choose(engine, "C", (("wizard", third.logical_object_id),)),
+        )
+        # Filling only one of four available slots is legal, even when that
+        # choice prevents a full matching. It cannot change the automatic size.
+        self.assertTrue(PartyRoles.for_player(engine, "B").full)
+        self.assertEqual(
+            (flexible.logical_object_id,),
+            PartyRoles.choose(engine, "B", (("cleric", flexible.logical_object_id),)),
+        )
+        self.assertTrue(PartyRoles.for_player(engine, "B").full)
+        chosen = (wizard_choice, cleric_choice, warrior_choice, rogue_choice)
+        expected = tuple(
+            member.logical_object_id for member in (cleric, rogue, warrior, flexible)
+        )
+        self.assertEqual(expected, PartyRoles.choose(engine, "B", chosen))
+        self.assertEqual(expected, PartyRoles.choose(engine, "B", chosen[::-1]))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        observer = session.packet("pilot:C", full=True)
+        self.assertIsNone(observer["decision"])
+        self.assertNotIn(secret.ref, json.dumps(observer))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "optional-party"
+            session.save(path)
+            resumed = CommanderSession.load(self.db, path)
+            self.assertEqual(before, authoritative_state_hash(resumed.state))
+            self.assertEqual(expected, PartyRoles.choose(resumed.engine, "B", chosen))
+            self.assertTrue(PartyRoles.for_player(resumed.engine, "B").full)
+            # A logical ID alone does not preserve eligibility. Revalidate
+            # against current characteristics, even without a zone transition.
+            restored = resumed.engine
+            current = restored.state.cards[flexible.object_id]
+            metric = CastReductionMetric(kind=CastReductionMetricKind.PARTY_SIZE, schema_version=2)
+            for phased, type_line in (
+                (True, "Creature — Cleric Wizard"),
+                (False, "Creature — Cleric"),
+                (False, "Kindred Artifact — Wizard"),
+            ):
+                with self.subTest(phased=phased, type_line=type_line):
+                    current.phased_out = phased
+                    current.annotations["copy_overrides"] = {"type_line": type_line}
+                    restored.permissions.invalidate_current()
+                    before = authoritative_state_hash(restored.state)
+                    self.assertEqual(wizard_choice[1], current.logical_object_id)
+                    self.assertFalse(PartyRoles.for_player(restored, "B").full)
+                    self.assertEqual(3, cast_reduction_multiplier(restored, "B", metric))
+                    with self.assertRaises(SelfCastReductionError):
+                        PartyRoles.choose(restored, "B", chosen)
+                    self.assertEqual(before, authoritative_state_hash(restored.state))
+            current.annotations["copy_overrides"] = {"type_line": "Creature — Wizard"}
+            restored.permissions.invalidate_current()
+            self.assertEqual(4, cast_reduction_multiplier(restored, "B", metric))
+            self.assertEqual(expected, PartyRoles.choose(restored, "B", chosen))
+
+    def test_party_choices_reject_ineligible_and_stale_members_atomically(self):
+        session = self.session(601_520_053, players=3)
+        engine = session.engine
+        flexible = self.party_member(session, "INVALID-FLEX", "Cleric Wizard")
+        cleric = self.party_member(session, "INVALID-CLERIC", "Cleric")
+        rival = self.party_member(session, "INVALID-RIVAL", "Wizard", seat="C")
+        hidden = self.party_member(session, "INVALID-HIDDEN", "Wizard", zone="hand")
+        phased = self.party_member(session, "INVALID-PHASED", "Wizard")
+        phased.phased_out = True
+        self.prepare_main(session)
+        wizard = ("wizard", flexible.logical_object_id)
+        first = ("cleric", cleric.logical_object_id)
+        also_cleric = ("cleric", flexible.logical_object_id)
+        invalid = (
+            (first, also_cleric),
+            (wizard, also_cleric),
+            (first, ("wizard", rival.logical_object_id)),
+            (first, ("wizard", hidden.logical_object_id)),
+            (first, ("wizard", phased.logical_object_id)),
+            (first, ("warrior", flexible.logical_object_id)),
+            (first, ("bird", flexible.logical_object_id)),
+            (first, ("wizard", flexible.object_id)),
+            (first, ("wizard",)),
+            (first, ("wizard", None)),
+            (first, ("wizard", [])),
+            {"wizard": flexible.logical_object_id},
+        )
+        for choices in invalid:
+            with self.subTest(choices=choices):
+                before = authoritative_state_hash(engine.state)
+                with self.assertRaisesRegex(SelfCastReductionError, "Invalid party choice"):
+                    PartyRoles.choose(engine, "B", choices)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+        with self.assertRaises(SelfCastReductionError):
+            PartyRoles.choose(engine, "missing", ())
+
+        self.assertEqual(
+            (cleric.logical_object_id, flexible.logical_object_id),
+            PartyRoles.choose(engine, "B", (first, wizard)),
+        )
+        engine.move_card(flexible.object_id, "exile", reason="Leave the party")
+        flexible = engine.move_card(
+            flexible.object_id, "battlefield", controller="B", reason="Return to play",
+        )
+        flexible.annotations["copy_overrides"] = {"type_line": "Creature — Cleric Wizard"}
+        engine.permissions.invalidate_current()
+        self.assertNotEqual(wizard[1], flexible.logical_object_id)
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(SelfCastReductionError):
+            PartyRoles.choose(engine, "B", (first, wizard))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        current = ("wizard", flexible.logical_object_id)
+        self.assertEqual(
+            (flexible.logical_object_id,),
+            PartyRoles.choose(engine, "B", (current,)),
+        )
+        # The caller may already have changed control while resolving an
+        # effect. A now-invalid selection must abort the whole transaction.
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(SelfCastReductionError, "Invalid party choice"):
+            with engine.transaction():
+                engine.change_control(flexible.object_id, "A", reason="Pending transfer")
+                self.assertEqual(1, PartyRoles.for_player(engine, "B").size)
+                PartyRoles.choose(engine, "B", (first, current))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        flexible = engine.state.cards[flexible.object_id]
+        self.assertEqual("B", flexible.controller)
+        self.assertEqual(2, PartyRoles.for_player(engine, "B").size)
+
+        engine.change_control(flexible.object_id, "A", reason="Party control change")
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(SelfCastReductionError):
+            PartyRoles.choose(engine, "B", (current,))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(
+            (flexible.logical_object_id,),
+            PartyRoles.choose(engine, "A", (current,)),
         )
 
     def test_party_size_uses_maximum_distinct_creature_assignment(self):

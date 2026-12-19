@@ -121,9 +121,12 @@ class AmplifyReplacementTests(unittest.TestCase):
         self.assertEqual(["bird-soldier-ref", "soldier-ref", "bird-soldier-ref"],
             [card["ref"] for card in amplify_hand_reveals(event.payload)])
         empty, effects = self.fixture()
-        for effect_id in ("amp-1", "decline:amp-2"):
-            empty = apply_batch_replacement(empty, effects, next_batch_replacement_choice(empty, effects),
-                {"effect_id": effect_id, "objects": []})
+        # Choosing zero cards uses the selection contract. Declining uses only an ID.
+        for choice in ({"effect_id": "amp-1", "objects": []}, "decline:amp-2"):
+            empty = apply_batch_replacement(
+                empty, effects, next_batch_replacement_choice(empty, effects), choice,
+            )
+        self.assertIsNone(next_batch_replacement_choice(empty, effects))
         self.assertEqual((), amplify_hand_reveals(empty.events[0].payload))
         self.assertEqual((), empty.events[0].children)
 
@@ -238,6 +241,35 @@ class AmplifyRuntimeTests(unittest.TestCase):
         prepared = prepare_zone_change_replacement_batch(session.engine, moves, selections=selections)
         self.assertEqual([1, 1], [entry.counter_events[0].payload["amount"] for entry in prepared.values()])
         self.assertEqual("hand", session.state.cards[bird.object_id].zone)
+
+    def test_decline_and_empty_selection_preserve_hidden_hand_across_replay(self):
+        for decline in (True, False):
+            with self.subTest(decline=decline):
+                session = self.session(7023804)
+                entrant = self.add(session.engine, "Aven Warhawk", zone="hand")
+                candidate = self.add(session.engine, "Daru Stinger", zone="hand")
+                self.cast_for_entry(session, entrant, {"C": 4, "W": 1})
+                option, refs = self.amplify_option(session)
+                self.assertEqual([candidate.ref], refs)
+                skip = "decline:" + option
+                ctx = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertIn(skip, [row["id"] for row in ctx["options"] if row["decline"]])
+                self.assertNotIn(skip, ctx["object_choices"])
+                session = self.replay(session, load=True)
+                command = {"action_id": "choose", "replacement": skip}
+                self.reject(session, "B", **command)
+                self.reject(session, **command, replacement_objects=[candidate.ref])
+                if not decline:
+                    command.update(replacement=option, replacement_objects=[])
+                result = session.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(session))
+                current = session.state.cards[entrant.object_id]
+                self.assertEqual(("battlefield", 0), (current.zone, current.counters.get("+1/+1", 0)))
+                self.assertEqual("hand", session.state.cards[candidate.object_id].zone)
+                for viewer in "BCD":
+                    self.assertNotIn(candidate.ref, json.dumps(session.packet("pilot:" + viewer, full=True)))
+                self.replay(session)
 
     def test_actual_warhawk_privately_reveals_only_selected_cards_and_combines_counters(self):
         session = self.session(7023801)

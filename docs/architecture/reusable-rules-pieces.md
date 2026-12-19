@@ -21,9 +21,9 @@ Commander corpus, and how the current program differs from its durable
 accelerator-adoption baseline.
 
 Current counts and fingerprints are generated in the
-[matrix](../../coverage/reusable-piece-matrix.md),
-[delta](../../coverage/reusable-piece-delta.md), and
-[complex-card benchmark](../../coverage/complex-card-composition.md). This
+[matrix](../development/ci-pipeline.md#generated-reports),
+[delta](../development/ci-pipeline.md#generated-reports), and
+[complex-card benchmark](../development/ci-pipeline.md#generated-reports). This
 document defines their meaning rather than copying their values.
 
 ## Ontology and hierarchy

@@ -29,17 +29,66 @@ def composition_card_preparation(prepared):
 
 
 def composition_component_destinations(host,root,prepared,actor):
-    from .composition_commander_replacement_model import commander_component_destinations
+    """Bind physical scope once for single and simultaneous preparation and commit."""
+    from .commander_zones import capture_composed_commander_zone_components
+    from .composition_commander_replacement_model import (
+        EPOCH_FIELD, commander_component_destinations, payload_commander_components,
+    )
     from .replacement.composition_scope import event_card_components
-    destinations=commander_component_destinations(prepared.event.payload)
-    actors={}
-    group=composition_card_preparation(prepared)
+
+    if root.permanent_composition is not None:
+        validate_composition_replacements(prepared)
+    group = composition_card_preparation(prepared)
+    try:
+        payload = prepared.event.payload
+        components = payload_commander_components(payload)
+        if components != capture_composed_commander_zone_components(root):
+            raise ValueError('Commander replacement snapshot does not match the current physical store')
+        cards = event_card_components(prepared.event)
+        if cards != capture_composed_card_zone_components(root):
+            raise ValueError('Card-component replacement scope does not match the physical store')
+        destinations = commander_component_destinations(payload)
+        if components and group is not None:
+            scoped = group.event.payload
+            if (payload_commander_components(scoped) != components
+                    or commander_component_destinations(scoped) != destinations):
+                raise ValueError('Commander replacement differs between parent and card scope')
+            # CR 903.9b choices are offered on the parent destination and epoch.
+            # A separate hand/library transition would require a separate offer.
+            if {prepared.destination, group.destination} & {'hand', 'library'} and (
+                    group.destination != prepared.destination or scoped.get(EPOCH_FIELD) != payload.get(EPOCH_FIELD)):
+                raise ValueError('Commander destination requires independent card-scope choices')
+            if group.destination not in {'hand', 'library', 'graveyard', 'exile'}:
+                raise ValueError('Unsupported commander card destination')
+            if destinations and group.counter_events:
+                raise ValueError('Counter riders on split commander destinations require per-destination preparation')
+    except (ValueError, TypeError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if destinations and prepared.counter_events:
+        raise GameRuleError('Counter riders on split commander destinations require per-destination preparation')
+    actors = {}
     if group is not None:
-        chooser=composition_ordering_principal(host,root,group,actor)
-        for component in event_card_components(prepared.event):
-            destinations[component.object_id]=group.destination
-            actors[component.object_id]=chooser
+        chooser = composition_ordering_principal(host, root, group, actor)
+        for component in cards:
+            # CR 903.9c exempts only designated cards selected by the owner.
+            if component.object_id not in destinations:
+                destinations[component.object_id] = group.destination
+                actors[component.object_id] = chooser
     return FrozenMap(destinations),FrozenMap(actors)
+
+
+def _composition_effects(prepared):
+    effects = {effect.effect_id: effect for effect in prepared.effects}
+    if len(effects) != len(prepared.effects):
+        raise GameRuleError("Ambiguous composition replacement source")
+    applied = prepared.event.applied_effects
+    if len(set(applied)) != len(applied):
+        raise GameRuleError("Repeated composition replacement application")
+    if any(effect_id not in effects for effect_id in applied):
+        raise GameRuleError('Applied composition replacement source is missing')
+    if prepared.event.payload.get("destination") != prepared.destination:
+        raise GameRuleError("Composition replacement destination differs from the resolved event")
+    return effects
 
 
 def validate_composition_replacements(prepared):
@@ -48,23 +97,27 @@ def validate_composition_replacements(prepared):
         raise GameRuleError('Composition entry riders require their represented group continuation')
     event=prepared.event
     if event is None:raise GameRuleError('Composition replacement event is missing')
-    effects={effect.effect_id:effect for effect in prepared.effects}
+    effects = _composition_effects(prepared)
     # CR 614.7. Available replacements are inert without a counter event.
     if prepared.counter_events and any(effect.event_kind=='counter.place' for effect in prepared.effects):
         raise GameRuleError('Per-part counter replacements require their represented group continuation')
+    from .composition_commander_replacement_model import payload_commander_components, RETURNS_FIELD
+    try:
+        components = payload_commander_components(event.payload)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    applied_designations = set()
     for effect_id in event.applied_effects:
-        effect=effects.get(effect_id)
-        from .composition_commander_replacement_model import payload_commander_components,RETURNS_FIELD
-        components=payload_commander_components(event.payload)
-        commander=next((row for row in components if effect is not None
-            and effect.source_id==f'rule:903.9b:{row.designation_id}'),None)
+        effect=effects[effect_id]
+        commander=next((row for row in components if effect.source_id==f'rule:903.9b:{row.designation_id}'),None)
         if commander is not None:
+            applied_designations.add(commander.designation_id)
             operations=tuple(operation_to_dict(operation) for operation in effect.operations)
             if (effect.event_kind!='zone.change' or effect.optional is not True
                     or operations!=({'op':'union','field':RETURNS_FIELD,'values':[commander.designation_id]},)):
                 raise GameRuleError('Commander component replacement operation is malformed')
             continue
-        if effect is None or effect.event_kind!='zone.change' or effect.optional:
+        if effect.event_kind!='zone.change' or effect.optional:
             raise GameRuleError('Composition replacement result has an unsupported source')
         for operation in effect.operations:
             value=operation_to_dict(operation)
@@ -75,6 +128,15 @@ def validate_composition_replacements(prepared):
                     and thaw_value(event.payload.get(SELF_GRAVEYARD_SHUFFLE_RESULT)) == value):
                 continue
             raise GameRuleError('Composition replacement operation is unrepresented')
+    # Declines also consume the offer. Every actual return still needs a consumed offer.
+    if components:
+        from .composition_commander_replacement_model import validate_commander_component_returns
+        try:
+            selected = validate_commander_component_returns(event.payload, event.payload.get(RETURNS_FIELD, ()))
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if not applied_designations.issuperset(selected):
+            raise GameRuleError("Commander component return lacks an applied replacement")
     if tuple(event.children)!=tuple(prepared.counter_events):
         raise GameRuleError('Composition replacement children must be fixed counter leaves')
     for child in prepared.counter_events:
@@ -98,10 +160,9 @@ def composition_ordering_principal(host,root,prepared,actor):
     if prepared.destination in ('graveyard','library','hand','command'):return root.owner
     chooser=actor
     if prepared.destination!='exile':return chooser
-    by_id={effect.effect_id:effect for effect in prepared.effects}
+    by_id = _composition_effects(prepared)
     for effect_id in prepared.event.applied_effects:
-        effect=by_id.get(effect_id)
-        if effect is None:raise GameRuleError('Applied composition replacement source is missing')
+        effect=by_id[effect_id]
         if any(operation_to_dict(operation)=={'op':'set','field':'destination','value':'exile'}
                 for operation in effect.operations):
             sources=tuple(card for card in host.state.cards.values() if card.ref==effect.source_id)

@@ -25,7 +25,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CardInstance.annotations", "oracle_ir.OracleIRCompiler"],
+      "implementation_components": ["CardInstance.annotations", "quorune.oracle_ir.compile_oracle_card"],
       "executable_test_ids": [
         "tests.test_linked_abilities.LinkedAbilityRuleTests.test_undefined_chosen_name_has_no_effect",
         "tests.test_interactions_v070.InteractionKernelTests.test_pithing_needle_name_and_ability_suppression"
@@ -46,7 +46,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["oracle_ir.OracleIRCompiler"],
+      "implementation_components": ["quorune.oracle_ir.compile_oracle_card"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
@@ -63,7 +63,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CardInstance.active_face", "oracle_ir.OracleIRCompiler"],
+      "implementation_components": ["CardInstance.active_face", "quorune.oracle_ir.compile_oracle_card"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction", "replay"],
       "covered_scenarios": [],
@@ -80,7 +80,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["oracle_ir.OracleIRCompiler"],
+      "implementation_components": ["quorune.oracle_ir.compile_oracle_card"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
@@ -147,19 +147,37 @@
       "rule_id": "607.2b",
       "rule_text_sha256": "179e65ef03dc1ab866849873b1d3c397dd2df001e2036641d1c5f6ffabe9d9a9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.ReplaceableEvent", "mechanics/contracts/linked-abilities.json"],
-      "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": [],
-      "blockers": [
-        "replacement applications do not write a generic link fact identifying the exact cards they exile",
-        "active replacement effects are not registered from complete Oracle semantics",
-        "the consuming ability cannot query a replacement-event-specific object set"
+      "implementation_components": [
+        "quorune.rules.linked_graveyard_entry.prepare_linked_graveyard_entry",
+        "quorune.rules.linked_graveyard_entry.validate_linked_graveyard_resume"
       ],
-      "notes": ["Reviewed replacement primitives do not claim linked-exile support."]
+      "executable_test_ids": [
+        "tests.test_linked_receipt_boundaries.LinkedEntryReceiptTests.test_each_replacement_links_only_its_direct_exiles_after_redirection",
+        "tests.test_linked_receipt_boundaries.LinkedEntryReceiptTests.test_missing_or_duplicate_plan_is_not_a_redirected_exile",
+        "tests.test_linked_receipt_boundaries.NativeLinkedEntryReplayTests.test_two_direct_exiles_survive_save_but_reexile_cannot_rebind_one",
+        "tests.test_linked_receipt_boundaries.LinkedEntryReceiptTests.test_late_live_mismatch_leaves_both_pairs_and_source_unchanged",
+        "tests.test_linked_receipt_boundaries.LinkedEntryReceiptTests.test_forged_single_receipt_cannot_resolve_count_or_commit_another_pair",
+        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Direct replacement results stay pair-specific. Redirection produces no exile link and a card leaving and returning to exile cannot rejoin the saved pair."
+      ]
     },
     {
       "rule_id": "607.2c",
@@ -224,7 +242,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["oracle_ir.OracleIRCompiler"],
+      "implementation_components": ["quorune.oracle_ir.compile_oracle_card"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction", "replay"],
       "covered_scenarios": [],
@@ -259,7 +277,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["oracle_ir.OracleIRCompiler", "CommanderEngine._dispatch_semantic_event"],
+      "implementation_components": ["quorune.oracle_ir.compile_oracle_card", "CommanderEngine._dispatch_semantic_event"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction", "replay"],
       "covered_scenarios": [],
@@ -333,7 +351,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.ReplacementEffect", "oracle_ir.OracleIRCompiler"],
+      "implementation_components": ["replacement_effects.ReplacementEffect", "quorune.oracle_ir.compile_oracle_card"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction", "replay"],
       "covered_scenarios": [],
@@ -351,7 +369,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.start_game", "mechanics/contracts/linked-abilities.json"],
+      "implementation_components": ["quorune.turn_step_owner.TurnStepOwner.start_game", "mechanics/contracts/linked-abilities.json"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
       "covered_scenarios": [],
@@ -369,7 +387,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.start_game", "CardInstance.annotations"],
+      "implementation_components": ["quorune.turn_step_owner.TurnStepOwner.start_game", "CardInstance.annotations"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
       "covered_scenarios": [],
@@ -423,7 +441,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["oracle_ir.OracleIRCompiler"],
+      "implementation_components": ["quorune.oracle_ir.compile_oracle_card"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
@@ -440,7 +458,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["continuous_effects.ContinuousEffect", "oracle_ir.OracleIRCompiler"],
+      "implementation_components": ["continuous_effects.ContinuousEffect", "quorune.oracle_ir.compile_oracle_card"],
       "executable_test_ids": ["tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"],
       "required_scenarios": ["positive", "negative", "interaction", "replay"],
       "covered_scenarios": [],
@@ -458,7 +476,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CardInstance.annotations", "CommanderEngine._nonmana_ability_prohibited_by_name"],
+      "implementation_components": ["CardInstance.annotations", "quorune.semantic_runtime.activation_restrictions.current_activation_prohibitions"],
       "executable_test_ids": [
         "tests.test_linked_abilities.LinkedAbilityRuleTests.test_undefined_chosen_name_has_no_effect"
       ],

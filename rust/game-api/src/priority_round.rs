@@ -38,6 +38,7 @@ pub struct PriorityContinuation {
     pub opportunity_sequence: u64,
     pub windows: Vec<RecordedPriorityWindow>,
     pub decisions: PriorityDecisions,
+    pub(crate) announcements: Vec<crate::GameEvent>,
     pub(crate) base_state_hash: String,
     pub(crate) command_id: String,
     pub(crate) starting_opportunity_sequence: u64,
@@ -53,9 +54,23 @@ pub enum PriorityContinuationError {
 }
 
 impl PreparedPriorityPass {
+    pub(crate) fn round_events<'a>(
+        &'a self,
+        round: &'a PriorityContinuation,
+    ) -> impl Iterator<Item = &'a crate::GameEvent> {
+        self.events.iter().chain(&round.announcements)
+    }
+
+    pub(crate) fn last_pass_event<'a>(
+        &'a self,
+        round: &'a PriorityContinuation,
+    ) -> &'a crate::GameEvent {
+        round.announcements.last().unwrap_or(&self.events[1])
+    }
+
     /// Follow empty windows and consented yields in this round. The draft
-    /// retains both manual-pass events. Automatic passes write opportunity
-    /// rows and add no event IDs. A terminal round hands off to the stack or
+    /// retains both manual-pass events. Automatic passes with unspent mana
+    /// also consume one public event ID. A terminal round hands off to the stack or
     /// turn owner before the server can commit the entire command.
     pub fn continue_round(
         &self,
@@ -68,11 +83,13 @@ impl PreparedPriorityPass {
         let mut opportunity_sequence = committed_opportunity_sequence;
         let mut windows = Vec::new();
         let pass_event = &self.events[1];
+        let mut announcements = Vec::new();
+        let mut event_sequence = pass_event.id;
         while let PriorityFollowup::GivePriority(seat) = &followup {
             let cursor = PriorityReadCursor {
                 seat,
                 revision: self.revision,
-                event_sequence: pass_event.id,
+                event_sequence,
                 opportunity_sequence,
                 passes: round.round().passes(),
             };
@@ -83,7 +100,7 @@ impl PreparedPriorityPass {
             } = read(cursor).map_err(PriorityContinuationError::Read)?;
             if frame.seat != *seat
                 || frame.revision != self.revision
-                || frame.event_sequence != pass_event.id
+                || frame.event_sequence != event_sequence
                 || frame.opportunity_sequence != opportunity_sequence
                 || frame.turn_sequence != pass_event.turn
                 || frame.phase != pass_event.phase
@@ -114,10 +131,18 @@ impl PreparedPriorityPass {
             if needs_pilot {
                 break;
             }
-            followup = round
+            let transition = round
                 .pass(seat, true)
-                .map_err(PriorityContinuationError::Pass)?
-                .followup;
+                .map_err(PriorityContinuationError::Pass)?;
+            if let Some(pass) = transition.event {
+                event_sequence = event_sequence
+                    .checked_add(1)
+                    .ok_or(PriorityContinuationError::CounterOverflow)?;
+                announcements.push(crate::priority_submission::public_pass_event(
+                    pass_event, event_sequence, pass_event.visibility.clone(), pass,
+                ));
+            }
+            followup = transition.followup;
         }
         Ok(PriorityContinuation {
             stop: followup,
@@ -125,6 +150,7 @@ impl PreparedPriorityPass {
             opportunity_sequence,
             windows,
             decisions,
+            announcements,
             base_state_hash: self.base_state_hash.clone(),
             command_id: self.command_id.clone(),
             starting_opportunity_sequence: committed_opportunity_sequence,

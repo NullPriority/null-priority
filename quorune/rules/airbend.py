@@ -1,4 +1,4 @@
-"""Airbend a current creature set and bind each arriving card's exile price."""
+"""Airbend permanents and spells in one batch and bind each arriving card's exile price."""
 
 from __future__ import annotations
 
@@ -354,6 +354,10 @@ def _airbend_resolution_cards(host, effect, *, actor):
             modal = _modal_controlled_airbend_branch(program)
             if modal is None or tuple(item.modes) != (modal[0],):
                 raise ValueError("Controlled Airbend requires the originally selected spell branch")
+        elif program.effects[0].get(TARGETED_FIELD) != body[TARGETED_FIELD]:
+            # The nonland entry and draw instructions share a capability.
+            # A dependency match alone cannot authorize a different version.
+            raise ValueError("Airbend lost its original selected instruction")
         cards = _targeted_airbend_cards(host, item, body, actor=actor)
         if body[TARGETED_FIELD] == MODAL_CONTROLLED_CREATURE_VERSION and (
             len(cards) != 1 or cards[0].controller != actor
@@ -367,34 +371,179 @@ def _airbend_resolution_cards(host, effect, *, actor):
                  if ContinuousObjectIdentity(card.object_id, card.logical_object_id) != excluded)
 
 
-def apply_airbend_creature_set(host, effect, *, actor, reason):
-    from ..zone_object_state import mark_airbend_exile_permission
-    from ..zone_transitions import ZoneTransitionOwner
+@dataclass(frozen=True, slots=True)
+class AirbendSubject:
+    """A permanent or spell selected by the resolving instruction."""
 
+    object_id: str
+    logical_object_id: str
+    stack_ref: str | None = None
+
+    def __post_init__(self):
+        if (any(type(value) is not str or not value for value in (self.object_id, self.logical_object_id))
+                or self.stack_ref is not None and (type(self.stack_ref) is not str or not self.stack_ref)):
+            raise GameRuleError("Airbend requires an exact object identity")
+
+    @classmethod
+    def permanent(cls, state, card):
+        if (card is None or state.cards.get(card.object_id) is not card or card.zone != "battlefield"
+                or card.phased_out):
+            raise GameRuleError("Airbend requires a current permanent")
+        return cls(card.object_id, card.logical_object_id)
+
+    @classmethod
+    def spell(cls, state, ref):
+        matches = [item for item in state.stack if item.ref == ref]
+        item = matches[0] if len(matches) == 1 else None
+        if (type(ref) is not str or not ref or item is None
+                or item.kind not in {"spell", "spell_copy"}
+                or item.context.get("currently_resolving")):
+            raise GameRuleError("Airbend requires another current spell")
+        card = state.cards.get(item.card_object_id)
+        if (card is None or card.zone != "stack" or card.object_id != item.card_object_id
+                or card.controller != item.controller
+                or any(other is not item and other.kind in {"spell", "spell_copy"}
+                       and other.card_object_id == item.card_object_id for other in state.stack)
+                or (item.kind == "spell_copy") != card.is_spell_copy):
+            raise GameRuleError("Airbend lost the spell's stack object")
+        return cls(card.object_id, card.logical_object_id, ref)
+
+    def current(self, state):
+        card = state.cards.get(self.object_id)
+        if card is None:
+            raise GameRuleError("Airbend lost a selected object")
+        actual = (self.permanent(state, card) if self.stack_ref is None
+                  else self.spell(state, self.stack_ref))
+        if actual != self:
+            raise GameRuleError("Airbend lost the selected incarnation")
+        return card
+
+
+@dataclass(frozen=True, slots=True)
+class AirbendBatch:
+    """One instruction, after targeting, before any replacements or zone moves."""
+
+    actor: str
+    subjects: tuple[AirbendSubject, ...]
+
+    def __post_init__(self):
+        if (type(self.actor) is not str or not self.actor or type(self.subjects) is not tuple
+                or any(type(row) is not AirbendSubject for row in self.subjects)
+                or len({row.object_id for row in self.subjects}) != len(self.subjects)):
+            raise GameRuleError("Airbend requires an actor and distinct selected objects")
+
+    @classmethod
+    def select(cls, state, *, actor, permanents=(), spell_refs=()):
+        """Adapt legal subjects without broadening any card's target schema."""
+        return cls(actor, (
+            *(AirbendSubject.permanent(state, card) for card in permanents),
+            *(AirbendSubject.spell(state, ref) for ref in spell_refs),
+        ))
+
+    def snapshot(self):
+        # Compare the retry against the resolving frame. Never accept targets
+        # supplied by the chooser in place of the authoritative selection.
+        return {"actor": self.actor, "subjects": [
+            {"object_id": row.object_id, "logical_object_id": row.logical_object_id,
+             "stack_ref": row.stack_ref} for row in self.subjects
+        ]}
+
+    def resolve(self, host, *, item, reason, replacement_selections=()):
+        """Keep the original selection across replacement-order suspension."""
+        from ..replacement import ReplacementChoiceRequired
+
+        if (not host.state.stack or host.state.stack[-1] is not item
+                or item.controller != self.actor or item.context.get("currently_resolving") is not True):
+            raise GameRuleError("Airbend requires the original resolving actor")
+        context = item.context
+        if _PENDING_BATCH in context and context[_PENDING_BATCH] != self.snapshot():
+            raise GameRuleError("The pending Airbend selection changed")
+        try:
+            # The resolving command already owns rollback and must retain
+            # its frame identity when replacement ordering suspends.
+            refs = self._commit(host, reason=reason, replacement_selections=replacement_selections)
+        except ReplacementChoiceRequired:
+            context[_PENDING_BATCH] = self.snapshot()
+            raise
+        context.pop(_PENDING_BATCH, None)
+        return refs
+
+    def apply(self, host, *, reason, replacement_selections=()):
+        """Direct callers own no resolving frame. Include publication in rollback."""
+        with host.transaction():
+            return self._commit(host, reason=reason, replacement_selections=replacement_selections)
+
+    def _commit(self, host, *, reason, replacement_selections):
+        from ..zone_transitions import ZoneTransitionOwner
+
+        if self.actor not in host.active_seats:
+            raise GameRuleError("Airbend requires an active player")
+        cards = tuple(row.current(host.state) for row in self.subjects)
+        if not cards:
+            if replacement_selections:
+                raise GameRuleError("An empty Airbend has no replacement choices")
+            return ()
+        # A merged permanent may yield multiple physical cards. Conversely,
+        # costs added by a replacement aren't subjects of the instruction.
+        selected = {
+            oid for card in cards
+            for oid in (card.permanent_composition.physical_object_ids
+                        if card.permanent_composition is not None else (card.object_id,))
+        }
+        moved = ZoneTransitionOwner(host).move_cards_simultaneously(
+            [(card.object_id, "exile") for card in cards], reason=reason, log=True,
+            replacement_selections=replacement_selections,
+        )
+        exiled = tuple(card for card in moved if card.object_id in selected and card.zone == "exile"
+                       and host.state.cards.get(card.object_id) is card)
+        return _publish_airbend(host, self.actor, exiled)
+
+
+def _publish_airbend(host, actor, exiled):
+    from ..zone_object_state import mark_airbend_exile_permission
+
+    if not exiled:
+        return ()
+    # Validate the entire publication before granting any permissions or
+    # exposing references. A private replacement cannot be logged as public.
+    if (len({card.object_id for card in exiled}) != len(exiled)
+            or any(card.face_down for card in exiled)):
+        raise GameRuleError("Airbend requires distinct public exile arrivals")
+    for card in exiled:
+        if card.is_card_object:
+            mark_airbend_exile_permission(card)
+    refs = tuple(card.ref for card in exiled)
+    details = {"player": actor, "objects": list(refs), "count": len(refs)}
+    host._log(actor, AIRBEND_EVENT, f"{actor} airbent {len(refs)} object(s).",
+              details, changed_objects=[card.object_id for card in exiled])
+    host._dispatch_semantic_event(AIRBEND_EVENT, {**details, "objects": list(refs)})
+    return refs
+
+
+_PENDING_BATCH = "pending_airbend_batch"
+
+
+def apply_airbend_creature_set(host, effect, *, actor, reason):
     try:
         cards = _airbend_resolution_cards(host, effect, actor=actor)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
-    changes = [(card.object_id, "exile") for card in cards]
-    if not changes:
-        return ()
-    moved = ZoneTransitionOwner(host).move_cards_simultaneously(
-        changes, reason=reason, log=True, replacement_selections=tuple(effect.get("_replacement_selections", ())),
-    )
-    exiled = tuple(card for card in moved if card.zone == "exile")
-    from .owner_cast_exile import OWNER_VERSION, grant_owner_cast
+    from .owner_cast_exile import OWNER_VERSION
+    from ..zone_transitions import ZoneTransitionOwner
     if effect.get(TARGETED_FIELD) == OWNER_VERSION:
-        for card in exiled:
-            if card.is_card_object and not card.face_down:
-                grant_owner_cast(card)
+        changes = [(card.object_id, "exile") for card in cards]
+        if not changes:
+            return ()
+        moved = ZoneTransitionOwner(host).move_cards_simultaneously(
+            changes, reason=reason, log=True, replacement_selections=tuple(effect.get("_replacement_selections", ())),
+        )
+        exiled = tuple(card for card in moved if card.zone == "exile")
+        from .owner_cast_exile import OWNER_VERSION, grant_owner_cast
+        if effect.get(TARGETED_FIELD) == OWNER_VERSION:
+            for card in exiled:
+                if card.is_card_object and not card.face_down:
+                    grant_owner_cast(card)
         return tuple(card.ref for card in exiled)
-    for card in exiled:
-        if card.is_card_object and not card.face_down:
-            mark_airbend_exile_permission(card)
-    if exiled:
-        refs = tuple(card.ref for card in exiled)
-        host._log(actor, AIRBEND_EVENT, f"{actor} airbent {len(refs)} object(s).",
-                  {"player": actor, "objects": list(refs), "count": len(refs)}, changed_objects=[card.object_id for card in exiled])
-        host._dispatch_semantic_event(AIRBEND_EVENT, {"player": actor, "objects": list(refs), "count": len(refs)})
-        return refs
-    return ()
+    batch = AirbendBatch.select(host.state, actor=actor, permanents=cards)
+    return batch.resolve(host, item=host.state.stack[-1], reason=reason,
+                         replacement_selections=tuple(effect.get("_replacement_selections", ())))

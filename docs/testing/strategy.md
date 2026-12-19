@@ -206,5 +206,5 @@ Use `scripts/local_merge_gate.py` for releases and exceptional high-risk
 persistence, replay, privacy, or packaging work, not as the default inner loop.
 See the [CI pipeline guide](../development/ci-pipeline.md) for shard ownership,
 two-slot worktrees, and recovery commands. The generated
-[platform status](../PLATFORM_IMPLEMENTATION_STATUS.md) remains the source for
+[platform status](../development/ci-pipeline.md#generated-reports) remains the source for
 current counts.

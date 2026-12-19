@@ -1,6 +1,7 @@
 """Authorize token creation and an independently owned reflexive continuation."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..compiler.optional_effect_templates import (
@@ -218,14 +219,17 @@ def authorize_token_creation_reflexive(host, effect, *, actor):
 
 
 EMPOWER_JACE_CAPABILITY = "keyword_action.empower_jace.fixed"
+EMPOWER_JACE_AMOUNT_CAPABILITY = "keyword_action.empower_jace.fixed_amount"
+EMPOWER_JACE_LEGACY_AMOUNT = 2
 EMPOWER_JACE_MECHANIC = "fixed-empower-jace"
 EMPOWER_JACE_FIELD = "empower_jace"
 EMPOWER_JACE_CANDIDATES_FIELD = "_empower_jace_candidates"
-EMPOWER_JACE_DEPENDENCIES = (
-    EMPOWER_JACE_CAPABILITY, "token.creation.fixed_definition", "token.creation.typed_ability_definition",
+_EMPOWER_JACE_SHARED = (
+    "token.creation.fixed_definition", "token.creation.typed_ability_definition",
     "counter.producer.fixed_effect", "counter.placement.quantity_replacement",
     "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
 )
+EMPOWER_JACE_DEPENDENCIES = (EMPOWER_JACE_CAPABILITY, *_EMPOWER_JACE_SHARED)
 
 
 def empower_jace_token_characteristics():
@@ -235,10 +239,37 @@ def empower_jace_token_characteristics():
             TOKEN_LITERAL_NAME_VERSION_FIELD: 1}
 
 
-def empower_jace_effect(fragments, *, player="$controller", source="$source", after_creation=False):
+@dataclass(frozen=True)
+class EmpowerJaceInstruction:
+    token: FrozenMap
+    after_creation: bool
+    abilities: tuple
+    amount: int
+
+    def continuation(self):
+        from ..replacement.immutable import thaw_value
+
+        return empower_jace_effect(thaw_value(self.token["ability_fragments"]), amount=self.amount,
+                                   after_creation=True)
+
+
+def empower_jace_dependencies(amount: int) -> tuple[str, ...]:
+    # The original capability is reviewed only for the archived two-counter shape.
+    if type(amount) is not int or amount < 0:
+        raise ValueError("Empower Jace requires a nonnegative integer amount")
+    if amount == EMPOWER_JACE_LEGACY_AMOUNT:
+        return EMPOWER_JACE_DEPENDENCIES
+    return (EMPOWER_JACE_AMOUNT_CAPABILITY, *_EMPOWER_JACE_SHARED)
+
+
+def empower_jace_effect(fragments, *, player="$controller", source="$source", after_creation=False,
+                        amount=EMPOWER_JACE_LEGACY_AMOUNT):
+    empower_jace_dependencies(amount)
+    version = ({"schema_version": 1} if amount == EMPOWER_JACE_LEGACY_AMOUNT
+               else {"schema_version": 2, "amount": amount})
     characteristics = {**empower_jace_token_characteristics(), "ability_fragments": list(fragments)}
     return {"op": "choose_objects", "player": player, "source": source, EMPOWER_JACE_FIELD: {
-        "schema_version": 1, "after_creation": after_creation, "characteristics": characteristics,
+        **version, "after_creation": after_creation, "characteristics": characteristics,
     }}
 
 
@@ -246,7 +277,7 @@ def _uses_empower_jace(effect):
     return isinstance(effect, Mapping) and EMPOWER_JACE_FIELD in effect
 
 
-def empower_jace_instruction(effect, *, player="$controller", source="$source", runtime=False):
+def empower_jace_instruction(effect, *, player="$controller", source="$source", runtime=False) -> EmpowerJaceInstruction:
     from ..ability_fragments import GrantedActivatedAbilitySpec, canonical_ability_fragments
     from ..replacement.immutable import thaw_value
 
@@ -254,34 +285,36 @@ def empower_jace_instruction(effect, *, player="$controller", source="$source", 
     spec = effect.get(EMPOWER_JACE_FIELD)
     if not isinstance(spec, Mapping) or type(spec.get("schema_version")) is not int:
         raise ValueError("Empower Jace requires its exact versioned action")
+    amount = EMPOWER_JACE_LEGACY_AMOUNT if spec["schema_version"] == 1 else spec.get("amount")
     after = spec.get("after_creation")
     token = spec.get("characteristics")
     if type(after) is not bool or after and not runtime or not isinstance(token, Mapping):
         raise ValueError("Empower Jace lost its defined token or live selection stage")
     raw = token.get("ability_fragments")
     if (not isinstance(raw, (tuple, list)) or len(raw) != 2
-            or effect != empower_jace_effect(raw, player=player, source=source, after_creation=after)):
+            or effect != empower_jace_effect(raw, player=player, source=source, after_creation=after, amount=amount)):
         raise ValueError("Empower Jace requires the original source and exact zero-loyalty token")
     abilities = canonical_ability_fragments(raw)
     if len(abilities) != 2 or any(not isinstance(item, GrantedActivatedAbilitySpec) for item in abilities):
         raise ValueError("Empower Jace requires both original token loyalty abilities")
     if {item.loyalty_delta for item in abilities} != {-1, -3}:
         raise ValueError("Empower Jace requires Surveil and Draw with their original loyalty prices")
-    return token, after, abilities
+    return EmpowerJaceInstruction(FrozenMap(token), after, tuple(abilities), amount)
 
 
 def empower_jace_runtime_dependencies(program):
     if (EMPOWER_JACE_CAPABILITY not in program.capability_dependencies
+            and EMPOWER_JACE_AMOUNT_CAPABILITY not in program.capability_dependencies
             and not contains_nested_key(program.effects, EMPOWER_JACE_FIELD)):
         return ()
     if (len(program.effects) != 1 or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
             or program.target_schema is not None or program.handlers or program.event_condition is not None
             or program.cost_schema is not None or program.trigger_limit is not None):
         raise ValueError("Empower Jace requires one original untargeted entry trigger")
-    _, _, children = empower_jace_instruction(program.effects[0])
-    if any(child.semantic_key != f"{program.oracle_id}:{child.ability_id}" for child in children):
+    action = empower_jace_instruction(program.effects[0])
+    if any(child.semantic_key != f"{program.oracle_id}:{child.ability_id}" for child in action.abilities):
         raise ValueError("Empower Jace token abilities must be owned by their compiled blueprint")
-    return EMPOWER_JACE_DEPENDENCIES
+    return empower_jace_dependencies(action.amount)
 
 
 def is_closed_empower_jace_program(program):
@@ -301,10 +334,10 @@ def bind_empower_jace(host, item, effect):
         raise ValueError("Empower Jace lost its original resolving entry ability")
     player = "$controller" if effect.get("player") == "$controller" else item.controller
     source = "$source" if effect.get("source") == "$source" else host._stack_source_ref(item)
-    token, _, _ = empower_jace_instruction(effect, player=player, source=source, runtime=True)
-    admitted, _, _ = empower_jace_instruction(program.effects[0])
-    if token != admitted:
-        raise ValueError("Empower Jace changed its original token definition")
+    action = empower_jace_instruction(effect, player=player, source=source, runtime=True)
+    admitted = empower_jace_instruction(program.effects[0])
+    if action.token != admitted.token or action.amount != admitted.amount:
+        raise ValueError("Empower Jace changed its original token definition or amount")
     return effect
 
 
@@ -312,8 +345,7 @@ def bind_empower_jace(host, item, effect):
 def validate_empower_jace_children(program, lookup):
     if not empower_jace_runtime_dependencies(program):
         return
-    _, _, fragments = empower_jace_instruction(program.effects[0])
-    for fragment in fragments:
+    for fragment in empower_jace_instruction(program.effects[0]).abilities:
         child = lookup(fragment.semantic_key)
         effects = ({"op": "surveil", "player": "$controller", "count": 1},) if fragment.loyalty_delta == -1 else (
             {"op": "draw", "player": "$controller", "count": 1, "private": True},

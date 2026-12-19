@@ -180,6 +180,7 @@ def _current_hand_size_rules(host: MaximumHandSizeHost, seat: str):
         copies = {}
         for key, timestamp in copied_static_component_instances(fragments, (fragment.semantic_key for fragment in components)):
             copies.setdefault(key, []).append(timestamp)
+        local_rules = []
         for fragment in components:
             program = host.semantics.get(fragment.semantic_key)
             if program is None:
@@ -190,11 +191,15 @@ def _current_hand_size_rules(host: MaximumHandSizeHost, seat: str):
                 continue
             timestamps = copies.get(fragment.semantic_key)
             copied_at = timestamps.pop(0) if timestamps and fragment.schema_version == 1 else None
-            timestamp = max(source.zone_timestamp, fragment.grant_timestamp or 0, copied_at or 0)
+            created = max(fragment.grant_timestamp or 0, copied_at or 0)
             for spec_type, value in handlers:
                 spec = spec_type.from_dict(value)
                 if _hand_size_rule_applies(host, spec, source, seat):
-                    rows.append((timestamp, spec))
+                    local_rules.append((created, spec))
+        # Renewing a host advances older grants together. Preserve their
+        # original relative order inside that tie, including copied grants.
+        for created, spec in sorted(local_rules, key=lambda row: row[0]):
+            rows.append((max(source.zone_timestamp, created), spec))
     return tuple(rows)
 
 
@@ -218,8 +223,10 @@ def effective_maximum_hand_size(host: MaximumHandSizeHost, seat: str) -> int | N
     value = host.state.players[seat].max_hand_size
     if type(value) is not int or value < 0:
         raise MaximumHandSizeError("Maximum hand size must be a nonnegative integer")
-    if not has_setting:
-        return max(0, value + sum(current_hand_size_adjustments(host, seat, rules)))
+
+    adjustment = getattr(type(host), "_scheme_hand_adjustment", None)
+    if adjustment is not None:
+        value += adjustment(host, seat)
 
     for _, spec in sorted(rules, key=lambda row: row[0]):
         if isinstance(spec, NoMaximumHandSizeSpec):

@@ -1,4 +1,9 @@
 """Prepare one physical departure batch and publish its completed facts."""
+from __future__ import annotations
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from .composition_departure_commit import StickerSuccessor
+
 from dataclasses import dataclass,replace
 
 from .composition_batch_order_model import CompositionDepartureSubject,CompositionDepartureBatchRequest
@@ -45,6 +50,8 @@ class PreparedCompositionDepartureBatch:
     reason: str
     orders: tuple[tuple[str,...],...] | None=None
 
+    sticker_successors: tuple[StickerSuccessor, ...] = ()
+
     def __post_init__(self):
         if (not isinstance(self.request,CompositionDepartureBatchRequest)
                 or not isinstance(self.groups,tuple) or not self.groups
@@ -52,6 +59,12 @@ class PreparedCompositionDepartureBatch:
                 or tuple(group.subject for group in self.groups)!=self.request.subjects
                 or type(self.reason) is not str or not self.reason):
             raise ValueError('A prepared physical batch requires its complete typed subjects')
+        from .composition_departure_commit import StickerSuccessor
+        if type(self.sticker_successors) is not tuple or any(
+                type(row) is not StickerSuccessor for row in self.sticker_successors):
+            raise GameRuleError("Expected typed sticker successor choices")
+        if len({row.parent for row in self.sticker_successors}) != len(self.sticker_successors):
+            raise GameRuleError("Duplicate sticker allocation")
         if self.orders is not None:self.request.ordered_ids(self.orders)
 
     @property
@@ -61,11 +74,39 @@ class PreparedCompositionDepartureBatch:
     def with_orders(self,orders):
         return replace(self,orders=tuple(tuple(order) for order in orders))
 
+    def with_responses(self, responses):
+        orders, picks = self.request.split_responses(responses)
+        return self.with_orders(orders).with_sticker_successors(picks)
+
+    def with_sticker_successors(self, selections):
+        """Keep owner allocation independent of ordering and immutable across retries."""
+        from .composition_departure_commit import _allocate_stickers, _physical_cards
+        if self.sticker_successors:
+            raise GameRuleError("Duplicate sticker allocation")
+        selected = replace(self, sticker_successors=selections)
+        remaining = {row.parent: row for row in selected.sticker_successors}
+        for group in self.groups:
+            if group.storage is None:
+                continue
+            root = group.plan.card
+            selection = remaining.pop(root.logical_object_id, None)
+            if selection is not None:
+                _allocate_stickers(group, _physical_cards(root, group.storage), selection)
+        if remaining:
+            raise GameRuleError("Stale sticker allocation")
+        return selected
+
     def validate_roots(self,owner):
         for group in self.groups:
             before=group.subject.card_state
             current=owner.state.cards.get(before['object_id'])
-            if (current is None or current.logical_object_id!=group.departure.logical_object_id
+            if current is None or current is not group.plan.card:
+                raise GameRuleError('The departure plan refers to a detached card')
+            if (current.logical_object_id!=group.departure.logical_object_id
+                    or current.ref != before["ref"] or current.oracle_id != before["oracle_id"]
+                    or current.face_down is not before["face_down"]
+                    or current.is_commander is not before["is_commander"]
+                    or current.commander_designation_id != before.get("commander_designation_id")
                     or current.zone != before["zone"] or current.controller != before["controller"]
                     or current.owner!=before['owner'] or current.permanent_composition!=group.storage):
                 raise GameRuleError('A prepared physical batch changed its current incarnation or physical store')
@@ -126,6 +167,23 @@ def prepare_composition_departure_batch(owner,changes,*,reason,transition_kinds=
 
 def _group_facts(owner,group,cards,departures,order,reason):
     from .composition_departure_commit import _parent_occurrence
+    # CR 713.8e. A parent can only account for its complete physical group.
+    expected = {state["object_id"] for state in group.subject.physical_states}
+    if (cards.keys() != expected or departures.keys() != expected
+            or len(order) != len(expected) or set(order) != expected
+            or any(cards[key].object_id != key for key in expected)):
+        raise GameRuleError("Incomplete or duplicate physical departure group")
+    # Equal cardinalities alone cannot detect exchanged component snapshots
+    # or a commander exception mistakenly applied to its sibling.
+    incarnations = ({part.identity.object_id: part.identity.logical_object_id
+                     for part in group.storage.parts} if group.storage is not None
+                    else {group.plan.card.object_id: group.departure.logical_object_id})
+    for key in order:
+        destination = group.subject.component_destinations.get(key, group.plan.destination)
+        if (departures[key].logical_object_id != incarnations.get(key)
+                or cards[key] is not owner.state.cards.get(key)
+                or cards[key].zone != destination):
+            raise GameRuleError("Physical departure identity or destination mismatch")
     kind=ZoneTransitionKind(group.subject.transition_kind)
     if group.storage is None:
         card=group.plan.card
@@ -154,6 +212,8 @@ def publish_composition_departure_batch(owner,batch,committed,counter_results,co
     from .rules.state_triggers import observe_public_state_triggers
     from .rules.library_creature_arrival import dispatch_grouped_owned_land_arrivals
     from .trigger_processing import enqueue_trigger_batch
+    if tuple(entry[0] for entry in committed) != batch.groups:
+        raise GameRuleError("Physical departure groups differ from the prepared batch")
     synchronize_control_effects(owner.host,reason='physical departure batch committed')
     synchronize_citys_blessing(owner.host,reason='physical departure batch before trigger facts')
     end_pairs_containing(owner.host,(group.plan.card.object_id for group in batch.groups),reason='physical departure batch')

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from types import SimpleNamespace
 import unittest
 
@@ -422,6 +423,27 @@ class CardProgramTrustTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
+    def test_compilation_reads_one_fresh_rulings_digest_per_call(self):
+        from dataclasses import asdict
+        import hashlib
+        import json
+        from unittest.mock import patch
+        from quorune.carddb import Ruling
+
+        record = _bolt()
+        rows = [Ruling(record.oracle_id, "2026-01-02", "test", "Updated — café"),
+                Ruling(record.oracle_id, "2026-01-01", "test", "Earlier")]
+        with patch.object(self.db, "rulings", side_effect=[[], rows]) as read:
+            for expected in ([], [asdict(row) for row in reversed(rows)]):
+                program = compile_card_program(
+                    self.db, record, capability_registry=self.capabilities,
+                    capability_profile="commander_duel", trust_level="trusted",
+                )
+                encoded = json.dumps(expected, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                self.assertEqual(hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+                                 program.rulings_source_hash)
+        self.assertEqual(2, read.call_count)
+
     def test_registration_parses_once_for_default_trust_promotion(self):
         from unittest.mock import patch
         from quorune import oracle_ir
@@ -496,15 +518,18 @@ class CardProgramTrustTests(unittest.TestCase):
                     # The composition is supported. A producer that omits its
                     # keyword-removal authority must still fail runtime admission
                     # even though the independently compiled Oracle IR is exact.
-                    generate = adapters._generated_programs_from_ir
+                    generate = adapters._generated_programs_and_rulings_from_ir
                     def omit_keyword_owner(*args, **kwargs):
-                        for ability in generate(*args, **kwargs):
+                        abilities, digest = generate(*args, **kwargs)
+                        changed = []
+                        for ability in abilities:
                             if expected_capability in ability.capability_dependencies:
                                 deps = [cap for cap in ability.capability_dependencies if cap != expected_capability]
                                 ability = replace(ability, capability_dependencies=deps,
                                     capability_closure=self.capabilities.closure(deps, profile='commander_review').to_dict())
-                            yield ability
-                    with patch.object(adapters, '_generated_programs_from_ir', side_effect=omit_keyword_owner):
+                            changed.append(ability)
+                        return changed, digest
+                    with patch.object(adapters, '_generated_programs_and_rulings_from_ir', side_effect=omit_keyword_owner):
                         blocked = compile_best_available_card_program(self.db, record,
                             semantic_registry=SemanticRegistry(), capability_registry=self.capabilities,
                             capability_profile='commander_review')
@@ -617,9 +642,18 @@ class CardProgramTrustTests(unittest.TestCase):
             "damage.result.infect",
             match["match_closure"]["reachable"],
         )
+        # Preserve fail-closed dynamic blocking against a cloned registry where
+        # damage.combat.excess is blocked (the shipped registry promotes it).
+        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        for row in raw_registry["capabilities"]:
+            if row["id"] == "damage.combat.excess":
+                row["status"] = "blocked"
+                row["blockers"] = ["Fixture blocked capability"]
+        blocked_registry = CapabilityRegistry(raw_registry)
         blocked = compute_match_trust_closure(
             [self.bolt],
-            registry=self.capabilities,
+            registry=blocked_registry,
             profile="commander_duel",
             dynamic_capabilities=["damage.combat.excess"],
         )
@@ -813,6 +847,8 @@ class CardProgramTrustTests(unittest.TestCase):
                 "random.die.pay_life_adjust_one",
                 "zone.draw.replacement.controller_library_choice",
                 "ability.activated.catalog",
+                "ability.static.cant_crew_vehicles",
+                "deck.construction.designated",
                 "ability.activated.class-level",
                 "ability.activated.mana.artifact-hand-reveal",
                 "ability.activated.mana.color-set",
@@ -1165,7 +1201,28 @@ class CardProgramTrustTests(unittest.TestCase):
             },
             {row["family"] for row in status["runtime_components"]},
         )
-        self.assertFalse(status["strict_capability_ready"])
+        self.assertTrue(status["strict_capability_ready"])
+        # Preserve fail-closed assertion when any component dependency is blocked.
+        from unittest.mock import patch
+        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+        dep_id = status["runtime_components"][0]["capability_dependencies"][0]
+        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        by_id = {row["id"]: row for row in raw_registry["capabilities"]}
+        blocked_ids = {dep_id}
+        changed = True
+        while changed:
+            changed = False
+            for row in raw_registry["capabilities"]:
+                if row["id"] not in blocked_ids and blocked_ids.intersection(row.get("dependencies", ())):
+                    blocked_ids.add(row["id"])
+                    changed = True
+        for cid in blocked_ids:
+            by_id[cid]["status"] = "blocked"
+            by_id[cid]["blockers"] = ["Fixture blocked capability"]
+        with patch("quorune.card_programs.commands.load_default_capability_registry",
+                   return_value=CapabilityRegistry(raw_registry)):
+            blocked_status = runtime_component_status("commander_review")
+        self.assertFalse(blocked_status["strict_capability_ready"])
         self.assertTrue(
             all(
                 row["capability_closure"]["registry_fingerprint"]

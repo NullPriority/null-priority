@@ -348,6 +348,7 @@ class RingEmblemEngineAdapterTests(unittest.TestCase):
         entrant = self.token(engine, 'B', 2)
         self._designate(engine, bearer, 3)
         self._declare_attack(engine, bearer)
+        engine.state.phase, engine.state.step = 'combat', 'declare_blockers'
         self.assertEqual((), commit_engine_put_blocking(engine, controller='A', assignments=(
             BlockDeclarationAssignment(wrong_defender.object_id, bearer.object_id),)))
         with self.assertRaises(StateInvariantError):

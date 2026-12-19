@@ -46,6 +46,31 @@ def triggered_keyword_grant(value: str):
     return label, ability_fragment_to_dict(fragment), TRIGGERED_KEYWORD_GRANT_CAPABILITIES[label]
 
 
+def is_trigger_keyword(value: str) -> bool:
+    label = value.casefold()
+    return (label.title() in TRIGGERED_KEYWORD_GRANT_CAPABILITIES
+            or label == "bushido" or label.startswith("bushido "))
+
+
+def trigger_keyword(fragment) -> str | None:
+    """Reverse the supported grant grammar for layer-six loss and denial."""
+    if isinstance(fragment, SpellCastKeywordTriggerSpec):
+        return "prowess" if fragment.kind is SpellCastKeywordTriggerKind.PROWESS else None
+    if isinstance(fragment, CombatKeywordTriggerSpec):
+        if fragment.kind is CombatKeywordTriggerKind.BUSHIDO:
+            return f"bushido {fragment.amount}"
+        label = fragment.kind.value.replace("_", " ")
+        if label.title() in TRIGGERED_KEYWORD_GRANT_CAPABILITIES:
+            return label
+    return None
+
+
+def trigger_keyword_matches(fragment, requested: str) -> bool:
+    label = trigger_keyword(fragment)
+    from .continuous_effects import keyword_is_removed
+
+    return label is not None and keyword_is_removed(label, requested)
+
 FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES = {
     **FIXED_KEYWORD_CAPABILITIES,
     **{keyword.title(): ("combat.block.landwalk.qualified_type",)

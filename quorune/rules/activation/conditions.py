@@ -213,14 +213,9 @@ def _typed_condition_status(
         reason = "only_during_upkeep" if kind is ActivationConditionKind.ANY_UPKEEP else "only_during_your_upkeep"
         return "unavailable", reason
     if kind is ActivationConditionKind.CONTROLLERS_TURN_BEFORE_ATTACKERS:
-        before_attackers = (
-            (host.state.phase == "beginning")
-            or (host.state.phase, host.state.step)
-            in {
-                ("precombat_main", "main"),
-                ("combat", "beginning_combat"),
-            }
-        )
+        from ..combat_window import CombatPoint, CombatWindow, Direction
+
+        before_attackers = CombatWindow(CombatPoint.ATTACKERS, Direction.BEFORE).permits(host.state, seat)
         return (
             ("payable", None)
             if host.state.active_player == seat and before_attackers

@@ -1,8 +1,7 @@
 """Read sealed declaration snapshots; commit no game state or trigger batches."""
 
-from collections import Counter
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
 from ..affected_permanents import AffectedPermanentSetSpec
 from ..creature_subtypes import canonical_creature_subtype
@@ -10,6 +9,8 @@ from ..object_predicate import ObjectQuerySpec
 from ..attack_batch_model import (ATTACK_BATCH_CONDITION,ATTACK_BATCH_CONTEXT,QualifiedAttackBatchSpec,
     QUALIFIED_ATTACK_BATCH_CAPABILITY,attack_batch_conditions)
 from ..attack_batch_model import (
+    ATTACKED_PERMANENT_CAPABILITY,
+    AttackedPermanentSpec,
     ATTACHED_PLAYER_ATTACK_VARIANT,
     DECLARED_ATTACK_POWER_CAPABILITY,
     DECLARED_ATTACK_POWER_COVERAGE,
@@ -20,7 +21,8 @@ from ..attack_batch_model import (
     declared_attack_power_condition,
     direct_player_attack_condition,
 )
-from ..attack_transition_model import AttackRecipientKind, AttackTransitionEvent
+from ..attack_recipient_model import AttackRecipient, AttackRecipientKind, AttackTransitionError
+from ..attack_transition_model import AttackTransitionAssignment, AttackTransitionEvent
 from ..fixed_token_production import gold_token_effect
 from ..initiative_model import TAKE_INITIATIVE_CAPABILITY
 from ..qualified_attack_model import ATTACK_FACT_PREFIX,ATTACK_FACT_COLLECTIONS,ATTACK_FACT_BOOLEANS,ATTACK_FACT_NUMBERS
@@ -312,30 +314,110 @@ def declared_attack_counter_context(program, source, context):
     return {DECLARED_ATTACK_COUNTER_FIELD: members}
 
 
-def seal_attack_declaration(event,characteristic_contexts):
-    participants={p.object_id:p for p in event.participants}
-    return tuple(FrozenMap({'reference':participants[a.attacker_object_id].reference,
-        'logical_object_id':participants[a.attacker_object_id].logical_object_id,
-        'controller':participants[a.attacker_object_id].controller,
-        'recipient_kind':a.recipient.kind.value,'recipient':a.recipient.reference,
-        'recipient_logical_object_id':a.recipient.logical_object_id,
-        'defending_player':a.recipient.defending_player,
-        'characteristics':dict(characteristic_contexts[a.attacker_object_id])}) for a in event.assignments)
+@dataclass(frozen=True, slots=True)
+class DeclaredAttackGroups:
+    """CR 508.3. A nonempty Commander transition has exactly one attacking seat."""
+
+    event: AttackTransitionEvent | None
+    by_recipient: tuple[tuple[AttackRecipient, tuple[AttackTransitionAssignment, ...]], ...] = field(init=False)
+
+    def __post_init__(self):
+        if self.event is not None and not isinstance(self.event, AttackTransitionEvent):
+            raise AttackTransitionError("Attack groups require a completed transition")
+        groups: dict[AttackRecipient, list[AttackTransitionAssignment]] = {}
+        references, incarnations = {}, {}
+        for assignment in self.assignments:
+            _index_recipient(assignment.recipient, references, incarnations)
+            groups.setdefault(assignment.recipient, []).append(assignment)
+        object.__setattr__(self, "by_recipient", tuple(
+            (recipient, tuple(group)) for recipient, group in groups.items()
+        ))
+
+    @property
+    def assignments(self) -> tuple[AttackTransitionAssignment, ...]:
+        return self.event.assignments if self.event is not None else ()
+
+    @property
+    def attacking_players(self) -> tuple[str, ...]:
+        if self.event is not None and self.event.shared_combat is not None:
+            return self.event.shared_combat.attacking
+        return (self.event.active_player,) if self.event is not None else ()
+
+    def members(self, recipient: AttackRecipient | None = None):
+        if self.event is None:
+            return
+        participants = {participant.object_id: participant for participant in self.event.participants}
+        for assignment in self.assignments:
+            if recipient is not None and assignment.recipient != recipient:
+                continue
+            yield participants[assignment.attacker_object_id], assignment.recipient
+
+    def attacks_with(
+        self, player: str, recipient: AttackRecipient | None = None,
+    ) -> tuple[AttackTransitionAssignment, ...]:
+        if player not in self.attacking_players:
+            return ()
+        controllers = {row.object_id: row.controller for row in self.event.participants}
+        return tuple(row for row in self.assignments
+                     if controllers[row.attacker_object_id] == player
+                     and (recipient is None or row.recipient == recipient))
 
 
-def direct_player_attack_facts(event: AttackTransitionEvent, initiative_holder: str | None) -> tuple[FrozenMap, ...]:
-    counts = Counter(assignment.recipient.reference for assignment in event.assignments
-                     if assignment.recipient.kind is AttackRecipientKind.PLAYER)
+def _index_recipient(recipient, references, incarnations):
+    if recipient.kind is AttackRecipientKind.PLAYER:
+        return
+    if (references.setdefault(recipient.reference, recipient) != recipient
+            or incarnations.setdefault(recipient.logical_object_id, recipient) != recipient):
+        raise AttackTransitionError("An attacked permanent must retain one reference, incarnation and defender")
+
+
+def declared_attack_groups(event: AttackTransitionEvent | DeclaredAttackGroups | None) -> DeclaredAttackGroups:
+    """None denotes no declaration. Neither live attack edges nor observers add occurrences."""
+    return event if isinstance(event, DeclaredAttackGroups) else DeclaredAttackGroups(event)
+
+
+def seal_attack_declaration(event, characteristic_contexts):
     return tuple(FrozenMap({
-        "player": event.active_player, "defender": defender, "attacker_count": count,
+        "reference": member.reference,
+        "logical_object_id": member.logical_object_id,
+        "controller": member.controller,
+        "recipient_kind": recipient.kind.value,
+        "recipient": recipient.reference,
+        "recipient_logical_object_id": recipient.logical_object_id,
+        "defending_player": recipient.defending_player,
+        "characteristics": dict(characteristic_contexts[member.object_id]),
+    }) for member, recipient in declared_attack_groups(event).members())
+
+
+def direct_player_attack_facts(
+    event: AttackTransitionEvent | DeclaredAttackGroups | None, initiative_holder: str | None,
+) -> tuple[FrozenMap, ...]:
+    groups = declared_attack_groups(event)
+    if not groups.attacking_players:
+        return ()
+    counts = sorted((player, target.reference, count)
+                    for player in groups.attacking_players
+                    for target, _ in groups.by_recipient
+                    if target.kind is AttackRecipientKind.PLAYER
+                    and (count := len(groups.attacks_with(player, target))))
+    return tuple(FrozenMap({
+        "player": player, "defender": defender, "attacker_count": count,
         "defender_has_initiative": defender == initiative_holder,
-    }) for defender, count in sorted(counts.items()))
+    }) for player, defender, count in counts)
+
+
+def _row_recipient(row):
+    return AttackRecipient(
+        AttackRecipientKind(row["recipient_kind"]), row["recipient"],
+        row["defending_player"], row["recipient_logical_object_id"],
+    )
 
 
 def _sealed_rows(context):
     rows=context.get(ATTACK_BATCH_CONTEXT)
     if not isinstance(rows,(tuple,list)) or not rows:raise ValueError('Qualified attack batch requires sealed declaration facts')
     seen=set();identities=set();controllers=set()
+    references, incarnations = {}, {}
     for row in rows:
         if not isinstance(row,Mapping) or set(row)!={'reference','logical_object_id','controller','recipient_kind','recipient','recipient_logical_object_id','defending_player','characteristics'}:
             raise ValueError('Malformed sealed attacker')
@@ -345,12 +427,7 @@ def _sealed_rows(context):
         seen.add(row['reference'])
         if row['logical_object_id'] in identities:raise ValueError('An attacker incarnation occurs once')
         identities.add(row['logical_object_id']);controllers.add(row['controller'])
-        if row['recipient_kind'] not in {'player','planeswalker','battle'}:raise ValueError('Unknown attack recipient kind')
-        if row['recipient_kind']=='player' and row['recipient']!=row['defending_player']:
-            raise ValueError('Attacked player and defending player differ')
-        identity=row['recipient_logical_object_id']
-        if row['recipient_kind']=='player' and identity is not None or row['recipient_kind']!='player' and (type(identity) is not str or not identity):
-            raise ValueError('Attack recipient incarnation is inconsistent with its kind')
+        _index_recipient(_row_recipient(row), references, incarnations)
         facts=row['characteristics']
         expected={'version',*ATTACK_FACT_COLLECTIONS,*ATTACK_FACT_BOOLEANS,*ATTACK_FACT_NUMBERS}
         if not isinstance(facts,Mapping) or set(facts)!={ATTACK_FACT_PREFIX+k for k in expected}:
@@ -369,8 +446,25 @@ def _sealed_rows(context):
                 raise ValueError('Sealed attacker numeric facts changed')
         if len(facts[ATTACK_FACT_PREFIX+'counter_names'])>facts[ATTACK_FACT_PREFIX+'total_counters']:
             raise ValueError('Sealed counter kinds exceed the public total')
-    if len(controllers)!=1:raise ValueError('One declaration has one attacking controller')
-    return rows
+    if len(controllers) != 1 and "attack_transition" not in context:
+        raise ValueError("Multiple controllers require a sealed team declaration")
+    # Legacy standalone rows have no transition. When supplied it is authoritative
+    # for every member, including those outside the current occurrence's group.
+    if ("attack_transition" in context) != ("event_id" in context):
+        raise ValueError("Attack occurrence lost its transition or event identity")
+    groups = None
+    if "attack_transition" in context:
+        event = AttackTransitionEvent.from_dict(context["attack_transition"])
+        if context["event_id"] != event.transition_id:
+            raise ValueError("Attack occurrence belongs to a different declaration")
+        groups = declared_attack_groups(event)
+        expected = tuple((p.reference, p.logical_object_id, p.controller, recipient)
+                         for p, recipient in groups.members())
+        actual = tuple((r["reference"], r["logical_object_id"], r["controller"], _row_recipient(r))
+                       for r in rows)
+        if actual != expected:
+            raise ValueError("Sealed attack rows disagree with the original declaration")
+    return rows, groups
 
 
 def _row_matches(source,spec,row):
@@ -391,34 +485,58 @@ def _row_matches(source,spec,row):
     return object_matches_query(candidate,query)
 
 
-def _qualified_attack_matching_rows(source, condition, context):
-    spec = QualifiedAttackBatchSpec.from_dict(condition['attack_batch'])
-    rows = _sealed_rows(context)
-    allowed = {'declaration': {'player', 'planeswalker', 'battle'}, 'player': {'player'},
-               'player_or_planeswalker': {'player', 'planeswalker'},
-               'opponent_or_their_planeswalker': {'player', 'planeswalker'}}[spec.grouping]
-    occurrence = next((row for row in rows if row['reference'] == context.get('card')), None)
+def _attack_occurrence(spec, context):
+    rows, groups = _sealed_rows(context)
+    occurrence = next((row for row in rows if row["reference"] == context.get("card")), None)
     if occurrence is None:
-        raise ValueError('Attack occurrence is absent from its sealed declaration')
-    if context.get('controller', occurrence['controller']) != occurrence['controller']:
-        raise ValueError('Attack occurrence controller differs from its sealed declaration')
-    if occurrence['recipient_kind'] not in allowed:
-        return
-    expected = (context.get('attacked_recipient_kind'), context.get('defender'))
-    if spec.grouping != 'declaration' and (occurrence['recipient_kind'], occurrence['recipient']) != expected:
-        raise ValueError('Attack occurrence recipient differs from its sealed declaration')
+        raise ValueError("Attack occurrence is absent from its sealed declaration")
+    recipient = _row_recipient(occurrence)
+    required = {
+        "controller": occurrence["controller"],
+        "defending_player": recipient.defending_player,
+        "attacked_recipient_logical_object_id": recipient.logical_object_id,
+        "attacked_recipient_kind": recipient.kind.value,
+        "defender": recipient.reference,
+    }
+    if any(context.get(key, value) != value for key, value in required.items()):
+        raise ValueError("Attack occurrence differs from its sealed declaration")
+    if isinstance(spec, AttackedPermanentSpec):
+        if (groups is None or context.get("event", "creature.attacks") != "creature.attacks"
+                or not {"controller", "defending_player"} <= context.keys()):
+            raise ValueError("An attacked source requires its completed attack transition")
+        allowed = (spec.kind,)
+    elif spec.grouping == "declaration":
+        return rows, occurrence, recipient
+    else:
+        allowed = {
+            "player": (AttackRecipientKind.PLAYER,),
+            "player_or_planeswalker": (AttackRecipientKind.PLAYER, AttackRecipientKind.PLANESWALKER),
+            "opponent_or_their_planeswalker": (AttackRecipientKind.PLAYER, AttackRecipientKind.PLANESWALKER),
+        }[spec.grouping]
+    if not {"attacked_recipient_kind", "defender"} <= context.keys():
+        raise ValueError("Grouped attack lost its recipient")
+    if recipient.kind not in allowed:
+        return (), occurrence, None
+    if groups is None:
+        # Historical standalone snapshots have no transition to index.
+        selected = tuple(row for row in rows if _row_recipient(row) == recipient)
+    else:
+        by_reference = {row["reference"]: row for row in rows}
+        selected = tuple(by_reference[member.reference] for member, _ in groups.members(recipient))
+    return selected, occurrence, recipient
+
+
+def _qualified_attack_matching_rows(source, condition, context):
+    spec = QualifiedAttackBatchSpec.from_dict(condition["attack_batch"])
+    rows, occurrence, recipient = _attack_occurrence(spec, context)
     if spec.grouping == "opponent_or_their_planeswalker":
         if occurrence["defending_player"] == source.controller:
             return
         from types import SimpleNamespace
         source = SimpleNamespace(controller=occurrence["controller"], ref=getattr(source, "ref", None))
-    if not _row_matches(source, spec, occurrence):
+    if recipient is None or not _row_matches(source, spec, occurrence):
         return
     for row in rows:
-        if row['controller'] != source.controller or row['recipient_kind'] not in allowed:
-            continue
-        if spec.grouping != 'declaration' and (row['recipient_kind'], row['recipient']) != expected:
-            continue
         if _row_matches(source, spec, row):
             yield row
 
@@ -465,15 +583,23 @@ def current_declared_attack_counter_recipients(members, find_public_object):
     return tuple(selected)
 
 
-def attack_batch_aggregation_scope(program,context):
-    specs=attack_batch_conditions(program.event_condition)
-    if not specs or specs[0].grouping=='declaration':return {}
-    _sealed_rows(context)
-    kind=context.get('attacked_recipient_kind');reference=context.get('defender')
-    if kind not in {'player','planeswalker'} or type(reference) is not str or not reference:raise ValueError('Grouped attack lost its recipient')
-    row=next((row for row in context[ATTACK_BATCH_CONTEXT] if row['reference']==context.get('card')),None)
-    if row is None:raise ValueError('Grouped attack occurrence is absent')
-    return {'attacked_recipient_kind':kind,'attacked_recipient':reference,'attacked_recipient_logical_object_id':row['recipient_logical_object_id']}
+def attack_batch_aggregation_scope(program, context):
+    spec = AttackedPermanentSpec.subscription(program.event_condition)
+    if spec is None:
+        specs = attack_batch_conditions(program.event_condition)
+        if not specs or specs[0].grouping == "declaration":
+            return {}
+        spec, = specs
+    elif not spec.grouped:
+        raise ValueError("An individual creature attack cannot be coalesced")
+    _, _, recipient = _attack_occurrence(spec, context)
+    if recipient is None:
+        raise ValueError("Grouped attack recipient is outside the subscription")
+    return {
+        "attacked_recipient_kind": recipient.kind.value,
+        "attacked_recipient": recipient.reference,
+        "attacked_recipient_logical_object_id": recipient.logical_object_id,
+    }
 
 
 def declared_attack_power_total(context, *, source_object_id, source_logical_object_id, controller):
@@ -485,8 +611,8 @@ def declared_attack_power_total(context, *, source_object_id, source_logical_obj
     if (
         context.get("event_id") != event.transition_id
         or context.get("controller") != controller
-        or event.active_player != controller
         or source is None
+        or source.controller != controller
         or source.logical_object_id != source_logical_object_id
         or source.reference != context.get("card")
         or assignment is None
@@ -517,6 +643,12 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
     from ..extra_combat_model import FIRST_COMBAT_PHASE_FIELD, first_combat_phase_holds
 
     field = condition.get("field")
+    if spec := AttackedPermanentSpec.from_condition(condition):
+        members, _, recipient = _attack_occurrence(spec, context)
+        return True, recipient is not None and bool(members) and (
+            recipient.reference == source.ref
+            and recipient.logical_object_id == source.logical_object_id
+        )
     if field == FIRST_COMBAT_PHASE_FIELD:
         from _quorune_rules_native import native_first_equipped_combat_condition_closed
 
@@ -642,6 +774,22 @@ def recheck_equipped_first_combat_phase(host, program, context):
 
 def qualified_attack_batch_runtime_dependencies(program):
     from .source_attack_legendary_coattacker import runtime_dependencies as legendary_coattacker_dependencies
+
+    spec = AttackedPermanentSpec.subscription(program.event_condition)
+    if spec is not None or ATTACKED_PERMANENT_CAPABILITY in getattr(program, "capability_dependencies", ()):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        draw = {"op": "draw", "player": "$controller", "count": 1, "private": True}
+        if (spec is None or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+                or ("one_or_more_event_batch" in program.coverage) != spec.grouped
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or "intervening_condition" in program.coverage or program.trigger_limit is not None
+                or program.target_schema is not None or program.cost_schema is not None or program.handlers
+                or len(program.effects) != 1 or program.effects[0] != draw
+                or type(program.effects[0]["count"]) is not int or program.effects[0]["private"] is not True):
+            raise ValueError("An attacked source requires its original multiplicity and fixed draw")
+        return (ATTACKED_PERMANENT_CAPABILITY, "trigger.event.normalized_public_action",
+                "trigger.effect.fixed_event", "trigger.placement.apnap", "zone.draw.library_to_hand")
 
     if required := legendary_coattacker_dependencies(program):
         return required

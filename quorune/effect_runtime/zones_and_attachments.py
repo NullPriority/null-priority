@@ -4,12 +4,13 @@ from ..characteristic_read_frames import read_characteristic_field
 
 from typing import Any, Mapping
 
-from ..attachments import attach_objects, detach_object
+from ..attachments import attach_objects, attachment_source_allowed, detach_object
 from ..attachment_source_return import apply_attachment_source_return
 from .controlled_attachment_batch import commit_legal_object_attachment as _commit_legal_object_attachment
 from ..rules.attachment_actions import (
+    FORTIFY_RESULT, FORTIFY_SEMANTIC_KEY,
     ENTRY_ATTACHMENT_VERSION, PLANESWALKER_EQUIP_RESULT, PLANESWALKER_EQUIP_SEMANTIC_KEY,
-    TARGETED_EQUIPMENT_VERSION, aura_attachment_is_legal, equipment_attachment_is_legal, uses_controlled_attachment_pair,
+    TARGETED_EQUIPMENT_VERSION, equipment_attachment_is_legal, uses_controlled_attachment_pair,
     resolve_targeted_equipment_attachment, validate_entry_attachment,
 )
 from ..continuous_effects import ContinuousOperation, Layer
@@ -307,7 +308,7 @@ def _apply_reanimate_attached_creature_aura(
     if target_id not in host.state.cards:
         return None
     creature = host.state.cards[target_id]
-    if creature.zone != "graveyard":
+    if creature.zone != "graveyard" or creature.attachments.count(aura.object_id) != 1:
         return None
     types, _, _ = host._type_parts(
         str(
@@ -325,13 +326,31 @@ def _apply_reanimate_attached_creature_aura(
         reason=reason,
         semantic_events=True,
     )
-    attach_objects(
+    # The legacy record has no compiled enchant contract. Recheck the
+    # source after entry effects, before allocating a relation timestamp.
+    source_types, source_subtypes, _ = host._type_parts(
+        str(host._effective_card_data(aura).get("type_line") or "")
+    )
+    if (aura.zone != "battlefield" or aura.phased_out or creature.zone != "battlefield"
+            or creature.phased_out or aura.object_id == creature.object_id
+            or not attachment_source_allowed(source_types, source_subtypes, enchanting=True)):
+        return None
+    from ..attachments import artifact_recipient_types, renew_attachment_stickers
+    from ..aura.runtime import _protection_allows_attachment
+
+    current_types, _, _ = host._type_parts(str(host._effective_card_data(creature).get("type_line") or ""))
+    if ("creature" not in current_types
+            or not artifact_recipient_types(source_subtypes).issubset(current_types)
+            or not _protection_allows_attachment(host, aura, creature, controller=aura.controller)):
+        return None
+    transition = attach_objects(
         host.state.cards,
         aura,
         creature,
         source_timestamp=host._next_zone_timestamp(),
         players=host.state.players,
     )
+    renew_attachment_stickers(host, aura, transition)
     link_annotation = str(
         effect.get("link_annotation") or "reanimated_creature"
     )
@@ -364,27 +383,41 @@ def _attachment_object(host: Any, actor: str, value: str) -> CardInstance:
     return host._resolve_object(actor, value, zones={"battlefield"})
 
 
-def _resolved_attachment_kind(
+def _resolved_attachment_kinds(
     host: Any,
     attachment: CardInstance,
     requested: Any,
-) -> str:
+) -> tuple[str, ...]:
     types, subtypes, _ = host._type_parts(
         str(read_characteristic_field(host, attachment, "type_line") or "")
     )
-    kind = str(
-        requested
-        or (
-            "equipment"
-            if "artifact" in types and "equipment" in subtypes
-            else "aura"
-            if "enchantment" in types and "aura" in subtypes
-            else ""
-        )
-    ).casefold()
-    if kind not in {"aura", "equipment"}:
+    if not attachment_source_allowed(types, subtypes):
+        return ()
+    kinds = {
+        "equipment": "artifact" in types and "equipment" in subtypes,
+        "aura": "enchantment" in types and "aura" in subtypes,
+        "fortification": "artifact" in types and "fortification" in subtypes,
+    }
+    # The requested kind identifies the instruction and its log entry.
+    # It cannot waive another applicable attachment restriction.
+    active = tuple(kind for kind, present in kinds.items() if present)
+    if requested is None:
+        return active
+    primary = str(requested).casefold()
+    if primary not in kinds:
         raise GameRuleError("Attach has an unsupported source kind")
-    return kind
+    if primary not in active:
+        return ()
+    return (primary, *(kind for kind in active if kind != primary))
+
+
+def _aura_destination_is_legal(host, attachment, target_ref: str) -> bool:
+    from ..aura import legal_aura_target_refs
+
+    spec = host._compiled_enchant_spec(attachment)
+    return spec is not None and target_ref in legal_aura_target_refs(
+        host, attachment, spec, controller=attachment.controller, as_target=False,
+    )
 
 
 def _attachment_target_is_legal(
@@ -394,21 +427,33 @@ def _attachment_target_is_legal(
     *,
     attachment_kind: str,
 ) -> bool:
-    if attachment_kind == "equipment":
-        return equipment_attachment_is_legal(host, attachment, creature)
-    return aura_attachment_is_legal(host, attachment, creature)
+    if attachment_kind in ("fortification", "equipment"):
+        from ..rules.attachment_actions import artifact_attachment_is_legal
+
+        return artifact_attachment_is_legal(
+            host, attachment, creature, kind=attachment_kind,
+            recipient_type="land" if attachment_kind == "fortification" else "creature",
+        )
+    return attachment_kind == "aura" and _aura_destination_is_legal(host, attachment, creature.ref)
 
 
-def _planeswalker_equip_is_current(host, effect, *, equipment, target, actor):
+def _attachment_activation_is_current(host, effect, *, equipment, target, actor):
+    if FORTIFY_RESULT in effect:
+        marker, key = FORTIFY_RESULT, FORTIFY_SEMANTIC_KEY
+        fields = {"source", "target", "attachment_kind"}
+    else:
+        marker, key = PLANESWALKER_EQUIP_RESULT, PLANESWALKER_EQUIP_SEMANTIC_KEY
+        fields = {"equipment", "creature"}
     source = ResolutionEffectSource.from_effect(effect)
     stack = host.state.stack
     item = stack[-1] if stack else None
-    if (type(effect[PLANESWALKER_EQUIP_RESULT]) is not int or effect[PLANESWALKER_EQUIP_RESULT] != 1
-            or set(effect) != {"op", "equipment", "creature", "reason", PLANESWALKER_EQUIP_RESULT, "_runtime_source"}
+    if (type(effect[marker]) is not int or effect[marker] != 1
+            or set(effect) != fields | {"op", "reason", marker, "_runtime_source"}
             or item is None or item.ref != source.stack_ref or item.kind != "activated_ability"
-            or item.semantic_key != PLANESWALKER_EQUIP_SEMANTIC_KEY or item.controller != actor
+            or item.semantic_key != key or item.controller != actor
             or item.context.get("currently_resolving") is not True):
-        raise GameRuleError("Equip planeswalker requires its resolving ability")
+        label = "Fortify" if marker == FORTIFY_RESULT else "Equip planeswalker"
+        raise GameRuleError(f"{label} requires its resolving ability")
     return (
         source.object_id == item.source_object_id == equipment.object_id
         and source.logical_object_id == equipment.logical_object_id
@@ -418,24 +463,27 @@ def _planeswalker_equip_is_current(host, effect, *, equipment, target, actor):
     )
 
 
-def _resolution_attachment_is_legal(host, effect, attachment, target, *, kind, actor):
+def _resolution_attachment_is_legal(host, effect, attachment, target, *, kinds: tuple[str, ...], actor):
+    if not kinds:
+        return False
     if uses_controlled_attachment_pair(effect):
         if attachment.controller != actor or target.controller != actor:
             return False
-        types, subtypes, _ = host._type_parts(str(read_characteristic_field(host, attachment, "type_line") or ""))
-        if "battle" in types or "aura" in subtypes and "creature" in types:
+    if FORTIFY_RESULT in effect or PLANESWALKER_EQUIP_RESULT in effect:
+        if not _attachment_activation_is_current(host, effect, equipment=attachment, target=target, actor=actor):
             return False
-        if kind == "equipment" and "aura" in subtypes and not _attachment_target_is_legal(
-            host, attachment, target, attachment_kind="aura",
+        if FORTIFY_RESULT in effect and (effect.get("attachment_kind") != "fortification"
+                                         or kinds[0] != "fortification"):
+            return False
+    if PLANESWALKER_EQUIP_RESULT in effect:
+        if not (
+            kinds[0] == "equipment"
+            and equipment_attachment_is_legal(host, attachment, target, recipient_type="planeswalker")
         ):
             return False
-    if PLANESWALKER_EQUIP_RESULT not in effect:
-        return _attachment_target_is_legal(host, attachment, target, attachment_kind=kind)
-    return (
-        _planeswalker_equip_is_current(host, effect, equipment=attachment, target=target, actor=actor)
-        and kind == "equipment"
-        and equipment_attachment_is_legal(host, attachment, target, recipient_type="planeswalker")
-    )
+        kinds = kinds[1:]
+    return all(_attachment_target_is_legal(host, attachment, target, attachment_kind=kind)
+               for kind in kinds)
 
 
 def _apply_attach_instruction(host, effect, *, actor, operation, reason):
@@ -540,8 +588,27 @@ def _apply_attach(
             importance=2,
         )
         return None
+    # Entry instructions name a creature specifically. Generic battlefield
+    # moves instead follow the compiled enchant domain, including players.
+    generic_move = (
+        "source" in effect and "target" in effect
+        and "equipment" not in effect and "creature" not in effect
+        and ENTRY_ATTACHMENT_VERSION not in effect and TARGETED_EQUIPMENT_VERSION not in effect
+        and PLANESWALKER_EQUIP_RESULT not in effect and FORTIFY_RESULT not in effect
+        and not uses_controlled_attachment_pair(effect)
+    )
+    if creature_value in host.state.players:
+        from .controlled_attachment_batch import _commit_player_reattachment
+
+        if (generic_move and not attachment.phased_out and creature_value in host.active_seats
+                and _resolved_attachment_kinds(host, attachment, effect.get("attachment_kind")) == ("aura",)
+                and _aura_destination_is_legal(host, attachment, creature_value)):
+            _commit_player_reattachment(host, actor, attachment, creature_value, reason)
+            return creature_value
+        return None
+
     creature = _attachment_object(host, actor, creature_value)
-    if TARGETED_EQUIPMENT_VERSION in effect and (attachment.phased_out or creature.phased_out):
+    if attachment.phased_out or creature.phased_out or attachment is creature:
         return None
     if creature.zone != "battlefield":
         details = {
@@ -561,12 +628,16 @@ def _apply_attach(
             importance=2,
         )
         return None
-    attachment_kind = _resolved_attachment_kind(
-        host,
-        attachment,
-        effect.get("attachment_kind"),
-    )
-    if not _resolution_attachment_is_legal(host, effect, attachment, creature, kind=attachment_kind, actor=actor):
+    kinds = _resolved_attachment_kinds(host, attachment, effect.get("attachment_kind"))
+    if "aura" in kinds and not generic_move:
+        target_types, _, _ = host._type_parts(str(read_characteristic_field(host, creature, "type_line") or ""))
+        if "creature" not in target_types:
+            return None
+    if not kinds and not legacy_equipment_shape:
+        return None
+    if not kinds or not _resolution_attachment_is_legal(
+        host, effect, attachment, creature, kinds=kinds, actor=actor
+    ):
         if legacy_equipment_shape and not isinstance(effect.get('_runtime_source'), Mapping):
             raise GameRuleError(
                 "Attach requires an Equipment and a creature"
@@ -588,7 +659,7 @@ def _apply_attach(
 
     former = (prepare_equipment_unattachment(host, attachment)
               if attachment.attached_to != creature.object_id else None)
-    result = _commit_legal_object_attachment(host, actor, attachment, creature, attachment_kind, reason,
+    result = _commit_legal_object_attachment(host, actor, attachment, creature, kinds[0], reason,
                                              legacy_equipment_shape=legacy_equipment_shape)
     dispatch_unattachment(host, former)
     return result
@@ -898,11 +969,9 @@ def _apply_reanimate(
     selections = effect.get("_replacement_selections", ())
     if not isinstance(selections, (list, tuple)):
         raise GameRuleError("Reanimation replacement selections are malformed")
-    aura_target_ref = effect.get("_aura_target_ref")
-    if aura_target_ref is not None and (
-        type(aura_target_ref) is not str or not aura_target_ref
-    ):
-        raise GameRuleError("Reanimation Aura target is malformed")
+    from ..aura.runtime import effect_aura_target_ref
+
+    aura_target_ref = effect_aura_target_ref(effect)
     card = host._resolve_object(
         actor,
         card_ref,

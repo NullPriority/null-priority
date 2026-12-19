@@ -37,11 +37,16 @@ def remember_effective_values(
     display["_current_non_keyword_abilities"] = bool(evaluated.get("activated_abilities") or evaluated.get("ability_fragments"))
 
 
+def _inspectable_merge(card: CardInstance) -> bool:
+    storage = card.permanent_composition
+    return bool(storage and storage.merges and not storage.melded_face and not card.phased_out
+                and (card.face_down or not any(part.card_state.get("face_down") for part in storage.parts)))
+
+
 def _public_components(card: CardInstance) -> list[dict[str, Any]]:
     """Only current, face-up copiable characteristics. Never serialize physical snapshots."""
     storage = card.permanent_composition
-    if (not storage or not storage.merges or storage.melded_face or card.face_down or card.phased_out
-            or any(part.card_state.get("face_down") for part in storage.parts)):
+    if card.face_down or not _inspectable_merge(card):
         return []
     # Copy display fields verbatim. Only the rules engine interprets them.
     names = {"name": "n", "oracle_text": "o", "mana_cost": "m", "type_line": "t"}
@@ -207,6 +212,16 @@ def _project_permanent_designations(obj, card, *, visible, cards, is_public):
         obj["chosen_number"] = int(validate_designation(
             EntryDesignationKind.NUMBER_ONE_TO_TEN, card.annotations["chosen_number"],
         ))
+    from .permanent_designations import current_solved
+
+    if visible and not card.phased_out and obj.get("stickers"):
+        from .rules.name_stickers import printed_markers
+
+        visible_slots = {row["sticker"] for row in obj["stickers"]}
+        if markers := printed_markers(card, visible_slots=visible_slots):
+            obj["printed_markers"] = markers
+    if current_solved(card):
+        obj["solved"] = True
     if card.monstrous_value is not None:
         obj["monstrous"] = card.monstrous_value
     if card.suspected_at is not None:
@@ -311,7 +326,58 @@ class CardInspectionProjection:
             return {"source": self._effective(source)["n"], "source_ref": source.ref}
         return {}
 
+    def _add_printed_sides(self, obj, card, principal):
+        """Physical inspection is independent of the current characteristic face."""
+        if card.permanent_composition is not None:
+            # Visibility belongs to the carrier. Detached snapshots may still
+            # remember a public stack zone even while the carrier is hidden.
+            storage = card.permanent_composition
+            if not self._card_visible(card, principal) or not _inspectable_merge(card):
+                return
+            if card.face_down:
+                # Only a live carrier can confer private inspection. The
+                # projector checks controller and delegated seat visibility.
+                state = getattr(self, "state", None)
+                if (state is None or state.cards.get(card.object_id) is not card
+                        or card.zone != "battlefield" or card.annotations.get("hidden_after_owner_left")):
+                    return
+            sides = []
+            for part, component in zip(storage.parts, storage.topology.components, strict=True):
+                row = {}
+                if not component.is_token:
+                    physical = part.detached_card()
+                    if physical.object_kind == "card" and not physical.annotations.get("hidden_after_owner_left"):
+                        CardInspectionProjection._printed_record(self, row, physical)
+                sides.append(row)
+            if any(sides):
+                obj["component_printed_sides"] = sides
+            return
+        if card.is_token or card.object_kind != "card" or not self._card_visible(card, principal):
+            return
+        CardInspectionProjection._printed_record(self, obj, card)
+
+    def _printed_record(self, obj, card):
+        from .carddb import PhysicalLayout
+
+        try:
+            record = self.card_db.by_oracle_id(card.oracle_id)
+        except KeyError:
+            return
+        if record is None or record.oracle_id != card.oracle_id:
+            return
+        layout = PhysicalLayout.read(record.layout)
+        if layout.double_faced and len(record.faces) == 2:
+            keys = ("name", "mana_cost", "type_line", "oracle_text", "power", "toughness", "loyalty", "defense")
+            sides = [{key: face[key] for key in keys if isinstance(face.get(key), str)}
+                     for face in record.faces]
+            if all(side.get("name") and side.get("type_line") for side in sides):
+                obj["printed_sides"] = sides
+        elif layout is PhysicalLayout.MELD and card.printing is not None and len(card.printing.faces) == 2:
+            # Refer only to this printing. Never follow all_parts to a partner or result.
+            obj["printed_side_indices"] = [0, 1]
+
     def _add_activation_rows(self, obj, card, principal):
+        self._add_printed_sides(obj, card, principal)
         # Private planning hints. Reuse the engine's current catalog, including
         # layer changes and grants. Only an issued offer authorizes a command.
         if (self.activation_inspector is not None and not card.face_down
@@ -323,7 +389,39 @@ class CardInspectionProjection:
                 if rows:
                     obj["activation_rows"] = rows
 
+    def _public_saddle_payments(self, card: CardInstance) -> int:
+        """Count public payments by this payer since its last zone change."""
+        from .errors import GameRuleError
+        from .saddle import SaddlePayment
+
+        count = 0
+        for event in reversed(self.state.events):
+            if event.turn_sequence != self.state.turn_sequence:
+                break
+            if event.code not in {"zone.move", "cost.saddle"}:
+                continue
+            if not isinstance(event.changed_objects, (list, tuple)):
+                return 0
+            if card.object_id not in event.changed_objects:
+                continue
+            if event.code == "zone.move":
+                break
+            if not self._event_visible(event, "spectator"):
+                continue
+            try:
+                payments = SaddlePayment.from_event(event)
+            except GameRuleError:
+                return 0
+            # commit_crew_cost writes changed_objects in the same order as refs.
+            payment = payments[event.changed_objects.index(card.object_id)]
+            if payment.payer_ref != card.ref or payment.actor not in self.state.players:
+                return 0
+            count += 1
+        return count
+
     def _add_battlefield_details(self, obj, card, effective):
+        if not card.phased_out and (count := self._public_saddle_payments(card)):
+            obj["saddle_payments_this_turn"] = count
         characteristics = {
             "type_line": effective["t"],
             "power": effective["p"],

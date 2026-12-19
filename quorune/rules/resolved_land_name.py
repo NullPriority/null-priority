@@ -17,6 +17,26 @@ GRANT_TEMPLATE = "chosen-name-land-colorless-mana-v1"
 CHOICE = FrozenMap({"op": "choose_card_name", "player": "$controller", FIELD: 1})
 
 
+RESTRICTED_TEMPLATE = "resolving-entry-restricted-name-v1"
+
+
+def resolving_name_instruction(body):
+    """Only a complete printed instruction may supply a restriction."""
+    from ..entry_designations import ResolvingNameRestriction
+
+    text = " ".join(body.casefold().split())
+    for trait in ("land", "legendary", "sorcery"):
+        if text in (f"choose a {trait} card name.", f"choose the name of a {trait} card."):
+            if trait == "land":
+                return TEMPLATE, CHOICE
+            restriction = ResolvingNameRestriction((trait,))
+            return RESTRICTED_TEMPLATE, FrozenMap({
+                "op": "choose_card_name", "player": "$controller",
+                "required_types": restriction.required_types,
+            })
+    return None
+
+
 def matches_choice(effect, *, actor="$controller"):
     return (type(effect.get(FIELD)) is int and FrozenMap(effect) == FrozenMap({**CHOICE, "player": actor}))
 
@@ -46,7 +66,9 @@ def current_linked_land_names(card, program):
     from collections.abc import Mapping
 
     fact = card.annotations.get(DESIGNATION_FIELD)
+    identity = (card.logical_object_id, program.oracle_id, program.provenance.get("face_id"))
     if (not isinstance(fact, Mapping)
+            or not all(type(key) is str and key.strip() for key in identity)
             or set(fact) != {"schema_version", "source_incarnation", "oracle_id", "face", "names"}
             or type(fact["schema_version"]) is not int or fact["schema_version"] != 1
             or fact["source_incarnation"] != card.logical_object_id
@@ -55,10 +77,17 @@ def current_linked_land_names(card, program):
     names = fact["names"]
     if not isinstance(names, (tuple, list)) or not all(type(name) is str and name for name in names):
         raise ValueError("Linked land designation names are malformed")
-    return tuple(names)
+    from ..entry_designations import validate_bound_entry_card_name
+
+    if not names or list(names) != sorted(set(names)):
+        raise ValueError("Linked land designation must be a canonical name set")
+    return tuple(validate_bound_entry_card_name(name) for name in names)
 
 
 def land_name_designation_fact(card, program, chosen):
+    from ..entry_designations import validate_bound_entry_card_name
+
+    validate_bound_entry_card_name(chosen)
     return {
         "schema_version": 1, "source_incarnation": card.logical_object_id,
         "oracle_id": program.oracle_id, "face": program.provenance.get("face_id"),

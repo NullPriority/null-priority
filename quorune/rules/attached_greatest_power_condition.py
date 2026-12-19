@@ -88,7 +88,7 @@ def current_attached_greatest_power_holds(host, source) -> bool:
     live = host.state.cards.get(source.object_id)
     if live is None or live.zone != "battlefield" or live.logical_object_id != source.logical_object_id:
         return False
-    identity = attached_object_identity(host.state.cards, live)
+    identity = attached_object_identity(host.state.cards, live, players=getattr(host.state, "players", None))
     return _has_maximum_creature_power(host, host.state.cards.get(identity.object_id) if identity else None)
 
 
@@ -100,6 +100,7 @@ def recheck_attached_greatest_power(host, context, *, controller, source_object_
         raise ValueError("The attached maximum lost its original entry, controller or departure information")
     target = resolve_source_attachment(
         host.state.cards, context.get("source_attachment_snapshot"), _ATTACHMENT,
+        players=getattr(host.state, "players", None),
         source_object_id=source_object_id, source_logical_object_id=context.get("source_logical_object_id"),
     )
     return _has_maximum_creature_power(host, target)

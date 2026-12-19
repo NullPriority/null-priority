@@ -121,10 +121,11 @@ def _pool_after_step(pool, source, mode, payment, allows, departed):
     if mode.double_unspent:
         mode = replace(mode, bundle=dict(next_pool.mana_pool))
     add_mana(next_pool, mode.production_output(departed), snow=source.snow,
-             restriction=mode.restriction or None, treasure=source.treasure)
+             restriction=mode.restriction or None, treasure=source.treasure, source_ref=source.ref)
     for output in mode.triggered_mana:
         if output.survives(departed):
-            add_mana(next_pool, output.bundle.bundle, snow=output.snow, treasure=output.treasure)
+            add_mana(next_pool, output.bundle.bundle, snow=output.snow,
+                     treasure=output.treasure, source_ref=output.provider_ref)
     return next_pool, mode
 
 

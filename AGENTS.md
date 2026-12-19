@@ -53,10 +53,10 @@ generated evidence for changing measurements.
 Use a real worktree-local CPython 3.12 `.venv` and the repository's
 [worktree readiness command](docs/development/agent-workflow.md#local-environment).
 Inspect `scripts/quick_gate.py --dry-run` and run the exact focused checks
-it identifies for your change. Read the
-[finalization workflow](docs/development/agent-workflow.md#verify-and-finalize)
-before a final commit. Broader checks run in exact-head public CI unless the
-user authorizes a specific local diagnostic.
+it identifies for your change. Ordinary source changes push directly on the
+feature branch with a fast safety pre-push hook; generated reports, full corpus
+audits, architecture validation, and broad checks run automatically in CI as
+described in the [generated reports section](docs/development/ci-pipeline.md#generated-reports).
 
 Use Conventional Commit subjects. Before opening or updating a pull request
 or diagnosing CI, follow the [CI pipeline](docs/development/ci-pipeline.md)

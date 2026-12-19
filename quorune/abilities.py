@@ -59,7 +59,9 @@ from .creature_subtypes import canonical_creature_subtype
 from .fixed_mana_abilities import FixedManaMode, supports_hybrid_filter_price
 from .activation_mana_restriction_text import _mana_spend_restriction
 from .mana_restriction_model import valid_mana_ability_spend_restriction
-from .rules.attachment_actions import fixed_equip_ability_spec
+from .rules.attachment_actions import (
+    fixed_equip_ability_spec, fixed_fortify_ability_spec, ordinary_equip_target_schema,
+)
 from .rules.source_references import (
     SourceReferenceSpec,
     source_self_permanent_type,
@@ -105,8 +107,8 @@ _LIBRARY_LAND_SEARCH = re.compile(
     re.IGNORECASE,
 )
 _LIBRARY_MOVEMENT_SIGNAL = re.compile(
-    r"\b(?:draw|draws|mill|mills|surveil|explore|discover|cascade|manifest|"
-    r"cloak|recruit|connive|learn|ripple|hideaway|seek)\b",
+    r"\b(?:draw|draws|mill|mills|surveils?|explores?|discovers?|cascade|manifests?|"
+    r"cloaks?|recruits?|connives?|learns?|ripple|hideaway|seek)\b",
     re.IGNORECASE,
 )
 _SUPPORTED_LIBRARY_LAND_SEARCH_TYPES = frozenset(
@@ -197,6 +199,7 @@ class ActivatedAbility:
     announced_energy_reanimation: bool = False
     activation_grantor: str | None = None
     linked_exile_mana_value: bool = False
+    ticket_payment: int = 0
 
     def __post_init__(self) -> None:
         if type(self.reconfigure) is not bool:
@@ -229,7 +232,7 @@ class ActivatedAbility:
             or self.zones != ("battlefield",) or not self.sacrifice_source
             or self.loyalty_delta is not None or self.announced_x_symbols is not None
             or any((self.mana_ability, self.tap_source, self.untap_source, self.discard_source,
-                self.exile_source, self.life_payment, self.energy_payment, self.random_discard_payment,
+                self.exile_source, self.life_payment, self.energy_payment, self.ticket_payment, self.random_discard_payment,
                 self.mana_cost_options, self.waterbend, self.choices, self.uncompiled_costs,
                 self.complex_symbols, self.source_counter_removal_cost))
         ):
@@ -250,7 +253,7 @@ class ActivatedAbility:
                     or self.source_counter_removal_cost is not None
                     or any((self.untap_source, self.discard_source, self.sacrifice_source, self.exile_source,
                             self.choices, self.uncompiled_costs, self.complex_symbols, self.life_payment,
-                            self.energy_payment, self.mana_cost_options, self.random_discard_payment, self.waterbend))
+                            self.energy_payment, self.ticket_payment, self.mana_cost_options, self.random_discard_payment, self.waterbend))
                 )):
             raise ValueError("A library Mill price requires one card and its ordinary battlefield tap activation")
         if type(self.exert_source) is not bool:
@@ -394,6 +397,8 @@ class ActivatedAbility:
             result["saddle_threshold"] = self.saddle_threshold
         if self.ability_local_mana_reduction is not None:
             result[ABILITY_LOCAL_MANA_REDUCTION_FIELD] = self.ability_local_mana_reduction.to_dict()
+        if self.ticket_payment:
+            result["ticket_payment"] = self.ticket_payment
         if self.activation_grantor is not None:
             result["activation_grantor"] = self.activation_grantor
         return result
@@ -441,6 +446,7 @@ class ActivatedAbility:
             exile_source=value["exile_source"],
             life_payment=value["life_payment"],
             energy_payment=value["energy_payment"],
+            ticket_payment=value.get("ticket_payment", 0),
             random_discard_payment=value.get('random_discard_payment',0),
             waterbend=FixedWaterbendCost.from_dict(value['waterbend']) if 'waterbend' in value else None,
             mill_library_cost=value.get('mill_library_cost', 0),
@@ -541,6 +547,8 @@ class ActivatedAbility:
             result["exile_self"] = 1
         if self.life_payment:
             result["life"] = self.life_payment
+        if self.ticket_payment:
+            result["tickets"] = self.ticket_payment
         if self.energy_payment:
             result["energy"] = self.energy_payment
         if self.announced_energy_reanimation:
@@ -642,7 +650,7 @@ def _validate_fixed_source_destination(ability: ActivatedAbility) -> None:
         or ability.mana_ability or ability.loyalty_delta is not None or ability.announced_x_symbols is not None
         or any((ability.discard_source, ability.sacrifice_source, ability.exile_source, ability.untap_source,
                 ability.complex_symbols, ability.choices, ability.uncompiled_costs, ability.mana_cost_options,
-                ability.life_payment, ability.energy_payment, ability.random_discard_payment, ability.waterbend,
+                ability.life_payment, ability.energy_payment, ability.ticket_payment, ability.random_discard_payment, ability.waterbend,
                 ability.mill_library_cost, ability.source_counter_placement_cost, ability.source_counter_removal_cost,
                 ability.granting_attachment_payment, ability.ability_local_mana_reduction,
                 ability.generic_reduction_per_legendary_creature))
@@ -744,9 +752,16 @@ def _validate_ability_sequences_and_scalars(ability: ActivatedAbility) -> None:
     ):
         if type(getattr(ability, field_name)) is not bool:
             raise ValueError(f"activated ability {field_name} must be boolean")
+    # Typed snapshots bypass text parsing. Apply the same structural veto
+    # to decoded and printed activations before payment can skip the stack.
+    if ability.mana_ability and _requires_stack(
+        ability.loyalty_delta is not None or ability.loyalty_x, ability.target_schema
+    ):
+        raise ValueError("Targeted and loyalty activations cannot be mana abilities")
     for field_name in (
         "life_payment",
         "energy_payment",
+        "ticket_payment",
         "random_discard_payment",
         "generic_reduction_per_legendary_creature",
     ):
@@ -755,6 +770,11 @@ def _validate_ability_sequences_and_scalars(ability: ActivatedAbility) -> None:
             raise ValueError(
                 f"activated ability {field_name} must be nonnegative"
             )
+    if ability.ticket_payment or "{TK" in ability.cost_text.upper():
+        if ability.ticket_payment != _ticket_price(ability.cost_text):
+            raise ValueError("Numbered ticket payment differs from the printed cost")
+        if ability.ticket_payment and ability.mana_ability and not ability.uncompiled_costs:
+            raise ValueError("Ticket prices require explicit activation payment")
     if ability.random_discard_payment>4:
         raise ValueError('Fixed random-discard activation costs support at most four cards')
 
@@ -824,7 +844,7 @@ def _validate_ability_closed_vocabulary(ability: ActivatedAbility) -> None:
         or any((ability.mana_ability, ability.complex_symbols, ability.mana_cost_options,
                 ability.tap_source, ability.untap_source, ability.discard_source,
                 ability.sacrifice_source, ability.exile_source, ability.life_payment,
-                ability.energy_payment, ability.random_discard_payment, ability.waterbend,
+                ability.energy_payment, ability.ticket_payment, ability.random_discard_payment, ability.waterbend,
                 ability.source_counter_removal_cost, ability.choices, ability.uncompiled_costs,
                 ability.announced_x_symbols, ability.announced_x_minimum, ability.mill_library_cost, ability.granting_attachment_payment,
                 ability.source_library_bottom, ability.source_hand_return, ability.exile_library_top,
@@ -875,6 +895,29 @@ def _strip_keyword_prefix(cost_text: str) -> tuple[str, str | None]:
     return cost_text.strip(), None
 
 
+_EXILE_PAYMENT_ORIGINS = {
+    "exile this card from your graveyard": ("graveyard",),
+    "exile this card from your hand or graveyard": ("hand", "graveyard"),
+    "exile this card from your graveyard or hand": ("graveyard", "hand"),
+}
+
+
+def activation_origin_allowed(ability: ActivatedAbility, zone: str) -> bool:
+    """A restored or granted descriptor may narrow printed origins, never widen them."""
+    if zone not in ability.zones:
+        return False
+    try:
+        return zone in _ability_zones(
+            line=ability.oracle_line, cost_text=ability.cost_text,
+            keyword_prefix="forecast" if ability.forecast else None, keywords=(),
+            discard_source=ability.discard_source,
+            declared=None, exile_source=ability.exile_source,
+            battlefield_payment=ability.tap_source or ability.untap_source or ability.sacrifice_source,
+        )
+    except ValueError:
+        return False
+
+
 def _ability_zones(
     *,
     line: str,
@@ -882,33 +925,121 @@ def _ability_zones(
     keyword_prefix: str | None,
     keywords: Iterable[str],
     discard_source: bool,
+    declared: tuple[str, ...] | None = None,
+    exile_source: bool | None = None,
+    battlefield_payment: bool = False,
 ) -> tuple[str, ...]:
-    lower_line = line.casefold()
+    # A quoted grant's zone instruction belongs to the granted ability.
+    lower_line = re.sub(r'"[^"]*"|“[^”]*”', ' quoted ', line.casefold())
     lower_cost = cost_text.casefold()
     keyword_set = {keyword.casefold() for keyword in keywords}
     prefix = (keyword_prefix or "").casefold()
 
-    if prefix == "channel" or ("channel" in keyword_set and lower_line.startswith("channel")):
-        return ("hand",)
-    if discard_source or prefix in {"cycling", "forecast"}:
-        return ("hand",)
+    # Source instructions have precedence over default origins. Do not
+    # infer scope from a target's zone or another card's payment.
+    zone = r"(?:(?:your|the|a|an|any|its owner’s|its owner\x27s) )?(graveyard|hand|exile|battlefield|library|stack|command zone|ante|outside the game|before the game begins)"
+    # Each positive instruction restricts the preceding set. Exclusions
+    # apply cumulatively, independent of the order of the sentences.
+    instruction = re.compile(
+        r"\b(?:(?P<allow>activate (?:this ability )?only (?:from |(?:while|if) (?:this card|this permanent) is (?:in |on ))"
+        r"|this ability (?:functions only|only functions) (?:in |on |from |while in |while on |while this card is (?:in |on )|(?=outside |before )))"
+        r"|this ability (?:does not|doesn't|doesn’t) function (?:in |on |from |while in |while on |while this card is (?:in |on )|(?=outside |before )))"
+        + r"(?P<origins>" + zone
+        + r"(?:(?:, (?:and |or |nor )?| (?:and|or|nor) )(?:(?:in|on|from|while in|while on) )?" + zone + r")*)(?=[.;)]|$)"
+    )
+    # Equivalent explicit exclusions share the same cumulative intersection.
+    lower_line = re.sub(
+        r"\bthis ability (?:functions everywhere except|functions in all zones except) ",
+        "this ability does not function ", lower_line,
+    )
+    lower_line = re.sub(
+        r"\bthis ability does not function (?=(?:(?:your|the|a|an|any|its owner[’']s) )?(?:graveyard|hand|library|exile|command zone|battlefield|stack|ante)\b)",
+        "this ability does not function in ", lower_line,
+    )
+    allowed = declared
+    denied = set()
+    for clause in instruction.finditer(lower_line):
+        choices = tuple(dict.fromkeys(
+            {"outside the game": "outside_game", "before the game begins": "pregame"}.get(
+                z, z.removesuffix(" zone")) for z in re.findall(zone, clause["origins"])
+        ))
+        if clause["allow"]:
+            allowed = choices if allowed is None else tuple(z for z in allowed if z in choices)
+        else:
+            denied.update(choices)
+    # An explicit scope cannot make an impossible source payment legal.
+    required = set()
+    if (
+        prefix == "channel"
+        or ("channel" in keyword_set and lower_line.startswith("channel"))
+        or re.match(r"^(?:channel|ninjutsu|[a-z -]*cycling)\b", lower_line)
+    ):
+        required.add("hand")
+    if discard_source or prefix in {"cycling", "forecast"} or re.match(r"^forecast\b", lower_line):
+        required.add("hand")
+    if re.match(r"^commander ninjutsu\b", lower_line):
+        ninjutsu_origins = ("hand", "command")
+        allowed = ninjutsu_origins if allowed is None else tuple(z for z in allowed if z in ninjutsu_origins)
     from .fixed_mana_abilities import HAND_EXILE_MANA_COSTS
 
     if lower_cost in HAND_EXILE_MANA_COSTS:
-        return ("hand",)
-    if "exile this card from your graveyard" in lower_cost:
-        return ("graveyard",)
-    if re.search(
-        r"activate (?:this ability )?only (?:from|if this card is in) "
-        r"(?:your|a) graveyard",
-        lower_line,
-    ):
-        return ("graveyard",)
-    if any(keyword in keyword_set for keyword in {"unearth", "encore", "scavenge", "embalm", "eternalize"}):
-        if any(lower_line.startswith(keyword) for keyword in {"unearth", "encore", "scavenge", "embalm", "eternalize"}):
-            return ("graveyard",)
-    if "from exile" in lower_line and "activate" in lower_line:
-        return ("exile",)
+        required.add("hand")
+    if battlefield_payment:
+        required.add("battlefield")
+    # Each clause is mandatory. Within one exile payment, either listed
+    # origin pays the same action and no additional choice is announced.
+    exile_payments = 0
+    for clause in _split_cost_clauses(lower_cost):
+        residue = re.sub(r"\{[^{}]+\}", "", clause).strip(" .")
+        # Multiple payments cannot consume the same source twice.
+        if residue in _EXILE_PAYMENT_ORIGINS or residue in HAND_EXILE_MANA_COSTS:
+            exile_payments += 1
+            if exile_payments > 1 or discard_source or "sacrifice this " in lower_cost:
+                raise ValueError("Repeated source movement payment")
+        origins = _EXILE_PAYMENT_ORIGINS.get(residue)
+        if origins:
+            if exile_source is False:
+                raise ValueError("Missing source exile payment")
+            allowed = origins if allowed is None else tuple(z for z in allowed if z in origins)
+    if (
+        any(keyword in keyword_set for keyword in {"unearth", "encore", "scavenge", "embalm", "eternalize"})
+        and any(lower_line.startswith(keyword) for keyword in {"unearth", "encore", "scavenge", "embalm", "eternalize"})
+    ) or re.match(r"^(?:unearth|encore|scavenge|embalm|eternalize)\b", lower_line):
+        required.add("graveyard")
+    # CR 113.6m includes movement instructed by a delayed trigger.
+    # Match only known prefixes that cannot put the source in that zone.
+    # A sacrifice, blink or departure of an enchanted object stays outside
+    # this inference. Paying life or sacrificing another object is harmless.
+    if not re.search(r"\b(?:sacrifice(?! another\b)|exile|put|return|discard|destroy)\b", lower_cost):
+        origin = re.match(
+            r"\s*(?:(?:you gain \d+ life|draw a card|scry \d+|you lose \d+ life|create a treasure token"
+            r"|add (?:\{[wubrgc]\})+|untap target creature)(?:\. (?:then )?|, then ))*"
+            r"(?:at the beginning of (?:your next upkeep|the next end step|your next end step|the next upkeep|the next combat phase), )?"
+            r"(?:you may )?(?:(?:return|put) this card from (?:your (graveyard)|(exile)) "
+            r"(?:onto the battlefield|to (?:the battlefield|your hand|its owner[\x27’]s hand)|into your hand)"
+            r"|exile this card from your (graveyard)"
+            r"|shuffle this card from your (graveyard) into your library"
+            r"|put this card from your (graveyard) (?:on (?:top|the bottom) of|into) your library)\b",
+            lower_line.partition(":")[2],
+        )
+        if origin:
+            required.add(next(group for group in origin.groups() if group))
+    if required:
+        # All source payments must be possible from the same origin.
+        if len(required) != 1:
+            raise ValueError("Activation requires incompatible source zones")
+        origin_zone, = required
+        allowed = (origin_zone,) if allowed is None or origin_zone in allowed else ()
+    if allowed is not None or denied:
+        if allowed is None:
+            allowed = (
+                "battlefield", "hand", "graveyard", "library", "exile", "stack",
+                "command", "ante", "outside_game", "pregame",
+            )
+        result = tuple(z for z in allowed if z not in denied)
+        if not result:
+            raise ValueError("Activation instructions exclude every specified zone")
+        return result
     return ("battlefield",)
 
 
@@ -963,48 +1094,32 @@ def _library_search_types(effect_text: str) -> tuple[str, ...]:
     return values
 
 
-def _equip_effect_descriptor() -> tuple[str, FrozenMap]:
-    """Return the closed CR 702.6 target/effect contract for Equip.
-
-    The keyword normalizer has already proved that this is a printed Equip
-    ability with an ordinary mana cost. Keeping the target contract on the
-    parsed ability lets proposal validation, projection, and replay use the
-    same generic activation path as other activated abilities.
-    """
-
-    return (
-        "builtin:equip",
-        FrozenMap(
-            {
-                "zones": ["battlefield"],
-                "categories": ["permanent"],
-                "controller": "you",
-                "creature": True,
-                "count": 1,
-            }
-        ),
-    )
-
-
-def _fixed_equip_keyword_ability(
+def _fixed_attachment_keyword_ability(
     raw_line: str,
     line_index: int,
     card_name: str,
 ) -> ActivatedAbility | None:
-    spec = fixed_equip_ability_spec(_strip_inline_reminder_and_granted_text(raw_line))
-    if spec is None:
-        return None
+    line = _strip_inline_reminder_and_granted_text(raw_line)
+    equip = fixed_equip_ability_spec(line)
+    if equip is None:
+        spec = fixed_fortify_ability_spec(line)
+        if spec is None:
+            return None
+        source, target = "Fortification", "land"
+    else:
+        spec = equip
+        source = "Equipment"
+        target = "planeswalker" if equip.planeswalker else "creature"
     cost = _parse_cost(spec.cost_text, card_name)
-    target = "planeswalker" if spec.planeswalker else "creature"
     return ActivatedAbility(
         ability_id=f"ab{line_index + 1}",
         line_index=line_index,
         oracle_line=raw_line.strip(),
         cost_text=spec.cost_text,
         effect_text=(
-            f"Attach this Equipment to target {target} you control. "
+            f"Attach this {source} to target {target} you control. "
             "Activate only as a sorcery."
-        ) + (' ' + spec.local_cost_text if spec.local_cost_text else ''),
+        ) + (' ' + equip.local_cost_text if equip and equip.local_cost_text else ''),
         zones=("battlefield",),
         mana=cost.mana,
         complex_symbols=cost.complex_symbols,
@@ -1025,7 +1140,7 @@ def _fixed_equip_keyword_ability(
         target_schema=FrozenMap(spec.target_schema),
         source_counter_removal_cost=cost.source_counter_removal_cost,
         activation_limit=(
-            ActivationLimit.ONCE_PER_TURN if spec.once_per_turn else None
+            ActivationLimit.ONCE_PER_TURN if equip and equip.once_per_turn else None
         ),
     )
 
@@ -1035,51 +1150,108 @@ def _craft_keyword_abilities(
     line_index: int,
 ) -> tuple[ActivatedAbility, ...]:
     match = re.fullmatch(
-        r"Craft with (?P<kind>[A-Za-z]+) (?P<mana>(?:\{[^{}]+\})+) "
-        r"\((?P<reminder>.+)\)",
+        r"Craft with (?P<kind>(?:two |three |four )?[A-Za-z]+(?: and (?:an? )?[A-Za-z]+)?) (?P<mana>(?:\{[^{}]+\})+)"
+        r"(?: \((?P<reminder>.+)\))?",
         line,
         re.IGNORECASE,
     )
-    if match is None or ":" not in match.group("reminder"):
+    if match is None:
         return ()
-    kind = match.group("kind").casefold()
-    cost_text, effect_text = match.group("reminder").split(":", 1)
-    choice_match = re.search(
-        rf"Exile an? {re.escape(kind)} you control or an? {re.escape(kind)} "
-        r"card from your graveyard",
-        cost_text,
-        re.IGNORECASE,
-    )
-    if (
-        choice_match is None
-        or "exile this artifact" not in cost_text.casefold()
-    ):
-        return ()
-    requirements, complex_symbols = mana_cost_to_vector(match.group("mana"))
+    kinds = re.split(r" and (?:an? )?", match["kind"].casefold())
+    count, _, plural = kinds[0].partition(" ")
+    if plural:
+        if len(kinds) != 1:
+            return ()
+        singular = plural.removesuffix("s")
+        if singular == plural or singular not in {
+            "artifact", "creature", "land", "enchantment", "planeswalker", "battle", "instant",
+        }:
+            from .creature_subtypes import canonical_creature_subtype_surface
+
+            singular = canonical_creature_subtype_surface(plural)
+            if singular is None or singular == plural:
+                return ()
+        kinds = [singular] * {"two": 2, "three": 3, "four": 4}[count]
+    kind = kinds[0]
+    mana = match["mana"]
+    requirements, complex_symbols = mana_cost_to_vector(mana)
     if complex_symbols:
         return ()
-    effect = effect_text.strip()
+    # The keyword supplies the cost and timing, even without reminder text.
+    # Keep legacy IDs for the two single-material payment alternatives.
+    from .creature_subtypes import canonical_creature_subtype
+
+    material_types = {
+        "artifact", "creature", "land", "enchantment", "planeswalker", "battle",
+        "instant", "sorcery", "kindred", "equipment", "vehicle", "treasure",
+        "food", "clue", "map", "aura", "forest", "island", "mountain", "plains", "swamp",
+    }
+    if any(k not in material_types and canonical_creature_subtype(k) is None for k in kinds):
+        return ()
+    if len(kinds) > 1:
+        if match["reminder"] is not None:
+            # Accept the printed zone explanation only when it restates
+            # exactly the ordered materials on the keyword.
+            description = re.escape(match["kind"])
+            if not re.fullmatch(
+                rf"{re.escape(mana)}, Exile this (?:artifact|permanent), "
+                rf"Exile (?:an? |another )?{description} from among permanents you control "
+                r"and/or cards in your graveyard: Return this card (?:to the battlefield )?"
+                r"transformed under its owner['’]s control\."
+                r"(?: (?:Craft|Activate) only as a sorcery\.)?",
+                match["reminder"], re.IGNORECASE,
+            ):
+                return ()
+        cost_text = (
+            f"{mana}, Exile this permanent, Exile {match['kind']} from among "
+            "permanents you control and/or cards in your graveyard"
+        )
+        effect = "Return this card to the battlefield transformed under its owner's control."
+    elif match["reminder"] is None:
+        article = "an" if kind[0] in "aeiou" else "a"
+        cost_text = (
+            f"{mana}, Exile this permanent, Exile another {kind} you control "
+            f"or {article} {kind} card from your graveyard"
+        )
+        effect = "Return this card to the battlefield transformed under its owner's control."
+    else:
+        cost_text, _, effect = match["reminder"].partition(":")
+        effect = effect.strip()
+        if not re.fullmatch(
+            rf"{re.escape(mana)}, Exile this (?:artifact|permanent), "
+            rf"Exile (?:an?|another) {kind} you control or an? {kind} card from your graveyard",
+            cost_text.strip(),
+            re.IGNORECASE,
+        ) or not re.fullmatch(
+            r"Return this card (?:to the battlefield )?transformed under its owner['’]s control\."
+            r"(?: (?:Craft|Activate) only as a sorcery\.)?",
+            effect,
+            re.IGNORECASE,
+        ):
+            return ()
+    from itertools import product
+
+    # Keep payment order aligned with printed materials. The generic
+    # payment path rechecks each choice and rejects a repeated object.
+    routes = tuple(product(("battlefield", "graveyard"), repeat=len(kinds)))
     return tuple(
         ActivatedAbility(
-            ability_id=f"craft_{zone}",
-            line_index=line_index * 2 + offset,
+            ability_id="craft_" + "_".join(route),
+            line_index=line_index * len(routes) + offset,
             oracle_line=line,
             cost_text=cost_text.strip(),
             effect_text=effect,
             zones=("battlefield",),
             mana=requirements,
             exile_source=True,
-            choices=(
-                CostChoice(
-                    kind="exile",
-                    count=1,
-                    zone=zone,
-                    card_type=kind,
-                ),
+            choices=tuple(
+                CostChoice(kind="exile", count=1, zone=zone, card_type=material,
+                           another=zone == "battlefield")
+                for material, zone in zip(kinds, route)
             ),
-            sorcery_speed=bool(_ACTIVATE_ONLY_SORCERY.search(effect)),
+            sorcery_speed=True,
         )
-        for offset, zone in enumerate(("battlefield", "graveyard"))
+        for offset, route in enumerate(routes)
     )
 
 
@@ -1094,6 +1266,7 @@ class _ParsedCost:
     exile_source: bool
     life_payment: int
     energy_payment: int
+    ticket_payment: int
     loyalty_delta: int | None
     source_counter_removal_cost: SourceCounterRemovalCost | None
     choices: tuple[CostChoice, ...]
@@ -1101,6 +1274,7 @@ class _ParsedCost:
     random_discard_payment: int = 0
     waterbend: FixedWaterbendCost | None = None
     loyalty_x: bool = False
+    has_loyalty_symbol: bool = False
 
 
 def _fixed_activation_energy_payment(clause: str) -> int | None:
@@ -1124,8 +1298,21 @@ def _activation_cost_clauses(actual_cost: str, card_name: str) -> list[str]:
     return _split_cost_clauses(actual_cost)
 
 
+_TICKET_CLAUSE = re.compile(r"(?:Pay )?\{TK([1-9][0-9]*)\}", re.I)
+
+
+def _ticket_price(text: str) -> int:
+    return sum(int(match[1]) for clause in _split_cost_clauses(text)
+               if (match := _TICKET_CLAUSE.fullmatch(clause)))
+
+
 def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
-    requirements, raw_complex = mana_cost_to_vector(actual_cost)
+    ticket_payment = _ticket_price(actual_cost) if "{TK" in actual_cost.upper() else 0
+    ordinary_cost = actual_cost
+    if ticket_payment:
+        ordinary_cost = ", ".join(clause for clause in _split_cost_clauses(actual_cost)
+                                  if not _TICKET_CLAUSE.fullmatch(clause))
+    requirements, raw_complex = mana_cost_to_vector(ordinary_cost)
     complex_symbols = [value for value in raw_complex if value not in {"T", "Q"}]
     flags = {"discard": False, "sacrifice": False, "exile": False}
     life_payment = 0
@@ -1152,7 +1339,7 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
             "sacrifice this card",
         },
         "exile": {
-            "exile this card from your graveyard", "exile this card",
+            *_EXILE_PAYMENT_ORIGINS, "exile this card",
             "exile this permanent", "exile this artifact",
             "exile this battle", "exile this creature",
             "exile this enchantment", "exile this land",
@@ -1164,6 +1351,11 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
         if bend is not None:
             if waterbend is not None:uncompiled.append(clause.strip())
             else:waterbend=FixedWaterbendCost(int(bend['amount']))
+            continue
+        if _TICKET_CLAUSE.fullmatch(clause):
+            continue
+        if "{TK" in clause.upper():
+            uncompiled.append(clause.strip())
             continue
         symbols = parse_mana_symbols(clause)
         if 'E' in symbols:
@@ -1188,13 +1380,9 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
         if loyalty_match:
             amount = int(loyalty_match.group("amount") or 0)
             loyalty_clauses += 1
-            loyalty_delta = amount if loyalty_match.group("sign") == "+" else -amount
-            if loyalty_clauses > 1:
-                loyalty_delta = None
-                if loyalty_clauses == 2:
-                    uncompiled.append(
-                        "multiple loyalty-symbol costs require combined-cost semantics"
-                    )
+            # CR 606.5. A zero sum remains a loyalty activation.
+            signed = amount if loyalty_match.group("sign") == "+" else -amount
+            loyalty_delta = (loyalty_delta or 0) + signed
             continue
         if lower.startswith("channel"):
             continue
@@ -1212,6 +1400,9 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
             ):
                 matched_source = named_source.group("kind").casefold()
         if matched_source is not None:
+            # A named payment and its generic equivalent consume one object.
+            if any(flags.values()):
+                raise ValueError("Repeated source movement payment")
             flags[matched_source] = True
             continue
         life_match = _PAY_LIFE.match(lower)
@@ -1243,10 +1434,12 @@ def _parse_cost(actual_cost: str, card_name: str) -> _ParsedCost:
         exile_source=flags["exile"],
         life_payment=life_payment,
         energy_payment=energy_payment,
+        ticket_payment=ticket_payment,
         random_discard_payment=random_discard_payment,
         waterbend=waterbend,
         loyalty_delta=loyalty_delta,
         loyalty_x=loyalty_x,
+        has_loyalty_symbol=loyalty_x or loyalty_clauses > 0,
         source_counter_removal_cost=source_counter_removal_cost,
         choices=tuple(choices),
         uncompiled=tuple(uncompiled),
@@ -1399,9 +1592,65 @@ def _may_move_card_to_or_from_library(
     """
 
     normalized = " ".join(f"{cost_text} {effect_text}".casefold().split())
-    return "library" in normalized or bool(
+    return "library" in normalized or "libraries" in normalized or bool(
         _LIBRARY_MOVEMENT_SIGNAL.search(normalized)
     )
+
+
+_MANA_OUTPUT = re.compile(
+    r"(?:^|[.,;] | and | then | instead )(?:(?:you )?may )?add "
+    r"(?:(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"x|that much|an amount of|[0-9]+) )?(?:mana\b|\{[wubrgc]\})",
+    re.IGNORECASE,
+)
+
+
+_DELAYED_MANA_CLAUSE = re.compile(
+    r"(?:^|(?<=[.,;] )|(?<= and )|(?<= then ))(?:at the beginning of |at the end of |"
+    r"when(?:ever)? )",
+    re.IGNORECASE,
+)
+
+
+
+def _requires_stack(loyalty: bool, target_schema: Any) -> bool:
+    return loyalty or target_schema is not None
+
+
+def _activated_mana_eligible(
+    cost: _ParsedCost, actual_cost: str, effect: str, prefix: str, target_schema: Any,
+) -> bool:
+    """CR 605.1a/605.2 concern potential output, independent of live modifiers."""
+    from .fixed_mana_results import double_unspent_mana_text
+    from .next_cast_library_model import printed_next_cast_library_mana
+
+    # A delayed trigger's output and targets belong to the later trigger.
+    # Strip only a terminal single instruction. Keep the conservative
+    # library/target checks on all other clauses, including replacements.
+    # Granted abilities have their own outputs. Do not promote an
+    # activation just because the quoted instruction contains ", add".
+    # Leave targets and library references visible to conservative checks.
+    output_text = re.sub(r'"[^"]*"|“[^”]*”', ' quoted ', effect)
+    delayed = _DELAYED_MANA_CLAUSE.search(output_text)
+    immediate = output_text if delayed is None else output_text[:delayed.start()].rstrip()
+    if delayed and output_text == effect and re.fullmatch(r"[^.,;]+, [^.,;]+\.?", effect[delayed.start():]):
+        effect = immediate
+    # A terminal delayed trigger with an intervening condition owns
+    # its targets and library moves. Never strip a following instruction.
+    elif delayed and output_text == effect and re.fullmatch(
+        r"(?:at the beginning of|when|whenever) [^.,;]+, if [^.,;]+, (?:draw a card|mill \d+ cards|"
+        r"(?:tap|untap|destroy|exile) target creature|return target creature to its owner['’]s hand)\.?",
+        effect[delayed.start():], re.I,
+    ):
+        effect = immediate
+    if _requires_stack(cost.has_loyalty_symbol, target_schema) or re.search(r"\btargets?\b", effect, re.I):
+        return False
+    if _may_move_card_to_or_from_library(actual_cost, effect):
+        if not printed_next_cast_library_mana(actual_cost, effect):
+            return False
+    return bool(_MANA_OUTPUT.search(immediate) or (
+        not prefix and double_unspent_mana_text(actual_cost, effect)
+    ))
 
 
 def _parse_activated_line(
@@ -1417,13 +1666,26 @@ def _parse_activated_line(
     if crew is not None:
         return (crew,)
     craft = _craft_keyword_abilities(raw, line_index)
-    if craft:
+    if craft or raw.casefold().startswith("craft with "):
         return craft
-    equip = _fixed_equip_keyword_ability(raw, line_index, card_name)
-    if equip is not None:
-        return (equip,)
+    attachment = _fixed_attachment_keyword_ability(raw, line_index, card_name)
+    if attachment is not None:
+        return (attachment,)
+    # A solved Case grants its child through the Case lifecycle only.
+    if re.match(r"^Solved\s*[—-]", raw, re.I):
+        return ()
     line, keyword_override = _normalized_ability_line(raw)
     if not line or ":" not in line:
+        return ()
+    # Modal spell headings and trigger introductions are not costs.
+    # Preserve actual activations whose effects contain the same headings.
+    introduction = re.compile(
+        r"^(?:when|whenever|at (?:the beginning|the end) of|"
+        r"choose (?:one or both|one that hasn['’]t been chosen|one or more|one|two|three|four|"
+        r"any number|up to (?:two|three|four))(?: of the following)?)\b", re.I,
+    )
+    # An ability word can introduce a triggered paragraph as well.
+    if introduction.match(line) or introduction.match(_strip_keyword_prefix(line.partition(":")[0])[0]):
         return ()
     left, effect_text = line.split(":", 1)
     effect_text = effect_text.strip()
@@ -1434,7 +1696,6 @@ def _parse_activated_line(
     parsed_cost, forecast = forecast_cost_without_source_reveal(prefix, actual_cost)
     cost = _parse_cost(parsed_cost, card_name)
     from .fixed_mana_abilities import is_hand_exile_mana_text
-    from .fixed_mana_results import double_unspent_mana_text
 
     if not prefix and is_hand_exile_mana_text(actual_cost, effect_text):
         cost = replace(cost, exile_source=True, uncompiled=())
@@ -1446,21 +1707,15 @@ def _parse_activated_line(
             flags=re.IGNORECASE,
         ).strip()
     effect_lower = effect_text.casefold()
-    from .next_cast_library_model import printed_next_cast_library_mana
-
-    mana_ability = bool(
-        cost.loyalty_delta is None
-        and "target" not in effect_lower
-        and (effect_lower.startswith("add ") or "add one mana" in effect_lower
-             or not prefix and double_unspent_mana_text(actual_cost, effect_text))
-        and (
-            not _may_move_card_to_or_from_library(actual_cost, effect_text)
-            or printed_next_cast_library_mana(actual_cost, effect_text)
-        )
-    )
     builtin_semantic_key, target_schema = _builtin_effect_descriptor(effect_text)
-    if (keyword_override or keyword_prefix or "").casefold() == "equip":
-        builtin_semantic_key, target_schema = _equip_effect_descriptor()
+    if keyword_override == "Equip":
+        # Preserve unresolved variable costs for diagnostics without inventing
+        # an unrestricted Equip action for an arbitrary named prefix.
+        builtin_semantic_key, target_schema = "builtin:equip", FrozenMap(ordinary_equip_target_schema())
+    mana_ability = _activated_mana_eligible(cost, actual_cost, effect_text, prefix, target_schema)
+    if mana_ability and cost.ticket_payment:
+        # Automatic mana plans do not carry a player ticket debit.
+        cost = replace(cost, uncompiled=(*cost.uncompiled, actual_cost))
     activation_limit,conditions,boast=keyword_activation_restrictions(prefix,effect_lower,_activation_conditions(effect_text,source_name=card_name),source_name=card_name)
     restriction=activation_restriction_from_effect(effect_text,source_name=card_name)
     return (
@@ -1476,6 +1731,8 @@ def _parse_activated_line(
                 keyword_prefix=keyword_override or keyword_prefix,
                 keywords=keywords,
                 discard_source=cost.discard_source,
+                exile_source=cost.exile_source,
+                battlefield_payment=cost.tap_source or cost.untap_source or cost.sacrifice_source,
             ),
             mana=cost.mana,
             complex_symbols=cost.complex_symbols,
@@ -1486,6 +1743,7 @@ def _parse_activated_line(
             exile_source=cost.exile_source,
             life_payment=cost.life_payment,
             energy_payment=cost.energy_payment,
+            ticket_payment=cost.ticket_payment,
             random_discard_payment=cost.random_discard_payment,
             waterbend=cost.waterbend,
             loyalty_delta=cost.loyalty_delta,

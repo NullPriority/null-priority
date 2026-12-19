@@ -154,6 +154,40 @@ class BandingRuntimeTests(unittest.TestCase):
         self.attack(s,{hero.ref:'B',other.ref:'B'},{hero.ref:hero.ref,other.ref:hero.ref})
         self.assertEqual(1,len(s.state.combat.attack_bands));self.replay(s,load=True)
 
+    def test_two_independent_bands_or_decline_at_the_same_attack_prompt(self):
+        game = self.session(702225081)
+        first = self.add(game.engine, "Benalish Hero", ref="first-hero")
+        second = self.add(game.engine, "Benalish Hero", ref="second-hero")
+        bear = self.add(game.engine, "Grizzly Bears")
+        drake = self.add(game.engine, "Wind Drake")
+        wall = self.add(game.engine, "Generic Band Wall", seat="B")
+        for card in (first, second, bear, drake):
+            card.acquired_control_turn_count = -1
+        self.prepare(game)
+        self.checkpoint(game)
+        self.advance(game, lambda g: g.state.pending_decision is not None
+                     and g.state.pending_decision.kind == "combat.attackers")
+        attacks = {first.ref: "B", bear.ref: "B", second.ref: "C", drake.ref: "C"}
+        groups = [[first.ref, bear.ref], [second.ref, drake.ref]]
+        self.reject(game, {"action_id": "attack", "attacks": attacks, "bands": groups}, "B")
+        self.reject(game, {"action_id": "attack", "attacks": dict.fromkeys(attacks, "B"),
+                           "bands": [groups[0], [second.ref, bear.ref]]})
+        self.assertFalse(any(game.state.cards[c.object_id].tapped for c in (first, second, bear, drake)))
+        declined = self.replay(game, load=True)
+        self.attack(declined, attacks)
+        self.assertFalse(declined.state.combat.attack_bands)
+        self.replay(declined, load=True)
+
+        self.attack(game, attacks, groups)
+        self.assertEqual(2, len(game.state.combat.attack_bands))
+        self.blockers(game)
+        self.block(game, {wall.ref: first.ref})
+        game = self.replay(game, load=True)
+        for member in (first, bear):
+            self.assertEqual([wall.object_id], game.state.combat.blockers[member.object_id])
+        for member in (second, drake):
+            self.assertNotIn(member.object_id, game.state.combat.blockers)
+
     def test_ninjutsu_preserves_the_unrelated_band_in_current_games_and_replays_both_modes(self):
         from quorune.record_state_provenance import format_state_versions, validate_state_versions
 
@@ -237,6 +271,46 @@ class BandingRuntimeTests(unittest.TestCase):
         self.finish(s);self.assertEqual(44,s.state.players['A'].life)
         self.assertEqual('battlefield',s.state.cards[hero.object_id].zone)
         self.private_replay(s,private)
+
+    def test_defending_choice_replays_privately_and_rejects_stale_split(self):
+        game = self.session(702220625)
+        attacker = self.add(game.engine, 'Generic Band Life')
+        attacker.acquired_control_turn_count = -1
+        hero = self.add(game.engine, 'Benalish Hero', seat='B')
+        wall = self.add(game.engine, 'Generic Band Wall', seat='B')
+        private = self.add(game.engine, 'Generic Bound Growth', seat='C', zone='hand')
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, {attacker.ref: 'B'})
+        self.blockers(game)
+        self.block(game, {hero.ref: attacker.ref, wall.ref: attacker.ref})
+        self.assertEqual('pilot:B', self.damage(game)[0])
+
+        def views(current):
+            result = {}
+            for seat in 'ABCD':
+                packet = current.packet('pilot:' + seat, full=True)
+                if seat != 'C':
+                    self.assertNotIn(private.ref, json.dumps(packet))
+                decision = packet.get('decision') or {}
+                damage = (decision.get('ctx') or {}).get('combat') or {}
+                result[seat] = damage.get('damage_sources', {})
+                self.assertEqual(seat == 'B', attacker.ref in result[seat])
+            return result
+
+        before = views(game)
+        self.reject(game, {'action_id': 'assign_damage', 'assignments': [
+            {'source': attacker.ref, 'target': wall.ref + '@stale', 'amount': 4},
+            {'source': hero.ref, 'target': attacker.ref, 'amount': 1},
+        ]}, 'B')
+        self.assertEqual(before, views(game))
+        game = self.replay(game, load=True)
+        self.assertEqual(before, views(game))
+        self.assign(game, 'B', [(attacker, hero, 1), (attacker, wall, 3), (hero, attacker, 1)])
+        self.finish(game)
+        self.assertEqual(44, game.state.players['A'].life)
+        self.assertEqual('graveyard', game.state.cards[hero.object_id].zone)
+        self.private_replay(game, private)
 
     def test_trample_spill_still_requires_lethal_when_defender_assigns_damage(self):
         s=self.session(786053);attacker=self.add(s.engine,'Colossal Dreadmaw');attacker.acquired_control_turn_count=-1
@@ -516,6 +590,98 @@ class LegendaryBandGrantTests(unittest.TestCase):
         self.assertEqual("B", context["damage_sources"][blocker.ref]["source_controller"])
         game = self.replay(game, load=True)
         self.assign(game, "A", [*((card, blocker, 2) for card in members), (blocker, green, 3)])
+        self.finish(game)
+        self.replay(game, load=True)
+
+    def test_two_live_treaties_retain_defender_until_both_leave(self):
+        from quorune.combat_damage_engine_adapter import current_combat_damage_proposal
+
+        game = self.session(702220626)
+        first, second = [
+            self.add(game.engine, self.grant, seat="B", ref="treaty-" + suffix)
+            for suffix in ("first", "second")
+        ]
+        leader = self.add(game.engine, self.blue_legend, seat="B")
+        partner = self.add(game.engine, self.red_legend, seat="B")
+        extra = self.add(game.engine, self.wall, seat="B")
+        attacker = self.add(game.engine, self.ordinary)
+        attacker.acquired_control_turn_count = -1
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, {attacker.ref: "B"})
+        self.blockers(game)
+        self.block(game, {card.ref: attacker.ref for card in (leader, partner, extra)})
+        self.assertEqual("pilot:B", self.damage(game)[0])
+        game = self.replay(game, load=True)
+        double = current_combat_damage_proposal(game.engine, "B")
+        option = double.projected_options()[attacker.ref]
+        self.assertEqual("A", option["source_controller"])
+        self.assertEqual({leader.ref, partner.ref, extra.ref}, set(option["targets"]))
+        # Probe live views on a discarded branch. No stale command is submitted
+        # after changing the state under a pending decision.
+        probe = self.replay(game, load=True)
+        probe.engine.move_card(first.object_id, "graveyard", reason="fixture", log=False)
+        single = current_combat_damage_proposal(probe.engine, "B")
+        self.assertEqual(double.proposal_id, single.proposal_id)
+        self.assertEqual(double.projected_options(), single.projected_options())
+        probe.engine.move_card(second.object_id, "graveyard", reason="fixture", log=False)
+        self.assertNotIn(attacker.ref, probe.engine._combat_damage_source_options("B"))
+        self.assertIn(attacker.ref, probe.engine._combat_damage_source_options("A"))
+
+        self.assign(game, "B", [(attacker, extra, 4), (leader, attacker, 2),
+                                (partner, attacker, 2), (extra, attacker, 3)])
+        self.finish(game)
+        self.assertEqual("graveyard", game.state.cards[attacker.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[extra.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_attack_band_survives_treaty_loss_but_assignment_reverts(self):
+        game = self.session(702220627)
+        grant = self.add(game.engine, self.grant)
+        leader = self.add(game.engine, self.blue_legend)
+        partner = self.add(game.engine, self.red_legend)
+        blocker = self.add(game.engine, self.wall, seat="B")
+        private = self.add(game.engine, self.ordinary, seat="C", zone="hand")
+        leader.acquired_control_turn_count = partner.acquired_control_turn_count = -1
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, {leader.ref: "B", partner.ref: "B"}, [[partner.ref, leader.ref]])
+        self.blockers(game)
+        self.block(game, {blocker.ref: partner.ref})
+        actor, context = self.damage(game)
+        self.assertEqual("pilot:A", actor)
+        option = context["damage_sources"][blocker.ref]
+        self.assertEqual("B", option["source_controller"])
+        self.assertEqual({leader.ref, partner.ref}, set(option["targets"]))
+
+        def views(current):
+            visible = {}
+            for seat in "ABCD":
+                packet = current.packet("pilot:" + seat, full=True)
+                if seat != "C":
+                    self.assertNotIn(private.ref, json.dumps(packet))
+                ctx = (packet.get("decision") or {}).get("ctx") or {}
+                visible[seat] = (ctx.get("combat") or {}).get("damage_sources", {})
+                self.assertEqual(seat == "A", blocker.ref in visible[seat])
+            return visible
+
+        before = views(game)
+        self.reject(game, {"action_id": "assign_damage", "assignments": [
+            {"source": leader.ref, "target": blocker.ref, "amount": 2},
+            {"source": partner.ref, "target": blocker.ref, "amount": 2},
+            {"source": blocker.ref, "target": leader.ref + "@old", "amount": 3},
+        ]})
+
+        # Discard the mutated probe. The pending command belongs to the original state.
+        probe = self.replay(game, load=True)
+        self.assertEqual(before, views(probe))
+        probe.engine.move_card(grant.object_id, "graveyard", reason="fixture", log=False)
+        self.assertEqual(game.state.combat.attack_bands, probe.state.combat.attack_bands)
+        self.assertEqual(game.state.combat.blockers, probe.state.combat.blockers)
+        self.assertNotIn(blocker.ref, probe.engine._combat_damage_source_options("A"))
+        self.assertIn(blocker.ref, probe.engine._combat_damage_source_options("B"))
+        self.assign(game, "A", [(leader, blocker, 2), (partner, blocker, 2),
+                                (blocker, leader, 1), (blocker, partner, 2)])
         self.finish(game)
         self.replay(game, load=True)
 

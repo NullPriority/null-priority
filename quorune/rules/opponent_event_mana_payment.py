@@ -95,3 +95,30 @@ def resolved_opponent_event_mana_payment(effect, actor, beneficiary, *, continua
 
 def bind_event_player_payment_choice(item, effect, *, resuming_actor=None):
     OpponentEventManaPayment.bind(item, effect, resuming_actor)
+
+
+def payment_concession_offer(host, continuation, actor):
+    effect = continuation.effect
+    if (actor not in host.active_seats or effect.get("player") != actor
+            or not uses_opponent_event_mana_payment(effect)):
+        return None
+    from .action_catalog import _concede_offer
+
+    return _concede_offer(host, actor)
+
+
+def departed_payment_effects(host, effect):
+    """Use only after native binding has sealed the actor and unpaid branch."""
+    if not uses_opponent_event_mana_payment(effect):
+        return None
+    payer = effect["player"]
+    if type(payer) is not str or payer not in host.state.players:
+        raise ValueError("Unrecognized event payer")
+    if payer not in host.active_seats:
+        unpaid = effect.get("declined_effects")
+        if not isinstance(unpaid, (list, tuple)) or not unpaid or any(
+            not isinstance(child, Mapping) or not child.get("op") for child in unpaid
+        ):
+            raise ValueError("Missing unpaid payment branch")
+        return tuple(unpaid)
+    return None

@@ -112,7 +112,9 @@ class EquippedMyriadTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(2, game.engine._numeric_stat(card.object_id, "power"))
             self.assertEqual({}, card.counters)
             self.assertEqual([], self.myriad_grants(game, card))
-        self.assertEqual(2, len(game.state.delayed_triggers))
+        # CR 702.116a: one delayed trigger exiles the whole Myriad batch.
+        self.assertEqual(1, len(game.state.delayed_triggers))
+        self.assertEqual({card.object_id for card in copies}, set(game.state.delayed_triggers[0].referred_object_ids))
         for seat in ("A", "B", "C"):
             self.assertNotIn(private.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
         self.until(game, lambda s: s.state.phase == "postcombat_main")

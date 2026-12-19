@@ -22,6 +22,16 @@ from quorune.rules_corpus import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def printing_alias_status(entries):
+    """Only flag drift. Updating bulk data never approves new lookup identities."""
+    from quorune.card_printing import reviewed_printing_aliases
+
+    review = reviewed_printing_aliases()
+    return {"needs_review": any(entries.get(key, {}).get("sha256") != review[field] for key, field in
+            (("all_cards", "printings_sha256"), ("oracle_cards", "oracle_sha256"))),
+            "check": "python -m scripts.audit_printing_aliases"}
+
+
 def source_plan(items, rules_url, include_printings):
     plan = {"rules": {"url": rules_url, "validators": rules_version(rules_url)}}
     for key in [*DATABASE_SOURCES, *(["all_cards"] if include_printings else [])]:
@@ -229,6 +239,8 @@ def run(directory, *, update=False, printings=False):
     if (manifest["source_url"] != plan["rules"]["url"]
             or ("rules" not in pending and saved["rules"]["sha256"] != index["source_sha256"])):
         report["approved_pin_differs"].append("rules")
+    if printings:
+        report["printing_aliases"] = printing_alias_status(saved)
     if not update or not pending:
         return report
     directory.mkdir(parents=True, exist_ok=True)
@@ -280,6 +292,8 @@ def run(directory, *, update=False, printings=False):
         staged = temp / "current.json"
         staged.write_text(json.dumps({**saved, **entries}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         staged.replace(receipt)
+    if printings:
+        report["printing_aliases"] = printing_alias_status({**saved, **entries})
     report.update(updated=pending, pending=[])
     return report
 

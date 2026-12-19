@@ -3,7 +3,7 @@
 
 from .continuous_effect_model import ContinuousObjectIdentity
 from .errors import GameRuleError
-from .meld_entry import commit_meld_entry, prepare_meld_entry
+from .meld_entry import _physical_exile_member, _printed_meld_front, commit_meld_entry, prepare_meld_entry
 from .meld_model import MELD_PAIR_FIELD, MeldPairSpec, _name_key, meld_pair_effects, validate_meld_pair_instruction
 from .replacement.immutable import FrozenMap
 from .rules.meld_pair_shapes import meld_pair_runtime_dependencies
@@ -71,15 +71,24 @@ def _commit_pair_exile(host, item, effect, *, actor, spec, reason):
     return tuple(card.ref for card in moved)
 
 
-def _find_original_meld_pair(host, committed, actor, spec):
+def _find_original_meld_pair(host, committed, actor, spec: MeldPairSpec):
+    """Resolve the two sealed exile identities before reading any combined face."""
+    if not isinstance(committed, (tuple, list)) or len(committed) != 2:
+        raise GameRuleError("Meld requires the two recorded exile identities")
+    try:
+        identities = tuple(ContinuousObjectIdentity(**raw) for raw in committed)
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError("Meld exile identity is malformed") from exc
+    if identities[0].object_id == identities[1].object_id:
+        raise GameRuleError("Meld requires two distinct physical exile cards")
     parts = []
-    for raw, name in zip(committed, (spec.source_name, spec.partner_name), strict=True):
-        identity = ContinuousObjectIdentity(**raw)
-        record = host.card_db.lookup(name, fuzzy=False)
-        card = host.state.cards.get(identity.object_id)
-        if (card is None or card.owner != actor or card.logical_object_id != identity.logical_object_id
-                or card.zone != "exile" or card.is_token or not card.is_card_object or card.face_down
-                or record.layout != "meld" or card.oracle_id != record.oracle_id):
+    for identity, name in zip(identities, (spec.source_name, spec.partner_name), strict=True):
+        try:
+            card = _physical_exile_member(host, identity, actor)
+        except GameRuleError:
+            # A departed, hidden or replaced physical card cannot join the pair.
+            return ()
+        if _printed_meld_front(host, card, name) is None:
             return ()
         parts.append(card)
     return tuple(parts)

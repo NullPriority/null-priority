@@ -170,8 +170,9 @@ def static_runtime_node(
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             dependency_reason=reason,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
-    from .crew_nodes import crew_power_bonus_handler, crew_toughness_handler
+    from .crew_nodes import crew_power_bonus_handler, crew_toughness_handler, crew_prohibition_handler
     crew_power = (crew_power_bonus_handler(material_line) or crew_toughness_handler(material_line)
+        or crew_prohibition_handler(material_line)
         if not source_is_class and card_types.intersection(permanent_card_types) else None)
     if crew_power is not None:
         return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=crew_power,

@@ -73,10 +73,11 @@ class EntryCounterTransferHandler:
             return ()
         if host is None or subject.destination_controller not in host.active_seats:
             raise SemanticNodeError("Entry counter transfer requires a live destination controller")
-        from ..counter_removal import snapshot_all_permanent_counter_removals
+        from ..counter_removal import entry_counter_objects, snapshot_all_permanent_counter_removals
         from ..replacement.counted_entry_counters import TransferEntryCounters
 
-        removals = tuple(sorted(snapshot_all_permanent_counter_removals(host), key=lambda row: row.key))
+        objects = entry_counter_objects(host, subject.destination_controller)
+        removals = tuple(sorted(snapshot_all_permanent_counter_removals(host, objects=objects), key=lambda row: row.key))
         if not removals:
             return ()
         operation = TransferEntryCounters(subject.object_ref, subject.destination_controller, removals)
@@ -98,18 +99,19 @@ class ChosenEntryCounterTransferHandler(EntryCounterTransferHandler):
             return ()
         if host is None or subject.destination_controller not in host.active_seats:
             raise SemanticNodeError("Chosen entry counter transfer requires a live destination controller")
-        from ..counter_removal import snapshot_all_permanent_counter_removals
+        from ..counter_removal import entry_counter_objects, snapshot_all_permanent_counter_removals
         from ..replacement.counted_entry_counters import ChosenTransferEntryCounters
 
+        reachable = entry_counter_objects(host, subject.destination_controller)
         types = {"artifact", "creature", "enchantment"}
         candidates = tuple(sorted(
             (card.ref, card.object_id) for card in host.state.cards.values()
-            if card.zone == "battlefield" and not card.phased_out
+            if card.object_id in reachable
             and types.intersection(host._effective_type_parts(card)[0])
         ))
         objects = {object_id for _, object_id in candidates}
         removals = tuple(sorted(
-            (row for row in snapshot_all_permanent_counter_removals(host) if row.object_id in objects),
+            snapshot_all_permanent_counter_removals(host, objects=objects),
             key=lambda row: row.key,
         ))
         if not removals:

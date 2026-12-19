@@ -17,24 +17,15 @@ def modal_cost_capabilities(*, effects, target_schema, mechanics, cost_schema, m
         from .kicked_modal_capabilities import kicked_modal_capabilities
         return kicked_modal_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics,
                                        cost_schema=cost_schema, modal_resolver=modal_resolver)
-    from ..escalate_tap_model import ESCALATE_TAP_FIELD
-    from ..escalate_mana_model import ESCALATE_MANA_FIELD
+    from ..escalate_tap_model import ESCALATE_DISCARD_MECHANIC
+    from .escalate_tap_capabilities import ESCALATE_FIELDS, escalate_capabilities
 
-    if isinstance(cost_schema, Mapping) and ESCALATE_MANA_FIELD in cost_schema:
+    if (ESCALATE_DISCARD_MECHANIC in mechanics
+            or isinstance(cost_schema, Mapping) and ESCALATE_FIELDS.intersection(cost_schema)):
         if ({ENTWINE_FIXED_MECHANIC} | MODE_MANA_PRICE_MECHANICS).intersection(mechanics):
             return ()
-        from .escalate_tap_capabilities import escalate_mana_capabilities
-
-        return escalate_mana_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics,
-                                         cost_schema=cost_schema, modal_resolver=modal_resolver)
-
-    if isinstance(cost_schema, Mapping) and ESCALATE_TAP_FIELD in cost_schema:
-        if ({ENTWINE_FIXED_MECHANIC} | MODE_MANA_PRICE_MECHANICS).intersection(mechanics):
-            return ()
-        from .escalate_tap_capabilities import escalate_tap_capabilities
-
-        return escalate_tap_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics,
-                                        cost_schema=cost_schema, modal_resolver=modal_resolver)
+        return escalate_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics,
+                                     cost_schema=cost_schema, modal_resolver=modal_resolver)
 
     from ..pawprint_modes import PAWPRINT_FIELD, PAWPRINT_MECHANIC, REPEATABLE_MODE_FIELD, REPEATABLE_MODE_MECHANIC
 

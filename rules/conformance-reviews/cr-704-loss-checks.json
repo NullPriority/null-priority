@@ -1,0 +1,323 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "Individual loss checks and permanent state-based actions",
+  "cases": [
+    {
+      "rule_id": "704.5a",
+      "rule_text_sha256": "e8dc386bf032b7e7eb071c46ae7d6372f37d1a0d68b42be2d14c5f3de49b0a1b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_execution.commit_state_based_principal_changes",
+        "quorune.rules.match_outcome_restrictions.current_match_outcome_restrictions",
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_life_boundary",
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_mixed_losses_after_partial_draw",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_life_and_poison_losses_do_not_stop_concession_or_last_player_victory"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Zero and negative life cause loss at the next check unless prohibited. Shared team life requires 704.6a."
+      ]
+    },
+    {
+      "rule_id": "104.3b",
+      "rule_text_sha256": "086d10120163c7f8530d3cea39785eca01da9ea79e599fba9c8a1aefff0d5bf6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_execution.commit_state_based_principal_changes",
+        "quorune.rules.match_outcome_restrictions.current_match_outcome_restrictions",
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_life_boundary",
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_mixed_losses_after_partial_draw",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_life_and_poison_losses_do_not_stop_concession_or_last_player_victory"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Zero and negative life cause loss at the next check unless prohibited. Shared team life requires 704.6a."
+      ]
+    },
+    {
+      "rule_id": "704.5b",
+      "rule_text_sha256": "d2a65bc75a61b83e7050522356dffbf4e889bfb490686e6d23411878493c1db6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_execution.commit_state_based_principal_changes",
+        "quorune.rules.match_outcome_restrictions.current_match_outcome_restrictions",
+        "quorune.engine.CommanderEngine._eliminate_players",
+        "quorune.drawing.transaction._commit_ordinary_draw",
+        "quorune.drawing.transaction.consume_prevented_empty_draws"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_final_card_then_failed_draw",
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_mixed_losses_after_partial_draw",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_empty_draw_expires_and_only_a_fresh_attempt_causes_loss",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_empty_library_loss_is_checked_before_draw_step_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Draw remaining cards. A failed attempt since the preceding check causes loss before priority unless prohibited."
+      ]
+    },
+    {
+      "rule_id": "104.3c",
+      "rule_text_sha256": "e0c8a97e459f2b73fb9dfe26f558cd833f65f948cae06a6f2a4d8503322d52bb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_execution.commit_state_based_principal_changes",
+        "quorune.rules.match_outcome_restrictions.current_match_outcome_restrictions",
+        "quorune.engine.CommanderEngine._eliminate_players",
+        "quorune.drawing.transaction._commit_ordinary_draw",
+        "quorune.drawing.transaction.consume_prevented_empty_draws"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_final_card_then_failed_draw",
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_mixed_losses_after_partial_draw",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_empty_draw_expires_and_only_a_fresh_attempt_causes_loss",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_empty_library_loss_is_checked_before_draw_step_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Draw remaining cards. A failed attempt since the preceding check causes loss before priority unless prohibited."
+      ]
+    },
+    {
+      "rule_id": "704.5c",
+      "rule_text_sha256": "51d3e046a64b904478bb895d5ebe8417f45344d28b6955e66ebc6d37bcd7c2ef",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_execution.commit_state_based_principal_changes",
+        "quorune.rules.match_outcome_restrictions.current_match_outcome_restrictions",
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_poison_boundary",
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_mixed_losses_after_partial_draw",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_life_and_poison_losses_do_not_stop_concession_or_last_player_victory"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "team_poison_exception_unverified"
+      ],
+      "notes": [
+        "Ten poison counters cause individual loss at the next check. Two-Headed Giant ignores the individual threshold and uses fifteen shared counters under 704.6b and 810.8d.",
+        "Ten-counter individual check is evidenced. Explicit Two-Headed Giant exception lacks team implementation and a test preserving play at shared ten and losing at fifteen under 704.6b."
+      ]
+    },
+    {
+      "rule_id": "104.3d",
+      "rule_text_sha256": "fc72267a8324894377165416c1a96c260d27bb6a6d371be9094e9429d6d732fc",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_execution.commit_state_based_principal_changes",
+        "quorune.rules.match_outcome_restrictions.current_match_outcome_restrictions",
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_poison_boundary",
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_mixed_losses_after_partial_draw",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_life_and_poison_losses_do_not_stop_concession_or_last_player_victory"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "team_poison_exception_unverified"
+      ],
+      "notes": [
+        "Ten poison counters cause individual loss at the next check. Two-Headed Giant ignores the individual threshold and uses fifteen shared counters under 704.6b and 810.8d.",
+        "Individual behavior supported only. Keep paired team poison dependency open pending verified profile applicability and team threshold tests."
+      ]
+    },
+    {
+      "rule_id": "704.5f",
+      "rule_text_sha256": "97c2fbf5531e7ecd0066b142726f23aedee41ec596db576ee53acecc070a4c31",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_actions.evaluate_state_based_actions",
+        "quorune.state_based_actions._native_state_based_batch",
+        "rust/rules-runtime/src/state_based.rs",
+        "quorune.state_based_execution.prepare_state_based_execution",
+        "quorune.state_based_execution._commit_state_based_zone_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_native_lethal.NativeLethalTests.test_nonpositive_toughness",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_does_not_replace_sacrifice_exile_or_zero_toughness"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Nonpositive toughness moves the creature directly to the graveyard of its owner despite regeneration."
+      ]
+    },
+    {
+      "rule_id": "704.5g",
+      "rule_text_sha256": "be0a6e67b4c7a3de9c854a5081245e5be1b3339fab334034a22f58c8528b946b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_actions.evaluate_state_based_actions",
+        "quorune.state_based_actions._native_state_based_batch",
+        "rust/rules-runtime/src/state_based.rs",
+        "quorune.state_based_execution.prepare_state_based_execution",
+        "quorune.state_based_execution._commit_state_based_zone_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_native_lethal.NativeLethalTests.test_lethal_damage",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_replaces_effect_and_state_based_destruction",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_damage_results_do_not_destroy_before_state_actions"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "At positive toughness, marked damage at or above toughness proposes destruction subject to regeneration."
+      ]
+    },
+    {
+      "rule_id": "704.5i",
+      "rule_text_sha256": "db566091b944d80103af04828f343cc0edc8c879235c3b874889036f6ecdf66f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_actions.evaluate_state_based_actions",
+        "quorune.state_based_actions._native_state_based_batch",
+        "rust/rules-runtime/src/state_based.rs",
+        "quorune.state_based_execution.prepare_state_based_execution",
+        "quorune.state_based_execution._commit_state_based_zone_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_native_lethal.NativeLethalTests.test_zero_loyalty",
+        "tests.test_permanent_loss_checks.PermanentLossChecks.test_stolen_planeswalker_zero_and_one_loyalty",
+        "tests.test_damage_planeswalker_exile.DamagePlaneswalkerExileTests.test_four_originals_exile_the_actual_planeswalker_at_zero_loyalty"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Zero loyalty sends a planeswalker to the graveyard of its owner absent replacement. One loyalty preserves it."
+      ]
+    }
+  ]
+}

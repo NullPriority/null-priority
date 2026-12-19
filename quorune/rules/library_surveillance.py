@@ -61,8 +61,12 @@ class SurveilArrangement:
     top_top_first: tuple[str, ...]
     graveyard_refs: tuple[str, ...]
 
-    def __post_init__(self) -> None:
-        looked = tuple(self.looked)
+    @staticmethod
+    def checked_identities(
+        identities: Sequence[SurveilObjectIdentity],
+    ) -> tuple[SurveilObjectIdentity, ...]:
+        """Reject aliases before private disclosure and on checkpoint restore."""
+        looked = tuple(identities)
         if (
             any(
                 not isinstance(value, SurveilObjectIdentity)
@@ -75,6 +79,10 @@ class SurveilArrangement:
             raise SurveilError(
                 "Surveil arrangements require unique looked-at identities"
             )
+        return looked
+
+    def __post_init__(self) -> None:
+        looked = self.checked_identities(self.looked)
         try:
             top = partition_refs(
                 self.top_top_first,
@@ -107,6 +115,27 @@ class SurveilArrangement:
         object.__setattr__(self, "looked", looked)
         object.__setattr__(self, "top_top_first", partition.top_top_first)
         object.__setattr__(self, "graveyard_refs", partition.destination_refs)
+
+    def validate_window(
+        self,
+        *,
+        library_top_first: tuple[str, ...],
+        requested_count: int,
+        expanded_count: int = 0,
+    ) -> None:
+        """Check the privately offered prefix, independent of both response groups."""
+        if type(requested_count) is not int or requested_count <= 0:
+            raise SurveilError("Invalid requested Surveil window")
+        if type(expanded_count) is not int or (
+            expanded_count != 0
+            and not requested_count < expanded_count <= len(library_top_first)
+        ):
+            raise SurveilError("Invalid expanded Surveil window")
+        width = expanded_count or requested_count
+        if not self.looked or (
+            tuple(row.ref for row in self.looked) != library_top_first[:width]
+        ):
+            raise SurveilError("Incomplete or changed Surveil window")
 
     @classmethod
     def from_response(
@@ -169,7 +198,8 @@ class SurveilResult:
             or self.requested_count <= 0
             or type(self.looked_count) is not int
             or self.looked_count < 0
-            or self.looked_count > self.requested_count
+            # CR 701.25b permits a larger private window than the instructed
+            # count. Only cards actually looked at may contribute arrivals.
             or len(cards) > self.looked_count
             or any(
                 not isinstance(card, SurveilledCardResult)
@@ -177,6 +207,7 @@ class SurveilResult:
             )
         ):
             raise SurveilError("Surveil results require bounded typed cards")
+        SurveilArrangement.checked_identities(tuple(card.identity for card in cards))
         object.__setattr__(self, "cards", cards)
 
 

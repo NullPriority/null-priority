@@ -119,8 +119,11 @@ def discover_miracle_draw(
     library = host.state.players[player].zones["library"]
     if not library:
         return None
-    card = host.state.cards.get(library[-1])
-    if card is None or card.owner != player or card.zone != "library":
+    top_id = library[-1]
+    if library.count(top_id) != 1:
+        return None
+    card = host.state.cards.get(top_id)
+    if card is None or card.object_id != top_id or card.owner != player or card.zone != "library":
         return None
     declaration = current_miracle_declaration(host, card)
     if declaration is None:

@@ -9,24 +9,26 @@ from .model import StackItem
 from .replicate_model import (
     FixedManaReplicateSpec, REPLICATE_FIELD, REPLICATE_SEMANTIC_KEY, validate_replicate_fact,
 )
-from .rules.casting.replicate_costs import compiled_replicate_spec
+from .rules.casting.replicate_costs import validate_replicate_commit
 from .storm import spell_copy_template
 
 
 def replicate_trigger_items(host, *, spell, card, program):
-    paid = spell.context.get(REPLICATE_FIELD)
-    if paid is None:
-        return ()
-    fact = validate_replicate_fact(paid)
-    spec = compiled_replicate_spec(host, card)
-    if spec is None or spec.payment_fact(fact['count']) != fact:
-        raise StateInvariantError('Replicate trigger does not match its paid source instance')
+    try:
+        payments = validate_replicate_commit(host, card, spell.context)
+    except (ValueError, TypeError) as exc:
+        raise StateInvariantError("Replicate trigger does not match its paid source instance") from exc
+    # Validate the full ordered batch before reserving any stack references.
+    return tuple(_trigger(host, spell, card, program, spec, fact) for spec, fact in payments)
+
+
+def _trigger(host, spell, card, program, spec, fact):
     ref = host._next_ref('S')
-    return (StackItem(stack_id=host._stable_runtime_id('stack', ref), ref=ref, kind='triggered_ability',
+    return StackItem(stack_id=host._stable_runtime_id('stack', ref), ref=ref, kind='triggered_ability',
         controller=spell.controller, label=spell.label + ' — Replicate', source_object_id=card.object_id,
         semantic_key=REPLICATE_SEMANTIC_KEY, visibility=list(host.seats),
         context={'copy_count': fact['count'], 'copy_template': spell_copy_template(host, spell, program),
-            REPLICATE_FIELD: fact, 'replicate_spec': spec.to_dict()}),)
+            REPLICATE_FIELD: fact, 'replicate_spec': spec.to_dict()})
 
 
 def validated_replicate_trigger(item):

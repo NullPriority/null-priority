@@ -1190,6 +1190,15 @@ def _creature_activation_draw_spec(material_line: str) -> FixedPublicEventBindin
         CREATURE_ABILITY_ACTIVATED, CREATURE_ABILITY_ACTIVATION_CAPABILITY, creature_ability_activator_condition,
     )
 
+    boast = re.fullmatch(r"Whenever a creature you control boasts, (?P<body>draw a card\.)", material_line, re.I)
+    if boast:
+        from ..rules.creature_ability_activation import BOAST_OBSERVER_CAPABILITY, boast_activator_condition
+        return _spec(
+            CREATURE_ABILITY_ACTIVATED, "controlled_creature_boasts", boast["body"],
+            "fixed-creature-boast-draw-v1", "trigger-event-normalized-public-action",
+            condition=boast_activator_condition(),
+            capabilities=(CREATURE_ABILITY_ACTIVATION_CAPABILITY, BOAST_OBSERVER_CAPABILITY),
+        )
     match = re.fullmatch(r"Whenever you activate an ability of a creature, (?P<body>draw a card\.)", material_line, re.I)
     if match is None:
         return None

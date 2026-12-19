@@ -1,4 +1,4 @@
-"""A public layer-7c modifier counts actual controlled back-up nonmodal permanents."""
+"""A public layer-7c modifier counts controlled double-faced permanents with their back face up."""
 
 from dataclasses import replace
 import json
@@ -151,7 +151,14 @@ class ControlledTransformedPermanentStaticCountTests(InheritedNativeFixture, uni
         host = SimpleNamespace(state=SimpleNamespace(players={"A": player}, cards=cards),
                                card_db=SimpleNamespace(by_oracle_id=records.get),
                                card_record=lambda card: transform if card is cards["copy"] else None)
+        self.assertEqual(3, controlled_transformed_permanent_count(host, "A"))
+        cards["m"].permanent_composition = object()
         self.assertEqual(2, controlled_transformed_permanent_count(host, "A"))
+        cards["m"].permanent_composition = None
+        cards["m"].active_face = "Bala Ged Recovery"
+        self.assertEqual(2, controlled_transformed_permanent_count(host, "A"))
+        cards["t"].active_face = "Kessig Prowler"
+        self.assertEqual(1, controlled_transformed_permanent_count(host, "A"))
         cards["f"].controller = "B"
         with self.assertRaisesRegex(ValueError, "contradictory battlefield membership"):
             controlled_transformed_permanent_count(host, "A")
@@ -187,29 +194,32 @@ class ControlledTransformedPermanentStaticCountTests(InheritedNativeFixture, uni
         played = game.act("pilot:A", {"action_id": land["id"]})
         self.assertTrue(played.ok, played.summary)
         self.assertEqual("Bala Ged Sanctuary", game.state.cards[modal.object_id].active_face)
+        self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
         self.activate_transform(game, other, seat="B")
         self.assertEqual("Sinuous Predator", game.state.cards[other.object_id].active_face)
-        self.assertEqual(0, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(1, controlled_transformed_permanent_count(game.engine, "B"))
         game = self.replay(game, load=True)
+        self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
 
         self.activate_transform(game, prowler, reserve={"C": 5, "G": 1, "U": 2})
         self.assertEqual("Sinuous Predator", game.state.cards[prowler.object_id].active_face)
-        self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(2, game.engine._numeric_stat(source.object_id, "power"))
         self.cast_for(game, "A", beast, reserve={"C": 2, "U": 2})
         self.assertIsNone(self.resolve(game))
         token, = [card for card in game.state.cards.values()
                   if card.owner == "A" and card.is_token and card.zone == "battlefield"]
         self.assertEqual("Incubator Token", token.active_face)
-        self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(2, game.engine._numeric_stat(source.object_id, "power"))
         self.activate_transform(game, token, reserve={"U": 2})
         self.assertEqual("Phyrexian Token", game.state.cards[token.object_id].active_face)
-        self.assertEqual(2, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(3, game.engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(5, game.engine._numeric_stat(source.object_id, "toughness"))
 
         self.cast_for(game, "A", bounce, [prowler.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[prowler.object_id].zone)
-        self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(2, game.engine._numeric_stat(source.object_id, "power"))
         self.assertTrue({"flying", "vigilance"}.issubset(game.engine._combat_keywords(game.state.cards[source.object_id])))
         for viewer in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
             self.assertNotIn(private.ref, json.dumps(game.packet(viewer, full=True)))
@@ -224,5 +234,5 @@ class ControlledTransformedPermanentStaticCountTests(InheritedNativeFixture, uni
             return not card.is_token and normal(host, card)
 
         with patch.object(live_modifier_quantities, "_is_transformed_permanent", side_effect=omit_tokens):
-            with self.assertRaisesRegex(AssertionError, "2 != 1"):
+            with self.assertRaisesRegex(AssertionError, "3 != 2"):
                 self.test_actual_modal_land_other_controller_and_both_transforming_kinds_keep_live_power()

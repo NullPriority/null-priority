@@ -30,6 +30,11 @@ class DeathReturnSpec:
     capability_id: str
 
     def __post_init__(self) -> None:
+        if any(type(value) is not str for value in (
+            self.keyword, self.prohibited_counter, self.entry_counter,
+            self.rule_id, self.capability_id,
+        )):
+            raise DeathReturnError("Death-return specification requires strings")
         expected = _DEATH_RETURN_SPECS.get(str(self.keyword).casefold())
         actual = (
             str(self.prohibited_counter).casefold(),
@@ -49,7 +54,9 @@ class DeathReturnSpec:
 
     @classmethod
     def for_keyword(cls, keyword: str) -> "DeathReturnSpec":
-        normalized = str(keyword).casefold()
+        if type(keyword) is not str:
+            raise DeathReturnError("Death-return keyword requires a string")
+        normalized = keyword.casefold()
         values = _DEATH_RETURN_SPECS.get(normalized)
         if values is None:
             raise DeathReturnError(
@@ -63,6 +70,17 @@ class DeathReturnSpec:
             rule_id=rule_id,
             capability_id=capability_id,
         )
+
+    @classmethod
+    def from_effect(cls, effect: Mapping[str, Any]) -> "DeathReturnSpec":
+        """Decode the closed counter pair without a second keyword table."""
+        fields = ("prohibited_counter", "entry_counter", "rule_id")
+        values = tuple(effect.get(field) for field in fields)
+        if all(type(value) is str for value in values):
+            for keyword, definition in _DEATH_RETURN_SPECS.items():
+                if values == definition[:3]:
+                    return cls.for_keyword(keyword)
+        raise DeathReturnError("Death-return counters and rule identity are not canonical")
 
     def event_condition(self) -> dict[str, Any]:
         return {

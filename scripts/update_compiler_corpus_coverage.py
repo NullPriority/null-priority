@@ -140,9 +140,8 @@ def _generate(database: Path, *, frontier_dir: Path | None = None) -> dict[str, 
         if frontier_dir is not None else None
     )
     with CardDatabase(database) as db:
-        commander_ids = {record.oracle_id for record in db.iter_cards(commander_legal_only=True)}
         for record in db.iter_cards():
-            scopes = (False, True) if record.oracle_id in commander_ids else (False,)
+            scopes = (False, True) if record.legalities.get("commander") == "legal" else (False,)
             try:
                 ir = compile_oracle_card(
                     record, capability_registry=capabilities, capability_profile="commander_review",

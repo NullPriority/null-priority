@@ -71,7 +71,7 @@ from .combat_entry_activations import (
     EncoreTokensEffectHandler,
 )
 from .self_zone_move import SELF_ZONE_MOVE_EFFECT_HANDLERS
-from .preparation import PrepareSourceHandler
+from .preparation import PrepareSourceHandler, UnprepareSourceHandler
 from .cast_permissions import (
     CastPermissionRegistry,
     default_cast_permission_registry,
@@ -479,6 +479,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             *NINJUTSU_EFFECT_HANDLERS,
             *SELF_ZONE_MOVE_EFFECT_HANDLERS,
             PrepareSourceHandler(),
+            UnprepareSourceHandler(),
             *DOMAIN_EFFECT_HANDLERS,
         )
     )

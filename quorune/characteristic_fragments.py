@@ -318,10 +318,12 @@ class CharacteristicQuantitySpec:
         if type(self.multiplier) is not int or self.multiplier < 1 or type(self.offset) is not int or self.offset < 0:
             raise CharacteristicFragmentError("Characteristic reduction arithmetic requires positive multiplier and nonnegative fixed offset")
         if self.reduction in {CharacteristicQuantityReduction.COLORED_MANA_SYMBOLS, CharacteristicQuantityReduction.DEVOTION}:
-            if (len(self.mana_colors) not in ({1,2} if self.reduction is CharacteristicQuantityReduction.DEVOTION else {1})
-                    or any(color not in {'W','U','B','R','G'} for color in self.mana_colors)
-                    or tuple(sorted(set(self.mana_colors))) != tuple(self.mana_colors)):
-                raise CharacteristicFragmentError("Colored symbol reductions require one canonical mana color")
+            from .mana_symbol_counts import valid_symbol_references
+
+            if not valid_symbol_references(
+                self.mana_colors, devotion=self.reduction is CharacteristicQuantityReduction.DEVOTION
+            ):
+                raise CharacteristicFragmentError("Expected one symbol reference or canonical devotion colors")
             object.__setattr__(self, "mana_colors", tuple(self.mana_colors))
         elif self.mana_colors:
             raise CharacteristicFragmentError("Only colored symbol reductions carry mana colors")

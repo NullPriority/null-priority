@@ -7,6 +7,7 @@ from enum import Enum
 import re
 from typing import Any, Mapping
 
+from .all_colors import ALL_COLORS
 from .continuous_effects import ContinuousEffectDuration, ContinuousOperation, Layer
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS, FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
@@ -125,7 +126,7 @@ def decode_fixed_target_color(effect: Mapping[str, Any], *, materialized: bool =
         raise ValueError("Fixed target color requires its declared spell or permanent")
     raw_colors = effect["colors"]
     if (not isinstance(raw_colors, (list, tuple)) or len(raw_colors) > 1
-            or any(type(color) is not str or color not in tuple("WUBRG") for color in raw_colors)):
+            or any(type(color) is not str or color not in ALL_COLORS for color in raw_colors)):
         raise ValueError("Fixed target color requires one printed color or colorless")
     duration = effect["duration"]
     if type(duration) is not str or duration not in ("zone_object", "until_end_of_turn"):
@@ -175,8 +176,8 @@ class FixedResolutionCharacteristicsSpec:
         ):
             raise ValueError("Animation creature subtypes are not canonical")
         if self.colors is not None and (
-            any(type(value) is not str or value not in "WUBRG" for value in self.colors)
-            or tuple(color for color in "WUBRG" if color in self.colors) != self.colors
+            any(type(value) is not str or value not in ALL_COLORS for value in self.colors)
+            or tuple(color for color in ALL_COLORS if color in self.colors) != self.colors
         ):
             raise ValueError("Animation colors are not canonical")
         if self.card_types is None and (self.retain_types or self.retain_creature_subtypes):
@@ -257,7 +258,7 @@ class IndefiniteSourceAnimationSpec:
                 or settings.remove_all_abilities or settings.colors is not None):
             raise ValueError("Indefinite source animation requires a closed creature form")
         if self.protection_color is not None and (
-            type(self.protection_color) is not str or self.protection_color not in tuple("WUBRG")
+            type(self.protection_color) is not str or self.protection_color not in ALL_COLORS
         ):
             raise ValueError("Indefinite source protection requires one fixed color")
 

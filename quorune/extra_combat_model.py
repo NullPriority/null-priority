@@ -7,6 +7,10 @@ from enum import StrEnum
 from typing import Any, Mapping
 
 from .keyword_capability_model import FIXED_KEYWORD_CAPABILITIES
+from .rules.main_phase_combat_model import (
+    INSERTED_MAIN_COUNT_FIELD, LATER_MAIN_PHASE_FIELD, decode_inserted_main_phase_count,
+    later_main_phase_context as _main_phase_context,
+)
 
 
 EXTRA_COMBAT_FOLLOWUP_FIELD = "extra_combat_after_untap"
@@ -24,7 +28,6 @@ ATTACKING_COMBAT_KEYWORDS = ("Trample", "Lifelink", "Haste")
 MOST_LIFE_ATTACKING_CREATURES_VERSION = 6
 MOST_LIFE_ATTACK_COMBAT_CAPABILITY = "turn.phase.extra_combat_after_first_most_life_attack"
 CONTROLLED_CREATURES_MAIN_PAIR_VERSION = 5
-INSERTED_MAIN_COUNT_FIELD = "inserted_main_phase_count"
 EQUIPPED_FIRST_COMBAT_VERSION = 8
 EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_VERSION = 12
 FIRST_ATTACK_EXTRA_COMBAT_VERSION = 9
@@ -54,7 +57,6 @@ EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY = "turn.phase.first_equipped_atta
 EQUIPPED_FIRST_COMBAT_CAPABILITIES = frozenset({
     EQUIPPED_FIRST_COMBAT_CAPABILITY, EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY,
 })
-LATER_MAIN_PHASE_FIELD = "later_than_second_main_phase"
 
 
 EXTRA_COMBAT_MAIN_CAPABILITY = "turn.phase.extra_combat_and_main_after_main"
@@ -638,21 +640,11 @@ def decode_main_phase_combat_schedule(data):
     return schedule
 
 
-def decode_inserted_main_phase_count(data):
-    if INSERTED_MAIN_COUNT_FIELD not in data:
-        return 0
-    count = data[INSERTED_MAIN_COUNT_FIELD]
-    if type(count) is not int or count < 1:
-        raise ValueError("Recorded additional main phases require a positive integer")
-    return count
-
-
 def later_main_phase_context(state, phase, step):
-    if (phase, step) != ("postcombat_main", "main"):
-        return {}
-    queue = state.main_phase_extra_combats
-    after_precombat = queue is not None and queue.after_phase == "precombat_main" and queue.reached_added_main
-    return {LATER_MAIN_PHASE_FIELD: True} if state.inserted_main_phase_count > int(after_precombat) else {}
+    """Compatibility reader for the legacy schedule representation."""
+    return _main_phase_context(phase=phase, step=step, schedule=None,
+                               inserted_count=state.inserted_main_phase_count,
+                               legacy=state.main_phase_extra_combats)
 
 
 def main_phase_extra_combat_condition():
@@ -663,7 +655,13 @@ def main_phase_extra_combat_condition():
 
 
 def own_main_phase_for_combat(state, controller):
+    from .rules.team_combat import TeamCombat
     return (
-        type(controller) is str and state.active_player == controller and state.current_turn is not None
+        type(controller) is str and state.active_player is not None
+        and (state.active_player == controller or (
+            controller in getattr(state, "players", {})
+            and controller in TeamCombat.turn_members(state, state.active_player)
+        ))
+        and state.current_turn is not None
         and state.phase in MAIN_PHASES and state.step == "main"
     )

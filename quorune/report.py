@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from .commander import commander_damage_threshold
 from .engine import CommanderEngine
 from .model import Event
 from .preflight import card_semantic_status
@@ -1389,10 +1390,11 @@ def derive_review(
             "description": (
                 f"{state.winner} won after commander-damage state-based elimination."
                 if state.winner
+                and (threshold := commander_damage_threshold(state.config)) is not None
                 and any(
-                    sum(player.commander_damage_received.values())
-                    >= state.config.commander_damage_to_lose
+                    amount >= threshold
                     for player in state.players.values()
+                    for amount in player.commander_damage_received.values()
                 )
                 else (f"{state.winner} won." if state.winner else "Game incomplete.")
             ),

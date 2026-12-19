@@ -1143,6 +1143,49 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                         card.annotations,
                     )
 
+    def test_dash_uses_committed_entry_and_only_blocked_entry_falls_back(self):
+        from unittest.mock import patch
+
+        for index, (choice, outcome, expected) in enumerate((
+            ("dash", "blocked", "graveyard"),
+            ("dash", "diverted", "exile"),
+            ("dash", "entered", "battlefield"),
+            (None, "entered", "battlefield"),
+        )):
+            with self.subTest(choice=choice, outcome=outcome):
+                session = self.session(160_025_100 + index, players=4)
+                engine = session.engine
+                card = self.add_card(session, name="Dash Creature Fixture", ref="DASH-ENTRY")
+                engine.state.players["B"].mana_pool.update({"C": 8, "R": 4})
+                self.prepare_main(session)
+                engine.permissions.invalidate_current()
+                request = {"card": card.ref, "pay": "auto"}
+                if choice:
+                    request["cost_option"] = choice
+                engine._cast("B", request)
+                move = engine.move_card
+                attempts = []
+
+                def transition(object_id, destination, **kwargs):
+                    if object_id == card.object_id:
+                        attempts.append(destination)
+                        if destination == "battlefield":
+                            if outcome == "blocked":
+                                return card
+                            if outcome == "diverted":
+                                return move(object_id, "exile", reason="entry redirected")
+                    return move(object_id, destination, **kwargs)
+
+                with patch.object(engine, "move_card", side_effect=transition):
+                    self.resolve_top(engine)
+                self.assertEqual(expected, card.zone)
+                self.assertIn(card.object_id, engine.state.players[card.owner].zones[expected])
+                self.assertEqual(["battlefield", "graveyard"] if outcome == "blocked"
+                                 else ["battlefield"], attempts)
+                self.assertFalse(engine.state.stack)
+                self.assertEqual(int(choice == "dash" and outcome == "entered"),
+                                 len(engine.state.delayed_triggers))
+
     def test_dash_delayed_return_uses_owner_and_incarnation_after_control_changes(
         self,
     ):

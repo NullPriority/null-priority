@@ -69,8 +69,8 @@ class GraveyardCopyCompilerTests(unittest.TestCase):
     def test_omitting_no_mana_cost_exception_mutant_is_killed(self):
         from quorune import token_copy_recipes
         original=token_copy_recipes.apply_copy_exception
-        def omitted(characteristics,exception):return original(characteristics,replace(exception,remove_mana_cost=False))
-        with patch('test_graveyard_copy_keywords.apply_copy_exception',side_effect=omitted):
+        def omitted(characteristics,exception):return original(characteristics,replace(exception,remove_mana_cost=False,schema_version=1))
+        with patch(f'{__name__}.apply_copy_exception',side_effect=omitted):
             with self.assertRaises(AssertionError):self.test_copy_exception_preserves_v1_bytes_and_rejects_forged_versions()
 
 

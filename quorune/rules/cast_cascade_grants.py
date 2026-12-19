@@ -21,6 +21,7 @@ class CastCascadeScope(StrEnum):
     INSTANT = "instant"
     SORCERY = "sorcery"
     HAND = "hand_this_turn"
+    ANNOUNCED = "static_as_cast"
 
     def matches(self, origin: str, types: set[str]) -> bool:
         if self is CastCascadeScope.HAND:
@@ -41,7 +42,10 @@ _EFFECT_SCOPES = (
 def _decode_scopes(raw) -> tuple[CastCascadeScope, ...]:
     if not isinstance(raw, (list, tuple)) or not raw or any(type(value) is not str for value in raw):
         raise ValueError("Cast Cascade grants require closed spell scopes")
-    return tuple(CastCascadeScope(value) for value in raw)
+    scopes = tuple(CastCascadeScope(value) for value in raw)
+    if CastCascadeScope.ANNOUNCED in scopes:
+        raise ValueError("Static Cascade cannot be stored as a player window")
+    return scopes
 
 
 def cast_cascade_effect_scopes(effect, *, actor="$controller") -> tuple[CastCascadeScope, ...]:
@@ -106,14 +110,18 @@ def expire_cast_cascade_grants(stats):
 def reserve_cast_cascade_grants(host, proposal) -> tuple[CastCascadeScope, ...]:
     """Read matching instances before payment, keeping the player window intact."""
     active = _active_scopes(host.state.players[proposal.seat].stats, host.state.turn_sequence)
+    from ..semantic_runtime.battlefield_cascade_grants import announcement_grant_count
+
+    static = (CastCascadeScope.ANNOUNCED,) * announcement_grant_count(host, proposal)
     if not active:
-        return ()
+        return static
     # The selected cast option can announce a different type, as with Bestow.
     types, _, _ = host._type_parts(proposal.type_line)
-    return tuple(scope for scope in active if scope.matches(proposal.origin, types))
+    return static + tuple(scope for scope in active if scope.matches(proposal.origin, types))
 
 
 def commit_cast_cascade_grants(stats, turn_sequence, reserved):
+    reserved = tuple(scope for scope in reserved if scope is not CastCascadeScope.ANNOUNCED)
     if not reserved:
         return
     active = _active_scopes(stats, turn_sequence)

@@ -294,31 +294,43 @@ def _committed_combat_damage_to_players(events, active_seats):
     )
 
 
+def _specified_damage(hits):
+    from ..damage_results import damage_dealt_by_sources
+
+    # Historical projection-only callers supply no source identity field.
+    # A present but empty identity, or a mixed occurrence, is never a projection.
+    if all(not hasattr(hit, "source_logical_object_id") for hit in hits):
+        return sum(hit.dealt_amount for hit in hits)
+    return damage_dealt_by_sources(
+        hits, source_logical_object_ids=tuple(hit.source_logical_object_id for hit in hits),
+    )
+
+
 def controlled_subtype_combat_occurrences(events, *, event_id, active_seats, wanted_subtypes):
-    amounts = {}
+    groups = {}
     for event in _committed_combat_damage_to_players(events, active_seats):
         for subtype in wanted_subtypes.intersection(event.source_subtypes):
             key = (event.source_controller, subtype, event.target)
-            amounts[key] = amounts.get(key, 0) + event.dealt_amount
+            groups.setdefault(key, []).append(event)
     return tuple(
         {"event_id": f"{event_id}:subtype-combat:{controller}:{subtype}:{defender}",
          "source_controller": controller, "source_subtypes": [subtype], "combat": True,
-         "target_kind": "player", "target": defender, "amount": amount}
-        for (controller, subtype, defender), amount in sorted(amounts.items())
+         "target_kind": "player", "target": defender, "amount": _specified_damage(hits)}
+        for (controller, subtype, defender), hits in sorted(groups.items())
     )
 
 
 def controlled_trample_combat_occurrences(events, *, event_id, active_seats, keyword="trample"):
-    amounts = {}
+    groups = {}
     for event in _committed_combat_damage_to_players(events, active_seats):
         if "creature" in event.source_types and keyword in event.source_keywords:
             key = (event.source_controller, event.target)
-            amounts[key] = amounts.get(key, 0) + event.dealt_amount
+            groups.setdefault(key, []).append(event)
     return tuple(
         {"event_id": f"{event_id}:{keyword}-combat:{controller}:{player}",
          "source_controller": controller, "combat": True, "target_kind": "player",
-         "target": player, "player": player, "amount": amount}
-        for (controller, player), amount in sorted(amounts.items())
+         "target": player, "player": player, "amount": _specified_damage(hits)}
+        for (controller, player), hits in sorted(groups.items())
     )
 
 

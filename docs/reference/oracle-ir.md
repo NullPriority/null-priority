@@ -238,7 +238,7 @@ Typed Oracle IR is the deterministic compiler representation between pinned
 Oracle/rulings input and canonical CardProgram abilities. It classifies source
 text without giving Oracle prose runtime authority. The compiler and
 [CardProgram schema](../../schemas/card-program-v2.schema.json) define the exact
-node shapes; generated [compiler status](../COMPILER_COVERAGE_STATUS.md) owns
+node shapes; generated [compiler status](../development/ci-pipeline.md#generated-reports) owns
 current counts and residual inventories.
 
 ## Compiler result

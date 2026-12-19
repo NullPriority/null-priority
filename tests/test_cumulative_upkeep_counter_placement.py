@@ -564,6 +564,115 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         engine.state.stack.append(item)
         return item
 
+    def _two_life_triggers(self, seed):
+        """Collect both instances from one upkeep event before either resolves."""
+        from uuid import NAMESPACE_URL, uuid5
+        from common import register_current_fixture_programs
+
+        session = self.session(seed, players=4)
+        engine = session.engine
+        source = self.add_permanent(
+            engine, name="Fixed-Life Upkeep Fixture", ref="shared-age",
+        )
+        record = self.db.add_record(replace(
+            self.db.by_oracle_id(source.oracle_id),
+            oracle_id=str(uuid5(NAMESPACE_URL, "two-life-upkeeps-702-24b")),
+            name="Shared Age Fixture",
+            oracle_text="Cumulative upkeep—Pay 1 life.\nCumulative upkeep—Pay 2 life.",
+            keywords=("Cumulative upkeep",),
+        ))
+        source.oracle_id = record.oracle_id
+        source.printed_name = record.name
+        register_current_fixture_programs(
+            self.db, engine.semantics, (record,), profile=engine.state.config.review_profile,
+        )
+        prices = {
+            program.key: program.effects[0]["life_per_counter"]
+            for program in engine.semantics.programs_for_oracle(record.oracle_id)
+            if program.provenance.get("template_id") == "fixed-life-cumulative-upkeep-v1"
+        }
+        self.assertCountEqual([1, 2], prices.values())
+        items = [
+            item for item in collect_trigger_items(
+                engine, "step.begin", {"phase": "beginning", "step": "upkeep", "player": "A"},
+            )
+            if item.source_object_id == source.object_id
+        ]
+        self.assertCountEqual(prices.keys(), [item.semantic_key for item in items])
+        self.assertEqual(2, len({item.ref for item in items}))
+        self.assertNotIn("age", source.counters)
+        # Stack the more expensive ability first, to resolve it second.
+        engine.state.stack.extend(sorted(
+            items, key=lambda item: prices[item.semantic_key], reverse=True,
+        ))
+        return session, source.object_id
+
+    def _pay_life_trigger(self, session, source_id, age, cost):
+        engine = session.engine
+        before = engine.state.players["A"].life
+        size = len(engine.state.stack)
+        engine._prepare_stack_resolution()
+        payload = engine.state.pending_decision.payload_by_actor["A"]
+        self.assertEqual(age, engine.state.cards[source_id].counters["age"])
+        self.assertEqual(age, payload["age_counters"])
+        self.assertEqual(cost, payload["life_cost"])
+        self.assertTrue(payload["payable"])
+        result = session.act("pilot:A", {
+            "action_id": "choose", "pay": True, "plan": "KEEP_PERMANENT",
+            "reason": "Pay this instance in full.",
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(before - cost, engine.state.players["A"].life)
+        self.assertEqual(size - 1, len(engine.state.stack))
+        self.assertEqual("battlefield", engine.state.cards[source_id].zone)
+
+    def _between_upkeep_triggers(self, session):
+        # End the fixture's priority prompt, leaving the lower trigger intact.
+        session.engine.permissions.invalidate_current()
+        session.state.pending_decision = None
+        session.state.priority_player = None
+        session.state.priority_passes = []
+
+    def test_two_instances_charge_the_total_age_at_each_resolution(self):
+        session, source_id = self._two_life_triggers(70224630)
+        self._pay_life_trigger(session, source_id, age=1, cost=1)
+        self._between_upkeep_triggers(session)
+        self._pay_life_trigger(session, source_id, age=2, cost=4)
+
+    def test_removing_age_between_instances_reduces_second_price(self):
+        session, source_id = self._two_life_triggers(70224631)
+        self._pay_life_trigger(session, source_id, age=1, cost=1)
+        self._between_upkeep_triggers(session)
+        self.assertEqual(1, session.state.cards[source_id].counters.pop("age"))
+        self._pay_life_trigger(session, source_id, age=1, cost=2)
+
+    def test_one_unit_of_mana_cannot_partially_pay_two_age_counters(self):
+        session = self.session(70224632, players=4)
+        engine = session.engine
+        source = self.add_permanent(engine, name="Mystic Remora", ref="whole-price")
+        source.counters["age"] = 1
+        engine.state.players["A"].mana_pool["C"] = 1
+        self.begin_upkeep(session, source)
+        payload = engine.state.pending_decision.payload_by_actor["A"]
+        self.assertEqual(2, payload["age_counters"])
+        self.assertEqual(2, payload["cost"]["GENERIC"])
+        self.assertFalse(payload["payable"])
+        before = authoritative_state_hash(engine.state)
+        result = session.act("pilot:A", {
+            "action_id": "choose", "pay": True, "plan": "KEEP_PERMANENT",
+            "reason": "Attempt to pay only one unit.",
+        })
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        result = session.act("pilot:A", {
+            "action_id": "choose", "pay": False, "plan": "DECLINE_UPKEEP",
+            "reason": "Decline the entire cost.",
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
+        self.assertEqual("graveyard", engine.state.cards[source.object_id].zone)
+
+
     def test_quantity_replacement_changes_age_counter_and_payment_together(self):
         session = self.session(70224001)
         engine = session.engine

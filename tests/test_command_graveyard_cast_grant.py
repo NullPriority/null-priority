@@ -193,6 +193,15 @@ class CommandGraveyardCastGrantTests(InheritedNativeFixture, unittest.TestCase):
         second = self._choice(game, capsize, emblem, buyback=True)
         self.use(game, capsize, second, {"C": 4, "U": 2}, [target.ref])
         game = self.replay(game, load=True)
+        choice = self.resolve(game)
+        self.assertIsNotNone(choice)
+        self.assertEqual(("replacement.order", ["A"]), (choice.kind, list(choice.actors)))
+        legal = choice.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["replacement"]["legal_values"]
+        buyback_id = f"rule:buyback:{game.state.cards[capsize.object_id].logical_object_id}"
+        exile_id = f"cast-grant:graveyard_exile:{game.state.cards[capsize.object_id].logical_object_id}"
+        self.assertEqual({buyback_id, exile_id}, set(legal))
+        chosen = game.act("pilot:A", {"action_id": "choose", "replacement": buyback_id})
+        self.assertTrue(chosen.ok, chosen.summary)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[capsize.object_id].zone)
         self.assertEqual("hand", game.state.cards[target.object_id].zone)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Read-only current-source applicability for static activation-cost modifiers."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from ...activation_cost_modifiers import (ACTIVATION_GENERIC_COST_EVENT, ACTIVATION_GENERIC_COST_HANDLER,
     TARGETED_ACTIVATION_COST_HANDLER, PUBLIC_QUANTITY_ACTIVATION_COST_HANDLER, ActivationCostModifierSource,
@@ -76,11 +76,56 @@ def ability_local_mana_reductions(host, seat, source, ability):
         if current_activation_public_state_matches(host, provider, reduction.condition) else ())
 
 
+@dataclass(frozen=True, slots=True)
+class LoyaltyQuote:
+    delta: int
+    generic: int = 0
+
+
+def loyalty_quote(host, seat, source, ability, *, announced_x=0) -> LoyaltyQuote:
+    """Fold CR 606.4–6 once, before counter placement or mana reductions."""
+    delta = ability.loyalty_delta
+    if getattr(ability, "loyalty_x", False):
+        if type(announced_x) is not int or announced_x < 0:
+            raise ValueError("Invalid loyalty X")
+        delta = -announced_x
+    if type(delta) is not int:
+        raise ValueError("Invalid loyalty cost")
+    if not host._loyalty_cost_modifier_present():
+        return LoyaltyQuote(delta)
+    from ...semantic_runtime.casting_activation_metadata import active_loyalty_cost_modifiers
+
+    modifiers = active_loyalty_cost_modifiers(host)
+    if not modifiers:
+        raise ValueError("Missing typed loyalty modifier")
+    types, _, _ = host._type_parts(str(host._effective_card_data(source).get("type_line") or ""))
+    generic = 0
+    if "planeswalker" in types:
+        for modifier in modifiers:
+            if type(modifier.amount) is not int or modifier.amount < 1:
+                raise ValueError("Invalid loyalty modifier")
+            # Carth follows the activator. A tax on planeswalkers your
+            # opponents control follows the object's controller instead.
+            if (modifier.adjustment_kind, modifier.affected_controller) == ("loyalty_increase", "source_controller"):
+                if modifier.source_controller == seat:
+                    delta += modifier.amount
+            elif (modifier.adjustment_kind, modifier.affected_controller) == ("generic_mana_increase", "opponent"):
+                if modifier.source_controller != source.controller:
+                    generic += modifier.amount
+            else:
+                raise ValueError("Unsupported loyalty modifier relation")
+    return LoyaltyQuote(delta, generic)
+
+
 def current_activation_cost_modifiers(host, seat, source, ability):
     from ...semantic_runtime.cast_costs import default_cast_cost_component_registry
 
     registry = default_cast_cost_component_registry()
     result = _ability_local_mana_modifiers(host, seat, source, ability)
+    if getattr(ability, "loyalty_delta", None) is not None:
+        tax = loyalty_quote(host, seat, source, ability).generic
+        if tax:
+            result.append(FixedActivationCostModifierSpec(tax, subject_relation="any"))
     candidate = None
     public_objects = None
     for permanent, record, programs, _ in battlefield_program_sources(

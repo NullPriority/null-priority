@@ -3,7 +3,6 @@ from __future__ import annotations
 """Offer and commit represented face-down turn-up special actions."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -24,6 +23,7 @@ from ..morph import (
     current_face_up_has_face_down_method,
     FACE_DOWN_CAST_METHODS,
     MEGAMORPH_CAST_METHOD,
+    public_face_down_method,
     MorphError,
     validate_morph_face_down_state,
 )
@@ -105,12 +105,17 @@ def _eligible_spec(host: MorphActionHost, seat: str, card: Any, *, method: str |
         option=selected_composed_turn_up_option(host,seat,card,method=method,source_key=face_up_ability)
         return option.spec if option is not None else None
     if face_up_ability is not None:return None
-    from ..manifest import cloak_turn_up_spec, is_cloaked, is_manifested, manifest_turn_up_spec
-    from ..morph import is_turned_face_down_by_effect
+    from ..manifest import cloak_turn_up_spec, manifest_turn_up_spec
 
-    manifested = is_manifested(card)
-    cloaked = is_cloaked(card)
-    effect_face_down = is_turned_face_down_by_effect(card)
+    cards = getattr(getattr(host, "state", None), "cards", None)
+    if isinstance(cards, Mapping) and cards.get(card.object_id) is not card:
+        return None
+    cause = public_face_down_method(card)
+    if cause is None:
+        return None
+    manifested = cause == "manifest"
+    cloaked = cause == "cloak"
+    effect_face_down = cause == "effect"
     if manifested and method in {None, 'manifest'}:
         return manifest_turn_up_spec(host, seat, card)
     if cloaked and method in {None, 'cloak'}:
@@ -124,9 +129,11 @@ def _eligible_spec(host: MorphActionHost, seat: str, card: Any, *, method: str |
         or not (effect_face_down or cloaked) and card.annotations.get("copy_overrides") is not None
     ):
         return None
-    marker = card.annotations.get("face_down_method")
     if not (manifested or cloaked or effect_face_down):
-        method = marker.get("kind") if isinstance(marker, Mapping) else None
+        declared = cause
+        if method is not None and method != declared:
+            return None
+        method = declared
     if method not in FACE_DOWN_CAST_METHODS:
         return None
     spec = compiled_fixed_mana_face_down_method_spec(
@@ -157,15 +164,20 @@ def build_turn_face_up_offer(
     card: Any,
     *, method: str | None = None, mana_cost_option: str | None = None, face_up_ability=None,
 ) -> ActionOffer | None:
-    if getattr(card,'permanent_composition',None) is not None:
-        offer,_spec=_composed_offer_and_spec(host,seat,card,method=method,
-            mana_cost_option=mana_cost_option,face_up_ability=face_up_ability)
-        return offer
-    spec = _eligible_spec(host, seat, card, method=method,face_up_ability=face_up_ability)
+    offer, _ = _offer_and_spec(host, seat, card, method=method,
+        mana_cost_option=mana_cost_option, face_up_ability=face_up_ability)
+    return offer
+
+
+def _offer_and_spec(host, seat, card, *, method, mana_cost_option, face_up_ability):
+    if getattr(card, "permanent_composition", None) is not None:
+        return _composed_offer_and_spec(host, seat, card, method=method,
+            mana_cost_option=mana_cost_option, face_up_ability=face_up_ability)
+    spec = _eligible_spec(host, seat, card, method=method, face_up_ability=face_up_ability)
     if spec is None:
-        return None
+        return None, None
     return _build_turn_face_up_offer(host, seat, card, spec,
-        method=method, mana_cost_option=mana_cost_option)
+        method=method, mana_cost_option=mana_cost_option), spec
 
 
 def _composed_offer_and_spec(host,seat,card,*,method,mana_cost_option,face_up_ability):
@@ -191,8 +203,6 @@ def _build_turn_face_up_offer(host, seat, card, spec, *, method, mana_cost_optio
 
     if attached_face_up_is_prohibited(host, card):
         return None
-    from ..manifest import is_cloaked, is_manifested
-    from ..morph import is_turned_face_down_by_effect
     from .nonmana_morph_costs import nonmana_morph_offer_fields
 
     nonmana_fields = nonmana_morph_offer_fields(host, seat, spec)
@@ -232,7 +242,7 @@ def _build_turn_face_up_offer(host, seat, card, spec, *, method, mana_cost_optio
             price += f' and {life} life' if price else f'{life} life'
     return ActionOffer(
         action_id=f"turn-face-up:{card.ref}" + (f':{method}' if method is not None
-            and (is_manifested(card) or is_cloaked(card) or is_turned_face_down_by_effect(card)) else '')
+            and public_face_down_method(card) in ("manifest", "cloak", "effect") else '')
             + (f':{mana_cost_option}' if mana_cost_option is not None else '')
             + (f':ability:{face_up_ability}' if extra_source else ''),
         action="turn_face_up",
@@ -267,11 +277,11 @@ def build_turn_face_up_offers(host, seat, card):
                     face_up_ability=choice.source_key,extra_source=index>0)
                 if offer is not None:offers.append(offer)
         return tuple(offers)
-    from ..manifest import is_cloaked, is_manifested
-    from ..morph import is_turned_face_down_by_effect
-    library_method = 'manifest' if is_manifested(card) else 'cloak' if is_cloaked(card) else None
-    methods = (library_method, *FACE_DOWN_CAST_METHODS) if library_method else (
-        FACE_DOWN_CAST_METHODS if is_turned_face_down_by_effect(card) else (None,))
+    cause = public_face_down_method(card)
+    if cause is None:
+        return ()
+    methods = (cause, *FACE_DOWN_CAST_METHODS) if cause in ("manifest", "cloak") else (
+        FACE_DOWN_CAST_METHODS if cause == "effect" else (None,))
     offers = []
     for method in methods:
         spec = _eligible_spec(host, seat, card, method=method)
@@ -293,6 +303,8 @@ def commit_turn_face_up(
     response: Mapping[str, Any],
 ) -> None:
     host._check_priority(seat)
+    from .game_numbers import reject_fixed_special_action_x
+    reject_fixed_special_action_x(response)
     ref = response.get("card") or response.get("id")
     if type(ref) is not str or not ref:
         raise GameRuleError("Turn-face-up actions require a card ref")
@@ -303,29 +315,14 @@ def commit_turn_face_up(
         controlled_only=True,
     )
     method = response.get('method')
-    composed_spec=None
-    if card.permanent_composition is not None:
-        offer,composed_spec=_composed_offer_and_spec(host,seat,card,method=method,
-            mana_cost_option=response.get('mana_cost_option'),face_up_ability=response.get('face_up_ability'))
-    else:
-        offer = build_turn_face_up_offer(host, seat, card, method=method,
-            mana_cost_option=response.get('mana_cost_option'),face_up_ability=response.get('face_up_ability'))
+    if method is not None and type(method) is not str:
+        raise GameRuleError("Invalid turn-face-up method")
+    offer, spec = _offer_and_spec(host, seat, card, method=method,
+        mana_cost_option=response.get('mana_cost_option'), face_up_ability=response.get('face_up_ability'))
     if offer is None:
         raise GameRuleError("This permanent cannot currently be turned face up")
-    supplied = response.get("proposal_fingerprint")
-    if supplied is not None:
-        expiry = response.get("expiry_revision", offer.expiry_revision)
-        if (
-            type(expiry) is not int
-            or host.state.revision not in {expiry, expiry + 1}
-            or str(supplied)
-            != replace(offer, expiry_revision=expiry).fingerprint
-        ):
-            raise GameRuleError("The advertised turn-face-up action is stale")
-    spec = composed_spec if composed_spec is not None else _eligible_spec(host, seat, card,
-        method=method,face_up_ability=response.get('face_up_ability'))
-    if spec is None:
-        raise GameRuleError("The face-down method contract changed before payment")
+    if not offer.matches_submission(response, revision=host.state.revision):
+        raise GameRuleError("The advertised turn-face-up action is stale")
     from ..replacement.face_status_copy import split_face_up_copy_payment
 
     try:
@@ -334,6 +331,27 @@ def commit_turn_face_up(
         raise GameRuleError(str(exc)) from exc
     price = offer.to_dict()
     requirements = price['requirements']
+    from ..composition_face_changes import current_face_up_subject
+    subject = current_face_up_subject(host.state, card)
+    incarnation = card.logical_object_id
+    from ..face_down_characteristics_model import face_down_characteristics_mode
+    from ..morph import DISGUISE_CAST_METHOD
+
+    # Public cost only. The priority transaction discards tentative log entries
+    # on payment failure or interruption. Preserve legacy checkpoint logs.
+    if spec.method in ("manifest", "cloak") and face_down_characteristics_mode(host) == 1:
+        shown = spec.printed_cost or spec.cost_text
+        host._log(
+            seat, f"permanent.show_{spec.method}_cost",
+            f"{seat} showed that {card.ref} is a creature card with mana cost {shown}.",
+            {"object": card.ref, "cost": shown, "card_type": "Creature"},
+        )
+    elif spec.method == DISGUISE_CAST_METHOD and face_down_characteristics_mode(host) == 1:
+        host._log(
+            seat, "permanent.show_disguise_cost",
+            f"{seat} showed a disguise cost of {spec.cost_text} for {card.ref}.",
+            {"object": card.ref, "cost": spec.cost_text},
+        )
     clear_mana_undo_stack(host.state.players[seat].stats)
     mana_payment = host._pay_for_cost(
         seat,
@@ -342,6 +360,8 @@ def commit_turn_face_up(
         spend_context=_turn_face_up_context(host, card),
         **cast_snow_payment_kwargs(price),
     )
+    if current_face_up_subject(host.state, card) != subject:
+        raise GameRuleError("The face-down permanent changed during mana payment")
     spent, activations = mana_payment.spent, mana_payment.activations
     life_paid = printed_phyrexian_life_payment(price)
     if life_paid:
@@ -350,11 +370,18 @@ def commit_turn_face_up(
         except LifeStateError as exc:
             raise GameRuleError(str(exc)) from exc
     from .nonmana_morph_costs import pay_nonmana_morph_cost, morph_zone_cost
-    incarnation = card.logical_object_id
     pay_nonmana_morph_cost(host, seat, card, spec, response)
     if card.zone != 'battlefield' or card.logical_object_id != incarnation:
+        # Returning this very permanent can be the advertised cost. Other
+        # changes invalidate the quote and unwind via the priority transaction.
+        zone_cost = morph_zone_cost(spec)
+        if (zone_cost is None or zone_cost.choice_field != "return_cards"
+                or ref not in (response.get(zone_cost.choice_field) or ())):
+            raise GameRuleError("The face-down permanent changed during payment")
         host.turn_priority.complete_special_action(seat)
         return
+    if current_face_up_subject(host.state, card) != subject:
+        raise GameRuleError("The face-down permanent changed during payment")
     try:
         changed=ZoneTransitionOwner(host).turn_face_up(card,viewers=tuple(host.seats),copy_selections=copy_selections)
     except ZoneObjectStateError as exc:

@@ -3,11 +3,13 @@ from __future__ import annotations
 """Current trusted face keywords, without runtime Oracle interpretation."""
 
 from ..card_program_faces import program_matches_face
+from ..day_night_model import DayNightBoundMode, bound_program_mode
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..landwalk import QUALIFIED_LANDWALK_KEYWORDS
 from ..qualified_hexproof import QUALIFIED_HEXPROOF_KEYWORDS, keyword_type_terms
 
 _KNOWN_PRINTED_KEYWORDS = frozenset(str(value).casefold() for value in FIXED_CHARACTERISTIC_KEYWORDS) | {"protection"}
+_BOUND_NAMES = frozenset(mode.value for mode in DayNightBoundMode)
 _QUALIFIED_PRINTED_KEYWORDS = frozenset(QUALIFIED_LANDWALK_KEYWORDS) | QUALIFIED_HEXPROOF_KEYWORDS
 
 
@@ -42,18 +44,38 @@ def library_card_keyword_abilities(host, card):
 def current_printed_face_keywords(host,card,record,base):
     if card.annotations.get('copy_overrides') is not None or card.is_token or card.object_kind in {'card_copy','spell_copy'}:
         return base.get('keywords',[])
-    if record is None or (record.faces and card.zone not in {'stack','battlefield'} and not card.annotations.get('prospective_cast_face')):
+    if record is None:
         return base.get('keywords',[])
+    if record.faces and card.zone not in {"stack", "battlefield"} and not card.annotations.get("prospective_cast_face"):
+        # Respect the versioned compiled base. Older records use the combined identity.
+        if (card.zone not in {"graveyard", "exile", "command"} or record.layout not in {"transform", "modal_dfc"}
+                or base.get("name") != record.faces[0].get("name")):
+            return base.get("keywords", [])
     current = _trusted_printed_face_keywords(host, card, record)
+    if record.faces and any(str(k).casefold() in _BOUND_NAMES for k in base.get("keywords", ())):
+        current.update(mode.value for program in host.semantics.programs_for_oracle(record.oracle_id)
+                       if (mode := bound_program_mode(program)) is not None
+                       and program_matches_face(record, program, card)
+                       and host.semantic_program_is_current_trusted(program))
     qualified = current & _QUALIFIED_PRINTED_KEYWORDS
     # The record keyword index combines faces; qualified Protection also needs
     # the current face's trusted printed declaration before retaining its label.
     result = ([keyword for keyword in base.get('keywords',())
-        if str(keyword).casefold() not in _KNOWN_PRINTED_KEYWORDS or str(keyword).casefold() in current]
+        if str(keyword).casefold() in current or (str(keyword).casefold() not in _KNOWN_PRINTED_KEYWORDS
+                                                  and str(keyword).casefold() not in _BOUND_NAMES)]
         if record.faces else list(base.get('keywords',())))
     present={str(value).casefold() for value in result}
+    canonical = {str(value).casefold(): str(value) for value in FIXED_CHARACTERISTIC_KEYWORDS}
+    if record.faces:
+        suppressed = {"protection"}
+        if qualified.intersection(QUALIFIED_HEXPROOF_KEYWORDS) and "hexproof" not in current:
+            suppressed.add("hexproof")
+        for keyword in sorted(current - present - suppressed):
+            if keyword in canonical:
+                result.append(canonical[keyword])
+                present.add(keyword)
     if qualified.intersection(QUALIFIED_HEXPROOF_KEYWORDS) and 'hexproof' not in current:
-        result=[value for value in result if str(value).casefold()!='hexproof']
+        result=[value for value in result if str(value).casefold() not in {'hexproof', 'hexproof from'}]
     if 'flash' in present:
         from ..compiled_cast_timing import conditional_flash_authorship
         conditional,printed=conditional_flash_authorship(host,card)

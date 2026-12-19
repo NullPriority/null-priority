@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter
 import hashlib
 
+from .commander_pairing_model import pairing_fields
 from .model import GameState
 from .util import stable_json
 
@@ -33,6 +34,7 @@ def deck_list_fingerprints(state: GameState) -> dict[str, str]:
                 for (name, board), quantity in counts.items()
             ),
         }
+        payload.update(pairing_fields(state.players[seat].commander_pairing))
         result[seat] = hashlib.sha256(
             stable_json(payload).encode("utf-8")
         ).hexdigest()

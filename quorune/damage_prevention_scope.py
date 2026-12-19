@@ -39,6 +39,95 @@ def _strings(value: Any, *, label: str) -> tuple[str, ...]:
     return result
 
 
+@dataclass(frozen=True, slots=True)
+class AbsorbLimit:
+    """CR 702.64. One instance per recipient incarnation and damage source.
+
+    Lifetime is a single replacement batch. The batch journal consumes this
+    key across matching rows and is recreated for the next damage event.
+    """
+
+    recipient: str
+    source: str
+    instance: int
+    amount: int
+
+    def __post_init__(self) -> None:
+        if any(type(key) is not str or not key.strip() for key in (self.recipient, self.source)):
+            raise DamageModifierError("Absorb requires pinned source and recipient identities")
+        if type(self.instance) is not int or self.instance < 0:
+            raise DamageModifierError("Absorb requires a nonnegative ability ordinal")
+        if type(self.amount) is not int or self.amount < 0:
+            raise DamageModifierError("Absorb requires a nonnegative integer")
+
+    @property
+    def effect_id(self) -> str:
+        from hashlib import sha256
+        from .util import stable_json
+
+        # Choice IDs must not expose internal object IDs or source zones.
+        key = stable_json([self.recipient, self.source, self.instance, self.amount])
+        return "prevention.absorb:" + sha256(key.encode("utf-8")).hexdigest()
+
+    def conditions(self) -> dict[str, Any]:
+        return {
+            "source_identity_key": {"eq": self.source},
+            "target_logical_object_id": {"eq": self.recipient},
+            "target_kind": {"eq": "permanent"},
+            "target_types": {"contains_any": ["creature"]},
+            "amount": {"not_in": [0]},
+            "unpreventable": {"eq": False},
+        }
+
+    @staticmethod
+    def number(keyword: object) -> int | None:
+        if not isinstance(keyword, str):
+            return None
+        name, _, number = keyword.casefold().partition(" ")
+        if name == "absorb" and number.isascii() and number.isdecimal():
+            return int(number)
+        return None
+
+    @staticmethod
+    def effective_instances(data: Mapping[str, Any]) -> tuple[int, ...]:
+        """Compile bare keyword metadata only from standalone effective ability lines."""
+
+        numbered = AbsorbLimit.instances(data)
+        if "absorb_instances" in data or numbered or not any(
+            isinstance(word, str) and word.strip().casefold() == "absorb"
+            for word in data.get("keywords") or ()
+        ):
+            return numbered
+        text = data.get("executable_oracle_text", data.get("oracle_text"))
+        if not isinstance(text, str):
+            return ()
+        values = []
+        for line in text.splitlines():
+            ability, reminder, rest = line.strip().partition(" (")
+            if reminder and not rest.endswith(")"):
+                continue
+            number = AbsorbLimit.number(ability)
+            if number is not None:
+                values.append(number)
+        return tuple(values)
+
+    @staticmethod
+    def instances(data: Mapping[str, Any]) -> tuple[int, ...]:
+        # Effective compiler output takes precedence over display keywords.
+        # Retain duplicates even when the keyword display has been deduplicated.
+        if "absorb_instances" in data:
+            values = data["absorb_instances"]
+            if not isinstance(values, (tuple, list)) or any(
+                type(n) is not int or n < 0 for n in values
+            ):
+                raise DamageModifierError("Invalid effective absorb instances")
+            return tuple(values)
+        return tuple(
+            number for keyword in data.get("keywords") or ()
+            if (number := AbsorbLimit.number(keyword)) is not None
+        )
+
+
 def other_controlled_creature_prevention_scope(source_ref: str = "$source") -> DamagePreventionScope:
     return DamagePreventionScope(
         target_controller_relation="source_controller",

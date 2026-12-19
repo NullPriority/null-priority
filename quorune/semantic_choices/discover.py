@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ..discover_model import (
-    DISCOVER_CAPABILITY, DISCOVER_OPERATION, DISCOVER_STEP_OPERATION, NONLAND_SCAN_OPERATION, NONLAND_SCAN_STEP_OPERATION,
+    DISCOVER_FINISH_OPERATION, DISCOVER_CAPABILITY, DISCOVER_OPERATION, DISCOVER_STEP_OPERATION, NONLAND_SCAN_OPERATION, NONLAND_SCAN_STEP_OPERATION,
     QUALIFIED_SCAN_CAPABILITY, QUALIFIED_SCAN_OPERATION, QUALIFIED_SCAN_STEP_OPERATION,
     QUALIFIED_SCAN_CAST_OPERATION, QUALIFIED_SCAN_FINISH_OPERATION,
     DISCOVER_TREASURE_DIFFERENCE_VERSION, ExileCastProgress, RecordedDiscoverCard,
-    discover_spell_qualifies, discover_zone_counter,
+    discover_card_qualifies, discover_zone_counter,
     require_current_discover_cards, validate_discover_effect, validate_nonland_scan_effect, validate_qualified_scan_effect,
 )
 from ..replacement.immutable import FrozenMap
@@ -51,10 +51,10 @@ def _after_pending(progress,pending,query,actor):
         candidate = ("instant" in row.types or "sorcery" in row.types) and (
             progress.exclusive_mana_value is None or row.mana_value < progress.exclusive_mana_value
         )
+    elif progress.amount is None:
+        candidate = 'land' not in row.types
     else:
-        candidate = 'land' not in row.types and (
-            progress.amount is None or discover_spell_qualifies(progress.amount, mana_value=row.mana_value)
-        )
+        candidate = discover_card_qualifies(progress.amount, types=row.types, mana_value=row.mana_value)
     recorded = RecordedDiscoverCard.from_public_value(row.mana_value) if progress.recorded_card is not None else None
     return replace(progress, exiled=(*progress.exiled, _identity(row)),
                    candidate_ref=row.ref if candidate else None, recorded_card=recorded)
@@ -82,6 +82,12 @@ def _scan(effect,context,progress):
     if not refs:
         if nonland:
             return _automatic(effect, reason='The exile scan found no nonland card.')
+        if (progress.finish_operation == DISCOVER_FINISH_OPERATION and progress.exiled
+                and progress.recorded_card is None):
+            last = context.query.object(progress.exiled[-1].ref, zones=('exile',))
+            if last is None or last.mana_value is None:
+                raise SemanticChoiceError('Discover lost the final public exile value')
+            progress = replace(progress, exhausted_value=last.mana_value)
         return _automatic(effect,{'op':progress.finish_operation,'player':context.actor,
             'progress':progress.to_dict()})
     row=context.query.object(refs[0],zones=('library',))

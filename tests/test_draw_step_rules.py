@@ -22,9 +22,11 @@ class DrawStepRuleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int, *, players: int = 4):
@@ -35,6 +37,7 @@ class DrawStepRuleTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         return session
@@ -364,8 +367,13 @@ class DrawStepRuleTests(unittest.TestCase):
 
     def opening_session(self, seats: str, first_player: str, config: GameConfig):
         decks = {s: self.zimone if i % 2 else self.mishra for i, s in enumerate(seats)}
+        if len(seats) not in self.prepared_rules_by_players:
+            self.prepared_rules_by_players[len(seats)] = CommanderSession.prepare_rules(
+                self.db, decks, review_profile=config.review_profile,
+            )
         return CommanderSession.create(
             self.db, decks, first_player=first_player, seed=config.seed, config=config,
+            prepared_rules=self.prepared_rules_by_players[len(seats)],
         )
 
     def test_nondefault_starter_after_plain_keeps(self):
@@ -430,9 +438,7 @@ class DrawStepRuleTests(unittest.TestCase):
                         first_player_draws_on_turn_one=True), "draw", 8),
         ):
             with self.subTest(step=step, cards=cards), tempfile.TemporaryDirectory() as temp:
-                session = CommanderSession.create(
-                    self.db, {"A": self.mishra, "B": self.zimone}, first_player="B", config=setup,
-                )
+                session = self.opening_session("AB", "B", setup)
                 keep_all(session)
                 for _ in range(2):
                     pass_current(session)

@@ -77,8 +77,8 @@ def _maximum_affordable_x_with_mechanics(
     reserved_credit_sources: Collection[str] = (),
     quoted_price: tuple[Mapping[str, Any], int] | None = None,
 ) -> int:
-    from ...semantic_runtime.cast_costs import active_spell_mana_floor, apply_final_spell_mana_floor
-    from .costs import _apply_payment_mechanics
+    from ...semantic_runtime.cast_costs import active_spell_mana_floor
+    from .costs import _apply_payment_mechanics, _finish_mana_total
     from .source_placement import quote_cast_affordability
     from .static_modifiers import apply_cast_static_reductions
 
@@ -99,9 +99,9 @@ def _maximum_affordable_x_with_mechanics(
                 requirements["GENERIC"] += units * value
                 option = {"requirements": requirements}
                 apply_cast_static_reductions(host, seat, card, option, program=program)
-                apply_final_spell_mana_floor(option, mana_floor)
+                payments = _finish_mana_total(host, seat, option, mechanics, mana_floor)
                 payment = _apply_payment_mechanics(
-                    host, seat, option, mechanics, {}, hint=True, spend_context=spend_context,
+                    host, seat, option, payments, {}, hint=True, spend_context=spend_context,
                 )
                 if payment is None or payment[1]:
                     return None
@@ -150,12 +150,12 @@ def _maximum_affordable_x_with_mechanics(
                 option,
                 program=program,
             )
-            apply_final_spell_mana_floor(option, mana_floor)
+            payments = _finish_mana_total(host, seat, option, mechanics, mana_floor)
             payment = _apply_payment_mechanics(
                 host,
                 seat,
                 option,
-                mechanics,
+                payments,
                 {},
                 hint=True,
                 spend_context=spend_context,

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Closed schema vocabulary for CR 702.145 and CR 731."""
+"""Closed schema vocabulary for CR 702.145 and CR 732."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -27,6 +27,17 @@ class DayNightBoundMode(str, Enum):
             if self is DayNightBoundMode.DAYBOUND
             else NIGHTBOUND_TEMPLATE_ID
         )
+
+
+def bound_program_mode(program: object) -> DayNightBoundMode | None:
+    """Resolve a bound template without reading keyword labels or card text."""
+    provenance = getattr(program, "provenance", None)
+    template = provenance.get("template_id") if isinstance(provenance, Mapping) else None
+    if template == DAYBOUND_TEMPLATE_ID:
+        return DayNightBoundMode.DAYBOUND
+    if template == NIGHTBOUND_TEMPLATE_ID:
+        return DayNightBoundMode.NIGHTBOUND
+    return None
 
 
 class DayNightError(ValueError):

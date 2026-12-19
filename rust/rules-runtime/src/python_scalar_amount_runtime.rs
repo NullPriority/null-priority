@@ -1312,11 +1312,21 @@ fn resolve_amount<'py>(
         py.None().into_bound(py)
     };
     let binding = spec.getattr("binding_id")?;
-    let cache = if binding.is_truthy()? {
-        item.getattr("context")?
-            .call_method1("setdefault", ("declared_scalar_amounts", PyDict::new(py)))?
+    const DECLARATIONS: &str = "declared_scalar_amounts";
+    // Only an absent key permits a new read. A persisted null cannot be
+    // recaptured from a different game state on resume.
+    let declaration = if binding.is_truthy()? {
+        let context = item.getattr("context")?;
+        if !context.is_instance_of::<PyDict>() {
+            return Err(query_amount_error(
+                py,
+                "Scalar declaration context is malformed",
+            ));
+        }
+        let cache = context.call_method1("get", (DECLARATIONS, PyDict::new(py)))?;
+        Some((context, cache))
     } else {
-        py.None().into_bound(py)
+        None
     };
     let identity = fields!(py, "controller" => item.getattr("controller")?);
     identity.call_method1("update", (spec.getattr("producer_identity")?,))?;
@@ -1332,15 +1342,15 @@ fn resolve_amount<'py>(
         identity.set_item("target_player", &hand_target)?
     }
     let coefficient = spec.getattr("coefficient")?;
-    if !cache.is_none() {
+    if let Some((_, cache)) = &declaration {
         if !cache.is_instance_of::<PyDict>() {
             return Err(query_amount_error(
                 py,
                 "Scalar declaration cache is malformed",
             ));
         }
-        let previous = named_get(&cache, &binding)?;
-        if !previous.is_none() {
+        if cache.contains(&binding)? {
+            let previous = cache.get_item(&binding)?;
             let changed = || query_amount_error(py, "Scalar declaration changed identity or value");
             if !map(&previous)?
                 || !exact_fields(&previous, &["identity", "value"])?
@@ -1351,6 +1361,16 @@ fn resolve_amount<'py>(
             let amount = previous.get_item("value")?;
             if !whole(&amount) || amount.lt(0)? {
                 return Err(changed());
+            }
+            // Unlike a live characteristic, this magnitude is also part of
+            // the committed event. Dict equality equates true and 1.0 to 1.
+            if !event_facts.is_none() {
+                let cast = previous.get_item("identity")?.get_item("cast_spell")?;
+                if !whole(&cast.get_item("mana_value")?)
+                    || !amount.eq(event_facts.get_item("mana_value")?)?
+                {
+                    return Err(changed());
+                }
             }
             return coefficient.call_method1("__mul__", (amount,));
         }
@@ -1392,13 +1412,16 @@ fn resolve_amount<'py>(
     } else {
         amount
     };
-    if !cache.is_none() {
+    // Failed reads and invalid coefficients must not leave a declaration.
+    let result = coefficient.call_method1("__mul__", (&amount,))?;
+    if let Some((context, pending)) = declaration {
+        let cache = context.call_method1("setdefault", (DECLARATIONS, pending))?;
         cache.set_item(
             binding,
             fields!(py, "identity" => identity, "value" => &amount),
         )?
     }
-    coefficient.call_method1("__mul__", (amount,))
+    Ok(result)
 }
 
 #[pyclass]

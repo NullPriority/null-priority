@@ -25,8 +25,9 @@ class CopiedFlipFaces:
             raise ValueError("A copied flip model requires its two public faces")
         if (any(type(face.get("name")) is not str or not face["name"] for face in (self.normal, self.alternative))
                 or self.normal["name"] == self.alternative["name"]
-                or any(self.normal.get(field) != self.alternative.get(field) for field in ("mana_cost", "colors"))):
-            raise ValueError("Flip faces require distinct names and the same mana cost and colors")
+                or any(self.normal.get(field) != self.alternative.get(field)
+                       for field in ("mana_cost", "mana_value", "colors", "color_indicator"))):
+            raise ValueError("Flip faces require distinct names and shared mana and color values")
         object.__setattr__(self, "normal", FrozenMap(self.normal))
         object.__setattr__(self, "alternative", FrozenMap(self.alternative))
 
@@ -49,22 +50,48 @@ class CopiedFlipFaces:
         return {**thaw_value(self.face(flipped=flipped)), COPIED_FLIP_FACES: self.to_dict()}
 
 
+def _retained_flip_status(card) -> bool | None:
+    """Only battlefield permanents carry status. None selects a legacy face hint."""
+    if card.zone != "battlefield":
+        return False
+    if FLIPPED_STATUS not in card.annotations:
+        return None
+    value = card.annotations[FLIPPED_STATUS]
+    if type(value) is not bool:
+        raise ValueError("The retained flipped status must be a boolean")
+    return value
+
+
+def _copied_status(card, values, faces: CopiedFlipFaces) -> bool:
+    retained = _retained_flip_status(card)
+    if retained is not None:
+        return retained
+    # Older receivers stored the selected face id alone. Two absent ids
+    # must never count as a match or grant the alternative abilities.
+    from ..entry_copy import COPIABLE_FACE_FIELD
+
+    selected = values.get(COPIABLE_FACE_FIELD)
+    return (type(selected) is str and bool(selected)
+            and selected == faces.alternative.get(COPIABLE_FACE_FIELD)
+            and selected != faces.normal.get(COPIABLE_FACE_FIELD))
+
+
 def current_flip_copy_values(card, values):
     if COPIED_FLIP_FACES not in values:
         return values
     faces = CopiedFlipFaces.from_dict(values[COPIED_FLIP_FACES])
-    flipped = card.annotations.get(FLIPPED_STATUS)
-    if flipped is None:
-        flipped = values.get("_copiable_face_id") == faces.alternative.get("_copiable_face_id")
-    return {**thaw_value(faces.face(flipped=flipped)), COPIED_FLIP_FACES: values[COPIED_FLIP_FACES]}
+    return faces.current_values(flipped=_copied_status(card, values, faces))
 
 
 def current_flipped_status(host, card) -> bool:
-    value = card.annotations.get(FLIPPED_STATUS)
-    if value is not None:
-        if type(value) is not bool:
-            raise ValueError("The retained flipped status must be a boolean")
-        return value
+    overrides = card.annotations.get("copy_overrides") or {}
+    if COPIED_FLIP_FACES in overrides:
+        return _copied_status(card, overrides, CopiedFlipFaces.from_dict(overrides[COPIED_FLIP_FACES]))
+    retained = _retained_flip_status(card)
+    if retained is not None:
+        return retained
+    if not getattr(card, "active_face", None) or card.is_token:
+        return False
     printed = host.card_db.by_oracle_id(card.oracle_id)
     return bool(printed is not None and printed.layout == "flip" and len(printed.faces) == 2
                 and card.active_face == printed.faces[1].get("name"))
@@ -83,16 +110,16 @@ def capture_copied_flip_faces(host, model) -> CopiedFlipFaces | None:
     if overrides or printed is None or printed.layout != "flip" or len(printed.faces) != 2:
         return None
 
-    def capture(face):
+    def capture(face, *, flipped):
         label = face["name"]
-        # Only a battlefield view exposes the alternate printed flip characteristics.
-        view = replace(model, zone="battlefield", active_face=label, annotations={
-            key: value for key, value in model.annotations.items() if key != FLIPPED_STATUS
-        })
+        # Keep both legacy face consumers and status-aware consumers aligned.
+        view = replace(model, zone="battlefield", active_face=label,
+                       annotations={**model.annotations, FLIPPED_STATUS: flipped})
         values = dict(host._copyable_characteristics(view))
         return {**values, COPIABLE_ORACLE_FIELD: model.oracle_id, COPIABLE_FACE_FIELD: label}
 
-    normal, alternative = (capture(face) for face in printed.faces)
+    normal = capture(printed.faces[0], flipped=False)
+    alternative = capture(printed.faces[1], flipped=True)
     for field in ("mana_cost", "mana_value", "colors"):
         alternative[field] = normal[field]
     if "color_indicator" in normal:

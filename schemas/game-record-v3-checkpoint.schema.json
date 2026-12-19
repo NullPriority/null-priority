@@ -29,7 +29,7 @@
         "land_entry_affordability_version": { "type": "integer", "const": 1 },
         "priority_concession_stabilization_version": { "type": "integer", "const": 1 },
         "priority_concession_resume_from": { "type": "string", "minLength": 1 },
-        "battlefield_entry_player_version": { "type": "integer", "const": 1 },
+        "battlefield_entry_player_version": { "type": "integer", "enum": [1, 2] },
         "declare_attack_cast_version": {"type": "integer", "const": 1},
         "legend_rule_choice_version": {"type": "integer", "const": 1},
         "transform_timestamp_version": {"type": "integer", "const": 1},

@@ -9,6 +9,7 @@ from .continuous_effect_model import ContinuousObjectIdentity
 from .entry_copy import COPIABLE_ORACLE_FIELD
 from .errors import GameRuleError
 from .game_object_store import GameObjectStore
+from .meld_model import MeldPairSpec
 from .melded_composition import MeldedCompositionFace
 from .permanent_composition import PermanentComponent, PermanentComposition
 from .replacement.immutable import FrozenMap, thaw_value
@@ -24,9 +25,11 @@ class PreparedMeldEntry:
     face_oracle_id: str
     face_values: FrozenMap
     owner: str
+    pair: MeldPairSpec
 
     def __post_init__(self):
-        if (not isinstance(self.anchor, ContinuousObjectIdentity)
+        if (not isinstance(self.pair, MeldPairSpec)
+                or not isinstance(self.anchor, ContinuousObjectIdentity)
                 or not isinstance(self.companion, ContinuousObjectIdentity)
                 or self.anchor.object_id == self.companion.object_id
                 or not isinstance(self.face_values, Mapping)
@@ -45,19 +48,31 @@ def _physical_exile_member(host, identity, owner):
     return card
 
 
+def _printed_meld_front(host, card, name):
+    record = host.card_db.lookup(name, fuzzy=False)
+    return record if record.layout == "meld" and card.oracle_id == record.oracle_id else None
+
+
 def prepare_meld_entry(host, anchor, companion, result, *, actor):
     anchor_id = ContinuousObjectIdentity(anchor.object_id, anchor.logical_object_id)
     companion_id = ContinuousObjectIdentity(companion.object_id, companion.logical_object_id)
-    for identity in (anchor_id, companion_id):
-        _physical_exile_member(host, identity, actor)
-    front_values = [host.card_record(card).mana_value for card in (anchor, companion)]
-    if result.layout != "meld" or result.mana_value != sum(front_values):
+    anchor = _physical_exile_member(host, anchor_id, actor)
+    companion = _physical_exile_member(host, companion_id, actor)
+    pair = MeldPairSpec.from_names(host.card_record(anchor).name, host.card_record(companion).name, result.name)
+    if pair is None:
+        raise GameRuleError("Meld requires an actual printed pair and its combined face")
+    first = _printed_meld_front(host, anchor, pair.source_name)
+    second = _printed_meld_front(host, companion, pair.partner_name)
+    combined = host.card_db.lookup(pair.result_name, fuzzy=False)
+    if (first is None or second is None or combined != result or combined.layout != "meld"
+            or combined.mana_value != first.mana_value + second.mana_value):
         raise GameRuleError("The combined printed face does not agree with its physical cards")
-    face = replace(anchor, oracle_id=result.oracle_id, printed_name=result.name,
+    result = combined
+    face = replace(anchor, oracle_id=result.oracle_id, printed_name=result.name, initial_identity=None,
                    printing=None, zone="battlefield", active_face=None, permanent_composition=None)
     values = dict(host._copyable_characteristics(face))
     values[COPIABLE_ORACLE_FIELD] = result.oracle_id
-    return PreparedMeldEntry(anchor_id, companion_id, result.oracle_id, values, actor)
+    return PreparedMeldEntry(anchor_id, companion_id, result.oracle_id, values, actor, pair)
 
 
 def meld_entry_characteristics(card, entry, destination):
@@ -84,6 +99,9 @@ def commit_melded_components(owner, root, entry):
     topology = PermanentComposition(root_part.identity, components)
     face = MeldedCompositionFace(topology.physical_object_ids, entry.face_oracle_id, entry.face_values, root.zone_timestamp)
     storage = PermanentCompositionStorage(topology, parts, melded_face=face)
+    from .rules.composition_merge import combine_stickers
+
+    combine_stickers(root, partner)
     owner.remove_from_zone(partner)
     GameObjectStore(owner.host).commit(removals=(partner.object_id,))
     return storage
@@ -91,7 +109,10 @@ def commit_melded_components(owner, root, entry):
 
 def commit_meld_entry(owner, entry, *, reason, replacement_selections=()):
     root = _physical_exile_member(owner.host, entry.anchor, entry.owner)
-    _physical_exile_member(owner.host, entry.companion, entry.owner)
+    partner = _physical_exile_member(owner.host, entry.companion, entry.owner)
+    result = owner.host.card_db.lookup(entry.pair.result_name, fuzzy=False)
+    if prepare_meld_entry(owner.host, root, partner, result, actor=entry.owner) != entry:
+        raise GameRuleError("Prepared meld no longer matches its printed pair and combined face")
     with owner.host.transaction():
         plan = owner._prepare_move(
             root, "battlefield", controller=entry.owner, tapped=None, entry_pay_life=False,

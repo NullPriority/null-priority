@@ -48,9 +48,14 @@ def certify_token_copy_cycle(
     source, copied = battlefield.get(source_ref), battlefield.get(copy_target[0])
     if source is None or copied is None or source is copied:
         return False
+    def _has_unexpected_annotations(card):
+        return any(
+            key != "last_permanent_activation" or value != [card.logical_object_id, state.turn_sequence]
+            for key, value in card.annotations.items()
+        )
     if any(
         card.controller != seat or card.is_token or card.face_down or card.phased_out or card.tapped
-        or card.annotations or card.permanent_composition is not None or card.shared_type_doors is not None
+        or _has_unexpected_annotations(card) or card.permanent_composition is not None or card.shared_type_doors is not None
         or card.attachments or card.attached_to or card.temporary_keywords
         for card in (source, copied)
     ):
@@ -100,7 +105,7 @@ def certify_token_copy_cycle(
                                             or card.shared_type_doors is not None):
             return False
         if card.zone == "battlefield" and card is not source and card is not copied and not card.is_token:
-            if card.annotations or card.attachments or card.attached_to:
+            if _has_unexpected_annotations(card) or card.attachments or card.attached_to:
                 return False
         programs = host.semantics.programs_for_oracle(copiable_oracle_id(card))
         if ping is not None and card.zone != "battlefield" and not off_board_programs_are_inert(programs):

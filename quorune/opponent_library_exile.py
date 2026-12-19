@@ -44,24 +44,16 @@ def apply_each_opponent_top_exile(host, effect, *, actor, operation, reason):
         from .rules.private_opponent_top_exile import apply_private_damage_top_exile
 
         return apply_private_damage_top_exile(host, effect, actor, reason)
-    from .rules.private_opponent_top_exile import PrivateTopExileBatch, library_top_changes
+    from .rules.private_opponent_top_exile import PrivateTopExileBatch, exile_opponents, library_top_changes
 
     if effect["schema_version"] == ATTACKING_OPPONENT_TOP_EXILE_VERSION:
         from .rules.attacking_opponent_library_exile import validate_attack_top_exile_source
 
         attacker = validate_attack_top_exile_source(host, effect, actor)
-        opponents = [attacker] if attacker in host.active_seats else []
-        changes = []
-        for seat in opponents:
-            library = host.state.players[seat].zones["library"]
-            if not library:
-                continue
-            card = host.state.cards.get(library[-1])
-            if card is None or card.zone != "library" or card.owner != seat or not card.is_card_object:
-                raise GameRuleError("An opposing library top lost its owned card identity")
-            changes.append((card.object_id, "exile"))
+        opponents = [attacker] if attacker in host.active_seats and attacker in exile_opponents(host, actor) else []
+        changes = library_top_changes(host, actor, attacker=attacker) if opponents else []
     else:
-        opponents = [seat for seat in host.apnap_order() if seat != actor]
+        opponents = exile_opponents(host, actor)
         changes = library_top_changes(host, actor)
     private = None
     if effect["schema_version"] == PRIVATE_TOP_EXILE_VERSION:

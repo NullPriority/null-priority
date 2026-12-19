@@ -189,9 +189,78 @@ def _bestow_graveyard_grant_permission(host, seat, card):
     from ...compiled_bestow import compiled_fixed_mana_bestow_spec
 
     bestow = compiled_fixed_mana_bestow_spec(host, card)
-    return bestow is not None and any(_per_type_use(use) for use in current_turn_cast_grants(
-        host, seat, card, cast_type_line=bestow.cast_cost_option()["cast_type_line"],
-    ))
+    return bestow is not None and bool(_bestow_providers(host, seat, card, bestow.cast_cost_option()["cast_type_line"]))
+
+
+def _bestow_type(host, seat, card, line):
+    from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
+
+    return prospective_cross_zone_spell_type_line(host, card, seat, line) or line
+
+
+def _bestow_providers(host, seat, card, line):
+    prospective = _bestow_type(host, seat, card, line)
+    result = []
+    for use in current_turn_cast_grants(host, seat, card, cast_type_line=prospective):
+        grant = TurnCastGrantSpec.from_dict(use["grant"])
+        if not (grant.without_mana_cost or grant.grants_retrace):
+            result.append(use)
+    return tuple(result)
+
+
+def _matches_provider(use, candidates):
+    return any(use == {**candidate, "original_cost_id": use["original_cost_id"]}
+               for candidate in candidates)
+
+
+def revalidate_spell_grant(host, proposal, card, option):
+    """Bind the chosen price to the same live source before reserving payments."""
+    from ...death_cast_permission_model import DEATH_CAST_CHOICE_FIELD
+    from ..action_proposals import thaw_json
+
+    seat = proposal.seat
+    use = option.get(TURN_CAST_GRANT_FIELD)
+    if use is not None:
+        underlying_cast_cost_option_id(option)
+    if "bestow_fingerprint" in option:
+        from ...compiled_bestow import compiled_fixed_mana_bestow_spec
+
+        spec = compiled_fixed_mana_bestow_spec(host, card)
+        if spec is None or spec.fingerprint != option["bestow_fingerprint"]:
+            raise ValueError("Bestow price changed")
+        line = spec.cast_cost_option()["cast_type_line"]
+        if proposal.type_line != _bestow_type(host, seat, card, line) or proposal.type_line != option.get("cast_type_line"):
+            raise ValueError("The bestowed spell type changed")
+        if use is not None:
+            if not _matches_provider(use, _bestow_providers(host, seat, card, line)):
+                raise ValueError("The grant no longer authorizes the bestowed Aura")
+        elif (card.zone == "graveyard" and DEATH_CAST_CHOICE_FIELD not in option
+              and not thaw_json(proposal.details).get("during_resolution")):
+            from ...compiled_flashback import compiled_ordinary_zone_cast_permission
+
+            if not compiled_ordinary_zone_cast_permission(
+                host, seat, card, include_source_grants=False, include_qualified_death=False,
+            ):
+                raise ValueError("Bestow requires independent graveyard permission")
+        return
+    if use is None:
+        return
+    grant = validate_turn_cast_grant_use(use)
+    if grant.grants_retrace or grant.grants_three_other_exile:
+        # The dedicated validators additionally bind discard/exile identities.
+        return
+    from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
+    from ...morph import FACE_DOWN_CAST_METHODS
+
+    face_down = thaw_json(proposal.details).get("cast_method") in FACE_DOWN_CAST_METHODS
+    line = proposal.type_line if face_down else None
+    line = prospective_cross_zone_spell_type_line(
+        host, card, seat, line, include_self_characteristics=not face_down,
+    ) or line
+    if option.get("cast_type_line") and _uses_proposed_spell_type(use):
+        line = proposal.type_line
+    if not _matches_provider(use, current_turn_cast_grants(host, seat, card, cast_type_line=line)):
+        raise ValueError("The chosen turn casting permission is no longer available")
 
 
 def normal_turn_grant_permission(host, seat, card):
@@ -218,17 +287,23 @@ def _uses_proposed_spell_type(use):
 
 
 def _prospective_type_option_providers(host, seat, card, options):
-    if card.zone not in ("graveyard", "exile"):
+    if card.zone not in {"graveyard", "library", "exile", "hand"}:
         return {}
     from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
 
-    lines = dict.fromkeys(str(option["cast_type_line"]) for option in options if option.get("cast_type_line"))
+    lines = dict.fromkeys((str(option["cast_type_line"]), bool(option.get("bestow_fingerprint")))
+                          for option in options if option.get("cast_type_line"))
     projected = {}
-    for line in lines:
+    for line, bestow in lines:
+        if bestow:
+            projected[line, True] = _bestow_providers(host, seat, card, line)
+            continue
+        if card.zone != "graveyard":
+            continue
         prospective = prospective_cross_zone_spell_type_line(host, card, seat, line) or line
-        projected[line] = tuple(use for use in current_turn_cast_grants(
+        projected[line, False] = tuple(use for use in current_turn_cast_grants(
             host, seat, card, cast_type_line=prospective,
-        ) if _uses_proposed_spell_type(use))
+        ) if _uses_proposed_spell_type(use) and not TurnCastGrantSpec.from_dict(use["grant"]).without_mana_cost)
     return projected
 
 
@@ -305,7 +380,11 @@ def with_turn_cast_grant_choices(host, seat, card, options, *, cast_type_line, m
         if own_zone_method:
             continue
         line = option.get("cast_type_line")
-        methods = (*legacy, *by_type_line[str(line)]) if line and str(line) in by_type_line else normal
+        bestow = bool(option.get("bestow_fingerprint"))
+        projected = by_type_line.get((str(line), bestow))
+        methods = normal
+        if projected is not None:
+            methods = projected if bestow else (*legacy, *projected)
         for use in methods:
             granted = {**deepcopy(option), TURN_CAST_GRANT_FIELD: deepcopy(use)}
             if TurnCastGrantSpec.from_dict(use['grant']).grants_three_other_exile:
@@ -389,8 +468,7 @@ def revalidate_retrace_grant_use(host, seat, card, option, *, origin):
     discard = retrace_land_discard_cost_descriptor()
     if origin != 'graveyard' or list(option.get('additional_costs', ())).count(discard) != 1:
         raise ValueError('Granted Retrace requires the exact graveyard origin and land discard')
-    if not any(use == {**current, 'original_cost_id': use['original_cost_id']}
-               for current in current_turn_cast_grants(host, seat, card)):
+    if not _matches_provider(use, current_turn_cast_grants(host, seat, card)):
         raise ValueError('The source, graveyard incarnation, or chosen Retrace price changed')
 
 

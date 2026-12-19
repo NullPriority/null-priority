@@ -86,7 +86,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._enqueue_semantic_trigger_batch",
+        "quorune.trigger_processing.enqueue_trigger_batch",
         "CommanderEngine._matching_delayed_triggers"
       ],
       "executable_test_ids": [
@@ -277,7 +277,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._enqueue_semantic_trigger_batch",
+        "quorune.trigger_processing.enqueue_trigger_batch",
         "CommanderEngine._start_trigger_batch"
       ],
       "executable_test_ids": [

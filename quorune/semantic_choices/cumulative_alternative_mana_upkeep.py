@@ -6,7 +6,7 @@ from ..cumulative_alternative_mana_upkeep import CumulativeAlternativeManaSpec
 from ..fixed_effect_payment import FixedEffectPaymentSpec
 from ..source_maintenance import SourceMaintenanceSpec
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.intents import PlaceCountersIntent
+from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count, upkeep_source
 from .source_maintenance import _declined_source_sacrifice
 from .model import AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
 
@@ -26,26 +26,17 @@ def _spec(effect,actor):
     return spec,raw
 
 
-def _original_source(effect,context):
-    if context.actor!=context.stack_controller or context.actor not in context.query.active_seats:
-        raise SemanticChoiceError('Alternative upkeep trigger controller changed')
-    identity=context.source_logical_object_id
-    if type(identity)is not str or not identity:raise SemanticChoiceError('Alternative upkeep lost its source incarnation')
-    source=context.query.object(context.source_ref,zones=('battlefield',)) if context.source_ref else None
-    if source is None or source.phased_out or source.logical_object_id!=identity:
-        if effect['source'] is not None:raise SemanticChoiceError('Alternative upkeep source binding changed')
-        return None
-    if effect['source']!=source.ref:raise SemanticChoiceError('Alternative upkeep source reference changed')
-    return source
-
-
 def prepare_cumulative_alternative_mana_upkeep(effect,context):
     if set(effect)&_PRIVATE:raise SemanticChoiceError('Alternative upkeep has completion-only fields')
-    spec,raw=_spec(effect,context.actor);source=_original_source(effect,context)
+    spec, raw = _spec(effect, context.actor)
+    source = upkeep_source(effect, context)
     if source is None:return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),auto_continue=AutoContinue('Original upkeep permanent has left'))
     if 'stage' not in effect:
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=(PlaceCountersIntent(actor=context.actor,object_refs=(source.ref,),counter_name='age',amount=1,reason=context.stack_label,source_ref=source.ref),),auto_continue=AutoContinue('Commit replacement-aware age placement before choosing costs',prepend_effects=(FrozenMap({**dict(raw),'stage':'price'}),)))
-    age,counts=(source.counters.get('age',0),{}) if effect['stage']=='price' else (effect['upkeep_age'],effect['color_counts'])
+        return place_upkeep_age(
+            effect, context, price_effect={**raw, 'stage': 'price'},
+            reason='Commit replacement-aware age placement before choosing costs',
+        )
+    age, counts = (resolved_age_count(source), {}) if effect['stage'] == 'price' else (effect['upkeep_age'], effect['color_counts'])
     total=spec.declared_count(age,counts)
     if age>0 and total==age:
         payment=FixedEffectPaymentSpec('mana',requirements=FrozenMap(spec.requirements(age,counts)))

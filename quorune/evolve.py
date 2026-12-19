@@ -2,6 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .counter_placement import CounterPlacementResult
+    from .semantic_runtime.intents import PlaceCountersIntent
 
 
 EVOLVE_EVENT_CONDITION_FIELD = "evolve_entered_creature_is_larger"
@@ -113,7 +118,76 @@ def evolve_condition_holds(
     )
 
 
+EVOLVED_EVENT = "creature.evolved"
+
+
+@dataclass(frozen=True, slots=True)
+class EvolutionOccurrence:
+    """One successful resolution, independent of replacement quantity."""
+
+    trigger: str
+    card: str
+    card_zone_change_counter: int
+    controller: str
+    amount: int
+
+    def public_context(self):
+        return {
+            "event_id": f"evolve:{self.trigger}",
+            "trigger": self.trigger,
+            "card": self.card,
+            "card_zone_change_counter": self.card_zone_change_counter,
+            "controller": self.controller,
+            "amount": self.amount,
+        }
+
+
+def record_evolution(
+    host, intent: PlaceCountersIntent, results: tuple[CounterPlacementResult, ...],
+) -> None:
+    """CR 702.100b. Consume only this instruction's committed placement rows."""
+    if (not intent.effect_generated or intent.counter_name != "+1/+1"
+            or type(intent.amount) is not int or intent.amount != 1 or not intent.source_ref
+            or intent.object_refs != (intent.source_ref,) or not results):
+        return
+    # The compiler lowers each instance to exactly one source placement.
+    # The same source may also receive unrelated counters while this waits.
+    stack = host.state.stack
+    if not stack:
+        return
+    item = stack[-1]
+    if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != intent.actor
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("intervening_condition") != {
+                "field": EVOLVE_EVENT_CONDITION_FIELD, "op": "truthy",
+            }):
+        return
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or program.provenance.get("template_id")
+            != "evolve-creature-enter-counter-v1"):
+        return
+    source = host.state.cards.get(item.source_object_id)
+    if (source is None or source.zone != "battlefield" or source.phased_out
+            or source.ref != intent.source_ref
+            or source.logical_object_id != item.context.get("source_logical_object_id")):
+        return
+    placed = sum(
+        row.placed for row in results
+        if row.subject_kind == "permanent" and row.subject_id == source.object_id
+        and row.counter_name == "+1/+1" and row.placed > 0
+    )
+    if placed:
+        occurrence = EvolutionOccurrence(
+            item.ref, source.ref, source.zone_change_counter, source.controller, placed,
+        )
+        host._dispatch_semantic_event(EVOLVED_EVENT, occurrence.public_context())
+
+
 __all__ = [
+    "EVOLVED_EVENT",
+    "EvolutionOccurrence",
+    "record_evolution",
     "EVOLVE_EVENT_CONDITION_FIELD",
     "EVOLVE_ENTRANT_CONTEXT",
     "EVOLVE_ENTRANT_LKI_VERSION",

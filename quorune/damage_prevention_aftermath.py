@@ -379,11 +379,12 @@ def commit_prevention_mill(host, events, effects):
             if (type(prevented) is not int or prevented < 0 or type(attempted) is not int or attempted < 0
                     or prevented and attempted):
                 raise PreventionAftermathError("Prevention mill lost the damage amount")
-            totals[effect_id] = totals.get(effect_id, 0) + prevented + attempted
-    for effect_id, amount in totals.items():
+            key = (effect_id, event.entry_scope)
+            totals[key] = totals.get(key, 0) + prevented + attempted
+    for (effect_id, scope), amount in totals.items():
         player = players[effect_id]
         if amount:
-            mill_cards(host, MillRequest(player, player, 2 * amount, "Damage prevention"))
+            mill_cards(host, MillRequest(player, player, 2 * amount, "Damage prevention", entry_scope=scope))
 
 
 def _static_source_counter_requests(host, events, effects):

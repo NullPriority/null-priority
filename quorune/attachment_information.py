@@ -25,7 +25,7 @@ def _departure_context(host, context, departing, *, phase_out):
         return enchanted_player_mill_departure_context(host.state, context, departing)
     cards = host.state.cards
     if CONTROLLER_VERSION in context:
-        return attachment_controller_departure_context(cards,context,departing)
+        return attachment_controller_departure_context(cards,context,departing, players=getattr(host.state, "players", None))
     version=context.get(ATTACHMENT_INFORMATION_VERSION)
     if version is None:return None
     if type(version) is not int or version!=1:
@@ -36,7 +36,7 @@ def _departure_context(host, context, departing, *, phase_out):
         return None
     if context.get('source_logical_object_id')!=snapshot.source.logical_object_id:
         raise ValueError('Attachment source information is not bound to its source incarnation')
-    current=capture_source_attachment_snapshot(cards,source,snapshot.relation)
+    current=capture_source_attachment_snapshot(cards,source,snapshot.relation, players=getattr(host.state, "players", None))
     return {**context,'source_attachment_snapshot':current.to_dict()}
 
 

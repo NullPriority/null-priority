@@ -63,12 +63,29 @@ def granted_flashback_base_options(host, seat, card, printed):
     return options
 
 
+def _fixed_flashback(option):
+    # Optional costs can replace the option id or append a suffix.
+    base = str(option.get("id") or "").partition("+")[0]
+    return base == FLASHBACK_CAST_OPTION_ID or "flashback_fingerprint" in option
+
+
 def is_flashback_cast_option(option):
-    return option.get("id") == FLASHBACK_CAST_OPTION_ID or GRANTED_FLASHBACK_OPTION_FIELD in option
+    return _fixed_flashback(option) or GRANTED_FLASHBACK_OPTION_FIELD in option
+
+
+def legal_flashback_result(option, type_line):
+    if not is_flashback_cast_option(option):
+        return True
+    from ...characteristic_evaluation import type_parts
+
+    types, _, _ = type_parts(type_line or "")
+    return bool({"instant", "sorcery"} & types)
 
 
 def validate_flashback_commit(host, seat, card, option, *, origin, face, x_value):
-    if option.get("id") == FLASHBACK_CAST_OPTION_ID:
+    if _fixed_flashback(option):
+        if GRANTED_FLASHBACK_OPTION_FIELD in option:
+            raise ValueError("Flashback cannot use two alternative prices")
         current = compiled_fixed_mana_flashback_spec(host, card)
         if (origin != "graveyard" or current is None or option.get("flashback_fingerprint") != current.fingerprint
                 or option.get("source_zone") != "graveyard"):

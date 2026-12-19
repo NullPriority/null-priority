@@ -7,6 +7,7 @@ from ..discover_model import (NONLAND_SCAN_CAPABILITY, NONLAND_SCAN_OPERATION,
 from .artifact_search_exchange import ArtifactSearchExchangeChoiceHandler
 from .library_creature_arrival import LibraryCreatureArrivalChoiceHandler, LibraryLandArrivalReturnHandler
 from .registry import SemanticChoiceRegistry
+from .model import SemanticChoiceError
 from ..rules.bargain_search import BARGAIN_SEARCH_CAPABILITIES, BARGAIN_SEARCH_CAST_OPERATION
 from .composition_order import CompositionOrderHandler
 from .control_recipient import ControlRecipientChoiceHandler
@@ -133,7 +134,7 @@ from .modular import MODULAR_CHOICE_HANDLERS
 from .fixed_counter_movement import FixedCounterMovementHandler
 from .controlled_counter_action import ControlledCounterAction, SelectedGreatestLoss
 from .departure_counter_transfer import DepartureCounterTransferHandler
-from .time_travel import TimeTravelChoice
+from .time_travel import TimeTravelHandler
 from .hand_suspend import HandSuspend
 from .controlled_arrival_proliferate import ControlledArrivalProliferateHandler
 from .source_counter_distribution import SourceCounterDistributionHandler
@@ -169,6 +170,16 @@ from .targeted_graveyard_exile import TargetedGraveyardExileChoiceHandler
 from .qualified_library_cast import QualifiedLibraryCastChoice
 from .optional_entry_tap_proliferate import OptionalEntryTapProliferateChoice
 from .keep_permanents_by_type import KeepPermanentsByTypeHandler
+
+
+def round_source(query, stack, controller, program):
+    """Check the resolving snapshot without granting keyword admission."""
+    source = query.stack_object(stack)
+    if (sum(row.ref == stack for row in getattr(query, "stack_rows", ())) > 1
+            or source is not None and (source.ref != stack or source.controller != controller
+                                       or (source.semantic_key or "") != (program or ""))):
+        raise SemanticChoiceError("Ambiguous or stale resolving round source")
+    return source
 
 
 def _nonland_exile_handlers():
@@ -378,7 +389,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             ControlledCounterAction(),
             SelectedGreatestLoss(),
             DepartureCounterTransferHandler(),
-            TimeTravelChoice(),
+            TimeTravelHandler(),
             HandSuspend(),
             ControlledArrivalProliferateHandler(),
             SourceCounterDistributionHandler(),

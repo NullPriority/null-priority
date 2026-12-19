@@ -11,6 +11,8 @@ from .object_predicate import ObjectQuerySpec
 from .fixed_mana_abilities import FixedManaMode
 from .fixed_mana_results import FixedManaResultSpec, GAIN_CONTROLLER_LIFE
 from .fixed_token_production import (
+    BLOOD_TOKEN_CHARACTERISTICS, FOOD_TOKEN_CHARACTERISTICS,
+    CLUE_TOKEN_CHARACTERISTICS, SHARD_TOKEN_CHARACTERISTICS, SHARD_RESOLUTION_KEY,
     GOLD_TOKEN_MANA_ABILITY, GOLD_TOKEN_MANA_PROFILE, TOKEN_MANA_LIFE_ABILITY, TOKEN_MANA_LIFE_PROFILE,
     TAP_ANY_COLOR_TOKEN_MANA_ABILITY, TAP_ANY_COLOR_TOKEN_MANA_PROFILE,
     NAMED_THREE_MANA_TOKEN_ABILITY, NAMED_THREE_MANA_TOKEN_PROFILE,
@@ -34,14 +36,15 @@ class StandardTokenAbilityProfile(str, Enum):
     SAC_ANY_COLOR_MANA = GOLD_TOKEN_MANA_PROFILE
     SAC_COLORLESS_MANA = "sac_colorless_mana_v1"
     TAP_SAC_MANA_LIFE = TOKEN_MANA_LIFE_PROFILE
-    TWO_TAP_SAC_GAIN_THREE_LIFE = "two_tap_sac_gain_three_life_v1"
-    TWO_SAC_DRAW_CARD = "two_sac_draw_card_v1"
+    TWO_TAP_SAC_GAIN_THREE_LIFE = FOOD_TOKEN_CHARACTERISTICS["activated_ability_profile"]
+    TWO_SAC_DRAW_CARD = CLUE_TOKEN_CHARACTERISTICS["activated_ability_profile"]
+    TWO_SAC_SCRY_DRAW = SHARD_TOKEN_CHARACTERISTICS["activated_ability_profile"]
     ONE_TAP_SAC_EXPLORE_CONTROLLED_CREATURE = (
         "one_tap_sac_explore_controlled_creature_v1"
     )
     TAP_COLORLESS_RESTRICTED = "tap_colorless_restricted_v1"
     TAP_SAC_IMPULSE_ONE = "tap_sac_impulse_one_v1"
-    ONE_TAP_DISCARD_SAC_DRAW_CARD = "one_tap_discard_sac_draw_card_v1"
+    ONE_TAP_DISCARD_SAC_DRAW_CARD = BLOOD_TOKEN_CHARACTERISTICS["activated_ability_profile"]
     TWO_TAP_SAC_BASIC_LAND_SEARCH = "two_tap_sac_basic_land_search_v1"
     ONE_TAP_SAC_TARGET_COUNTER = "one_tap_sac_target_counter_v1"
 
@@ -114,7 +117,7 @@ def _gain_three_life() -> ActivatedAbility:
     return ActivatedAbility(
         ability_id="ab1",
         line_index=0,
-        oracle_line="{2}, {T}, Sacrifice this token: You gain 3 life.",
+        oracle_line=FOOD_TOKEN_CHARACTERISTICS["display_text"],
         cost_text="{2}, {T}, Sacrifice this token",
         effect_text="You gain 3 life.",
         zones=("battlefield",),
@@ -129,7 +132,7 @@ def _draw_card() -> ActivatedAbility:
     return ActivatedAbility(
         ability_id="ab1",
         line_index=0,
-        oracle_line="{2}, Sacrifice this token: Draw a card.",
+        oracle_line=CLUE_TOKEN_CHARACTERISTICS["display_text"],
         cost_text="{2}, Sacrifice this token",
         effect_text="Draw a card.",
         zones=("battlefield",),
@@ -142,7 +145,7 @@ def _draw_card() -> ActivatedAbility:
 def _discard_and_draw_card() -> ActivatedAbility:
     return ActivatedAbility(
         ability_id="ab1", line_index=0,
-        oracle_line="{1}, {T}, Discard a card, Sacrifice this token: Draw a card.",
+        oracle_line=BLOOD_TOKEN_CHARACTERISTICS["display_text"],
         cost_text="{1}, {T}, Discard a card, Sacrifice this token",
         effect_text="Draw a card.", zones=("battlefield",),
         mana={"GENERIC": 1}, tap_source=True, sacrifice_source=True,
@@ -270,6 +273,10 @@ _STANDARD_TOKEN_ABILITIES = {
     ),
     StandardTokenAbilityProfile.TWO_SAC_DRAW_CARD: (
         _draw_card(),
+    ),
+    StandardTokenAbilityProfile.TWO_SAC_SCRY_DRAW: (
+        replace(_draw_card(), oracle_line=SHARD_TOKEN_CHARACTERISTICS["display_text"],
+                effect_text="Scry 1, then draw a card.", builtin_semantic_key=SHARD_RESOLUTION_KEY),
     ),
     StandardTokenAbilityProfile.ONE_TAP_SAC_EXPLORE_CONTROLLED_CREATURE: (
         _explore_controlled_creature(),

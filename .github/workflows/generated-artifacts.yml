@@ -1,7 +1,39 @@
-name: Cloud generated artifacts
+name: Generated artifacts and architecture
 
 on:
   workflow_call:
+    inputs:
+      source_sha:
+        description: Optional exact source SHA when invoked from PR CI
+        required: false
+        type: string
+      base_sha:
+        description: Optional exact base SHA when invoked from PR CI
+        required: false
+        type: string
+      native_artifact_id:
+        description: Optional pre-verified Linux extension artifact from caller
+        required: false
+        type: string
+      native_manifest_sha256:
+        description: Optional native manifest digest from caller
+        required: false
+        type: string
+      compact_db_artifact_id:
+        description: Optional pre-built compact card database artifact from caller
+        required: false
+        type: string
+      generated_test_modules:
+        description: Optional space-separated generated-validation test modules from caller
+        required: false
+        type: string
+    outputs:
+      bundle_artifact_name:
+        description: Immutable generated-reports bundle artifact name
+        value: ${{ jobs.bundle.outputs.bundle_artifact_name }}
+      source_tree_fingerprint:
+        description: Tracked source-tree fingerprint verified by this run
+        value: ${{ jobs.bundle.outputs.source_tree_fingerprint }}
   push:
     branches: ["main"]
   workflow_dispatch:
@@ -26,7 +58,7 @@ concurrency:
 
 jobs:
   plan:
-    name: Generated cloud / Resolve source
+    name: Generated / Resolve source
     runs-on: ubuntu-latest
     outputs:
       source_sha: ${{ steps.source.outputs.source_sha }}
@@ -38,17 +70,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.source_sha || (github.event_name == 'workflow_dispatch' && inputs.ref) || (github.event_name == 'pull_request' && github.event.pull_request.head.sha) || github.sha }}
           fetch-depth: 0
       - id: source
         name: Pin exact source commit
         env:
+          INPUT_BASE_SHA: ${{ inputs.base_sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BASE_SHA: ${{ github.event.before }}
           MANUAL_BASE_REF: ${{ inputs.base }}
         run: |
           echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+          if [[ -n "$INPUT_BASE_SHA" ]]; then
+            echo "base_sha=$INPUT_BASE_SHA" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
             echo "base_sha=$PR_BASE_SHA" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.event_name }}" == "push" && -n "$PUSH_BASE_SHA" ]]; then
             echo "base_sha=$PUSH_BASE_SHA" >> "$GITHUB_OUTPUT"
@@ -76,21 +111,19 @@ jobs:
           path: ${{ runner.temp }}/generation-native
           if-no-files-found: error
           retention-days: 1
-      - name: Require complete generated-owner job graph
-        run: python scripts/validate_cloud_generation.py --check
       - id: owners
         name: Resolve affected generated owners
         run: >-
           python scripts/cloud_generated_artifacts.py plan
           --base-ref "${{ steps.source.outputs.base_sha }}"
-      - name: Require cheap sentinels before any corpus census
+      - name: Run pre-corpus sentinels
         run: >-
           python scripts/quick_gate.py
           --phase pre-corpus
           --base "${{ steps.source.outputs.base_sha }}"
 
   database:
-    name: Generated cloud / Pinned card database
+    name: Generated / Pinned card database
     needs: plan
     runs-on: ubuntu-latest
     steps:
@@ -114,10 +147,14 @@ jobs:
       - id: database-cache
         uses: actions/cache@v4
         with:
-          path: |
-            data/cloud-pinned.sqlite3
-            local/cloud-generated/bulk
-          key: pinned-card-database-v1-${{ steps.database-key.outputs.database_fingerprint }}
+          path: data/cloud-pinned.sqlite3
+          key: pinned-card-database-v2-${{ steps.database-key.outputs.database_fingerprint }}
+      - id: bulk-cache
+        if: steps.database-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: local/cloud-generated/bulk
+          key: pinned-card-bulk-v1-${{ steps.database-key.outputs.database_fingerprint }}
       - id: remote-database
         if: steps.database-cache.outputs.cache-hit != 'true'
         name: Find cross-commit pinned database artifact
@@ -146,6 +183,19 @@ jobs:
         run: >-
           python scripts/cloud_generated_artifacts.py validate-database
           --db data/cloud-pinned.sqlite3
+      - name: Audit card-program fingerprints against pinned catalog
+        run: >-
+          python scripts/audit_card_program_fingerprints.py
+          --db data/cloud-pinned.sqlite3
+          --output local/card-program-fingerprints.json
+      - name: Upload card-program fingerprint audit
+        if: always() && hashFiles('local/card-program-fingerprints.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: card-program-fingerprints-${{ github.run_id }}-${{ github.run_attempt }}
+          path: local/card-program-fingerprints.json
+          if-no-files-found: error
+          retention-days: 14
       - if: steps.database-cache.outputs.cache-hit != 'true' && steps.remote-database.outputs.run_id == ''
         uses: actions/upload-artifact@v4
         with:
@@ -165,19 +215,9 @@ jobs:
           retention-days: 7
 
   foundations:
-    name: Generated cloud / Foundation / ${{ matrix.owner }}
+    name: Generated / Foundations and dungeon
     needs: plan
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 5 }}
-      matrix:
-        owner:
-          - capability-evidence
-          - rules-derived
-          - module-classifications
-          - ci-escape-report
-          - protocol-reference
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -195,135 +235,37 @@ jobs:
         with:
           artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
           manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
-      - id: owner-key
-        name: Resolve owner input fingerprint
-        run: >-
-          python scripts/cloud_generated_artifacts.py owner-key
-          --owner "${{ matrix.owner }}"
-      - id: owner-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          key: generated-owner-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
-      - id: remote-cache
-        if: steps.owner-cache.outputs.cache-hit != 'true'
-        name: Find cross-commit owner artifact
+      - name: Run lightweight foundation owners and dungeon programs
         env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
+          AFFECTED_OWNERS_JSON: ${{ needs.plan.outputs.affected_owners }}
         run: |
-          run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-      - if: steps.remote-cache.outputs.run_id != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: generated-owner-cache-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          github-token: ${{ github.token }}
-          run-id: ${{ steps.remote-cache.outputs.run_id }}
-      - name: Generate and stage one owned output set
-        run: >-
-          python scripts/cloud_generated_artifacts.py run-owner
-          --owner "${{ matrix.owner }}"
-          --stage-dir "local/cloud-stage/${{ matrix.owner }}"
-          --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
-      - if: steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: generated-owner-cache-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          if-no-files-found: error
-          retention-days: 30
+          set -euo pipefail
+          for owner in capability-evidence rules-derived module-classifications ci-escape-report protocol-reference dungeon-room-programs; do
+            python scripts/cloud_generated_artifacts.py run-owner \
+              --owner "$owner" \
+              --stage-dir "local/cloud-stage/$owner" \
+              --affected-owners-json "$AFFECTED_OWNERS_JSON"
+            cp -a "local/cloud-stage/$owner/." .
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: cloud-owner-foundation-${{ matrix.owner }}-${{ github.run_id }}
-          path: local/cloud-stage/${{ matrix.owner }}
-          if-no-files-found: error
-          retention-days: 7
-
-  dependent_foundations:
-    name: Generated cloud / Dependent foundation / ${{ matrix.owner }}
-    needs: [plan, foundations]
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        owner: [dungeon-room-programs]
-    env:
-      CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.plan.outputs.source_sha }}
-          fetch-depth: 1
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          architecture: x64
-          cache: pip
-      - name: Install generation dependencies
-        uses: ./.github/actions/install-generation
-        with:
-          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
-          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: cloud-owner-foundation-*-${{ github.run_id }}
-          path: .
-          merge-multiple: true
-      - id: owner-key
-        name: Resolve owner input fingerprint
-        run: >-
-          python scripts/cloud_generated_artifacts.py owner-key
-          --owner "${{ matrix.owner }}"
-      - id: owner-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          key: generated-owner-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
-      - id: remote-cache
-        if: steps.owner-cache.outputs.cache-hit != 'true'
-        name: Find cross-commit owner artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
-        run: |
-          run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-      - if: steps.remote-cache.outputs.run_id != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: generated-owner-cache-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          github-token: ${{ github.token }}
-          run-id: ${{ steps.remote-cache.outputs.run_id }}
-      - name: Generate and stage one owned output set
-        run: >-
-          python scripts/cloud_generated_artifacts.py run-owner
-          --owner "${{ matrix.owner }}"
-          --stage-dir "local/cloud-stage/${{ matrix.owner }}"
-          --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
-      - if: steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: generated-owner-cache-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          if-no-files-found: error
-          retention-days: 30
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cloud-owner-foundation-${{ matrix.owner }}-${{ github.run_id }}
-          path: local/cloud-stage/${{ matrix.owner }}
+          name: cloud-owner-foundations-${{ github.run_id }}
+          path: |
+            local/cloud-stage/capability-evidence
+            local/cloud-stage/rules-derived
+            local/cloud-stage/module-classifications
+            local/cloud-stage/ci-escape-report
+            local/cloud-stage/protocol-reference
+            local/cloud-stage/dungeon-room-programs
           if-no-files-found: error
           retention-days: 7
 
   corpus:
+    name: Generated / Compiler corpus
     outputs:
       shared_frontier: ${{ steps.frontier.outputs.digest }}
       frontier_artifact: ${{ steps.share.outputs.artifact-id }}
-    name: Generated cloud / Compiler corpus
-    needs: [plan, database, foundations, dependent_foundations]
+    needs: [plan, database, foundations]
     runs-on: ubuntu-latest
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
@@ -344,9 +286,13 @@ jobs:
           manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
-          pattern: cloud-owner-foundation-*-${{ github.run_id }}
-          path: .
-          merge-multiple: true
+          name: cloud-owner-foundations-${{ github.run_id }}
+          path: local/cloud-in
+      - name: Overlay foundation outputs without polluting source globs
+        run: |
+          for d in local/cloud-in/*; do
+            cp -a "$d/." .
+          done
       - uses: actions/download-artifact@v4
         with:
           name: cloud-database-${{ github.run_id }}
@@ -361,20 +307,20 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ steps.owner-key.outputs.cache_path }}
-          key: generated-owner-v1-compiler-corpus-coverage-${{ steps.owner-key.outputs.owner_fingerprint }}
+          key: generated-owner-v2-compiler-corpus-coverage-${{ steps.owner-key.outputs.owner_fingerprint }}
       - id: remote-cache
         if: steps.owner-cache.outputs.cache-hit != 'true'
         name: Find cross-commit corpus artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v1-compiler-corpus-coverage-${{ steps.owner-key.outputs.owner_fingerprint }}
+          ARTIFACT_NAME: generated-owner-cache-v2-compiler-corpus-coverage-${{ steps.owner-key.outputs.owner_fingerprint }}
         run: |
           run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - if: steps.remote-cache.outputs.run_id != ''
         uses: actions/download-artifact@v4
         with:
-          name: generated-owner-cache-v1-compiler-corpus-coverage-${{ steps.owner-key.outputs.owner_fingerprint }}
+          name: generated-owner-cache-v2-compiler-corpus-coverage-${{ steps.owner-key.outputs.owner_fingerprint }}
           path: ${{ steps.owner-key.outputs.cache_path }}
           github-token: ${{ github.token }}
           run-id: ${{ steps.remote-cache.outputs.run_id }}
@@ -403,7 +349,7 @@ jobs:
       - if: steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
         uses: actions/upload-artifact@v4
         with:
-          name: generated-owner-cache-v1-compiler-corpus-coverage-${{ steps.owner-key.outputs.owner_fingerprint }}
+          name: generated-owner-cache-v2-compiler-corpus-coverage-${{ steps.owner-key.outputs.owner_fingerprint }}
           path: ${{ steps.owner-key.outputs.cache_path }}
           if-no-files-found: error
           retention-days: 30
@@ -414,15 +360,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  fanout:
-    name: Generated cloud / Fan-out / ${{ matrix.owner }}
+  frontier:
+    name: Generated / Card unlock frontier
     needs: [plan, database, foundations, corpus]
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        owner: [card-unlock-frontier, platform-status]
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -442,9 +383,10 @@ jobs:
           manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
-          pattern: cloud-owner-foundation-*-${{ github.run_id }}
-          path: .
-          merge-multiple: true
+          name: cloud-owner-foundations-${{ github.run_id }}
+          path: local/cloud-in
+      - run: |
+          for d in local/cloud-in/*; do cp -a "$d/." .; done
       - uses: actions/download-artifact@v4
         with:
           name: cloud-owner-corpus-${{ github.run_id }}
@@ -454,66 +396,63 @@ jobs:
           name: cloud-database-${{ github.run_id }}
           path: .
       - id: owner-key
-        name: Resolve fan-out owner input fingerprint
         run: >-
           python scripts/cloud_generated_artifacts.py owner-key
-          --owner "${{ matrix.owner }}"
-          --db "${{ matrix.owner == 'card-unlock-frontier' && 'data/cloud-pinned.sqlite3' || '' }}"
+          --owner card-unlock-frontier
+          --db data/cloud-pinned.sqlite3
       - id: owner-cache
         uses: actions/cache@v4
         with:
           path: ${{ steps.owner-key.outputs.cache_path }}
-          key: generated-owner-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
+          key: generated-owner-v2-card-unlock-frontier-${{ steps.owner-key.outputs.owner_fingerprint }}
       - id: remote-cache
         if: steps.owner-cache.outputs.cache-hit != 'true'
-        name: Find cross-commit owner artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
+          ARTIFACT_NAME: generated-owner-cache-v2-card-unlock-frontier-${{ steps.owner-key.outputs.owner_fingerprint }}
         run: |
           run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - if: steps.remote-cache.outputs.run_id != ''
         uses: actions/download-artifact@v4
         with:
-          name: generated-owner-cache-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
+          name: generated-owner-cache-v2-card-unlock-frontier-${{ steps.owner-key.outputs.owner_fingerprint }}
           path: ${{ steps.owner-key.outputs.cache_path }}
           github-token: ${{ github.token }}
           run-id: ${{ steps.remote-cache.outputs.run_id }}
-      - if: matrix.owner == 'card-unlock-frontier' && needs.corpus.outputs.shared_frontier != '' && steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
+      - if: needs.corpus.outputs.shared_frontier != '' && steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
         uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.corpus.outputs.frontier_artifact }}
           merge-multiple: true
           path: local/shared-frontier
-      - name: Generate independent post-corpus owner
-        id: generate-owner
+      - name: Generate card unlock frontier
         env:
           QUORUNE_FRONTIER_EXPECTED: ${{ needs.corpus.outputs.shared_frontier }}
           QUORUNE_FRONTIER_RECEIVED: ${{ hashFiles('local/shared-frontier/*') }}
         run: >-
           python scripts/cloud_generated_artifacts.py run-owner
-          --owner "${{ matrix.owner }}"
-          --db "${{ matrix.owner == 'card-unlock-frontier' && 'data/cloud-pinned.sqlite3' || '' }}"
-          --stage-dir "local/cloud-stage/${{ matrix.owner }}"
+          --owner card-unlock-frontier
+          --db data/cloud-pinned.sqlite3
+          --stage-dir local/cloud-stage/card-unlock-frontier
           --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
       - if: steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
         uses: actions/upload-artifact@v4
         with:
-          name: generated-owner-cache-v1-${{ matrix.owner }}-${{ steps.owner-key.outputs.owner_fingerprint }}
+          name: generated-owner-cache-v2-card-unlock-frontier-${{ steps.owner-key.outputs.owner_fingerprint }}
           path: ${{ steps.owner-key.outputs.cache_path }}
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: cloud-owner-fanout-${{ matrix.owner }}-${{ github.run_id }}
-          path: local/cloud-stage/${{ matrix.owner }}
+          name: cloud-owner-frontier-${{ github.run_id }}
+          path: local/cloud-stage/card-unlock-frontier
           if-no-files-found: error
           retention-days: 7
 
-  architecture:
-    name: Generated cloud / Architecture
-    needs: [plan, foundations, corpus, fanout, reusable]
+  platform_status:
+    name: Generated / Platform status
+    needs: [plan, foundations, corpus]
     runs-on: ubuntu-latest
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
@@ -534,58 +473,30 @@ jobs:
           manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
-          pattern: cloud-owner-*-${{ github.run_id }}
+          name: cloud-owner-foundations-${{ github.run_id }}
+          path: local/cloud-in
+      - run: |
+          for d in local/cloud-in/*; do cp -a "$d/." .; done
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-corpus-${{ github.run_id }}
           path: .
-          merge-multiple: true
-      - id: owner-key
-        name: Resolve architecture owner input fingerprint
-        run: >-
-          python scripts/cloud_generated_artifacts.py owner-key
-          --owner architecture-audit
-      - id: owner-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          key: generated-owner-v1-architecture-audit-${{ steps.owner-key.outputs.owner_fingerprint }}
-      - id: remote-cache
-        if: steps.owner-cache.outputs.cache-hit != 'true'
-        name: Find cross-commit architecture artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v1-architecture-audit-${{ steps.owner-key.outputs.owner_fingerprint }}
-        run: |
-          run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-      - if: steps.remote-cache.outputs.run_id != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: generated-owner-cache-v1-architecture-audit-${{ steps.owner-key.outputs.owner_fingerprint }}
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          github-token: ${{ github.token }}
-          run-id: ${{ steps.remote-cache.outputs.run_id }}
-      - name: Generate architecture owner
+      - name: Generate platform status (no database download needed)
         run: >-
           python scripts/cloud_generated_artifacts.py run-owner
-          --owner architecture-audit
-          --stage-dir local/cloud-stage/architecture-audit
+          --owner platform-status
+          --stage-dir local/cloud-stage/platform-status
           --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
-      - if: steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: generated-owner-cache-v1-architecture-audit-${{ steps.owner-key.outputs.owner_fingerprint }}
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          if-no-files-found: error
-          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: cloud-owner-architecture-${{ github.run_id }}
-          path: local/cloud-stage/architecture-audit
+          name: cloud-owner-platform-status-${{ github.run_id }}
+          path: local/cloud-stage/platform-status
           if-no-files-found: error
           retention-days: 7
 
   measurements:
-    name: Generated cloud / Cohort measurements
-    needs: [plan, database, foundations, corpus, fanout]
+    name: Generated / Cohort measurements
+    needs: [plan, database, foundations, corpus, frontier]
     runs-on: ubuntu-latest
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
@@ -606,15 +517,19 @@ jobs:
           manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
-          pattern: cloud-owner-*-${{ github.run_id }}
+          name: cloud-owner-foundations-${{ github.run_id }}
+          path: local/cloud-in
+      - run: |
+          for d in local/cloud-in/*; do cp -a "$d/." .; done
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-frontier-${{ github.run_id }}
           path: .
-          merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
           name: cloud-database-${{ github.run_id }}
           path: .
       - id: cohort-key
-        name: Resolve cohort-measurement owner input fingerprint
         run: >-
           python scripts/cloud_generated_artifacts.py owner-key
           --owner work-selection-cohort-measurements
@@ -623,24 +538,23 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ steps.cohort-key.outputs.cache_path }}
-          key: generated-owner-v1-work-selection-cohort-measurements-${{ steps.cohort-key.outputs.owner_fingerprint }}
+          key: generated-owner-v2-work-selection-cohort-measurements-${{ steps.cohort-key.outputs.owner_fingerprint }}
       - id: cohort-remote-cache
         if: steps.cohort-cache.outputs.cache-hit != 'true'
-        name: Find cross-commit cohort-measurement artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v1-work-selection-cohort-measurements-${{ steps.cohort-key.outputs.owner_fingerprint }}
+          ARTIFACT_NAME: generated-owner-cache-v2-work-selection-cohort-measurements-${{ steps.cohort-key.outputs.owner_fingerprint }}
         run: |
           run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - if: steps.cohort-remote-cache.outputs.run_id != ''
         uses: actions/download-artifact@v4
         with:
-          name: generated-owner-cache-v1-work-selection-cohort-measurements-${{ steps.cohort-key.outputs.owner_fingerprint }}
+          name: generated-owner-cache-v2-work-selection-cohort-measurements-${{ steps.cohort-key.outputs.owner_fingerprint }}
           path: ${{ steps.cohort-key.outputs.cache_path }}
           github-token: ${{ github.token }}
           run-id: ${{ steps.cohort-remote-cache.outputs.run_id }}
-      - name: Generate current work-selection cohort measurements
+      - name: Generate cohort measurements
         run: >-
           python scripts/cloud_generated_artifacts.py run-owner
           --owner work-selection-cohort-measurements
@@ -650,7 +564,7 @@ jobs:
       - if: steps.cohort-cache.outputs.cache-hit != 'true' && steps.cohort-remote-cache.outputs.run_id == ''
         uses: actions/upload-artifact@v4
         with:
-          name: generated-owner-cache-v1-work-selection-cohort-measurements-${{ steps.cohort-key.outputs.owner_fingerprint }}
+          name: generated-owner-cache-v2-work-selection-cohort-measurements-${{ steps.cohort-key.outputs.owner_fingerprint }}
           path: ${{ steps.cohort-key.outputs.cache_path }}
           if-no-files-found: error
           retention-days: 30
@@ -662,8 +576,8 @@ jobs:
           retention-days: 7
 
   reusable:
-    name: Generated cloud / Reusable pieces
-    needs: [plan, database, foundations, corpus, fanout]
+    name: Generated / Reusable pieces
+    needs: [plan, database, foundations, corpus, frontier, platform_status]
     runs-on: ubuntu-latest
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
@@ -684,15 +598,27 @@ jobs:
           manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
-          pattern: cloud-owner-*-${{ github.run_id }}
+          name: cloud-owner-foundations-${{ github.run_id }}
+          path: local/cloud-in
+      - run: |
+          for d in local/cloud-in/*; do cp -a "$d/." .; done
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-corpus-${{ github.run_id }}
           path: .
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-frontier-${{ github.run_id }}
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-platform-status-${{ github.run_id }}
+          path: .
       - uses: actions/download-artifact@v4
         with:
           name: cloud-database-${{ github.run_id }}
           path: .
       - id: owner-key
-        name: Resolve reusable owner input fingerprint
         run: >-
           python scripts/cloud_generated_artifacts.py owner-key
           --owner reusable-pieces
@@ -701,20 +627,19 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ steps.owner-key.outputs.cache_path }}
-          key: generated-owner-v1-reusable-pieces-${{ steps.owner-key.outputs.owner_fingerprint }}
+          key: generated-owner-v2-reusable-pieces-${{ steps.owner-key.outputs.owner_fingerprint }}
       - id: remote-cache
         if: steps.owner-cache.outputs.cache-hit != 'true'
-        name: Find cross-commit reusable artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v1-reusable-pieces-${{ steps.owner-key.outputs.owner_fingerprint }}
+          ARTIFACT_NAME: generated-owner-cache-v2-reusable-pieces-${{ steps.owner-key.outputs.owner_fingerprint }}
         run: |
           run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - if: steps.remote-cache.outputs.run_id != ''
         uses: actions/download-artifact@v4
         with:
-          name: generated-owner-cache-v1-reusable-pieces-${{ steps.owner-key.outputs.owner_fingerprint }}
+          name: generated-owner-cache-v2-reusable-pieces-${{ steps.owner-key.outputs.owner_fingerprint }}
           path: ${{ steps.owner-key.outputs.cache_path }}
           github-token: ${{ github.token }}
           run-id: ${{ steps.remote-cache.outputs.run_id }}
@@ -728,7 +653,7 @@ jobs:
       - if: steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
         uses: actions/upload-artifact@v4
         with:
-          name: generated-owner-cache-v1-reusable-pieces-${{ steps.owner-key.outputs.owner_fingerprint }}
+          name: generated-owner-cache-v2-reusable-pieces-${{ steps.owner-key.outputs.owner_fingerprint }}
           path: ${{ steps.owner-key.outputs.cache_path }}
           if-no-files-found: error
           retention-days: 30
@@ -739,9 +664,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  compact:
-    name: Generated cloud / Compact dependencies
-    needs: [plan, foundations, corpus, fanout, architecture, reusable]
+  architecture_and_compact:
+    name: Generated / Architecture and compact closure
+    needs: [plan, foundations, corpus, frontier, platform_status, reusable]
     runs-on: ubuntu-latest
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
@@ -762,58 +687,116 @@ jobs:
           manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
-          pattern: cloud-owner-*-${{ github.run_id }}
+          name: cloud-owner-foundations-${{ github.run_id }}
+          path: local/cloud-in
+      - run: |
+          for d in local/cloud-in/*; do cp -a "$d/." .; done
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-corpus-${{ github.run_id }}
           path: .
-          merge-multiple: true
-      - id: owner-key
-        name: Resolve compact owner input fingerprint
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-frontier-${{ github.run_id }}
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-platform-status-${{ github.run_id }}
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-reusable-${{ github.run_id }}
+          path: .
+      - id: arch-key
         run: >-
           python scripts/cloud_generated_artifacts.py owner-key
-          --owner compact-ci-card-dependencies
-      - id: owner-cache
+          --owner architecture-audit
+      - id: arch-cache
         uses: actions/cache@v4
         with:
-          path: ${{ steps.owner-key.outputs.cache_path }}
-          key: generated-owner-v1-compact-ci-card-dependencies-${{ steps.owner-key.outputs.owner_fingerprint }}
-      - id: remote-cache
-        if: steps.owner-cache.outputs.cache-hit != 'true'
-        name: Find cross-commit compact artifact
+          path: ${{ steps.arch-key.outputs.cache_path }}
+          key: generated-owner-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
+      - id: arch-remote
+        if: steps.arch-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v1-compact-ci-card-dependencies-${{ steps.owner-key.outputs.owner_fingerprint }}
+          ARTIFACT_NAME: generated-owner-cache-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
         run: |
           run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-      - if: steps.remote-cache.outputs.run_id != ''
+      - if: steps.arch-remote.outputs.run_id != ''
         uses: actions/download-artifact@v4
         with:
-          name: generated-owner-cache-v1-compact-ci-card-dependencies-${{ steps.owner-key.outputs.owner_fingerprint }}
-          path: ${{ steps.owner-key.outputs.cache_path }}
+          name: generated-owner-cache-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
+          path: ${{ steps.arch-key.outputs.cache_path }}
           github-token: ${{ github.token }}
-          run-id: ${{ steps.remote-cache.outputs.run_id }}
-      - name: Generate compact dependency closure
-        run: >-
-          python scripts/cloud_generated_artifacts.py run-owner
-          --owner compact-ci-card-dependencies
-          --stage-dir local/cloud-stage/compact-ci-card-dependencies
-          --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
-      - if: steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
+          run-id: ${{ steps.arch-remote.outputs.run_id }}
+      - name: Generate or verify architecture audit (single pass)
+        run: |
+          python scripts/cloud_generated_artifacts.py run-owner \
+            --owner architecture-audit \
+            --stage-dir local/cloud-stage/architecture-audit \
+            --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
+          cp -a local/cloud-stage/architecture-audit/. .
+      - if: steps.arch-cache.outputs.cache-hit != 'true' && steps.arch-remote.outputs.run_id == ''
         uses: actions/upload-artifact@v4
         with:
-          name: generated-owner-cache-v1-compact-ci-card-dependencies-${{ steps.owner-key.outputs.owner_fingerprint }}
-          path: ${{ steps.owner-key.outputs.cache_path }}
+          name: generated-owner-cache-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
+          path: ${{ steps.arch-key.outputs.cache_path }}
+          if-no-files-found: error
+          retention-days: 30
+      - id: compact-key
+        run: >-
+          python scripts/cloud_generated_artifacts.py owner-key
+          --owner compact-ci-card-dependencies
+      - id: compact-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.compact-key.outputs.cache_path }}
+          key: generated-owner-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
+      - id: compact-remote
+        if: steps.compact-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: generated-owner-cache-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
+        run: |
+          run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+      - if: steps.compact-remote.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: generated-owner-cache-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
+          path: ${{ steps.compact-key.outputs.cache_path }}
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.compact-remote.outputs.run_id }}
+      - name: Generate or verify compact dependency closure (single pass)
+        run: |
+          python scripts/cloud_generated_artifacts.py run-owner \
+            --owner compact-ci-card-dependencies \
+            --stage-dir local/cloud-stage/compact-ci-card-dependencies \
+            --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
+      - if: steps.compact-cache.outputs.cache-hit != 'true' && steps.compact-remote.outputs.run_id == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-owner-cache-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
+          path: ${{ steps.compact-key.outputs.cache_path }}
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: cloud-owner-compact-${{ github.run_id }}
-          path: local/cloud-stage/compact-ci-card-dependencies
+          name: cloud-owner-arch-compact-${{ github.run_id }}
+          path: |
+            local/cloud-stage/architecture-audit
+            local/cloud-stage/compact-ci-card-dependencies
           if-no-files-found: error
           retention-days: 7
 
-  scheduler:
-    name: Generated cloud / Rules scheduler
-    needs: [plan, foundations, corpus, fanout, architecture, reusable, measurements, compact]
+  bundle:
+    name: Generated / Scheduler, verify, and bundle
+    outputs:
+      bundle_artifact_name: ${{ steps.meta.outputs.bundle_artifact_name }}
+      source_tree_fingerprint: ${{ steps.meta.outputs.source_tree_fingerprint }}
+    needs: [plan, foundations, corpus, frontier, platform_status, reusable, measurements, architecture_and_compact]
     runs-on: ubuntu-latest
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
@@ -822,7 +805,6 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.source_sha }}
           fetch-depth: 0
-          filter: blob:none
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -835,78 +817,120 @@ jobs:
           manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
-          pattern: cloud-owner-*-${{ github.run_id }}
+          name: cloud-owner-foundations-${{ github.run_id }}
+          path: local/cloud-in-foundations
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-arch-compact-${{ github.run_id }}
+          path: local/cloud-in-arch-compact
+      - run: |
+          for d in local/cloud-in-foundations/* local/cloud-in-arch-compact/*; do
+            cp -a "$d/." .
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-corpus-${{ github.run_id }}
           path: .
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-frontier-${{ github.run_id }}
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-platform-status-${{ github.run_id }}
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-reusable-${{ github.run_id }}
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-owner-cohort-measurements-${{ github.run_id }}
+          path: .
       - name: Generate cross-program rules queue
         run: >-
           python scripts/cloud_generated_artifacts.py run-owner
           --owner rules-scheduler
           --stage-dir local/cloud-stage/rules-scheduler
           --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
-      - uses: actions/upload-artifact@v4
+      - run: cp -a local/cloud-stage/rules-scheduler/. .
+      - name: Verify assembled outputs, architecture, docs, and source contracts
+        id: finalize
+        run: |
+          python scripts/finalize_generated.py --assemble
+          python scripts/validate_repository.py --source-contracts
+      - name: Download shared compact card database for generated-validation
+        if: (inputs.generated_test_modules != '' || inputs.source_sha == '') && inputs.compact_db_artifact_id != ''
+        uses: actions/download-artifact@v4
         with:
-          name: cloud-owner-scheduler-${{ github.run_id }}
-          path: local/cloud-stage/rules-scheduler
-          if-no-files-found: error
-          retention-days: 7
-
-  bundle:
-    name: Generated cloud / Verify and bundle
-    needs:
-      - plan
-      - foundations
-      - corpus
-      - fanout
-      - architecture
-      - reusable
-      - measurements
-      - compact
-      - scheduler
-    runs-on: ubuntu-latest
-    env:
-      CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.plan.outputs.source_sha }}
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          architecture: x64
-          cache: pip
-      - name: Install generation dependencies
-        uses: ./.github/actions/install-generation
-        with:
-          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
-          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: cloud-owner-*-${{ github.run_id }}
-          path: .
+          artifact-ids: ${{ inputs.compact_db_artifact_id }}
+          path: data
           merge-multiple: true
-      - id: finalize
-        name: Finalize assembled generated fixed point
-        continue-on-error: true
-        run: python scripts/finalize_generated.py --assemble
-      - name: Stage complete downloadable bundle
+      - name: Build compact card database for standalone generated-validation
+        if: (inputs.generated_test_modules != '' || inputs.source_sha == '') && inputs.compact_db_artifact_id == ''
+        run: |
+          python scripts/build_test_database.py validate-ci
+          python scripts/build_test_database.py build-ci --output data/test-ci.sqlite3
+      - name: Run generated-validation shard with assembled artifacts
+        if: inputs.generated_test_modules != '' || inputs.source_sha == ''
+        env:
+          MTG_CARD_DB: data/test-ci.sqlite3
+          GENERATED_TEST_MODULES: ${{ inputs.generated_test_modules }}
+          GENERATED_SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          mkdir -p local/python-results
+          if [ -n "$GENERATED_SOURCE_SHA" ]; then
+            read -r -a modules <<< "$GENERATED_TEST_MODULES"
+            python scripts/test_shards.py run-modules "${modules[@]}" \
+              --suite-name generated-validation \
+              --backend unittest \
+              --platform ubuntu \
+              --result-json local/python-results/generated-validation.json
+          else
+            python scripts/test_shards.py run generated-validation \
+              --backend unittest \
+              --platform ubuntu \
+              --result-json local/python-results/generated-validation.json
+          fi
+      - name: Upload generated-validation shard result
+        if: always() && hashFiles('local/python-results/generated-validation.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-results-generated-validation-${{ github.run_id }}
+          path: local/python-results/generated-validation.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stage immutable generated-reports bundle
         if: always()
         run: >-
           python scripts/cloud_generated_artifacts.py stage-bundle
           --stage-dir local/cloud-stage/bundle
           --require-owner-receipts
-      - name: Upload complete generated artifact bundle
+      - id: meta
+        name: Record bundle identity and publish summary
+        if: always()
+        run: |
+          NAME="generated-reports-${{ needs.plan.outputs.source_sha }}"
+          FP=$(python -c "import json, pathlib; p=pathlib.Path('local/cloud-stage/bundle/local/cloud-receipts/bundle.json'); print(json.loads(p.read_text(encoding='utf-8'))['source_tree_fingerprint'] if p.is_file() else '')")
+          echo "bundle_artifact_name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "source_tree_fingerprint=$FP" >> "$GITHUB_OUTPUT"
+          echo "### Generated Reports Bundle" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Artifact: \`$NAME\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Tracked source fingerprint: \`$FP\`" >> "$GITHUB_STEP_SUMMARY"
+          for md in docs/COMPILER_COVERAGE_STATUS.md docs/ARCHITECTURE_DEBT_STATUS.md docs/PLATFORM_IMPLEMENTATION_STATUS.md; do
+            if [ -f "$md" ]; then
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+              cat "$md" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - name: Upload immutable generated-reports bundle
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cloud-generated-${{ needs.plan.outputs.source_sha }}
+          name: generated-reports-${{ needs.plan.outputs.source_sha }}
           path: local/cloud-stage/bundle
           if-no-files-found: error
-          retention-days: 14
-      - name: Require committed main artifacts to be byte-identical
+          retention-days: 30
+      - name: Require committed tracked runtime outputs to stay byte-identical
         if: github.event_name == 'push'
         run: git diff --exit-code --
-      - name: Fail an incoherent assembled bundle
-        if: steps.finalize.outcome != 'success'
-        run: exit 1

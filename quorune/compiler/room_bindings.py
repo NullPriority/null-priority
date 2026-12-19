@@ -8,6 +8,7 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..rules.event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
 from ..shared_type_doors import (
+    DoorInstruction, RoomEffect,
     DOOR_UNLOCKED_EVENT, FULLY_UNLOCKED_EVENT, ROOM_UNLOCK_EVENT_CAPABILITY,
     SHARED_TYPE_FORM_CAPABILITY, printed_shared_type_faces,
 )
@@ -26,6 +27,29 @@ _EERIE = re.compile(
     r"(?:Eerie\s+[\u2014-]\s+)?(?P<entry>Whenever .+? enters) and "
     r"whenever you fully unlock a Room, (?P<body>.+)", re.IGNORECASE,
 )
+
+
+def room_door_instruction(text: str) -> DoorInstruction | None:
+    """Match one complete clause. The caller must separately bind a Room target."""
+    return {
+        "Lock a door of target Room.": DoorInstruction.LOCK,
+        "Unlock a door of target Room.": DoorInstruction.UNLOCK,
+        "Unlock all doors of target Room.": DoorInstruction.UNLOCK_ALL,
+    }.get(text)
+
+
+def bind_room_effect(text: str, *, item: Any, target: Any) -> RoomEffect:
+    """Bind the exact program clause to its one already validated public target.
+
+    TargetSlotQuery must supply the original incarnation before binding.
+    The controller of the resolving spell or ability chooses even for another
+    player's Room. This binding never grants permission to target an object.
+    """
+    instruction = room_door_instruction(text)
+    if instruction is None or item.targets != [target.ref]:
+        raise ValueError("Unsupported or stale Room effect")
+    return RoomEffect(item.stack_id, item.controller, target.ref,
+                      target.logical_object_id, instruction)
 
 
 def printed_room_form(record: Any) -> tuple[str, str] | None:

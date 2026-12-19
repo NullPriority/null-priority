@@ -156,7 +156,7 @@
       "reviewed": true,
       "implementation_components": [
         "SemanticProgram",
-        "CommanderEngine._apply_effect",
+        "quorune.engine.CommanderEngine.apply_effect",
         "fixed_damage_set.resolve_fixed_damage_set",
         "semantic_runtime.fixed_damage_set_handlers.FixedDamageSetHandler"
       ],
@@ -728,18 +728,29 @@
       "rule_id": "120.6",
       "rule_text_sha256": "b8f698f62ee6e325767a7e23964ad4f9e9cb1645156f80264ddc139c529d52b5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.marked_damage",
         "CommanderEngine._finish_cleanup",
-        "evaluate_permanent_state_based_actions"
+        "evaluate_permanent_state_based_actions",
+        "quorune.turn_step_owner.TurnStepOwner.finish_cleanup",
+        "quorune.turn_step_owner.TurnStepOwner._expire_card_cleanup_state",
+        "quorune.damage_results.reset_damage_marks",
+        "quorune.damage_results.clear_permanent_damage",
+        "quorune.regeneration.apply_regeneration_replacement"
       ],
       "executable_test_ids": [
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_marked_damage_survives_type_loss_until_cleanup",
         "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_snapshot_distinguishes_put_into_graveyard_from_destroy",
-        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_taps_clears_damage_and_removes_from_combat"
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_taps_clears_damage_and_removes_from_combat",
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_cleanup_damage_expiry_state_action_and_waiting_trigger_replay",
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_cleanup_state_action_grants_priority_then_repeats_cleanup",
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_next_cleanup_trigger_waits_until_cleanup_actions_finish",
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_cleanup_clears_damage_and_represented_turn_effects_together",
+        "tests.test_regeneration_rules.StateBasedReplacementOnlyRuntimeTests.test_actual_supported_troll_regenerates_after_shock_and_disfigure_before_priority",
+        "tests.test_regeneration_rules.StateBasedReplacementOnlyRuntimeTests.test_nonmoving_regeneration_and_ordinary_protection_plans_preserve_boundaries"
       ],
       "required_scenarios": [
         "positive",
@@ -750,13 +761,12 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "complete cleanup repetition and simultaneous trigger/state-action interactions remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Marked damage persists when the permanent stops being a creature, clears during cleanup, and is removed by a represented regeneration replacement."
+        "Marked damage survives losing creature type. A second cleanup clears fresh marks. A private discard resumes cleanup, removes marks and temporary toughness together, processes a simultaneous lethal state check and stacks a waiting trigger. The surviving object keeps its incarnation through verified replay. Regeneration and ordinary destruction use separate eligibility checks."
       ]
     },
     {
@@ -828,15 +838,24 @@
       "rule_text_sha256": "e1b86c6f27472b858d9acd6d9626565e946da643b84576c9710198138f4a2aff",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "DamageEvent",
         "StackItem.context",
-        "Event"
+        "Event",
+        "quorune.damage._collect_dealt_damage_triggers",
+        "quorune.damage._collect_damage_result_triggers",
+        "quorune.damage_received_events.received_damage_occurrences",
+        "quorune.rules.event_player_result_shapes.noncombat_opponent_draw_dependencies"
       ],
       "executable_test_ids": [
-        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch"
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch",
+        "tests.test_damage_result_events.DamageResultEventTests.test_noncombat_subsets",
+        "tests.test_committed_damage_dealer_optional_draw.CommittedNoncombatOpponentPrivateDrawTests.test_noncombat_draw_is_bound_to_actual_amount_and_original_source",
+        "tests.test_committed_damage_dealer_optional_draw.CommittedNoncombatOpponentPrivateDrawTests.test_combat_damage_does_not_create_the_noncombat_observer",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_only_positive_final_noncombat_amount_is_dispatched",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_noncombat_dispatch_omission_mutant_is_killed"
       ],
       "required_scenarios": [
         "positive",
@@ -845,13 +864,18 @@
         "multiplayer",
         "replay"
       ],
-      "covered_scenarios": ["positive", "interaction", "replay"],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
       "blockers": [
-        "noncombat simultaneous damage does not yet emit per-source typed event subsets",
-        "the complete Oracle grammar for effects that refer back to damage dealt is not compiled"
+        "A trigger selecting a subset of multiple simultaneous sources still needs full effect-resolution and replay evidence.",
+        "General source-referential damage grammar remains unverified."
       ],
       "notes": [
-        "Represented combat damage emits one immutable source-recipient context per final dealt result and preserves that context on the triggered ability through exact replay. Universal source-subset semantics remain blocked."
+        "Simultaneous noncombat damage emits individual source-recipient amounts separately from totals by recipient. Partial prevention changes the dispatched amount, complete prevention suppresses it. A single-source noncombat draw is exercised separately."
       ]
     },
     {
@@ -859,14 +883,28 @@
       "rule_text_sha256": "887855ae6bd0b0b9f89e44ca4c5da547f1978424148a0d1850a85c4182f68eb0",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._numeric_stat",
-        "damage.apply_damage_results_to_permanent"
+        "damage.apply_damage_results_to_permanent",
+        "quorune.damage.commit_prepared_damage_batch",
+        "quorune.excess_damage.committed_recipient_excess",
+        "quorune.excess_damage.excess_for_incarnation",
+        "quorune.rules.excess_damage_treasure.excess_treasure_after_damage",
+        "quorune.rules.fight_excess_damage.settle_fight_excess_red",
+        "rust/rules-runtime/src/committed_damage_riders.rs"
       ],
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_damage_to_multityped_permanent_applies_every_result"
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_damage_to_multityped_permanent_applies_every_result",
+        "tests.test_committed_excess_damage.CommittedExcessDamageTests.test_local_excess_reads_pre_damage_threshold_and_actual_multitype_recipient",
+        "tests.test_committed_excess_damage.CommittedExcessDamageTests.test_simultaneous_final_amounts_use_one_threshold_per_recipient",
+        "tests.test_committed_excess_damage.CommittedExcessDamageTests.test_defense_and_prevented_deathtouch_in_simultaneous_damage",
+        "tests.test_damage_death_exile.DamageDeathExileNativeTests.test_hell_to_pay_uses_the_greatest_excess_on_a_multitype_permanent",
+        "tests.test_damage_death_exile.DamageDeathExileNativeTests.test_hell_to_pay_marked_damage_counts_only_committed_damage_across_replacement_replay",
+        "tests.test_damage_death_exile.DamageDeathExileNativeTests.test_excess_followup_excludes_other_sources_and_redirected_recipients",
+        "tests.test_fight_excess_mana.FightExcessManaTests.test_actual_fight_seals_deathtouch_excess_and_preserves_only_red_until_cleanup",
+        "tests.test_prepared_creature_power_damage_native.PreparedPowerDamageNativeTests.test_agni_kai_excess_reads_committed_damage_and_retains_the_pool"
       ],
       "required_scenarios": [
         "positive",
@@ -875,13 +913,17 @@
         "multiplayer",
         "replay"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
       "blockers": [
-        "post-damage excess calculation and triggers are not implemented",
-        "simultaneous sources, deathtouch lethal thresholds, pre-damage loyalty or defense, and greatest-excess selection for multi-typed permanents are incomplete"
+        "General excess-trigger discovery and combat collection remain unverified. Spell followups alone do not prove a single trigger after a simultaneous multi-source batch."
       ],
       "notes": [
-        "The engine applies multi-type damage results but does not infer that excess damage was dealt."
+        "The shared committed excess calculation groups positive contributions by recipient incarnation. It uses pre-result toughness, marks, loyalty and defense, including deathtouch. Spell followups and fight mana use those results."
       ]
     }
   ]

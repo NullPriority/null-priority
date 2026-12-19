@@ -242,6 +242,37 @@ class SlicerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((), active_goading_players(game.engine, current))
         self.replay(game)
 
+    def test_delayed_conversion_pins_creation_count_across_two_transforms(self):
+        from quorune.permanent_transform import transform_permanent
+
+        for changes in (0, 2):
+            with self.subTest(changes=changes):
+                game = self.session(70128040 + changes)
+                source = self.add(game.engine, CARD, zone="hand")
+                self.ready(game, source, mana={"C": 2, "R": 1})
+                self.cast_face(game, source, converted=True)
+                self.attackers(game, "A")
+                self.accept(game, "A", {"action_id": "attack", "attackers": {source.ref: "B"}})
+                self.until(game, lambda g: self.delayed_count(g, source) == 1)
+                self.assertNotEqual("end_combat", game.state.step)
+                current = self.current(game, source)
+                identity, epoch = current.logical_object_id, current.transform_count
+                for offset in range(changes):
+                    self.assertIsNotNone(transform_permanent(
+                        game.engine, current, expected_transform_count=epoch + offset,
+                        day_night_instruction=False,
+                    ))
+                self.assertEqual((BACK, epoch + changes), (current.active_face, current.transform_count))
+                self.end_combat(game, 1)
+                item, = game.state.stack
+                effect, = item.context["dynamic_effects"]
+                self.assertEqual(("convert", epoch), (effect["action"], effect["expected_transform_count"]))
+                self.assertIsNone(self.resolve(game))
+                current = self.current(game, source)
+                expected = (BACK, epoch + 2) if changes else (FRONT, epoch + 1)
+                self.assertEqual(identity, current.logical_object_id)
+                self.assertEqual(expected, (current.active_face, current.transform_count))
+
     def test_actual_converted_cast_deals_player_damage_and_converts_at_end_of_combat(self):
         game = self.session(70128003)
         source = self.add(game.engine, CARD, zone="hand", ref="slicer-delayed-convert")

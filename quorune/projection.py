@@ -18,11 +18,11 @@ from .characteristic_evaluation import evaluate_card_characteristics
 from .choice_forms import build_action_form
 from .combat_constraints import captured_allows_empty_declaration
 from .permissions import (
-    CapabilityManager, current_turn_controller, decision_context_for_capability, is_public_visibility,
+    CapabilityManager, turn_view_is_live, decision_context_for_capability, is_public_visibility,
 )
 from .attachments import attachment_target_ref
-from .commander import commander_damage_source
-from .commander_cast_counts import commander_cast_count
+from .commander import commander_damage_source, commander_damage_threshold
+from .commander_cast_counts import command_zone_tax
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
 from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
@@ -31,7 +31,7 @@ from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
     CardEventPresentation, TargetActivity, activity_event_page, combat_activity_detail, compact_activity_summary, journaled_move_name,
     legacy_resolution_label, library_placement_presentation, live_event_tail, life_payment_summary, present_card_event, public_activity_cards,
-    public_activity_identity, public_activity_target_label, public_attack_summary, public_block_summary,
+    public_activity_identity, public_activity_target_label, public_attack_assignments, public_attack_summary, public_block_summary,
     public_damage_summary, public_event_source, public_mana_summary, public_outcome_summary,
 )
 from .omen import omen_characteristic_face
@@ -53,6 +53,9 @@ from .stack_trace_projection import build_public_stack_traces
 from .turn_priority_model import manual_main_priority, upcoming_turn_player
 from .util import stable_json, truncate
 from .zone_object_state import face_down_exile_viewers
+from .rules.copied_flip_faces import current_flipped_status
+from .team import TeamLedger
+from .rules.face_characteristic_values import printed_face_colors
 
 
 _DISPLAY_FIELDS = (
@@ -130,7 +133,9 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         unblockable_attackers_resolver: Callable[[Iterable[str]], tuple[str, ...]] | None = None,
         priority_offer_presenter: Callable[[str, Sequence[dict]], None] | None = None,
         damage_offer_presenter: Callable[[str, list[dict]], None] | None = None,
+        stack_rules_text_resolver: Callable[[Any], dict[str, str]] | None = None,
     ):
+        self.stack_rules_text_resolver = stack_rules_text_resolver
         self.card_db = card_db
         self.state = state
         self.activity_decisions: Callable[[], Sequence[Mapping]] = tuple
@@ -183,7 +188,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             seats.update(
                 player_seat
                 for player_seat in self.state.players
-                if current_turn_controller(self.state, player_seat) == own_seat
+                if turn_view_is_live(self.state, player_seat, own_seat)
             )
         capability = CapabilityManager(self.state).capability_for(principal)
         if capability is not None and capability.actor in self.state.players:
@@ -201,15 +206,60 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             return True
         if principal == "spectator":
             return is_public_visibility(event.visibility, self.state.players)
+        if self._outside_event(event):
+            return principal in event.visibility or self.seat_for(principal) in event.visibility
         if seats is None:
             seats = self._view_seats_for(principal, include_search_scope=False)
         return principal in event.visibility or any(
             seat in event.visibility for seat in seats
         )
 
+    def _attacked_last_turn(self, card: CardInstance) -> bool:
+        """Read public declarations only. The event journal follows rollback and replay."""
+        previous = self.state.turn_sequence - 1
+        if previous < 1 or card.entered_battlefield_turn_sequence > previous:
+            return False
+        for event in reversed(self.state.events):
+            if event.turn_sequence < previous:
+                break
+            # A physical reference can be reused after blinking in the
+            # same turn. Never cross a public change of battlefield incarnation.
+            if (event.code == "zone.move" and card.object_id in event.changed_objects
+                    and self._event_visible(event, "spectator")
+                    and (event.details.get("from") == "battlefield")
+                        != (event.details.get("to") == "battlefield")):
+                return False
+            if (event.turn_sequence == previous and event.code == "combat.attack"
+                    and self._event_visible(event, "spectator")
+                    and card.object_id in event.changed_objects
+                    and any(ref == card.ref for ref, _ in public_attack_assignments(event))):
+                return True
+        return False
+
     def _card_visible(self, card: CardInstance, principal: str) -> bool:
         if principal in {"analyst", "admin"} or is_public_companion(self.state, card):
             return True
+        if card.zone == "library":
+            from .semantic_runtime.action_permissions import library_top_held
+
+            library = self.state.players[card.owner].zones["library"]
+            if not library or library_top_held(self.state, card.owner):
+                return False
+            # Ownership alone never exposes the library through source or
+            # event lookups. Use the same contiguous knowledge as the snapshot.
+            resolver = self.library_top_visibility_resolver
+            return any(candidate is card for candidate in self._known_library_top(
+                player=self.state.players[card.owner], player_seat=card.owner,
+                view_seats=self._view_seats_for(principal),
+                public_top=bool(resolver and resolver(card.owner, None)),
+            ))
+        if card.zone in ("outside", "outside_game"):
+            # Control inherits in-game knowledge only. Public companions were
+            # handled above and direct independent disclosures still apply.
+            seat = self.seat_for(principal)
+            return seat in self.state.players and (
+                seat == card.owner or seat in card.known_to or seat in card.revealed_to
+            )
         if card.zone == "exile" and card.face_down:
             return bool(self._view_seats_for(principal) & face_down_exile_viewers(self.state, card))
         if card.annotations.get("hidden_after_owner_left"):
@@ -230,6 +280,13 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             if not card.face_down:
                 return True
             seats = self._view_seats_for(principal)
+            # Prior knowledge is not continuing authority to inspect a morph.
+            if card.zone == "battlefield":
+                return card.controller in seats
+            if card.zone == "stack":
+                matches = [item for item in self.state.stack if item.card_object_id == card.object_id]
+                return (len(matches) == 1 and matches[0].kind == "spell"
+                        and matches[0].controller in seats)
             return any(
                 seat == card.controller
                 or seat in card.known_to
@@ -252,7 +309,13 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
     def _scoped_hand_card_is_revealed(self, card: CardInstance) -> bool:
         from .drawing.captured_hand import captured_draw_is_public
         from .drawing.miracle_triggers import miracle_reveal_active
-        return miracle_reveal_active(self.state, card) or captured_draw_is_public(self.state, card)
+        from .effect_runtime.hand_inspection import has_current_stack_reveal
+        return (
+            miracle_reveal_active(self.state, card)
+            or captured_draw_is_public(self.state, card)
+            or any(has_current_stack_reveal(item, card) for item in self.state.stack
+                   if "casting_hand_reveals" in item.context)
+        )
 
     def _effective(self, card: CardInstance) -> dict[str, Any]:
         if not self._sharing_observation_inputs:
@@ -304,15 +367,13 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                 "q": face_data.get("toughness") if face_data is not None else record.toughness,
                 "k": list(record.keywords),
                 "colors": list(
-                    face_data.get("colors") or record.colors
+                    printed_face_colors(face_data)
                     if face_data is not None
                     else record.colors
                 ),
             }
             if face is not None:
                 data["face"] = face[0]
-                if record.layout == "flip" and face[0] == 1 and card.zone == "battlefield" and not card.face_down:
-                    data["flip"] = 1
         except KeyError:
             token = (
                 card.annotations.get("object_characteristics")
@@ -440,7 +501,13 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         if visible and card.object_kind == "emblem":
             obj.update(self._emblem_display(card))
         elif visible:
-            obj["cid"] = card.oracle_id[:8]
+            if (card.permanent_composition is not None and not card.face_down
+                    and not card.permanent_composition.melded_face
+                    and not card.permanent_composition.parts[0].card_state.get("face_down")
+                    and not card.permanent_composition.parts[0].card_state.get("hidden_after_owner_left")):
+                obj["cid"] = card.permanent_composition.parts[0].card_state["oracle_id"][:8]
+            else:
+                obj["cid"] = card.oracle_id[:8]
             self._add_activation_rows(obj, card, principal)
             if card.printing is not None:
                 obj["printing"] = card.printing.to_dict()
@@ -479,8 +546,6 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                     obj["k"] = list(effective["k"])
                 if effective.get("face") is not None:
                     obj["face"] = effective["face"]
-            if effective.get("flip"):
-                obj["flip"] = 1
             if card.zone == "battlefield" and not card.face_down:
                 self._add_battlefield_details(obj, card, effective)
         else:
@@ -490,13 +555,59 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             obj["k"] = list(effective["k"])
         if public_characteristics and any(is_fixed_target_color_effect(effect) for effect in resolution_effects):
             obj["colors"] = (effective if effective is not None else self._effective(card))["colors"]
-        if card.tapped:
-            obj["tap"] = 1
+        if card.zone == "battlefield":
+            # CR 110.5 and 710.3. Status stays public independently of the
+            # current copy model, face visibility and tapped orientation.
+            if card.tapped:
+                obj["tap"] = 1
+            if current_flipped_status(self, card):
+                obj["flip"] = 1
+        from .rules.name_stickers import PLACEMENTS, placement_view
+
+        if visible and PLACEMENTS in card.annotations:
+            if markers := placement_view(card):
+                obj["stickers"] = markers
         if card.face_down:
             obj["fd"] = 1
+            if public_characteristics:
+                from .morph import public_face_down_status
+                if status := public_face_down_status(card):
+                    method, base = status
+                    obj["fd_method"] = method
+                    # Listed values precede continuous effects. Keep internal
+                    # ability fragments out of both stack and permanent views.
+                    obj["fd_base"] = {key: base[key] for key in (
+                        "name", "mana_cost", "mana_value", "text", "supertypes",
+                        "card_types", "subtypes", "colors", "abilities", "power", "toughness",
+                    )}
+                if card.zone == "battlefield":
+                    obj["fd_entry_order"] = card.zone_timestamp
+                    if self._attacked_last_turn(card):
+                        obj["fd_attacked_last_turn"] = True
+                elif card.zone == "stack":
+                    obj["fd_cast_order"] = card.zone_timestamp
             if card.zone == "exile" and (designation := current_fixed_zone_cast_designation(card)):
-                if designation.lifecycle.kind is FixedCastLifecycleKind.FORETELL:
+                if designation.kind is FixedCastLifecycleKind.FORETELL:
                     obj["foretold"] = True
+                    obj["foretell_order"] = card.zone_timestamp
+                    # A printed cost can identify a hidden card. Only disclose
+                    # an additional price when we can verify it is nonprinted.
+                    try:
+                        printed = self.card_db.by_oracle_id(card.oracle_id)
+                    except KeyError:
+                        printed = None
+                    if printed is not None and isinstance(printed.oracle_text, str):
+                        from .cast_lifecycles import compile_fixed_cast_lifecycle
+
+                        prices = {
+                            spec.cost_text for index, line in enumerate(printed.oracle_text.splitlines())
+                            if line.strip().startswith("Foretell ")
+                            and (spec := compile_fixed_cast_lifecycle(
+                                material_line=line, oracle_line=line, line_index=index,
+                            )) is not None
+                        }
+                        if designation.lifecycle is not None and designation.lifecycle.cost_text not in prices:
+                            obj["foretell_cost"] = designation.lifecycle.cost_text
         if card.counters:
             obj["ctr"] = dict(card.counters)
         if card.marked_damage:
@@ -510,7 +621,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         if card.is_commander:
             obj["cmd"] = 1
             if card.zone == "command":
-                tax = 2 * commander_cast_count(self.state, card.owner, card.oracle_id)
+                tax = command_zone_tax(self.state, card.owner, card)
                 if tax:
                     obj["cmd_tax"] = tax
             if visible and card.commander_designation_id is not None:
@@ -846,7 +957,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         from .rules.effect_shape_walkers import nested_effects
 
         source = card if card is not None else self.state.cards.get(item.source_object_id)
-        if source is None or not self._card_visible(source, "spectator"):
+        if source is None or source.face_down or not self._card_visible(source, "spectator"):
             return False
         effects = self.stack_effects_resolver(item.semantic_key) if item.semantic_key and self.stack_effects_resolver else ()
         for effect in nested_effects((effects, item.context.get("dynamic_effects"))):
@@ -958,6 +1069,9 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                         if key != "id"
                     }
                 )
+            if (self.stack_rules_text_resolver is not None and card is not None
+                    and not card.face_down and self._card_visible(card, principal)):
+                row.update(self.stack_rules_text_resolver(item))
             if trace := traces.get(item.ref):
                 row["trace"] = trace
             stack.append(row)
@@ -971,6 +1085,10 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         view_seats: set[str],
         public_top: bool,
     ) -> list[Any]:
+        from .semantic_runtime.action_permissions import library_top_held
+
+        if library_top_held(self.state, player_seat):
+            return []
         permission_visible = bool(
             self.library_top_visibility_resolver is not None
             and (
@@ -1005,18 +1123,15 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         identities = self.state.players[owner].zones['hand']
         if owner in view_seats or principal in {'analyst', 'admin'}:
             return {'hand': self._zone(identities, principal)}
-        if self._hand_is_public(owner):
+        # CR 810.5 grants inspection only to the authenticated teammate.
+        # Never extend control, search capabilities or private event access.
+        if (self._hand_is_public(owner)
+                or TeamLedger.read(self.state).may_review_hand(self.state, self.seat_for(principal), owner)):
             return {'known_hand': self._zone(identities, principal, public_unordered=True, public_hand=True)}
-        if view_seats:
-            known = [self.state.cards[oid] for oid in identities if any(
-                seat in self.state.cards[oid].known_to or seat in self.state.cards[oid].revealed_to
-                for seat in view_seats)]
-            if known:
-                return {'known_hand': [self._obj(card, principal) for card in known]}
-        else:
-            revealed = [oid for oid in identities if self._scoped_hand_card_is_revealed(self.state.cards[oid])]
-            if revealed:
-                return {'known_hand': self._zone(revealed, principal, public_unordered=True)}
+        # Public durations and seat-specific disclosures can overlap.
+        known = [oid for oid in identities if self._card_visible(self.state.cards[oid], principal)]
+        if known:
+            return {'known_hand': self._zone(known, principal, public_unordered=True)}
         return {}
 
     def _snapshot(self, principal: str) -> dict[str, Any]:
@@ -1043,15 +1158,10 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                 ),
                 "cmd": self._zone(p.zones["command"], principal),
             }
-            from .rules.name_stickers import access as name_sticker_access
-            from .rules.name_sticker_sheets import NAME_STICKER_SHEETS
+            from .rules.name_stickers import revealed_sheets
 
-            sticker_access = name_sticker_access(p)
-            if sticker_access is not None:
-                summary["sticker_sheets"] = {
-                    key: [NAME_STICKER_SHEETS[sheet][0] for sheet in sticker_access[key]]
-                    for key in ("registered", "chosen")
-                }
+            if (sheets := revealed_sheets(p)) is not None:
+                summary["sticker_sheets"] = sheets
             if p.dungeon_journey is not None:
                 summary["dungeon_journey"] = p.dungeon_journey.to_dict()
             generic_counters = _generic_player_counter_rows(p)
@@ -1071,7 +1181,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                     card
                     for card in self.state.cards.values()
                     if card.owner == player_seat
-                    and card.zone == "outside"
+                    and card.zone in ("outside", "outside_game")
                     and self._card_visible(card, principal)
                 ]
                 if publicly_known_left:
@@ -1434,12 +1544,13 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         lost_to = []
         if player.life <= 0:
             lost_to.append(f"reaching {player.life} life")
-        if player.poison >= self.state.config.poison_to_lose:
+        if player.poison >= TeamLedger.read(self.state).poison_threshold(self.state.config):
             lost_to.append(f"having {player.poison} poison counters")
         if player.attempted_empty_draw:
             lost_to.append("trying to draw from an empty library")
+        threshold = commander_damage_threshold(self.state.config)
         for damage_key, amount in sorted(player.commander_damage_received.items()):
-            if amount >= self.state.config.commander_damage_to_lose:
+            if threshold is not None and amount >= threshold:
                 source = commander_damage_source(self.state, damage_key)
                 name = f" from {source.printed_name}" if source is not None else ""
                 lost_to.append(f"taking {amount} commander damage{name}")
@@ -1475,7 +1586,26 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                 return replace(row, source=source)
         return row
 
+    @staticmethod
+    def _outside_event(event):
+        # Use historical zones, never today's location of a changed object.
+        pending = [event.details if isinstance(event, Event) else getattr(event, "context", None)]
+        while pending:
+            row = pending.pop()
+            if isinstance(row, Mapping):
+                if any(row.get(field) in ("outside", "outside_game") for field in (
+                    "zone", "from", "to", "from_zone", "to_zone", "source_zone", "destination_zone",
+                    "origin", "destination", "previous_zone", "new_zone", "cast_origin",
+                )):
+                    return True
+                pending.extend(row.values())
+            elif isinstance(row, (list, tuple)):
+                pending.extend(row)
+        return False
+
     def _activity_event_visible(self, event: Event, principal: str, seats=None) -> bool:
+        if event.visibility and self._outside_event(event):
+            return self._event_visible(event, principal, seats)
         if event.code == "decision.response" and self._target_activity.has_selection(event):
             return True
         if event.code == "library.scry" and library_placement_presentation(self.state, event) is not None:

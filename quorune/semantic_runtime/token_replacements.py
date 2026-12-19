@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -241,6 +242,16 @@ class TokenCreationReplacementResolution:
         )
 
 
+class TokenCreationOrigin(Enum):
+    """Immediate cause of creation, independent of the parent event (CR 614.16)."""
+
+    UNSPECIFIED = "unspecified"
+    NONEFFECT = "noneffect"
+    RESOLUTION = "resolution"
+    REPLACEMENT = "replacement"
+    PREVENTION = "prevention"
+
+
 def token_creation_replacement_event(
     *,
     event_id: str,
@@ -248,16 +259,27 @@ def token_creation_replacement_event(
     tokens: Sequence[Mapping[str, Any]],
     created_types: Sequence[str],
     created_subtypes: Sequence[str],
+    origin: TokenCreationOrigin = TokenCreationOrigin.UNSPECIFIED,
 ) -> ReplaceableEvent:
+    if not isinstance(origin, TokenCreationOrigin):
+        raise SemanticNodeError("Token creation requires a typed origin")
+    # Both distributed and single creation enter here. Only application
+    # can stamp a recipe with the replacement that created it.
+    recipes = [dict(token) for token in tokens]
+    if any("replacement_component" in recipe for recipe in recipes):
+        raise SemanticNodeError("A proposed token cannot supply replacement history")
     return ReplaceableEvent(
         event_id=event_id,
         kind="token.create",
         affected_player=controller,
         payload={
+            # Preserve legacy proposals when no origin was provided.
+            **({"effect_generated": origin is not TokenCreationOrigin.NONEFFECT}
+               if origin is not TokenCreationOrigin.UNSPECIFIED else {}),
             "event_controller": controller,
             "created_types": sorted(set(created_types)),
             "created_subtypes": sorted(set(created_subtypes)),
-            "tokens": [dict(token) for token in tokens],
+            "tokens": recipes,
         },
     )
 
@@ -273,10 +295,19 @@ def resolve_token_creation_replacements(
     apnap_order: Sequence[str],
     selections: Sequence[str | None | Mapping[str, Any]] = (),
     require_all_selections: bool = True,
+    origin: TokenCreationOrigin = TokenCreationOrigin.UNSPECIFIED,
 ) -> TokenCreationReplacementResolution:
+    # Freeze before inspection so validation, application and replay see the same producers.
+    effects = tuple(effects)
+    if origin is TokenCreationOrigin.UNSPECIFIED and any(
+        effect.event_kind == "token.create" and "effect_generated" in effect.conditions
+        for effect in effects
+    ):
+        raise SemanticNodeError("An effect-scoped token replacement requires a known origin")
     event = token_creation_replacement_event(
         event_id=event_id, controller=controller, tokens=tokens,
         created_types=created_types, created_subtypes=created_subtypes,
+        origin=origin,
     )
     progress = advance_replacement_batch(
         ReplacementEventBatch(
@@ -284,7 +315,7 @@ def resolve_token_creation_replacements(
             events=(event,),
             apnap_order=tuple(apnap_order),
         ),
-        tuple(effects),
+        effects,
         selections=tuple(selections),
         require_all_selections=require_all_selections,
     )
@@ -292,7 +323,7 @@ def resolve_token_creation_replacements(
     return TokenCreationReplacementResolution(
         batch=progress.batch,
         event=resolved_event,
-        effects=tuple(effects),
+        effects=effects,
         journal=progress.batch.journal,
         pending=progress.pending,
         consumed_selections=progress.consumed_selections,
@@ -654,6 +685,8 @@ class TokenQuantityReplacementHandler:
         expected = {"event_controller": "source_controller"} if self.controller_scoped else {}
         if self.creature_only:
             expected["created_types"] = ["creature"]
+        elif self.controller_scoped and condition.get("effect_generated") is True:
+            expected["effect_generated"] = True
         if thaw_value(condition) != expected:
             raise SemanticNodeError("Token multiplication requires its closed controller and member scope")
         multiplier = descriptor["multiplier"]
@@ -679,6 +712,8 @@ class TokenQuantityReplacementHandler:
             {"event_controller": {"eq": context.source_controller}}
             if self.controller_scoped else {"tokens": {"not_in": [[], None]}}
         )
+        if descriptor["condition"].get("effect_generated") is True:
+            conditions["effect_generated"] = {"eq": True}
         if self.creature_only:
             conditions["created_types"] = {"contains_all": ["creature"]}
         return ReplacementEffect(

@@ -76,7 +76,7 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
 
     def test_legacy_pending_offer_is_private_and_reconnect_keeps_exact_state(self):
-        game, card = self.staged_card(406300001)
+        game, card = self.staged_card(406300001, viewers=("B",))
         self.grant_cast(game, card, "B")
         self.prepare(game, actor="B", active="B", mana={"C": 1})
         action = "cast:" + card.ref
@@ -84,6 +84,8 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(card.ref, retained["legal"]["cast"])
         offer, = (row for row in retained["legal"]["actions"] if row["id"] == action)
         self.assertIn(card.printed_name, offer["label"])
+        # Simulate a legacy pending decision retained after look permission is absent.
+        card.known_to = []
         self.checkpoint(game)
         state_hash = authoritative_state_hash(game.state)
 

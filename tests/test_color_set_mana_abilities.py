@@ -944,16 +944,12 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_commander_mana_offer_uses_partner_union_and_replays(self):
         from quorune.record import authoritative_state_hash
 
-        game = self.session(63211801)
+        game = self._paired_session(63211801)
         tower = self.add(game.engine, "Command Tower")
         signet = self.add(game.engine, "Arcane Signet")
         hidden = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="identity-private")
         self.assert_closed(game, tower)
         self.assert_closed(game, signet)
-        game.state.commander_oracle_ids["A"] = [
-            self.db.lookup("Thrasios, Triton Hero", fuzzy=False).oracle_id,
-            self.db.lookup("Vial Smasher the Fierce", fuzzy=False).oracle_id,
-        ]
         self.prepare(game)
         self.checkpoint(game)
         offer, command = self._activation(game, tower)
@@ -972,10 +968,9 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_actual_colorless_identity_taps_without_mana_and_preserves_sphere_draw(self):
-        game = self.session(63211802)
+        game = self._identity_session(63211802, ["Ulamog, the Ceaseless Hunger"])
         sphere = self.add(game.engine, "Commander's Sphere")
         self.assert_closed(game, sphere)
-        game.state.commander_oracle_ids["A"] = [self.db.lookup("Ulamog, the Ceaseless Hunger", fuzzy=False).oracle_id]
         self.prepare(game)
         self.checkpoint(game)
         before = dict(game.state.players["A"].mana_pool)
@@ -996,9 +991,11 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
 
 
     def _paired_session(self, seed):
+        return self._identity_session(seed, ["Thrasios, Triton Hero", "Vial Smasher the Fierce"])
+
+    def _identity_session(self, seed, pair):
         from quorune.deck import DeckDefinition, DeckEntry
 
-        pair = ["Thrasios, Triton Hero", "Vial Smasher the Fierce"]
         deck = DeckDefinition("Path partner witness",
             [*(DeckEntry(name, 1, "commander") for name in pair), DeckEntry("Island", 30)], pair)
         with mock.patch.object(self, "deck", deck):
@@ -1222,10 +1219,9 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
         for names in ((), ("Ulamog, the Ceaseless Hunger",)):
             with self.subTest(names=names):
-                game = self.session(63212902 + len(names))
+                game = self._identity_session(63212902 + len(names), list(names))
                 path = self.add(game.engine, "Path of Ancestry")
                 self.assert_closed(game, path)
-                game.state.commander_oracle_ids["A"] = [self.db.lookup(name, fuzzy=False).oracle_id for name in names]
                 self.prepare(game)
                 self.checkpoint(game)
                 self._path_tap(game, path)

@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 
 from ..replacement.immutable import FrozenMap
 from ..rules.blight_model import BLIGHT_CAPABILITY, BLIGHT_COUNTER, BLIGHT_FIELDS, BLIGHT_OPERATION, fixed_blight_amount
+from ..rules.opponent_blight import OpponentBlightSelection
 from ..semantic_runtime.intents import PlaceCountersIntent
 from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
@@ -16,7 +17,9 @@ from .model import (
 
 def blight_creature_can_receive(row, actor, amount, query):
     return (
-        row is not None
+        type(amount) is int and amount > 0
+        and actor in query.active_seats
+        and row is not None
         and row.zone == "battlefield"
         and not row.phased_out
         and row.controller == actor
@@ -32,6 +35,87 @@ def blight_placement_intent(actor, ref, amount, reason, *, effect_generated):
     )
 
 
+def _battlefield_aliases(query):
+    from collections import Counter
+
+    rows = tuple(query.objects(zones=("battlefield",)))
+    return rows, Counter(row.ref for row in rows), Counter(row.logical_object_id for row in rows)
+
+
+def blight_candidates(query, actor, amount):
+    candidates = {}
+    rows, refs, incarnations = _battlefield_aliases(query)
+    for row in rows:
+        if not blight_creature_can_receive(row, actor, amount, query):
+            continue
+        choice = _sealed_selection(actor, row.ref, row.logical_object_id)
+        if refs[choice.ref] != 1 or incarnations[choice.logical_object_id] != 1:
+            raise SemanticChoiceError("Ambiguous Blight creature identity")
+        candidates[choice.ref] = choice.logical_object_id
+    return dict(sorted(candidates.items()))
+
+
+def _chosen_incarnation(query, selection: OpponentBlightSelection):
+    """Identity remains fixed even if control, type or counter permissions change."""
+    row = query.object(selection.ref, zones=("battlefield",))
+    if (row is None or row.phased_out or row.ref != selection.ref
+            or row.logical_object_id != selection.logical_object_id):
+        return None
+    rows, refs, incarnations = _battlefield_aliases(query)
+    if refs[row.ref] != 1 or incarnations[row.logical_object_id] != 1:
+        # The same view repeated by an adapter is still one lookup result.
+        if any(other is not row and (other.ref == row.ref
+               or other.logical_object_id == row.logical_object_id) for other in rows):
+            return None
+    return row
+
+
+def _eligible_selection(query, selection: OpponentBlightSelection, amount: int):
+    row = _chosen_incarnation(query, selection)
+    if not blight_creature_can_receive(row, selection.placing_player, amount, query):
+        return None
+    return row
+
+
+@dataclass(frozen=True, slots=True)
+class BlightCompleted:
+    """CR 701.68c-d. The chosen incarnation survives replacement of placement."""
+
+    selection: OpponentBlightSelection
+    amount: int
+
+    def current_creature(self, query):
+        # Control and counter permissions mattered at choice time only.
+        return _chosen_incarnation(query, self.selection)
+
+    def context(self):
+        return {
+            "player": self.selection.placing_player,
+            "card": self.selection.ref,
+            "card_object_identity": self.selection.logical_object_id,
+            "amount": self.amount,
+        }
+
+
+def dispatch_blight_completions(host, completions):
+    from ..trigger_processing import enqueue_trigger_batch
+
+    batch = []
+    for completion in completions:
+        host._dispatch_semantic_event("player.blight", completion.context(), trigger_batch=batch)
+    enqueue_trigger_batch(host, batch)
+
+
+def complete_cast_blight(host, payment, actor, amount):
+    """Called once after committing the version-two counter price."""
+    from ..errors import GameRuleError
+    from ..rules.casting.blight_costs import BlightCastPayment
+
+    if not isinstance(payment, BlightCastPayment) or payment.amount != amount:
+        raise GameRuleError("The committed Blight price changed")
+    choice = _sealed_selection(actor, payment.payer_ref, payment.payer_incarnation)
+    dispatch_blight_completions(host, (BlightCompleted(choice, payment.amount),))
+
 
 def commit_opponent_blight_batch(host, intent):
     from ..counter_placement import CounterPlacementError, CounterPlacementRequest, place_counters
@@ -42,23 +126,33 @@ def commit_opponent_blight_batch(host, intent):
     selected = [row.placing_player for row in intent.selections]
     if intent.actor not in host.active_seats or selected != [seat for seat in order if seat in selected]:
         raise GameRuleError("Opposing-player Blight lost its APNAP authority")
+    if (len({choice.ref for choice in intent.selections}) != len(selected)
+            or len({choice.logical_object_id for choice in intent.selections}) != len(selected)):
+        raise GameRuleError("Opponents cannot blight the same creature")
     requests = []
-    for choice in intent.selections:
-        query = host._semantic_choice_query(choice.placing_player)
-        row = query.object(choice.ref, zones=("battlefield",))
-        if (not blight_creature_can_receive(row, choice.placing_player, 1, query)
-                or row.logical_object_id != choice.logical_object_id):
+    choices = {choice.placing_player: choice for choice in intent.selections}
+    for seat in order:
+        query = host._semantic_choice_query(seat)
+        choice = choices.get(seat)
+        if choice is None:
+            if blight_candidates(query, seat, 1):
+                raise GameRuleError("An eligible opponent was omitted from Blight")
+            continue
+        row = _eligible_selection(query, choice, 1)
+        if row is None:
             raise GameRuleError("A chosen creature is no longer eligible to receive Blight counters")
         requests.append(CounterPlacementRequest(
             subject_kind="permanent", subject_id=row.object_id, counter_name=BLIGHT_COUNTER,
             amount=1, placing_player=choice.placing_player, source_ref=intent.source_ref,
         ))
     try:
-        results = place_counters(host, tuple(requests), selections=intent.replacement_selections,
-                                 reason=OPPONENT_BLIGHT_REASON)
+        place_counters(host, tuple(requests), selections=intent.replacement_selections,
+                       reason=OPPONENT_BLIGHT_REASON)
     except CounterPlacementError as exc:
         raise GameRuleError(str(exc)) from exc
-    return tuple(host.state.cards[result.object_id].ref for result in results)
+    completions = tuple(BlightCompleted(choice, 1) for choice in intent.selections)
+    dispatch_blight_completions(host, completions)
+    return tuple(completion.selection.ref for completion in completions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,12 +177,7 @@ class FixedBlightChoiceHandler:
             raise SemanticChoiceError(str(exc)) from exc
         if actor not in context.query.active_seats:
             raise SemanticChoiceError("Blight requires an active instructed player")
-        candidates = {
-            row.ref: row.logical_object_id for row in sorted(
-                context.query.objects(zones=("battlefield",), controller=actor), key=lambda row: row.ref,
-            )
-            if blight_creature_can_receive(row, actor, amount, context.query)
-        }
+        candidates = blight_candidates(context.query, actor, amount)
         if not candidates:
             return SemanticChoicePreparation(
                 request=None, continuation_effect=FrozenMap(effect),
@@ -105,6 +194,11 @@ class FixedBlightChoiceHandler:
         )
 
     def complete(self, continuation, response, query):
+        _, intent = self.selected_placement(continuation, response, query)
+        return SemanticChoiceCompletion(intents=(intent,))
+
+    def selected_placement(self, continuation, response, query):
+        """Bind the ordered instruction to its original selection before replacement."""
         effect = continuation.effect
         if set(effect) != BLIGHT_FIELDS | {"_candidates", "_stack_label"}:
             raise SemanticChoiceError("Blight continuation fields changed")
@@ -127,12 +221,78 @@ class FixedBlightChoiceHandler:
         ):
             raise SemanticChoiceError("Blight requires exactly one offered creature")
         ref = chosen[0]
-        row = query.object(ref, zones=("battlefield",))
-        if not blight_creature_can_receive(row, actor, amount, query) or candidates.get(ref) != row.logical_object_id:
+        if ref not in candidates:
+            raise SemanticChoiceError("Blight requires an offered creature")
+        selection = _sealed_selection(actor, ref, candidates[ref])
+        if _eligible_selection(query, selection, amount) is None:
             raise SemanticChoiceError("The chosen Blight creature is no longer eligible")
-        return SemanticChoiceCompletion(intents=(blight_placement_intent(
-            actor, ref, amount, label, effect_generated=True,
-        ),))
+        return selection, blight_placement_intent(actor, ref, amount, label, effect_generated=True)
+
+
+_FIXED_BLIGHT_HANDLER = FixedBlightChoiceHandler()
+
+
+def _sealed_selection(actor, ref, identity) -> OpponentBlightSelection:
+    try:
+        return OpponentBlightSelection(actor, ref, identity)
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+
+
+def _pending_blight_payment(query_for, continuation, actor, response, intents):
+    """Honor the native fixed-payment owner's choice, including Ward and reflexive costs."""
+    if not intents or not isinstance(intents[0], PlaceCountersIntent) or intents[0].effect_generated:
+        return None
+    from .payments import PAYMENT_CHOICE_HANDLERS, FixedEffectOptionalPaymentHandler, WardPaymentChoiceHandler
+
+    effect = continuation.effect
+    handler = next((owner for owner in PAYMENT_CHOICE_HANDLERS
+                    if owner.handler_id == continuation.handler_id and owner.operation == effect.get("op")), None)
+    if isinstance(handler, WardPaymentChoiceHandler):
+        if handler._spec(effect).blight_amount is None:
+            return None
+    elif isinstance(handler, FixedEffectOptionalPaymentHandler):
+        price = effect.get("payment")
+        if not isinstance(price, Mapping) or price.get("kind") != "blight":
+            return None
+    else:
+        return None
+    if (actor != effect.get("_choice_actor") or type(continuation.handler_version) is not int
+            or continuation.handler_version != handler.schema_version):
+        raise SemanticChoiceError("Blight payment lost its instructed player or version")
+    query = query_for()
+    # Preserve the registered handler's native validation, including its sealed
+    # _legal_objects identities and the reflexive child (if present).
+    expected = handler.complete(continuation, response, query).intents
+    if (not expected or tuple(intents) != expected or type(intents[0].amount) is not int
+            or len(intents[0].object_refs) != 1 or intents[0].counter_name != BLIGHT_COUNTER):
+        raise SemanticChoiceError("Blight payment differs from its sealed selection")
+    ref, = intents[0].object_refs
+    row = query.object(ref, zones=("battlefield",))
+    if row is None:
+        raise SemanticChoiceError("The selected Blight permanent has left the battlefield")
+    return _sealed_selection(actor, ref, row.logical_object_id)
+
+
+def pending_blight_selection(query_for, continuation, actor, response, intents):
+    """Recover the selected incarnation from the sealed choice, including on resume."""
+    effect = continuation.effect
+    handler = _FIXED_BLIGHT_HANDLER
+    if effect.get("op") != BLIGHT_OPERATION and continuation.handler_id != handler.handler_id:
+        return _pending_blight_payment(query_for, continuation, actor, response, intents)
+    if (
+        continuation.handler_id != handler.handler_id or actor != effect.get("player")
+        or type(continuation.handler_version) is not int
+        or continuation.handler_version != handler.schema_version
+        or len(intents) != 1 or not isinstance(intents[0], PlaceCountersIntent)
+    ):
+        raise SemanticChoiceError("Blight requires one placement from the instructed player")
+    selection, expected = handler.selected_placement(continuation, response, query_for())
+    # Replacement decisions are supplied by the coordinator after this comparison.
+    # Do not infer the selected creature or the amount from resulting counter leaves.
+    if type(intents[0].amount) is not int or intents[0] != expected:
+        raise SemanticChoiceError("Blight placement differs from the selected creature or amount")
+    return selection
 
 
 def _ward_blight_cost(payer, amount):

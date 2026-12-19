@@ -186,7 +186,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects._condition_matches"
+        "quorune.replacement.applicability.condition_matches"
       ],
       "executable_test_ids": [
         "tests.test_rules_primitives.PreventionEffectTests.test_prevention_applies_only_to_matching_damage_events"
@@ -298,30 +298,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [
-        "replacement_effects.apply_replacement",
-        "replacement_effects.resolve_replacements"
-      ],
-      "executable_test_ids": [
-        "tests.test_rules_primitives.PreventionEffectTests.test_prevention_produces_a_modified_damage_event"
-      ],
-      "required_scenarios": [
-        "positive",
-        "negative",
-        "interaction",
-        "replay"
-      ],
-      "covered_scenarios": [
-        "positive",
-        "replay"
-      ],
-      "blockers": [
-        "modified generic events are not universally dispatched into the triggered-ability pipeline",
-        "impossible instructions and nested modified events lack typed engine integration"
-      ],
-      "notes": [
-        "The primitive produces a deterministic modified event, but downstream event/trigger semantics are incomplete."
-      ]
+      "implementation_components": ["replacement_effects.apply_replacement", "replacement_effects.resolve_replacements", "quorune.life_change.commit_life_change_batch"],
+      "executable_test_ids": ["tests.test_rules_primitives.PreventionEffectTests.test_prevention_produces_a_modified_damage_event", "tests.test_opponent_life_gain_to_loss.OpponentLifeGainToLossTests.test_614_6_unreplaced_gain_dispatches_only_gain", "tests.test_opponent_life_gain_to_loss.OpponentLifeGainToLossTests.test_actual_gain_becomes_loss_and_only_the_matching_loss_observer_triggers"],
+      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "covered_scenarios": ["positive", "replay"],
+      "blockers": ["modified generic events are not universally dispatched into the triggered-ability pipeline", "impossible instructions and nested modified events lack typed engine integration"],
+      "notes": ["Gain and converted loss dispatch to their respective observers. General modified-event dispatch and impossible instructions remain unresolved."]
     },
     {
       "rule_id": "614.7",
@@ -331,7 +313,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._apply_effect",
+        "quorune.engine.CommanderEngine.apply_effect",
         "replacement_effects.replacement_choice"
       ],
       "executable_test_ids": [
@@ -681,7 +663,7 @@
       "reviewed": true,
       "implementation_components": [
         "land_entry_coordination.execute_land_entry_priority_action",
-        "replacement_decisions.resume_replacement_order_choice",
+        "quorune.replacement_decisions.complete_replacement_order_choice",
         "replacement.replay.ReplacementContinuation"
       ],
       "executable_test_ids": [
@@ -765,15 +747,19 @@
       "rule_id": "614.13",
       "rule_text_sha256": "51a9cf5dc58c93b095774d3042fb50dcd45a7d14a58514d17c89b57b9adaaffa",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects.EntryReplacementScope",
-        "replacement_effects.apply_replacement",
-        "replacement_effects.replacement_tree_choice"
+        "quorune.replacement.model.EntryReplacementScope.eligible_zone_choices",
+        "quorune.replacement.devour.apply_devour_entry_operation",
+        "quorune.rules.linked_graveyard_entry.prepare_linked_graveyard_entry"
       ],
       "executable_test_ids": [
+        "tests.test_cr614_simultaneous_entry.EntryBoundaryTests.test_prepared_sacrifices_bind_before_entry_and_cannot_be_paid_twice",
+        "tests.test_linked_receipt_boundaries.LinkedEntryReceiptTests.test_each_replacement_links_only_its_direct_exiles_after_redirection",
+        "tests.test_cr614_simultaneous_entry.EntryBoundaryTests.test_offer_and_commit_exclude_self_sibling_departure_and_spent_cost",
+        "tests.test_cr614_simultaneous_entry.EntryResumeTests.test_second_instance_hides_reserved_object_and_rolls_back_failed_reuse_after_load",
         "tests.test_replacement_event_tree.ReplacementEntryScopeTests.test_entering_objects_and_reserved_objects_cannot_change_zones",
         "tests.test_replacement_event_tree.ReplacementNestedEventTests.test_nested_event_operation_creates_replayable_child"
       ],
@@ -787,12 +773,9 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "entry replacement descriptors do not yet bind the scope to an executable as-enters choice transaction",
-        "nested zone-change events are represented and ordered but are not yet universally committed by battlefield-entry producers"
-      ],
+      "blockers": [],
       "notes": [
-        "The immutable entry scope and nested event tree enforce candidate exclusions, reservations, and containing-event order. This is reusable substrate, not complete as-enters producer integration."
+        "An entry modifier can move other objects by sacrifice or exile. A prior sacrifice cannot be paid again."
       ]
     },
     {
@@ -913,14 +896,14 @@
         "semantic_runtime.zone_replacements.prepare_zone_change_replacement",
         "semantic_choices.preparation_coordination.continue_semantic_preparation",
         "semantic_choices.counter_coordination.continue_semantic_completion",
-        "semantic_runtime.explore.ExploreChoiceHandler",
+        "quorune.semantic_choices.library_and_hand.ExploreChoiceHandler",
         "rules.activation.commit._commit_resource_costs",
         "rules.casting.commit._commit_counter_placement_additional_cost",
         "mana_payment_continuations.execute_mana_choice_capable_priority_action",
         "replacement.replay.ReplacementContinuation",
         "token_creation.create_tokens",
         "token_creation.PreparedTokenObject",
-        "token_creation._token_entry_counter_specs",
+        "quorune.token_creation._prepare_token_entry_counters",
         "counter_placement.prepare_counter_placements",
         "counter_placement.prepare_counter_placement_specs"
       ],

@@ -149,7 +149,7 @@ impl PreparedPriorityPass {
             .state_member("turn_order")
             .ok_or_else(|| invalid("Checkpoint has no turn order"))
             .and_then(|raw| serde_json::from_str(raw.get()).map_err(io::Error::other))?;
-        let pass_event = &self.events[1];
+        let pass_event = self.last_pass_event(continuation);
         let boundary = StepManaBoundary {
             phase: pass_event.phase.clone(),
             step: pass_event.step.clone(),
@@ -476,6 +476,41 @@ fn validate_restriction(value: &str) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+mod restriction_tests {
+    use super::{contract, validate_restriction};
+
+    #[test]
+    fn pinned_creature_types_are_sorted_unique_and_valid_restrictions() {
+        let types = contract::CREATURE_SUBTYPES;
+        assert_eq!(types.len(), 367);
+        assert!(types.windows(2).all(|pair| pair[0] < pair[1]));
+        let prefix = format!("{}chosen_creature|", contract::RULE_PREFIX);
+        for name in types {
+            validate_restriction(&format!("{prefix}{name}")).unwrap();
+        }
+        for name in ["jem'hadar", "time lord", "el-aurian", "q"] {
+            validate_restriction(&format!("{prefix}{name}")).unwrap();
+        }
+        for name in ["time", "lord", "jem�hadar", "Jem'Hadar", "q|extra", ""] {
+            assert!(validate_restriction(&format!("{prefix}{name}")).is_err());
+        }
+    }
+
+    #[test]
+    fn fixed_restrictions_do_not_take_a_chosen_type() {
+        for kind in [
+            "creature_entry_counter",
+            "dragon_cast_life_gain",
+            "multicolored_spell",
+        ] {
+            let wire = format!("{}{kind}", contract::RULE_PREFIX);
+            validate_restriction(&wire).unwrap();
+            assert!(validate_restriction(&format!("{wire}|dragon")).is_err());
+        }
+    }
+}
+
 fn canonical_ascii(fields: &[String; 3]) -> io::Result<String> {
     let mut encoded = String::new();
     for ch in serde_json::to_string(fields)
@@ -493,7 +528,7 @@ fn canonical_ascii(fields: &[String; 3]) -> io::Result<String> {
     Ok(encoded)
 }
 
-fn normalize_pool(raw: Option<&Value>) -> io::Result<Pool> {
+pub(crate) fn normalize_pool(raw: Option<&Value>) -> io::Result<Pool> {
     let mut pool = [0; 6];
     if let Some(value) = raw.filter(|value| !value.is_null()) {
         let bundle = value

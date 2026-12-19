@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from ...card_programs.admission import program_has_complete_card_program_admission
 from ...effect_runtime.hand_inspection import commit_selected_hand_reveal, validate_entry_hand_reveal
+from ...errors import GameRuleError
+from ...model import CardInstance
 from ...replacement.immutable import thaw_value
 from ...semantic_runtime.cast_costs import default_cast_cost_component_registry
 from ...targets import available_modes
@@ -19,7 +21,7 @@ from .spell_text import SpellTextBody, compose_cast_text
 
 @dataclass(frozen=True, slots=True)
 class SpliceSource:
-    card: object
+    card: CardInstance
     spec: SpliceSpec
     body: SpellTextBody
 
@@ -27,9 +29,41 @@ class SpliceSource:
         return splice_source_identity(self.card, seat)
 
 
-def splice_source_identity(card, seat):
+def splice_source_identity(card: CardInstance, seat: str) -> dict[str, str]:
     return {"object_id": card.object_id, "logical_object_id": card.logical_object_id,
         "ref": card.ref, "player": seat, "oracle_id": card.oracle_id, "name": card.printed_name}
+
+
+def _eligible_hand_card(card: CardInstance, seat: str, spell: CardInstance) -> bool:
+    return (card.is_card_object and card.owner == seat and card.zone == "hand"
+        and card.object_id != spell.object_id and card.ref != spell.ref)
+
+
+def validate_splice_selection(
+    host, seat: str, spell: CardInstance, selected: object,
+) -> tuple[CardInstance, ...]:
+    """Preflight every private snapshot before resuming a draft or disclosing any card.
+
+    The empty draft is legal until the player chooses an addition. In particular,
+    validate the public name too, since the generic hand check binds only IDs.
+    """
+    if not isinstance(selected, (list, tuple)):
+        raise GameRuleError("Splice announcement lost its selected identities")
+    cards = []
+    ids = set()
+    refs = set()
+    for identity in selected:
+        if not isinstance(identity, Mapping) or identity.get("player") != seat:
+            raise GameRuleError("Splice announcement lost its selected identities")
+        card = validate_entry_hand_reveal(host, identity)
+        if (not _eligible_hand_card(card, seat, spell)
+                or card.object_id in ids or card.ref in refs
+                or dict(identity) != splice_source_identity(card, seat)):
+            raise GameRuleError("Splice requires distinct current hand cards other than the spell")
+        cards.append(card)
+        ids.add(card.object_id)
+        refs.add(card.ref)
+    return tuple(cards)
 
 
 def _printed_splice_source(host, card):
@@ -73,7 +107,7 @@ def available_splice_sources(host, seat, spell, program, *, type_line=None):
     sources = {}
     for object_id in host.state.players[seat].zones["hand"]:
         card = host.state.cards[object_id]
-        if card.object_id == spell.object_id or card.zone != "hand" or card.owner != seat:
+        if not _eligible_hand_card(card, seat, spell):
             continue
         source = _printed_splice_source(host, card)
         if source is not None and source.spec.matches(types, subtypes):
@@ -155,14 +189,12 @@ def announce_splice_sources(host, proposal, source, selected_option) -> tuple[di
     selected = selected_option.get(SPLICE_SELECTION)
     if selected is None:
         return ()
-    if not isinstance(selected, (list, tuple)) or not selected or any(
-        not isinstance(identity, Mapping) or identity.get("player") != proposal.seat for identity in selected
-    ):
-        raise CastProposalError("Splice announcement is malformed", reason="stale_splice_source")
-    cards = tuple(validate_entry_hand_reveal(host, identity) for identity in selected)
-    ids = {card.object_id for card in cards}
-    if len(ids) != len(cards) or source.object_id in ids:
-        raise CastProposalError("Splice source is no longer distinct from the spell", reason="stale_splice_source")
+    try:
+        cards = validate_splice_selection(host, proposal.seat, source, selected)
+    except GameRuleError as exc:
+        raise CastProposalError(str(exc), reason="stale_splice_source") from exc
+    if not cards:
+        raise CastProposalError("Splice announcement is empty", reason="stale_splice_source")
     for identity in selected:
         commit_selected_hand_reveal(host, identity, source_ref=source.ref,
             summary="A card was revealed for Splice.")

@@ -813,8 +813,7 @@ def collect_counter_placement_replacement_effects(
                         and not program_has_current_ability_fragments(program, host._effective_card_data(source)))):
                 continue
             for descriptor_index, descriptor in enumerate(program.handlers):
-                effects.append(
-                    registry.replacement_effect(
+                effect = registry.replacement_effect(
                         descriptor,
                         CounterReplacementSourceContext(
                             source_ref=source.ref,
@@ -823,7 +822,20 @@ def collect_counter_placement_replacement_effects(
                             source_object_id=source.object_id,
                         ),
                     )
-                )
+                effects.append(effect)
+                if effect.counter_instruction_order_version == 1:
+                    # Only the closed "your team" increment carries this version.
+                    # Grouping and replay require one eq predicate per controller.
+                    from dataclasses import replace
+                    from ..team import TeamLedger
+
+                    ledger = TeamLedger.read(host.state)
+                    for seat in ledger.your_team(source.controller, tuple(host.active_seats)):
+                        if seat != source.controller:
+                            effects.append(replace(
+                                effect, effect_id=f"{effect.effect_id}:ally:{seat}",
+                                conditions={**effect.conditions, "target_controller": {"eq": seat}},
+                            ))
     return tuple(effects)
 
 

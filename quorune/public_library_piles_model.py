@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .library_search_model import (
     DISTINCT_PUBLIC_SEARCH_SPLIT_VERSION, PUBLIC_SEARCH_CHOOSER, PUBLIC_SEARCH_SPLIT_VERSION,
@@ -121,6 +121,42 @@ class RevealedPileCard:
 
 
 @dataclass(frozen=True, slots=True)
+class ZonePileSnapshot:
+    """CR 700.3. Preserve the source order, including unaffected cards.
+
+    A public library reveal supplies its visible window only. An ordered
+    graveyard supplies the whole zone. No grouping writes back to a zone.
+    """
+
+    refs: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "refs", partition_refs(self.refs, field="source"))
+
+    def require_current(self, current: tuple[str, ...] | list[str]) -> None:
+        if self.refs != tuple(current):
+            raise ValueError("Pile source membership or order changed")
+
+    def split(self, submitted: Mapping, *, affected: tuple[str, ...] | None = None) -> OrderedLibraryPartition:
+        if not isinstance(submitted, Mapping) or set(submitted) != set(PILE_NAMES):
+            raise ValueError("Provide exactly the first and second pile")
+        source = self.refs
+        if affected is not None:
+            included = frozenset(partition_refs(affected, field="affected"))
+            source = tuple(ref for ref in self.refs if ref in included)
+            if len(source) != len(included):
+                raise ValueError("Affected object missing from pile source")
+        groups = OrderedLibraryPartition(source, submitted["first"], submitted["second"], "second")
+        first = frozenset(groups.top_top_first)
+        return OrderedLibraryPartition(
+            source,
+            tuple(ref for ref in source if ref in first),
+            tuple(ref for ref in source if ref not in first),
+            "second",
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class SearchedLibraryPileState:
     controller: str
     stack_ref: str
@@ -149,17 +185,30 @@ class SearchedLibraryPileState:
                                                 or self.chooser == self.controller)
                 or self.chooses_for_graveyard and len(self.looked) <= 2 and self.stage in {"choose_opponent", "choose_card"}):
             raise ValueError("A searched public partition requires its original cards and choice stage")
-        assigned = self.chosen in self.refs
-        if self.chooses_for_graveyard:
-            assigned = (
-                type(self.chosen) is tuple
-                and len(self.chosen) == min(2, len(self.looked))
-                and all(type(ref) is str and ref in self.refs for ref in self.chosen)
-                and len(set(self.chosen)) == len(self.chosen)
-            )
-        if ((self.stage in {"commit", "order_graveyard", "shuffle"}) != assigned
-                or self.chosen is not None and not assigned):
+        if (self.stage in {"commit", "order_graveyard", "shuffle"}) != (self.chosen is not None):
             raise ValueError("A searched public partition requires its original cards and choice stage")
+        if self.chosen is not None:
+            if self.chooses_for_graveyard != (type(self.chosen) is tuple):
+                raise ValueError("A searched selection has the wrong shape")
+            self._partition()
+
+    def select(self, cards: object) -> SearchedLibraryPileState:
+        if self.stage != "choose_card":
+            raise ValueError("The searched choice is out of order")
+        selected = partition_refs(cards, field="cards")
+        if self.chooses_for_graveyard:
+            return replace(self, chosen=selected, stage="commit")
+        (single,) = selected
+        return replace(self, chosen=single, stage="commit")
+
+    def _partition(self) -> OrderedLibraryPartition:
+        selected = self.chosen if self.chooses_for_graveyard else (self.chosen,)
+        if len(selected) != (min(2, len(self.looked)) if self.chooses_for_graveyard else 1):
+            raise ValueError("A searched selection has the wrong size")
+        return ZonePileSnapshot(self.refs).split({
+            "first": selected,
+            "second": tuple(ref for ref in self.refs if ref not in selected),
+        })
 
     @property
     def chooses_for_graveyard(self):
@@ -175,13 +224,14 @@ class SearchedLibraryPileState:
 
     def hand_refs(self):
         if self.chooses_for_graveyard:
-            return tuple(ref for ref in self.refs if ref not in (self.chosen or ()))
+            return self.refs if self.chosen is None else self._partition().destination_refs
         return (self.chosen,)
 
     def graveyard_refs(self):
         if self.chooses_for_graveyard:
+            # Keep the recorded choice order for existing searched continuations.
             return self.chosen or ()
-        return tuple(ref for ref in self.refs if ref != self.chosen)
+        return self.refs if self.chosen is None else self._partition().destination_refs
 
     def to_dict(self):
         return {
@@ -285,16 +335,7 @@ class PublicLibraryPileState:
         return tuple(ref for ref in self.refs if ref not in hand)
 
     def split(self, submitted: Mapping) -> OrderedLibraryPartition:
-        if not isinstance(submitted, Mapping) or set(submitted) != set(PILE_NAMES):
-            raise ValueError("Provide exactly the first and second pile")
-        first = partition_refs(submitted["first"], field="first")
-        second = partition_refs(submitted["second"], field="second")
-        partition = OrderedLibraryPartition(self.refs, first, second, "second")
-        first_ids, second_ids = set(partition.top_top_first), set(partition.destination_refs)
-        return OrderedLibraryPartition(
-            self.refs, tuple(ref for ref in self.refs if ref in first_ids),
-            tuple(ref for ref in self.refs if ref in second_ids), "second",
-        )
+        return ZonePileSnapshot(self.refs).split(submitted)
 
     def to_dict(self) -> dict:
         return {
@@ -314,11 +355,6 @@ class PublicLibraryPileState:
         looked = tuple(RevealedPileCard.from_dict(row) for row in value["looked"])
         groups = None
         if value["groups"] is not None:
-            encoded = value["groups"]
-            if not isinstance(encoded, Mapping) or set(encoded) != set(PILE_NAMES):
-                raise ValueError("Saved pile membership is malformed")
-            groups = OrderedLibraryPartition(
-                tuple(row.identity.ref for row in looked), encoded["first"], encoded["second"], "second",
-            )
+            groups = ZonePileSnapshot(tuple(row.identity.ref for row in looked)).split(value["groups"])
         return cls(value["controller"], value["stack_ref"], value["label"], looked, value["stage"],
                    value["opponent"], groups, value["chosen"])

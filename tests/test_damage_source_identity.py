@@ -13,6 +13,19 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DamageSourceIdentityOwnerTests(unittest.TestCase):
+    def test_source_total_rejects_unbound_selectors_and_invalid_final_amounts(self):
+        from quorune.damage_results import DamageResultError, damage_dealt_by_sources
+
+        event = SimpleNamespace(source_logical_object_id="source@1", dealt_amount=2)
+        for identities in (None, (), "source@1", (None,), (False,), (" ",), ("source@1", "")):
+            with self.subTest(identities=identities), self.assertRaises(DamageResultError):
+                damage_dealt_by_sources((event,), source_logical_object_ids=identities)
+        for identity, amount in ((None, 2), ("", 1), ("source@1", True), ("source@1", -1), ("other@8", -1)):
+            malformed = SimpleNamespace(source_logical_object_id=identity, dealt_amount=amount)
+            with self.subTest(identity=identity, amount=amount), self.assertRaises(DamageResultError):
+                damage_dealt_by_sources((event, malformed), source_logical_object_ids=("source@1",))
+        self.assertEqual(0, damage_dealt_by_sources((), source_logical_object_ids=("source@1",)))
+
     def test_source_self_damage_rejects_reference_reuse_but_keeps_the_same_control_changed_object(self):
         from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
         from quorune.trigger_discovery import semantic_event_matches

@@ -21,6 +21,11 @@ from quorune.commander_pairing import (
     PARTNER_WITH_SEARCH_CAPABILITY_ID,
     PARTNER_WITH_SEARCH_MECHANIC_ID,
     PARTNER_WITH_SEARCH_TEMPLATE_ID,
+    CommanderPairingDeclaration,
+    PAIRING_CAPABILITY_BY_KIND,
+    PartnerReference,
+    partner_effect_matches,
+    printed_partner_effect_matches,
     CommanderPairingError,
     CommanderPairingKind,
     commander_pairing_declaration,
@@ -266,6 +271,76 @@ class CommanderPairingTests(unittest.TestCase):
             commanders=[name],
         )
 
+    def test_public_reservation_and_shuffle(self):
+        names = ("Thrasios, Triton Hero", "Tymna the Weaver")
+        registry = self.registry_for(*names)
+        rest = ("Wilson, Refined Grizzly", "Flaming Fist", "Zellix, Sanity Flayer",
+                "Toothy, Imaginary Friend", "Harbor Archivist", "Harbor Reach",
+                "Harbor Curator, Tidekeeper", "Rose Tyler")
+
+        def setup(seats, seed):
+            deck = pairing_deck(*names)
+            deck.entries[1].board = "mainboard"
+            deck.entries.extend(DeckEntry(name) for name in rest)
+            import quorune.commander as setup_owner
+            register = setup_owner._register_commander_deck
+            shuffle = setup_owner.random.Random.shuffle
+            trace = []
+
+            def registered(*args, **kwargs):
+                result = register(*args, **kwargs)
+                trace.append("registered")
+                return result
+
+            def shuffled(rng, cards):
+                trace.append("shuffle")
+                return shuffle(rng, cards)
+
+            with patch.object(setup_owner, "_register_commander_deck", registered), patch.object(
+                    setup_owner.random.Random, "shuffle", shuffled):
+                state = initial_commander_state(
+                    self.db, dict.fromkeys(seats, deck), semantics=registry,
+                    config=GameConfig(seed=seed, semantic_policy="trusted_only"))
+            self.assertEqual(["registered"] * len(seats) + ["shuffle"] * len(seats), trace)
+            orders = {}
+            occupied = []
+            for seat in seats:
+                zones = state.players[seat].zones
+                command = zones["command"]
+                library = zones["library"]
+                occupied.extend(key for zone in zones.values() for key in zone)
+                self.assertEqual(2, len(command))
+                for i, key in enumerate(command, 1):
+                    card = state.cards[key]
+                    self.assertEqual((seat, "command", names[i - 1], f"{seat}{i:02d}"),
+                                     (card.owner, card.zone, card.printed_name, card.ref))
+                    self.assertTrue(card.is_commander)
+                    self.assertEqual(f"commander:{seat}:{i}", card.commander_designation_id)
+                    self.assertCountEqual(seats, card.known_to)
+                    self.assertCountEqual(seats, card.revealed_to)
+                cards = [state.cards[key] for key in library]
+                self.assertCountEqual(rest, [card.printed_name for card in cards])
+                for card in cards:
+                    self.assertEqual((seat, "library"), (card.owner, card.zone))
+                    self.assertFalse(card.is_commander)
+                    self.assertIsNone(card.commander_designation_id)
+                    self.assertEqual([], card.known_to)
+                    self.assertEqual([], card.revealed_to)
+                orders[seat] = tuple(card.printed_name for card in cards)
+            self.assertEqual(len(seats) * (2 + len(rest)), len(state.cards))
+            self.assertCountEqual(list(state.cards), occupied)
+            return orders
+
+        for seats in ("AB", "ABCD"):
+            with self.subTest(players=len(seats)):
+                first = setup(seats, 903061)
+                self.assertEqual(first, setup(seats, 903061))
+                other = setup(seats, 903062)
+                for seat in seats:
+                    self.assertNotEqual(first[seat], rest)
+                    self.assertNotEqual(first[seat], other[seat])
+                self.assertEqual(len(seats), len(set(first.values())))
+
     def test_printed_commander_permission_requires_exact_printed_source(self):
         from quorune.carddb import CardRecord
 
@@ -407,6 +482,63 @@ class CommanderPairingTests(unittest.TestCase):
         # Compatibility sessions can still construct fixtures without a canonical catalog.
         result = initial_commander_state(self.db, {"A": deck, "B": deck}, semantics=registry)
         self.assertEqual(result.commander_oracle_ids["A"], [oracle_id])
+
+    def test_partner_effect_matrix_is_distinct_from_pair_permission(self):
+        kind = CommanderPairingKind
+        generic = (
+            kind.PARTNER, kind.PARTNER_WITH, kind.PARTNER_CHARACTER_SELECT,
+            kind.PARTNER_FATHER_AND_SON, kind.PARTNER_FRIENDS_FOREVER,
+            kind.PARTNER_SURVIVORS,
+        )
+        for actual in kind:
+            declaration = CommanderPairingDeclaration(
+                actual, PAIRING_CAPABILITY_BY_KIND[actual], "fixture",
+                "Named Partner Beta" if actual is kind.PARTNER_WITH else None,
+            )
+            with self.subTest(actual=actual):
+                self.assertEqual(
+                    actual in generic, partner_effect_matches(PartnerReference(), declaration)
+                )
+                for requested in kind:
+                    self.assertEqual(
+                        actual is requested,
+                        partner_effect_matches(PartnerReference(requested), declaration),
+                        requested,
+                    )
+        names = ("Thrasios, Triton Hero", "Bjorna, Nightfall Alchemist")
+        registry = self.registry_for(*names)
+        cards = tuple(self.db.lookup(name) for name in names)
+        for card in cards:
+            self.assertTrue(printed_partner_effect_matches(
+                self.db, registry, card, PartnerReference()
+            ))
+        with self.assertRaises(CommanderPairingError):
+            validate_commander_pair(self.db, registry, cards)
+        for card in reversed(cards):
+            self.assertTrue(printed_partner_effect_matches(
+                self.db, registry, card, PartnerReference()
+            ))
+
+    def test_partner_effect_with_name_and_missing_authority(self):
+        kind = CommanderPairingKind.PARTNER_WITH
+        names = ("Named Partner Alpha", "Named Partner Beta")
+        registry = self.registry_for(*names)
+        card = self.db.lookup(names[0])
+        reference = PartnerReference(kind, names[1].lower())
+        self.assertTrue(printed_partner_effect_matches(self.db, registry, card, reference))
+        self.assertFalse(printed_partner_effect_matches(self.db, None, card, reference))
+        self.assertFalse(printed_partner_effect_matches(
+            self.db, registry, card, PartnerReference(kind, names[0])
+        ))
+        self.assertFalse(partner_effect_matches(
+            PartnerReference(), CommanderPairingDeclaration(
+                kind, PAIRING_CAPABILITY_BY_KIND[kind], "fixture"
+            )
+        ))
+        with self.assertRaises(ValueError):
+            PartnerReference("partner")
+        with self.assertRaises(ValueError):
+            PartnerReference(CommanderPairingKind.PARTNER, names[0])
 
     def test_pairing_keywords_compile_as_exact_typed_setup_declarations(self):
         expected = {

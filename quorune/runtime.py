@@ -14,6 +14,7 @@ from .decision_bookmark_boundary import DecisionBookmarkBoundary, DecisionBookma
 from .game_performance import GameStackSampler, GameWorkTrace
 from .game_response_time import GameResponseTime, GameResponseWindowClock, ReceivedResponse, ResponseTimeOrigin
 from .loop_compact_preparation import CompactLoopPreparation, planned_interval
+from .loop_consent import OfferPasses, PassRequest, PollPasses, ReplacePass, ReviewPasses, ShortcutPlan, VotePasses
 from .loop_priority_witness import loop_certification_holds
 from .loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
 from .loop_shortcut import (
@@ -107,6 +108,8 @@ class PilotPriorityWindow:
 class _ActorMessage:
     kind: Literal[
         "observe",
+        "consult",
+        "take_consultations",
         "pilot_decision_is_current",
         "spectator_delay_capture",
         "public_events",
@@ -144,7 +147,9 @@ class _ActorMessage:
     before: int | None = None
     artwork_ref: str = ""
     artwork_face: int = 0
+    consultation: str = field(default="", repr=False)
     display_seat: str = ""
+    pass_request: PassRequest | None = None
     loop_response: Mapping[str, Any] | None = None
     loop_intervention: LoopIntervention | None = None
     loop_forecast: NativeLoopForecast | None = None
@@ -222,6 +227,7 @@ class GameActor:
         self._last_command_by_principal: dict[str, dict[str, str | float | int | bool]] = {}
         self._observation_epoch = object()
         self._loop_shortcut = LoopShortcut()
+        self._pass_review: tuple[object, ShortcutPlan, dict] | None = None
         self._loop_certification_holds: dict[str, PriorityWindowHolds] = {}
         self._loop_discovery: _LoopDiscovery | None = None
         self._loop_preparation: _LoopPreparation | None = None
@@ -321,7 +327,7 @@ class GameActor:
         if policy is None or policy.owner != owner:
             restored = message.restore_priority_holds() if message.restore_priority_holds is not None else None
             policy = self._seat_priority_policies[seat] = SeatPriorityPolicy(owner, seat, restored)
-        cap = session.engine.permissions.capability_for(f"pilot:{seat}")
+        cap = session.engine.permissions.capability_for(f"pilot:{seat}", actor=seat)
         boundary = PriorityPolicyBoundary(
             state.revision, state.turn_sequence, cap.decision_id if cap is not None and cap.actor == seat else None,
         )
@@ -345,6 +351,25 @@ class GameActor:
             kind="priority_holds", future=asyncio.get_running_loop().create_future(),
             display_seat=seat, holds=holds, priority_owner=owner, priority_edit=edit,
             save_priority_holds=save, restore_priority_holds=restore, admit=admit,
+        ))
+
+    async def consult(self, principal: str, teammate: str, message: str, *,
+                      admit: Callable[[], object]) -> None:
+        """Serialize ephemeral pilot messages with game changes and recheck access at delivery."""
+        if not callable(admit):
+            raise ValueError("Missing consultation authorization")
+        await self._request(_ActorMessage(
+            kind="consult", future=asyncio.get_running_loop().create_future(),
+            principal=principal, display_seat=teammate, consultation=message, admit=admit,
+        ))
+
+    async def take_consultations(self, principal: str, *,
+                                 admit: Callable[[], object]) -> tuple[tuple[str, str], ...]:
+        if not callable(admit):
+            raise ValueError("Missing consultation authorization")
+        return await self._request(_ActorMessage(
+            kind="take_consultations", future=asyncio.get_running_loop().create_future(),
+            principal=principal, admit=admit,
         ))
 
     async def observe(
@@ -391,7 +416,7 @@ class GameActor:
         if (self._game_status() != "active" or state.revision != revision or decision is None
                 or decision.decision_id != decision_id or decision.kind != kind):
             return False
-        capability = self.service.session.engine.permissions.capability_for(principal)
+        capability = self.service.session.engine.permissions.capability_for(principal, actor=principal.removeprefix("pilot:"))
         return (capability is not None and capability.token == token
                 and capability.actor == principal.removeprefix("pilot:"))
 
@@ -523,13 +548,92 @@ class GameActor:
     def loop_version(self) -> int:
         return self._loop_shortcut.version
 
+    async def local_pass_review(
+        self, principal: str, request: PassRequest, *, admit: Callable[[], object] | None = None,
+    ) -> object:
+        """Trusted local pilots only. Tickets are actor-local identities, never wire values."""
+        if type(request) not in (PollPasses, OfferPasses, ReviewPasses, VotePasses, ReplacePass):
+            raise ValueError("Invalid local pass request.")
+        if type(request) is ReplacePass:
+            request = replace(request, response=deepcopy(request.response))
+        return await self._request(_ActorMessage(
+            kind="loop_shortcut", future=asyncio.get_running_loop().create_future(),
+            principal=principal, pass_request=request, admit=admit,
+        ))
+
+    async def _review_passes(self, message: _ActorMessage):
+        session = self.service.session
+        principal = message.principal
+        request = message.pass_request
+        proposal = self._loop_shortcut.proposal
+        if proposal is not None and proposal.stage != "finished":
+            raise ValueError("Another loop is under review.")
+        if type(request) is OfferPasses:
+            if type(request.revision) is not int or request.revision != session.state.revision:
+                raise ValueError("Stale pass offer.")
+            if self._pass_review is not None:
+                _, incumbent, holds = self._pass_review
+                if holds == self.priority_window_holds and incumbent.current(session):
+                    raise ValueError("A pass review is already pending.")
+                self._pass_review = None
+            plan = ShortcutPlan(session, principal, request.parts)
+            if message.loop_response is None:
+                ticket = object()
+            else:
+                from secrets import token_urlsafe
+                from .loop_consent import WireReview
+                ticket = WireReview(token_urlsafe())
+            self._pass_review = ticket, plan, self.priority_window_holds
+            return ticket
+        if type(request) is PollPasses:
+            if self._pass_review is None:
+                return None
+            ticket, plan, holds = self._pass_review
+            if holds != self.priority_window_holds or not plan.current(session):
+                self._pass_review = None
+                return None
+            return plan.prompt(session, principal, ticket)
+        if (type(request) not in (ReviewPasses, VotePasses, ReplacePass)
+                or self._pass_review is None or self._pass_review[0] is not request.ticket):
+            raise ValueError("Unknown pass review.")
+        _, plan, holds = self._pass_review
+        if holds != self.priority_window_holds:
+            self._pass_review = None
+            raise ValueError("Priority holds changed.")
+        if type(request) is ReviewPasses:
+            return plan.ballot(session, principal)
+        if type(request) is VotePasses:
+            plan.vote(session, principal, request.understood, stop=request.stop)
+            if request.understood is None:
+                self._pass_review = None
+                return "declined"
+            if not plan.complete:
+                return "pending"
+            if plan.shortened:
+                return "replacement"
+            plan.commit(session)
+        else:
+            plan.commit(session, principal=principal, response=request.response, holds=holds)
+        # Once installed, use the same durable failure and recovery policy as repeats.
+        message.kind = "execute_loop_shortcut"
+        self._pass_review = None
+        self._observation_epoch = object()
+        self._loop_shortcut.version += 1
+        self._loop_forecast = None
+        self._last_loop_result = None
+        deferred = await self._save_loop_progress(session)
+        self._notify_loop_shortcut()
+        if deferred:
+            self._terminal_review_task = asyncio.create_task(self._publish_terminal_review())
+        return "committed"
+
     async def loop_shortcut(
         self, principal: str, response: Mapping[str, Any] | None = None,
         *, intervention: LoopIntervention | None = None, admit: Callable[[], object] | None = None,
     ) -> dict[str, Any] | None:
         loop = asyncio.get_running_loop()
         value = await self._request(_ActorMessage(
-            kind="loop_shortcut", future=loop.create_future(), principal=principal, loop_response=response,
+            kind="loop_shortcut", future=loop.create_future(), principal=principal, loop_response=deepcopy(dict(response)) if response is not None else None,
             loop_intervention=intervention, admit=admit,
         ))
         if not isinstance(value, _LoopDiscovery):
@@ -752,8 +856,41 @@ class GameActor:
                 self._notify_loop_shortcut()
         return self._loop_certification_holds
 
-    async def _handle_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | _LoopDiscovery | None:
+    async def _save_loop_progress(self, session: CommanderSession) -> bool:
+        with approved_shortcut_checkpoint():
+            deferred = await self._persist(defer_terminal_review=session.state.game_over)
+        self._refresh_response_windows()
+        return deferred
+
+    async def _handle_loop_shortcut(self, message: _ActorMessage) -> object:
         with loop_certification_holds(self._bind_loop_certification_holds()):
+            if message.pass_request is not None:
+                return await self._review_passes(message)
+            data = message.loop_response
+            if data is not None and "pass_review" in data:
+                from .loop_consent import WireReview, read_pass_review
+
+                ticket = self._pass_review[0] if self._pass_review else None
+                request = read_pass_review(data, ticket)
+                if isinstance(request, PollPasses) and type(ticket) is not WireReview:
+                    return None
+                message.pass_request = request
+                result = await self._review_passes(message)
+                if isinstance(request, PollPasses):
+                    if result is None:
+                        return None
+                    return {"review": result.ticket.key, "prefix": [
+                        item if type(item) is str else item.wire() for item in result.prefix
+                    ],
+                            "replacement": result.replacement}
+                return {"status": "pending" if isinstance(request, OfferPasses) else result}
+            if self._pass_review is not None:
+                _, plan, holds = self._pass_review
+                if holds == self.priority_window_holds and plan.current(self.service.session):
+                    if data is not None:
+                        raise ValueError("A pass review is already pending.")
+                    return None
+                self._pass_review = None
             return await self._run_loop_shortcut(message)
 
     async def _run_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | _LoopDiscovery | None:
@@ -803,9 +940,7 @@ class GameActor:
             self._loop_hold_seats.update(proposal.held)
             deferred_review = False
             if session.state.revision != starting_revision:
-                with approved_shortcut_checkpoint():
-                    deferred_review = await self._persist(defer_terminal_review=session.state.game_over)
-                self._refresh_response_windows()
+                deferred_review = await self._save_loop_progress(session)
             token_refs = ()
             if isinstance(proposal.pattern, (_TokenCycle, _CounterTokenCycle, _TokenSpellCopyCycle)):
                 token_refs = tuple(ref for event in session.state.events[event_start:]
@@ -837,7 +972,7 @@ class GameActor:
         elif message.loop_response is not None:
             proposal = await asyncio.to_thread(
                 self._run_profiled, "Loop analysis", shortcut.respond, session, str(message.principal), message.loop_response,
-                intervention=message.loop_intervention, holds=self._loop_certification_holds,
+                intervention=message.loop_intervention, holds=self._loop_certification_holds, exact_ballot=True,
             )
             self._bind_loop_certification_holds()
             if proposal is not shortcut.proposal:
@@ -1325,6 +1460,8 @@ class GameActor:
                 if message.admit is not None:
                     self._run_profiled("Request authorization", message.admit)
                 admitted = True
+                if message.kind in {"command", "execute_loop_shortcut", "pause", "resume", "abort"}:
+                    self._pass_review = None
                 if message.kind in {"command", "poll", "pause", "resume", "abort"}:
                     self._observation_epoch = object()
                 if message.kind == "observe":
@@ -1333,6 +1470,16 @@ class GameActor:
                         observation_reads.enter_context(characteristic_read_frame(engine))
                         reading = True
                     result = self._run_profiled("View projection", self._observe_message, message)
+                elif message.kind in {"consult", "take_consultations"}:
+                    if self._game_status() not in {"active", "paused"}:
+                        from .errors import GameRuleError as ConsultationError
+                        raise ConsultationError("Consultation requires a live game")
+                    if message.kind == "consult":
+                        result = self.service.session.consult(
+                            message.principal, message.display_seat, message.consultation,
+                        )
+                    else:
+                        result = self.service.session.take_consultations(message.principal)
                 elif message.kind == "pilot_decision_is_current":
                     result = self._pilot_decision_is_current(message)
                 elif message.kind == "public_events":

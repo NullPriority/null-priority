@@ -46,7 +46,41 @@ class WinGameEffectHandler:
                           intents=(WinGameIntent(actor=context.actor, player=player),))
 
 
-PLAYER_OUTCOME_HANDLERS = (LoseGameEffectHandler(), WinGameEffectHandler())
+@dataclass(frozen=True, slots=True)
+class SimultaneousResultHandler:
+    handler_id: str = "generic.simultaneous-result.v1"
+    schema_version: int = 1
+    family: str = "effect.simultaneous-result"
+    operation: str = "simultaneous_result"
+    rule_references: tuple[str, ...] = ("104.3f", "104.4c", "104.4e", "104.5", "801.15")
+    # Separate dependency prevents existing win/loss grants from admitting
+    # the compound operation without its own independent review.
+    capability_dependencies: tuple[str, ...] = ("outcome.simultaneous.result",)
+
+    def lower(self, effect, context):
+        from .intents import SimultaneousResultIntent
+
+        if effect.get("op") != self.operation:
+            raise SemanticNodeError("Expected a simultaneous result")
+        if set(effect) == {"op", "result"} and effect["result"] == "draw":
+            losses = ()
+        elif set(effect) == {"op", "result"} and effect["result"] == "controller_win_and_loss":
+            losses = (context.actor,)
+        elif (set(effect) == {"op", "result", "losses"}
+              and effect["result"] == "win" and type(effect["losses"]) in (list, tuple)
+              and effect["losses"] and all(type(s) is str and s for s in effect["losses"])
+              and len(set(effect["losses"])) == len(effect["losses"])):
+            losses = tuple(effect["losses"])
+        else:
+            raise SemanticNodeError("Expected a controller draw or simultaneous win and losses")
+        for seat in (context.actor, *losses):
+            context.query.require_active_seat(seat)
+        intent = SimultaneousResultIntent(context.actor, losses, context.default_reason,
+                                           win_for_actor=bool(losses))
+        return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
+
+
+PLAYER_OUTCOME_HANDLERS = (LoseGameEffectHandler(), WinGameEffectHandler(), SimultaneousResultHandler())
 
 
 @dataclass(frozen=True, slots=True)

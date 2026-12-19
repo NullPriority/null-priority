@@ -13,7 +13,11 @@ _RESPONSE = frozenset({"choice", "choice_schema", "action", "action_id"})
 
 
 def _opponents(query, actor):
-    return tuple(seat for seat in query.active_seats if seat != actor)
+    from ..rules.influence import opponents_for
+    try:
+        return opponents_for(query.active_seats, actor, getattr(query, "team_groups", ()))
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
 
 
 def prepare_paired_token_choice(effect, context):

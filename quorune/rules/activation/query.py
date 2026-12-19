@@ -156,6 +156,14 @@ def activation_actor_allowed(host, seat: str, source: Any, ability: ActivatedAbi
         return source.owner == seat
     if source.phased_out:
         return False
+    if source.controller != seat:
+        from ..influence import ChoiceKind, InfluenceChoice, influence_snapshot
+
+        # The activating player controls the proposed ability even when
+        # the printed permission comes from another player's permanent.
+        if not InfluenceChoice(seat, seat, ChoiceKind.ACTIVATION).authorize(
+                influence_snapshot(host.state), source):
+            return False
     if ability.activation_grantor is not None:
         program = host.semantics.get(host._semantic_key_for_ability(source, ability))
         return (seat == ability.activation_grantor and program is not None

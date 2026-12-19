@@ -41,6 +41,7 @@ from quorune import (
     GameService,
     SqliteIdempotencyRepository,
 )
+from quorune.commander_pairing import CommanderPairingError
 from quorune.game_performance import measure_game_work
 from quorune.card_programs.adapters import CardProgramSourceMismatch
 from quorune.persistence import GAME_ID_RE, GameWriterBusy
@@ -134,7 +135,7 @@ from .store import (
     require_session,
 )
 from .data import CardImageCache, IMAGE_SIZES, ManagedScryfallData
-from .deck_readiness import assess_deck, programs_ready, reviewed_match_snapshot
+from .deck_readiness import _deck_format_matches, assess_deck, programs_ready, reviewed_match_snapshot
 from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
 
 
@@ -630,6 +631,10 @@ class ServerRuntime:
                     "Have each player check their saved deck again."
                 )
             card_db = reviewed
+        elif not all(_deck_format_matches(card_db, deck) for deck in spec.decks.values()):
+            # Retained starts already check both catalogs. A ready flag or a
+            # prepared rule set alone cannot attest the stored deck contents.
+            raise StoreConflict("A submitted deck needs a new format check before starting.")
         with _capability_validation_snapshot():
             # Open rooms can outlive a catalog or code change. Recheck the actual
             # match snapshot before creating or persisting any game state.
@@ -639,8 +644,11 @@ class ServerRuntime:
             lesson = lesson_for_room(self.store, room_id=room_id)
             session = lesson_session
             if session is None:
-                session = CommanderSession.create(card_db, spec.decks, first_player=first_player,
-                                                  config=config, prepared_rules=prepared)
+                try:
+                    session = CommanderSession.create(card_db, spec.decks, first_player=first_player,
+                                                      config=config, prepared_rules=prepared)
+                except CommanderPairingError as exc:
+                    raise StoreConflict("A submitted deck needs a commander pairing review.") from exc
                 session = fork_lesson(session, lesson, self.settings.game_root)
             session.engine.semantics.card_programs()
             service = _BrowserGameService(session, idempotency=self.idempotency)
@@ -648,15 +656,16 @@ class ServerRuntime:
             game_id = session.state.game_id
             with ExitStack() as opening:
                 lease = opening.enter_context(self._acquire_game_writer(game_id))
-                self.store.commit_started_game(
-                    room_id,
-                    game_id,
-                    str(self.records.game_directory(game_id)),
-                    session.state.revision,
-                    expected_roster=spec.roster,
-                    save_record=lambda: self.records.save(service),
-                    token=token,
-                )
+                with self.records.initial_save(service, self.store.game_absent) as save_record:
+                    self.store.commit_started_game(
+                        room_id,
+                        game_id,
+                        str(self.records.game_directory(game_id)),
+                        session.state.revision,
+                        expected_roster=spec.roster,
+                        save_record=save_record,
+                        token=token,
+                    )
                 opening.pop_all()
                 return service, lease
 

@@ -336,6 +336,260 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
         engine.state.players[seat].zones["battlefield"].append(card.object_id)
         return card
 
+    def test_modified_surveil_invalid_amount_and_zero(self):
+        from unittest.mock import Mock
+
+        from quorune.semantic_choices.context import SemanticChoiceContext
+        from quorune.semantic_choices.model import SemanticChoiceError
+        from quorune.semantic_choices.surveil import SurveilChoiceHandler
+
+        query = Mock()
+        context = SemanticChoiceContext(
+            actor="A", stack_ref="S1", stack_controller="A",
+            stack_label="Surveil", source_ref=None, card_ref=None,
+            semantic_program_id="surveil", semantic_program_version=None,
+            query=query,
+        )
+        handler = SurveilChoiceHandler()
+        effect = {"op": "surveil", "player": "A", "count": 0}
+        result = handler.prepare(effect, context)
+        self.assertIsNone(result.request)
+        self.assertFalse(result.preparation_intents)
+        query.additional_surveil_looks.assert_not_called()
+        for invalid in (-1, True, 1.0, "2", None):
+            with self.subTest(invalid=invalid):
+                query.additional_surveil_looks.return_value = invalid
+                with self.assertRaisesRegex(SemanticChoiceError, "additional Surveil"):
+                    handler.prepare({**effect, "count": 1}, context)
+        query.library_refs.assert_not_called()
+
+    def _modified_window(self, session, *, count=3):
+        from quorune.semantic_choices.context import SnapshotSemanticChoiceQuery
+
+        engine = session.engine
+        library = engine.state.players["A"].zones["library"]
+        refs = tuple(engine.state.cards[key].ref for key in reversed(library))
+        with patch.object(
+            SnapshotSemanticChoiceQuery, "additional_surveil_looks",
+            create=True, return_value=1,
+        ) as modifier:
+            self.begin_surveil(session, count=count)
+            modifier.assert_called_once_with("A")
+        schema = engine.state.pending_decision.payload_by_actor["A"][
+            "legal_actions"
+        ][0]["choice_schema"]
+        self.assertEqual(refs[:count + 1], tuple(schema["legal_refs"]))
+        return refs
+
+    def test_modified_surveil_both_destinations_private_replay(self):
+        for bury_extra in (False, True):
+            with self.subTest(bury_extra=bury_extra):
+                session = self.session(7012521)
+                engine = session.engine
+                refs = self._modified_window(session)
+                first, second, third, extra = refs[:4]
+                top = [third if bury_extra else extra, first]
+                buried = [extra if bury_extra else third, second]
+                self.assertEqual(4, len(engine.seats))
+                for seat in engine.seats:
+                    pending = json.dumps(
+                        StateProjector(self.db, engine.state)._snapshot(f"pilot:{seat}")
+                    )
+                    if seat != "A":
+                        for ref in refs[:4]:
+                            self.assertNotIn(ref, pending)
+                session.initial_checkpoint = checkpoint_envelope(engine.state)
+                session.commands.clear()
+                session.decisions.clear()
+                result = session.act("pilot:A", {
+                    "action_id": "choose",
+                    "cards": {"top": top, "graveyard": buried},
+                })
+                self.assertTrue(result.ok, result.summary)
+                zones = engine.state.players["A"].zones
+                self.assertEqual(
+                    tuple(top) + refs[4:],
+                    tuple(engine.state.cards[key].ref for key in reversed(zones["library"])),
+                )
+                self.assertEqual(
+                    buried,
+                    [engine.state.cards[key].ref for key in reversed(zones["graveyard"])
+                     if engine.state.cards[key].ref in refs[:4]],
+                )
+                event = next(e for e in reversed(engine.state.events)
+                             if e.code == "library.surveil")
+                self.assertEqual((3, 4), (event.details["count"], event.details["looked_count"]))
+                self.assertEqual(buried, event.details["objects"])
+                for seat in engine.seats:
+                    view = json.dumps(
+                        StateProjector(self.db, engine.state)._snapshot(f"pilot:{seat}")
+                    )
+                    for ref in buried:
+                        self.assertIn(ref, view)
+                    if seat != "A":
+                        for ref in top:
+                            self.assertNotIn(ref, view)
+                with tempfile.TemporaryDirectory() as temporary:
+                    record = Path(temporary) / "modified-surveil"
+                    session.save(record)
+                    replay = replay_record(record, self.db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
+
+    def test_modified_surveil_rejects_unseen_duplicate_and_stale(self):
+        session = self.session(7012522)
+        engine = session.engine
+        first, second, third, extra, unseen = self._modified_window(session)[:5]
+
+        def reject(last):
+            before = authoritative_state_hash(engine.state)
+            result = session.act("pilot:A", {
+                "action_id": "choose",
+                "cards": {"top": [second, first], "graveyard": [third, last]},
+            })
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        reject(unseen)
+        reject(first)
+        library = engine.state.players["A"].zones["library"]
+        old_order = library[:]
+        key = library[-4]
+        old_identity = engine.state.cards[key].logical_object_id
+        engine.move_card(key, "hand", log=False)
+        engine.move_card(key, "library", position="top", log=False)
+        engine.state.players["A"].zones["library"][:] = old_order
+        self.assertNotEqual(old_identity, engine.state.cards[key].logical_object_id)
+        reject(extra)
+
+    def test_modified_surveil_rolls_back_after_graveyard_move(self):
+        from quorune.rules.library_partition import LibraryPartitionError
+
+        session = self.session(7012524)
+        engine = session.engine
+        first, second, third, extra = self._modified_window(session)[:4]
+        before = authoritative_state_hash(engine.state)
+        answer = {
+            "action_id": "choose",
+            "cards": {"top": [third, first], "graveyard": [extra, second]},
+        }
+        with patch(
+            "quorune.rules.library_surveillance.commit_ordered_library_partition",
+            side_effect=LibraryPartitionError("injected failure after zone transitions"),
+        ) as commit:
+            rejected = session.act("pilot:A", answer)
+            commit.assert_called_once()
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        accepted = session.act("pilot:A", answer)
+        self.assertTrue(accepted.ok, accepted.summary)
+        events = [e for e in engine.state.events if e.code == "library.surveil"]
+        self.assertEqual([[extra, second]], [e.details["objects"] for e in events])
+
+    def test_modified_surveil_replacement_is_private_until_arrival(self):
+        session = self.session(7012525)
+        engine = session.engine
+        self.register(engine, "Dauthi Voidwalker")
+        source = self.add_card(
+            engine, seat="B", name="Dauthi Voidwalker", ref="extra-voidwalker",
+        )
+        engine.create_token(
+            "B", name="", copy_of=source.ref, reason="Surveil replacement witness",
+        )
+        first, extra, unseen = self._modified_window(session, count=1)[:3]
+        accepted = session.act("pilot:A", {
+            "action_id": "choose",
+            "cards": {"top": [first], "graveyard": [extra]},
+        })
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("replacement.order", engine.state.pending_decision.kind)
+        self.assertFalse(any(e.code == "library.surveil" for e in engine.state.events))
+        projector = StateProjector(self.db, engine.state)
+        for seat in ("B", "C", "D"):
+            self.assertIsNone(projector._decision(f"pilot:{seat}"))
+            view = json.dumps(projector._snapshot(f"pilot:{seat}"))
+            for ref in (first, extra, unseen):
+                self.assertNotIn(ref, view)
+        choice = projector._decision("pilot:A")["ctx"]["options"][0]["id"]
+        accepted = session.act("pilot:A", {
+            "action_id": "choose", "choices": {"replacement": choice},
+        })
+        self.assertTrue(accepted.ok, accepted.summary)
+        moved = next(card for card in engine.state.cards.values() if card.ref == extra)
+        self.assertEqual(("exile", 1), (moved.zone, moved.counters["void"]))
+        library = engine.state.players["A"].zones["library"]
+        self.assertEqual(
+            [first, unseen],
+            [engine.state.cards[key].ref for key in reversed(library[-2:])],
+        )
+        event, = [e for e in engine.state.events if e.code == "library.surveil"]
+        self.assertEqual((1, 2), (event.details["count"], event.details["looked_count"]))
+        self.assertEqual([extra], event.details["objects"])
+
+    def test_modified_surveil_rejects_top_drift_and_allows_retry(self):
+        session = self.session(7012526)
+        engine = session.engine
+        first, second, extra = self._modified_window(session, count=2)[:3]
+        answer = {
+            "action_id": "choose",
+            "cards": {"top": [extra, first], "graveyard": [second]},
+        }
+        library = engine.state.players["A"].zones["library"]
+        original = library[:]
+        library[-1], library[-3] = library[-3], library[-1]
+        before = authoritative_state_hash(engine.state)
+        rejected = session.act("pilot:A", answer)
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        engine.state.players["A"].zones["library"][:] = original
+        accepted = session.act("pilot:A", answer)
+        self.assertTrue(accepted.ok, accepted.summary)
+        library = engine.state.players["A"].zones["library"]
+        self.assertEqual(
+            [extra, first],
+            [engine.state.cards[key].ref for key in reversed(library[-2:])],
+        )
+
+    def test_modified_surveil_all_extra_cards_can_move_together(self):
+        session = self.session(7012527)
+        engine = session.engine
+        first, extra, unseen = self._modified_window(session, count=1)[:3]
+        result = session.act("pilot:A", {
+            "action_id": "choose",
+            "cards": {"top": [], "graveyard": [extra, first]},
+        })
+        self.assertTrue(result.ok, result.summary)
+        zones = engine.state.players["A"].zones
+        self.assertEqual(unseen, engine.state.cards[zones["library"][-1]].ref)
+        self.assertEqual(
+            [extra, first],
+            [engine.state.cards[key].ref for key in reversed(zones["graveyard"])
+             if engine.state.cards[key].ref in (first, extra)],
+        )
+        event, = [e for e in engine.state.events if e.code == "library.surveil"]
+        self.assertEqual([extra, first], event.details["objects"])
+        self.assertEqual(1, event.details["count"])
+        self.assertEqual(2, event.details["graveyard_count"])
+
+    def test_modified_surveil_short_library(self):
+        session = self.session(7012523)
+        engine = session.engine
+        for key in engine.state.players["A"].zones["library"][:-2]:
+            engine.move_card(key, "graveyard", log=False)
+        first, second = self._modified_window(session)
+        result = session.act("pilot:A", {
+            "action_id": "choose",
+            "cards": {"top": [second], "graveyard": [first]},
+        })
+        self.assertTrue(result.ok, result.summary)
+        event = next(e for e in reversed(engine.state.events) if e.code == "library.surveil")
+        self.assertEqual((3, 2), (event.details["count"], event.details["looked_count"]))
+        self.assertEqual([first], event.details["objects"])
+        self.assertEqual(
+            [second],
+            [engine.state.cards[key].ref for key in engine.state.players["A"].zones["library"]],
+        )
+
     def test_surveil_orders_top_and_graveyard_and_replays_exactly(self):
         session = self.session(7012501)
         engine = session.engine
@@ -700,6 +954,38 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
         stale_rejection(7012506)
+        from quorune.rules.library_surveillance import (
+            SurveilArrangement,
+            SurveilError,
+            SurveilObjectIdentity,
+            commit_surveil_arrangement,
+        )
+
+        def direct_stale_rejection(seed: int) -> None:
+            session = self.session(seed)
+            engine = session.engine
+            expected = self.begin_surveil(session, count=1)
+            raw = engine.state.pending_decision.continuation["effect"]["_looked_objects"]
+            looked = tuple(SurveilObjectIdentity.from_dict(value) for value in raw)
+            arrangement = SurveilArrangement(
+                looked=looked,
+                top_top_first=tuple(expected),
+                graveyard_refs=(),
+            )
+            top = engine.state.cards[engine.state.players["A"].zones["library"][-1]]
+            engine.move_card(top.object_id, "hand", log=False)
+            engine.move_card(top.object_id, "library", position="top", log=False)
+            with self.assertRaises(SurveilError):
+                commit_surveil_arrangement(
+                    engine,
+                    actor="A",
+                    player="A",
+                    arrangement=arrangement,
+                    requested_count=1,
+                    reason="Surveil mutant check",
+                )
+
+        direct_stale_rejection(7012507)
         with patch(
             "quorune.rules.library_surveillance._validated_looked_ids",
             side_effect=lambda host, actor, player, arrangement: {
@@ -708,7 +994,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             },
         ):
             with self.assertRaises(AssertionError):
-                stale_rejection(7012507)
+                direct_stale_rejection(7012508)
 
 
 if __name__ == "__main__":

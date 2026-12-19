@@ -453,6 +453,37 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
             if action["id"] == f"activate:{source.ref}:{ability.ability_id}"
         )
 
+    def test_extra_combat_does_not_reopen_before_attackers(self):
+        from quorune.record import authoritative_state_hash
+        from quorune.turn_step_owner import TURN_STEPS
+        game = self.session("Dawn Channeler", seed=173010019, players=2)
+        engine = game.engine
+        source = self.source(engine, "Dawn Channeler")
+        ability = engine._activated_abilities(source)[0]
+        state = engine.state
+        state.phase_index = TURN_STEPS.index(("combat", "beginning_combat"))
+        engine._enter_step()
+        self.assertEqual(1, state.turn_history.combat_phases_begun)
+        from unittest.mock import patch
+        for field, value in (("combat_phases_begun", 0), ("turn_sequence", state.turn_sequence + 1)):
+            with self.subTest(field=field), patch.object(state.turn_history, field, value):
+                self.assertEqual("unavailable", activation_condition_status(engine, "A", ability, source)[0])
+        self.assertEqual("payable", activation_condition_status(engine, "A", ability, source)[0])
+        state.phase, state.step = "combat", "end_combat"
+        state.phase_index = TURN_STEPS.index((state.phase, state.step))
+        state.extra_combat_phases = 1
+        self.assertEqual("unavailable", activation_condition_status(engine, "A", ability, source)[0])
+        engine._advance_step()
+        self.assertEqual(("combat", "beginning_combat"), (state.phase, state.step))
+        self.assertEqual(2, state.turn_history.combat_phases_begun)
+        self.assertEqual(("unavailable", "only_before_attackers_are_declared"),
+                         activation_condition_status(engine, "A", ability, source))
+        self.set_priority(engine, phase="combat", step="beginning_combat")
+        before = authoritative_state_hash(state)
+        denied = game.act("pilot:A", {"action_id": f"activate:{source.ref}:{ability.ability_id}", "pay": "auto"})
+        self.assertFalse(denied.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
     def test_phase_windows_share_offer_and_commit_revalidation(self):
         session = self.session("Dawn Channeler", seed=173_010_001, players=2)
         engine = session.engine
@@ -466,12 +497,15 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
             ("postcombat_main", "main", "unavailable"),
         ):
             with self.subTest(phase=phase, step=step):
+                from unittest.mock import patch
                 engine.state.phase = phase
                 engine.state.step = step
-                self.assertEqual(
-                    expected,
-                    activation_condition_status(engine, "A", ability, source)[0],
-                )
+                count = int(phase in {"combat", "postcombat_main"})
+                with patch.object(engine.state.turn_history, "combat_phases_begun", count):
+                    self.assertEqual(
+                        expected,
+                        activation_condition_status(engine, "A", ability, source)[0],
+                    )
 
         upkeep = self.condition("Activate only during your upkeep.")
         engine.state.phase = "beginning"
@@ -974,6 +1008,9 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         self._stale_query_rejected()
         with mock.patch(
             "quorune.rules.activation.commit.activation_condition_status",
+            return_value=("payable", None),
+        ), mock.patch(
+            "quorune.rules.activation.availability.activation_condition_status",
             return_value=("payable", None),
         ):
             with self.assertRaises(AssertionError):

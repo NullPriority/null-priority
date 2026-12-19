@@ -320,13 +320,75 @@ class BattlefieldRuleTests(unittest.TestCase):
         top.zone = "stack"
         top.controller = "A"
         stack_incarnation = top.logical_object_id
+        from quorune.continuous_effect_model import ContinuousOperation, Layer
+        from quorune.continuous_effect_state import (
+            ResolutionEffectSource, create_resolution_continuous_effect, fixed_target_color_effects,
+        )
+        from quorune.resolution_characteristic_model import FIXED_TARGET_COLOR_ZONES
+
+        color = create_resolution_continuous_effect(
+            engine, source=ResolutionEffectSource("S-color"), targets=(top,),
+            layer=Layer.COLOR, sublayer="5",
+            operations=(ContinuousOperation("set_colors", ("R",)),),
+            zones=FIXED_TARGET_COLOR_ZONES,
+        )
+        self.assertEqual((color,), fixed_target_color_effects(engine.state, top))
         engine.move_card(
             top.object_id,
             "battlefield",
             controller="A",
             log=False,
         )
+        self.assertNotEqual(stack_incarnation, top.logical_object_id)
+        carried, = fixed_target_color_effects(engine.state, top)
+        self.assertEqual((color.effect_id, color.timestamp), (carried.effect_id, carried.timestamp))
+        self.assertEqual(stack_incarnation, color.locked_objects[0].logical_object_id)
+        self.assertEqual(top.logical_object_id, carried.locked_objects[0].logical_object_id)
+        self.assertEqual(color.operations, carried.operations)
+        engine.move_card(top.object_id, "exile", log=False)
+        engine.move_card(top.object_id, "battlefield", controller="A", log=False)
+        self.assertFalse(fixed_target_color_effects(engine.state, top))
+
+    def test_permanent_identity_legacy_checkpoint_is_explicit_and_reproducible(self):
+        from quorune.model import GameState
+        from quorune.record_state_provenance import format_state_versions, validate_state_versions
+
+        session = self.make_session(40306)
+        engine = session.engine
+        state = engine.state
+        key = "permanent_entry_identity_version"
+        wire = state.to_dict()
+        self.assertEqual(1, wire[key])
+        current = {"format": format_state_versions(state)}
+        self.assertEqual(1, current["format"][key])
+        validate_state_versions(current, GameState.from_dict(wire))
+        historical_wire = {name: value for name, value in wire.items() if name != key}
+        historical = GameState.from_dict(historical_wire)
+        self.assertEqual(historical_wire, historical.to_dict())
+        legacy = {"format": format_state_versions(historical)}
+        self.assertNotIn(key, legacy["format"])
+        validate_state_versions(legacy, historical)
+        for manifest, checkpoint in ((legacy, state), (current, historical)):
+            with self.assertRaisesRegex(ValueError, "Permanent entry identity provenance"):
+                validate_state_versions(manifest, checkpoint)
+        for invalid in (True, False, 0, 2, "1", None):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    GameState.from_dict({**wire, key: invalid})
+                with self.assertRaises(ValueError):
+                    validate_state_versions({"format": {**current["format"], key: invalid}}, state)
+
+        state.permanent_entry_identity_version = historical.permanent_entry_identity_version
+        top = self.card(engine, "A", "Sensei's Divining Top")
+        engine._remove_from_zone(top)
+        engine._reset_zone_change(top, "stack")
+        top.zone = "stack"
+        top.controller = "A"
+        stack_incarnation = top.logical_object_id
+        engine.move_card(top.object_id, "battlefield", controller="A", log=False)
         self.assertEqual(stack_incarnation, top.logical_object_id)
+        engine.move_card(top.object_id, "graveyard", log=False)
+        self.assertNotEqual(stack_incarnation, top.logical_object_id)
 
     def test_pinned_oracle_data_uses_battlefield_not_legacy_in_play_terms(
         self,

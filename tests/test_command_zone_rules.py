@@ -61,6 +61,60 @@ class CommandZoneRuleTests(unittest.TestCase):
             },
         )
 
+    def test_commander_life_precedes_private_opening_draws(self):
+        from unittest.mock import patch
+        from quorune.engine import CommanderEngine
+
+        db, mishra, zimone = self.db, self.mishra, self.zimone
+        draw = CommanderEngine.draw
+        for seats in ("AB", "ABCD"):
+            decks = {s: (mishra, zimone)[i % 2] for i, s in enumerate(seats)}
+            order = list(seats[1:] + seats[:1])
+            for custom in (False, True):
+                with self.subTest(seats=seats, custom=custom):
+                    life, size = (35, 5) if custom else (40, 7)
+                    calls = []
+                    initial = {}
+
+                    def observe(engine, seat, count=1, **kwargs):
+                        if not calls:
+                            self.assertEqual(order, list(engine.state.turn_order))
+                            initial.update({s: set(engine.state.players[s].zones["library"]) for s in order})
+                        calls.append((seat, count, kwargs.get("reason"), kwargs.get("private"),
+                                      engine.state.pending_decision is None,
+                                      tuple(engine.state.players[s].life for s in order)))
+                        return draw(engine, seat, count, **kwargs)
+
+                    config = GameConfig(seed=90307, starting_life=35, opening_hand_size=5) if custom else GameConfig(seed=90307)
+                    with patch.object(CommanderEngine, "draw", observe):
+                        state = CommanderEngine.create(db, decks, first_player="B", config=config).state
+                    self.assertEqual(order, list(state.turn_order))
+                    self.assertEqual([(s, size, "opening hand", True, True, (life,) * len(order))
+                                      for s in order], calls)
+                    decision = state.pending_decision
+                    self.assertEqual("mulligan.declare", decision.kind)
+                    self.assertEqual(["B"], list(decision.actors))
+                    self.assertEqual(["B"], list(decision.payload_by_actor))
+                    payload = decision.payload_by_actor["B"]
+                    self.assertEqual(size, payload["if_mulligan"]["draw"])
+                    seen = set()
+                    for seat in order:
+                        player = state.players[seat]
+                        self.assertEqual(life, player.life)
+                        self.assertEqual(7, player.max_hand_size)
+                        hand = player.zones["hand"]
+                        library = player.zones["library"]
+                        self.assertEqual(size, len(hand))
+                        self.assertEqual(99 - size, len(library))
+                        self.assertEqual(initial[seat], set(hand + library))
+                        self.assertTrue(all(state.cards[key].owner == seat for key in hand + library))
+                        seen.update(hand)
+                        seen.update(library)
+                        if seat == "B":
+                            self.assertEqual([state.cards[oid].ref for oid in hand],
+                                             [row["id"] for row in payload["hand"]])
+                    self.assertEqual(99 * len(order), len(seen))
+
     def test_default_commander_opening_is_private_and_excludes_designated_cards(self):
         for seats, first in (("AB", "B"), ("ABCD", "C")):
             with self.subTest(seats=seats):

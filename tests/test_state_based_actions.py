@@ -381,29 +381,53 @@ class StateBasedActionPrimitiveTests(unittest.TestCase):
             batch.destroy,
         )
 
-    def test_zero_defense_battle_waits_for_its_pending_trigger(self):
-        batch = evaluate_permanent_state_based_actions(
-            [
-                PermanentSnapshot(
-                    "defeated",
-                    card_types=frozenset({"battle"}),
-                    defense=0,
-                ),
-                PermanentSnapshot(
-                    "trigger-pending",
-                    card_types=frozenset({"battle"}),
-                    defense=0,
-                    battle_trigger_pending=True,
-                ),
-                PermanentSnapshot(
-                    "defended",
-                    card_types=frozenset({"battle"}),
-                    defense=1,
-                ),
-            ]
-        )
+    def test_siege_trigger_requires_consistent_available_source_identities(self):
+        from types import SimpleNamespace
+        from quorune.engine import CommanderEngine
+        from quorune.target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding
 
-        self.assertEqual(("defeated",), batch.put_in_graveyard)
+        card = SimpleNamespace(object_id="battle", logical_object_id="battle@2")
+        current = TargetingSourceBinding(
+            object_id=card.object_id, object_ref="B1", logical_object_id=card.logical_object_id,
+            zone="battlefield", controller="A", type_line="Battle — Siege", colors=(),
+        )
+        stale = replace(current, logical_object_id="battle@1")
+        for direct, snapshot, expected in (
+            (None, current, True), (None, stale, False),
+            ("battle@2", stale, False), ("battle@1", current, False),
+            ("battle@2", current, True), (None, replace(current, object_id="other"), False),
+            (None, None, True),  # Historical physical-only records.
+        ):
+            context = {}
+            if direct is not None:
+                context["source_logical_object_id"] = direct
+            if snapshot is not None:
+                context[TARGETING_SOURCE_CONTEXT] = snapshot.to_dict()
+            item = StackItem(stack_id="s", ref="S1", kind="triggered_ability",
+                             controller="A", label="Trigger", source_object_id="battle",
+                             visibility=["A", "B"], context=context)
+            for candidate in (item, item.to_dict()):
+                with self.subTest(direct=direct, snapshot=snapshot, form=type(candidate)):
+                    self.assertEqual(expected, CommanderEngine._trigger_item_matches_incarnation(
+                        card, candidate,
+                    ))
+
+    def test_zero_defense_battle_waits_for_its_pending_trigger(self):
+        from quorune import state_based_actions as owner
+
+        # Only a Siege gets the pending-trigger exception (704.5v-w).
+        base = PermanentSnapshot("ordinary", card_types=frozenset({"battle"}), defense=0)
+        siege = replace(base, object_id="siege", subtypes=frozenset({"Siege"}))
+        rows = (
+            base, siege,
+            replace(base, object_id="ordinary-pending", battle_trigger_pending=True),
+            replace(siege, object_id="siege-pending", battle_trigger_pending=True),
+            replace(base, object_id="defended", defense=1),
+        )
+        for order in (rows, rows[::-1]):
+            reference = evaluate_permanent_state_based_actions(order)
+            self.assertEqual(("ordinary", "ordinary-pending", "siege"), reference.put_in_graveyard)
+            self.assertEqual(reference, owner._native_state_based_batch(order, ()))
 
     def test_completed_saga_waits_only_for_its_pending_chapter(self):
         completed = SagaFinalChapterSnapshot(
@@ -665,6 +689,26 @@ class StateBasedActionPrimitiveTests(unittest.TestCase):
         )
         self.assertEqual(("grave-token",), batch.cease)
 
+    def test_token_cleanup_zone_matrix_and_native_parity(self):
+        from quorune import state_based_actions as owner
+
+        objects = [
+            ObjectSnapshot(zone, zone, is_token=True)
+            for zone in ("stack", "library", "hand", "graveyard", "exile", "command",
+                         "battlefield", "outside")
+        ]
+        objects.append(ObjectSnapshot("real-card", "hand"))
+        expected = ("command", "exile", "graveyard", "hand", "library", "stack")
+        with patch.object(owner, "_quorune_rules_native", None):
+            reference = evaluate_state_based_actions(permanents=[], objects=objects)
+        self.assertEqual(expected, reference.cease)
+        actual = owner._native_state_based_batch((), tuple(reversed(objects)))
+        self.assertIsNotNone(actual)
+        self.assertEqual(actual, reference)
+        after = [replace(row, zone="outside") if row.object_id in expected else row
+                 for row in objects]
+        self.assertEqual(evaluate_state_based_actions(permanents=[], objects=after).cease, ())
+
     def test_noncard_copies_cease_only_outside_their_valid_zones(self):
         batch = evaluate_state_based_actions(
             permanents=[],
@@ -700,6 +744,21 @@ class StateBasedActionPrimitiveTests(unittest.TestCase):
             ("exiled-card-copy", "resolved-spell-copy"),
             batch.cease,
         )
+
+    def test_world_timestamp_order_is_independent_of_seat_and_enumeration(self):
+        from itertools import permutations
+        from quorune import state_based_actions as owner
+
+        for stamps, expected in (((2,), ()), ((1, 1, 2), ("a", "b")),
+                                 ((1, 2, 2), ("a", "b", "c"))):
+            rows = [PermanentSnapshot(name, world=True, world_timestamp=t,
+                                      controller=seat, timestamp=10-t)
+                    for name, t, seat in zip("abc", stamps, "ABA")]
+            rows.append(PermanentSnapshot("hidden", world=True, world_timestamp=3, phased_out=True))
+            for order in permutations(rows):
+                reference = evaluate_permanent_state_based_actions(order)
+                self.assertEqual(expected, reference.world_rule)
+                self.assertEqual(reference, owner._native_state_based_batch(order, ()))
 
     def test_world_rule_keeps_only_the_unique_newest_world(self):
         batch = evaluate_permanent_state_based_actions(
@@ -776,9 +835,11 @@ class StateBasedActionEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_engine(self, seed: int):
@@ -787,6 +848,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             self.mishra,
             self.zimone,
             seed=seed,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()
@@ -1498,13 +1560,61 @@ class StateBasedActionEngineTests(unittest.TestCase):
         self.assertEqual(2, walker.counters["loyalty"])
         self.assertEqual(0, walker.marked_damage)
 
+    def test_subtype_free_battle_enters_owner_graveyard_even_with_pending_trigger(self):
+        from quorune.trigger_processing import enqueue_trigger_batch
+        from quorune.state_based_execution import (
+            commit_state_based_zone_and_attachment_changes,
+            prepare_state_based_pass,
+        )
+
+        engine = self.make_engine(704523)
+        state = engine.state
+        state.pending_decision = None
+        state.priority_passes = []
+        battle = self.card(engine, engine.create_token(
+            "A", name="Borrowed Battle",
+            characteristics={"type_line": "Token Battle", "defense": "1"},
+        )[0])
+        # Model an opponent-owned token already controlled by A.
+        battle.owner = "B"
+        self.assertEqual("A", battle.controller)
+        self.assertEqual(1, battle.counters["defense"])
+        defended, _ = prepare_state_based_pass(engine)
+        self.assertNotIn(battle.object_id, defended.put_in_graveyard)
+
+        trigger = StackItem(
+            stack_id="pending-battle", ref="S-pending-battle",
+            kind="triggered_ability", controller="A", label="Battle trigger",
+            source_object_id=battle.object_id, visibility=["A", "B"],
+            context={"source_logical_object_id": battle.logical_object_id},
+        )
+        enqueue_trigger_batch(engine, [trigger])
+        change_permanent_counter(engine, battle, "defense", -1)
+        self.assertEqual(0, battle.counters.get("defense", 0))
+        self.assertFalse(state.stack)
+        self.assertTrue(engine._battle_trigger_pending(battle))
+        batch, plan = prepare_state_based_pass(engine)
+        self.assertIsNotNone(plan)
+        self.assertEqual((battle.object_id,), batch.put_in_graveyard)
+        commit_state_based_zone_and_attachment_changes(engine, plan, batch.detach)
+        self.assertEqual("graveyard", battle.zone)
+        pending, = state.pending_trigger_batches
+        self.assertEqual([trigger.ref], [item.ref for group in pending.groups for item in group.items])
+        state.pending_trigger_batches.remove(pending)
+        for seat, player in state.players.items():
+            self.assertEqual(int(seat == "B"), player.zones["graveyard"].count(battle.object_id))
+            self.assertNotIn(battle.object_id, player.zones["battlefield"])
+        self.assertFalse(engine._stabilize())
+        self.assertEqual("outside", battle.zone)
+
     def test_battle_trigger_from_same_incarnation_defers_state_action(self):
         engine = self.make_engine(7054)
         battle_ref = engine.create_token(
             "A",
             name="Triggered Battle",
+            battle_protector="B",
             characteristics={
-                "type_line": "Token Battle",
+                "type_line": "Token Battle — Siege",
                 "defense": "1",
             },
         )[0]
@@ -1522,7 +1632,8 @@ class StateBasedActionEngineTests(unittest.TestCase):
             },
         )
         engine.state.stack.append(trigger)
-        change_permanent_counter(engine, battle, "defense", -1)
+        # Stage zero directly to isolate this trigger from the intrinsic Siege trigger.
+        battle.counters.pop("defense")
 
         self.assertFalse(engine._stabilize())
         self.assertEqual("battlefield", battle.zone)
@@ -1536,8 +1647,9 @@ class StateBasedActionEngineTests(unittest.TestCase):
         battle_ref = engine.create_token(
             "A",
             name="Reentered Battle",
+            battle_protector="B",
             characteristics={
-                "type_line": "Token Battle",
+                "type_line": "Token Battle — Siege",
                 "defense": "1",
             },
         )[0]
@@ -1556,7 +1668,8 @@ class StateBasedActionEngineTests(unittest.TestCase):
                 },
             )
         )
-        change_permanent_counter(engine, battle, "defense", -1)
+        # Stage zero directly to isolate this trigger from the intrinsic Siege trigger.
+        battle.counters.pop("defense")
 
         self.assertFalse(engine._battle_trigger_pending(battle))
         self.assertFalse(engine._stabilize())
@@ -2213,6 +2326,8 @@ class StateBasedActionEngineTests(unittest.TestCase):
             [attacker_ref],
             payload["legal_blocks"][blocker_ref],
         )
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._complete_blockers(
             DecisionGroup(
                 decision_id="block-siege",
@@ -3008,6 +3123,39 @@ class StateBasedActionEngineTests(unittest.TestCase):
         card.annotations["copy_overrides"] = {
             "type_line": "World Enchantment",
         }
+
+    def test_world_control_change_preserves_age_and_owner_destination(self):
+        for tied in (False, True):
+            with self.subTest(tied=tied):
+                engine = self.make_engine(7048)
+                players = engine.state.players
+                old, new = [engine.state.cards[k] for k in players["A"].zones["library"][:2]]
+                for card in (old, new):
+                    self.stage_as_world(engine, card)
+                if tied:
+                    engine._move_cards_simultaneously(
+                        [(c.object_id, "battlefield") for c in (old, new)],
+                        reason="World entry", log=False)
+                else:
+                    for card in (old, new):
+                        engine.move_card(card.object_id, "battlefield", controller="A", log=False)
+                stamp = old.world_supertype_timestamp
+                self.assertIsNotNone(stamp)
+                if tied:
+                    self.assertEqual(stamp, new.world_supertype_timestamp)
+                else:
+                    self.assertLess(stamp, new.world_supertype_timestamp)
+                engine.change_control(old.object_id, "B")
+                self.assertEqual("B", old.controller)
+                self.assertEqual(stamp, old.world_supertype_timestamp)
+                self.assertFalse(engine._stabilize())
+                for card in ((old, new) if tied else (old,)):
+                    self.assertEqual("graveyard", card.zone)
+                    self.assertIn(card.object_id, players["A"].zones["graveyard"])
+                    self.assertNotIn(card.object_id, players["B"].zones["graveyard"])
+                if not tied:
+                    self.assertEqual("battlefield", new.zone)
+                self.assertEqual(1, sum(e.code == "state.world_rule" for e in engine.state.events))
 
     def test_new_world_moves_the_older_world_to_graveyard(self):
         engine = self.make_engine(7047)

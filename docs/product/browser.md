@@ -1387,7 +1387,7 @@ accounts, password recovery, rate limiting, hosted operations, multi-process
 game ownership, general restricted-mana allocation, every future choice schema,
 and a complete accessibility audit are not implemented. Current rules and card
 support is bounded by generated [rules status](../RULES_COMPLETENESS_STATUS.md)
-and [compiler status](../COMPILER_COVERAGE_STATUS.md).
+and [compiler status](../development/ci-pipeline.md#generated-reports).
 
 Use [local operations](../operations/local-app.md) to run the application,
 [protocol reference](../reference/protocol.md) for client contracts, and

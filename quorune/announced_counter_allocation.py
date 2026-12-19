@@ -83,8 +83,22 @@ def announce_counter_allocation(schema, targets, response, *, trigger_creation):
     return {ANNOUNCED_COUNTER_CONTEXT: {"schema_version": 1, "shares": shares}}
 
 
+def validate_trigger_division(schema):
+    """Only offer divisions that have a bound total and a single allocation schema."""
+    from .announced_damage import VariableDamageAllocationSpec, damage_allocation_spec
+
+    damage = damage_allocation_spec(schema)
+    if isinstance(damage, VariableDamageAllocationSpec):
+        raise ValueError("Trigger damage requires a bound allocation total")
+    if COUNTER_ALLOCATION_FIELD in schema:
+        validate_announced_counter_schema(schema)
+
+
 def announce_target_allocations(schema, targets, response, *, trigger_creation):
-    from .announced_damage import announced_allocation_details
+    from .announced_damage import DAMAGE_ALLOCATION_FIELD, announced_allocation_details
+
+    if trigger_creation and DAMAGE_ALLOCATION_FIELD in response and DAMAGE_ALLOCATION_FIELD not in schema:
+        raise ValueError("This trigger does not announce a damage allocation")
 
     return {
         **announced_allocation_details(schema, targets, response),

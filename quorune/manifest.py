@@ -10,7 +10,7 @@ from .activation_mana_cost import ActivationManaCostOption, fixed_complex_activa
 from .morph import (
     CLOAK_CHARACTERISTIC_METHOD,
     MORPH_FACE_DOWN_ANNOTATION,
-    MORPH_FACE_DOWN_VALUES,
+    MORPH_CAST_METHOD,
     face_down_characteristics,
 )
 from .util import mana_cost_to_vector
@@ -60,10 +60,12 @@ class ManifestTurnUpSpec:
     requirements_dict: Mapping[str, int]
     method: str = 'manifest'
     mana_cost_options: tuple[ActivationManaCostOption, ...] = ()
+    printed_cost: str = ""
 
 
 def manifest_characteristics():
-    return dict(MORPH_FACE_DOWN_VALUES)
+    # Manifest uses the plain mask, with no cast marker or ward (CR 701.40a).
+    return face_down_characteristics(MORPH_CAST_METHOD)
 
 
 def library_face_down_annotations(*, cloaked: bool) -> dict[str, Any]:
@@ -98,17 +100,20 @@ def cloak_characteristics():
     return face_down_characteristics(CLOAK_CHARACTERISTIC_METHOD)
 
 
+def _has_library_mask(card: Any, marker: str) -> bool:
+    from .morph import MorphError, validated_face_down_mask
+
+    if not isinstance(card.annotations, Mapping) or marker not in card.annotations:
+        return False
+    try:
+        validated_face_down_mask(card)
+    except MorphError:
+        return False
+    return True
+
+
 def has_cloak_mask(card: Any) -> bool:
-    marker = card.annotations.get(CLOAK_MARKER)
-    return (
-        card.face_down
-        and MANIFEST_MARKER not in card.annotations
-        and isinstance(marker, Mapping)
-        and set(marker) == {"schema_version"}
-        and type(marker["schema_version"]) is int
-        and marker["schema_version"] == 1
-        and card.annotations.get(MORPH_FACE_DOWN_ANNOTATION) == cloak_characteristics()
-    )
+    return _has_library_mask(card, CLOAK_MARKER)
 
 
 def is_cloaked(card: Any) -> bool:
@@ -116,50 +121,42 @@ def is_cloaked(card: Any) -> bool:
 
 
 def is_manifested(card: Any) -> bool:
-    return (card.face_down and card.zone == 'battlefield'
-        and card.annotations.get(MANIFEST_MARKER) == {'schema_version': 1}
-        and card.annotations.get(MORPH_FACE_DOWN_ANNOTATION) == manifest_characteristics())
+    return card.zone == "battlefield" and _has_library_mask(card, MANIFEST_MARKER)
 
 
 def manifest_turn_up_spec(host: Any, seat: str, card: Any):
-    if not is_manifested(card) or card.controller != seat or card.phased_out or card.object_kind != 'card':
-        return None
-    record = host.card_record(card)
-    if record is None or record.faces or record.layout != 'normal':
-        return None
-    effective = host._effective_card_data(card, ignore_face_down=True)
-    spec=_fixed_manifest_price(str(effective.get('type_line') or ''),str(effective.get('mana_cost') or ''),type_parts=host._type_parts)
-    if spec is None:return None
-    return spec if _manifest_source_is_complete(host,record.oracle_id) else None
+    return _library_turn_up_spec(host, seat, card, method="manifest")
 
 
 def cloak_turn_up_spec(host: Any, seat: str, card: Any):
-    if not is_cloaked(card) or card.controller != seat or card.phased_out:
-        return None
-    return physical_manifest_turn_up_spec(host, card, method="cloak")
+    return _library_turn_up_spec(host, seat, card, method="cloak")
 
 
-def _fixed_manifest_price(type_line,cost,*,type_parts,method="manifest"):
-    if 'creature' not in type_parts(type_line)[0]:return None
-    if not cost or re.fullmatch(r'(?:\{(?:[0-9]+|[WUBRGCX])\})+', cost, re.I) is None:
+def _library_turn_up_spec(host, seat, card, *, method):
+    from .morph import public_face_down_method
+
+    if (card.zone != "battlefield" or card.controller != seat or card.phased_out is not False
+            or public_face_down_method(card) != method):
         return None
-    # X in a permanent mana cost is zero outside the stack (CR 107.3g).
-    ordinary = cost.replace('{X}', '{0}')
-    requirements, complex_symbols = mana_cost_to_vector(ordinary)
-    if complex_symbols:
+    cards = getattr(getattr(host, "state", None), "cards", None)
+    if isinstance(cards, Mapping) and cards.get(card.object_id) is not card:
         return None
-    return ManifestTurnUpSpec(cost_text=ordinary,requirements_dict=requirements,method=method)
+    return physical_manifest_turn_up_spec(host, card, method=method)
 
 
-def _printed_cloak_price(type_line, cost, *, type_parts):
-    if 'creature' not in type_parts(type_line)[0] or not re.fullmatch(r'(?:\{[A-Z0-9/]+\})+', cost):
+def _printed_creature_price(type_line: str, cost: str, *, type_parts, method: str) -> ManifestTurnUpSpec | None:
+    """Quote the physical card using the same payment alternatives for either mask."""
+    if method not in {"manifest", "cloak"} or "creature" not in type_parts(type_line)[0]:
         return None
-    ordinary = cost.replace('{X}', '{0}')
+    if not cost or not re.fullmatch(r"(?:\{[A-Z0-9/]+\})+", cost, re.ASCII | re.I):
+        return None
+    # Outside the stack X contributes zero (CR 107.3g). No mana cost is distinct from {0}.
+    ordinary = cost.upper().replace("{X}", "{0}")
     requirements, symbols = mana_cost_to_vector(ordinary)
     options = fixed_complex_activation_mana_options(requirements, symbols)
     if symbols and not options:
         return None
-    return ManifestTurnUpSpec(ordinary, requirements, 'cloak', options)
+    return ManifestTurnUpSpec(ordinary, requirements, method, options, cost)
 
 
 def _manifest_source_is_complete(host,oracle_id):
@@ -173,20 +170,30 @@ def _manifest_source_is_complete(host,oracle_id):
         profile=host.state.config.review_profile)['strict_capability_ready']
 
 
-def physical_manifest_turn_up_spec(host,card,*,method="manifest"):
+def physical_manifest_turn_up_spec(host, card, *, method="manifest") -> ManifestTurnUpSpec | None:
     """Read the physical creature card's printed front, independently of copy/type effects."""
-    if card.is_token or card.object_kind!='card':return None
-    record=host.card_db.by_oracle_id(card.oracle_id)
-    if record is None:return None
+    from .morph import physical_face_down_record
+
+    record = physical_face_down_record(host, card)
+    if record is None:
+        return None
     if record.faces:
-        if record.layout not in {'transform','modal_dfc'} or len(record.faces)!=2:return None
-        face=record.faces[0];type_line=str(face.get('type_line') or '');cost=str(face.get('mana_cost') or '')
+        if record.layout not in {"transform", "modal_dfc", "adventure"} or len(record.faces) != 2:
+            return None
+        face = record.faces[0]
+        if not isinstance(face, Mapping):
+            return None
+        type_line = face.get("type_line")
+        cost = face.get("mana_cost")
     else:
-        if record.layout!='normal':return None
-        type_line=record.type_line;cost=record.mana_cost or ''
-    price = _printed_cloak_price if method == 'cloak' else _fixed_manifest_price
-    spec = price(type_line, cost, type_parts=host._type_parts)
-    return spec if spec is not None and _manifest_source_is_complete(host,record.oracle_id) else None
+        if record.layout != "normal":
+            return None
+        type_line = record.type_line
+        cost = record.mana_cost or ""
+    if type(type_line) is not str or type(cost) is not str:
+        return None
+    spec = _printed_creature_price(type_line, cost, type_parts=host._type_parts, method=method)
+    return spec if spec is not None and _manifest_source_is_complete(host, record.oracle_id) else None
 
 
 __all__ = ['MANIFEST_CAPABILITY', 'MANIFEST_DREAD_CAPABILITY', 'MANIFEST_MARKER',

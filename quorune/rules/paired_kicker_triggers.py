@@ -4,26 +4,35 @@ import re
 from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..paired_kicker import (
+    PAIRED_KICKER_CAPABILITY as PRICE_CAPABILITY,
+    PAID_PAIRED_KICKER_LINKS, PAID_PAIRED_KICKER_PRICES as PRICE_FIELD, PairedManaKickerSpec, paired_link_id,
+)
 from ..replacement.immutable import FrozenMap
 from .node_capability_shapes import targeted_exile_node_capabilities, targeted_return_to_hand_node_capabilities
 
 
 CAPABILITY = "trigger.condition.source_spell_paired_kicker_price"
-PRICE_CAPABILITY = "casting.kicker.paired_fixed_mana"
-PRICE_FIELD = "paid_paired_kicker_prices"
 TEMPLATE = "fixed-source-cast-paid-paired-kicker-target-v1"
 
 _PRICE = re.compile(r"(?:\{[1-9][0-9]*\}|\{[WUBRGC]\})+")
 
 
-def paired_kicker_trigger_condition(price):
+def paired_kicker_trigger_condition(price, *, spec: PairedManaKickerSpec | None = None, ordinal=None):
     if type(price) is not str or _PRICE.fullmatch(price) is None:
         raise ValueError("A paired kicker trigger needs one canonical fixed mana price")
-    return {"all": [
+    clauses = [
         {"field": "controller", "op": "eq", "value": "$source.controller"},
         {"field": "card", "op": "eq", "value": "$source.ref"},
         {"field": PRICE_FIELD, "op": "contains_any", "value": [price]},
-    ]}
+    ]
+    if spec is not None or ordinal is not None:
+        if not isinstance(spec, PairedManaKickerSpec) or spec.schema_version != 2:
+            raise ValueError("Ordinal links require an explicit paired Kicker descriptor")
+        position = spec.linked_ordinal(price, ordinal=ordinal)
+        clauses.append({"field": PAID_PAIRED_KICKER_LINKS, "op": "contains_any",
+                        "value": [paired_link_id(spec.fingerprint, position)]})
+    return {"all": clauses}
 
 
 def _price_from_condition(condition):
@@ -55,7 +64,11 @@ def paired_kicker_trigger_dependencies(effects, target_schema):
 def paired_kicker_trigger_program_dependencies(program, subscriptions):
     from .spell_cast_events import _uses_cast_condition_field
 
+    # The existing capability admits only the reviewed three-clause v1
+    # condition. An ordinal-bearing condition must never fall through to a
+    # less specific cast predicate or silently use price-only admission.
     if (CAPABILITY not in program.capability_dependencies
+            and not _uses_cast_condition_field(program.event_condition, PAID_PAIRED_KICKER_LINKS)
             and not _uses_cast_condition_field(program.event_condition, PRICE_FIELD)):
         return ()
     price = _price_from_condition(program.event_condition)
@@ -68,18 +81,43 @@ def paired_kicker_trigger_program_dependencies(program, subscriptions):
     return dependencies
 
 
-def recheck_source_paired_kicker(program, context, *, controller, source_object_id):
-    from ..paired_kicker import paired_kicker_paid_prices
+def recheck_source_paired_kicker(host, program, context, *, controller, source_object_id):
+    from ..compiled_kicker import KickerReceipt, KickerSource, printed_kicker_spec
+    from ..paired_kicker import PAIRED_KICKER_PAID_FIELD, PairedKickerPaid
 
-    price = _price_from_condition(program.event_condition)
-    if (price is None or context.get("event") != "spell.cast" or not source_object_id
-            or context.get("object_id") != source_object_id or context.get("controller") != controller
-            or type(context.get("stack")) is not str or not context["stack"]):
-        raise ValueError("Paired kicker lost its original source cast")
-    receipt = context.get("paired_kicker_paid")
-    if receipt is None:
+    original = KickerSource.from_cast(
+        host, program, context, controller=controller, source_object_id=source_object_id,
+    )
+    wire = context.get(PAIRED_KICKER_PAID_FIELD)
+    if wire is None:
         return False
-    paid_prices = paired_kicker_paid_prices(receipt)
-    if context.get("kicked") is not True or tuple(context.get(PRICE_FIELD) or ()) != tuple(paid_prices):
+    # A later zone change or copy effect must not replace the printed pair
+    # on the cast that caused this trigger.
+    spec = printed_kicker_spec(host, original.oracle_id)
+    if not isinstance(spec, PairedManaKickerSpec):
+        raise ValueError("Paired kicker lost its source contract")
+    paid = PairedKickerPaid.from_dict(wire)
+    receipt = KickerReceipt.from_pair(original, spec, paid)
+    retained = context.get(PRICE_FIELD)
+    if (context.get("kicked") is not True or not isinstance(retained, (list, tuple))
+            or tuple(retained) != paid.selected_prices):
         raise ValueError("Paired kicker changed its retained payment fact")
-    return price in paid_prices
+    if spec.schema_version == 1:
+        if PAID_PAIRED_KICKER_LINKS in context:
+            raise ValueError("Legacy paired kicker cannot carry ordinal links")
+        position = spec.linked_ordinal(_price_from_condition(program.event_condition))
+    else:
+        links = context.get(PAID_PAIRED_KICKER_LINKS)
+        if not isinstance(links, (list, tuple)) or tuple(links) != paid.selected_links:
+            raise ValueError("Paired kicker changed its retained ordinal links")
+        # Reconstruct the entire occurrence predicate from the original
+        # descriptor. No price matching or trigger order can select a link.
+        actual = FrozenMap(program.event_condition)
+        for position, price in enumerate(spec.prices, 1):
+            expected = paired_kicker_trigger_condition(price, spec=spec, ordinal=position)
+            if actual == FrozenMap(expected):
+                break
+        else:
+            raise ValueError("Paired kicker lost its original ordinal predicate")
+    return receipt.linked_to(original, ability_id="paired-kicker",
+                             fingerprint=spec.fingerprint, ordinal=position)

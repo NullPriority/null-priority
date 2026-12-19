@@ -133,6 +133,7 @@ def _resolve_attachment_reference(
         host.state.cards,
         snapshot,
         spec,
+        players=getattr(host.state, "players", None),
         source_object_id=source_object_id,
         source_logical_object_id=source_logical_object_id,
     )
@@ -786,6 +787,13 @@ def _resolve_wrapped_effect(host, value, item):
         value = bind_cast_name_graveyard_return(host, value, item)
     except (KeyError, TypeError, ValueError) as exc:
         raise SemanticNodeError(str(exc)) from exc
+    if value.get("op") == "place_counters":
+        from ..counter_keyword_abilities import bind_scavenge_amount
+
+        try:
+            value = bind_scavenge_amount(host, item, value)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if value.get("op") == "place_counters_on_targets":
         from ..announced_counter_allocation import bind_announced_counter_allocation
         from ..rules.counter_target_set_shapes import bind_paid_white_entry_target_amount, bind_split_two_counter_allocation
@@ -988,6 +996,19 @@ def _resolve_string_reference(host: SemanticValueHost, value: str, item: Any) ->
     try:matched, reference = resolve_sealed_event_object_value(host, item, value)
     except ValueError as exc:raise SemanticNodeError(str(exc)) from exc
     if matched:return reference
+    if value == "$source.monstrosity_x":
+        from ..permanent_designations import current_monstrosity_x, PermanentDesignationError
+
+        try:
+            amount = current_monstrosity_x(
+                host.state.cards.get(item.source_object_id),
+                item.context.get("source_logical_object_id"),
+            )
+        except PermanentDesignationError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if amount is None:
+            raise SemanticNodeError("Monstrosity X requires the original monstrous permanent")
+        return amount
     if value == "$source.transform_count":
         count = getattr(item, "context", {}).get("source_transform_count")
         if type(count) is not int or count < 0:

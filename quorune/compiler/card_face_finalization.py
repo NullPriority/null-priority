@@ -21,7 +21,7 @@ def finalize_card_faces(record,faces,*,material_line_for,capability_registry,cap
     from .linked_exile_activation_nodes import compile_linked_exile_activation_faces
 
     faces = compile_linked_exile_activation_faces(
-        faces, material_line_for=material_line_for, capability_registry=capability_registry,
+        faces, layout=record.layout, material_line_for=material_line_for, capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
     from .linked_graveyard_aura_nodes import compile_linked_graveyard_aura_faces
@@ -40,4 +40,7 @@ def finalize_card_faces(record,faces,*,material_line_for,capability_registry,cap
         record, faces, material_line_for=material_line_for, capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    return scope_declared_card_faces(scope_entry_designation_faces(faces))
+    from .linked_exile_return_templates import scope_repeated_blink_slots
+
+    faces = scope_declared_card_faces(scope_entry_designation_faces(faces))
+    return tuple(scope_repeated_blink_slots(face) for face in faces)

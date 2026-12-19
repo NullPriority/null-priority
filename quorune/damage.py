@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from .damage_recipient_types import damageable_types
 from .rules.damage_snapshots import source_snapshot,recipient_snapshot
 import hashlib
-from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, Sequence
 from .counter_placement_event_model import CounterPlacementOccurrence
 from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method, release_characteristic_reads
 from .counter_prevention import collect_shield_counter_effects
@@ -108,6 +109,8 @@ from .trigger_processing import enqueue_trigger_batch
 
 
 class DamageHost(Protocol):
+    def transaction(self) -> Any: ...
+
     state: Any
     semantics: Any
     active_seats: list[str]
@@ -418,6 +421,7 @@ class DamageBatchResult:
 @dataclass(frozen=True, slots=True)
 class _CanonicalDamageTransactionPort(DamageTransactionPort):
     host: DamageHost
+    discover: Callable[[DamageBatchResult], None] | None = None
 
     def with_counter_prevention(self, prepared):
         from .counter_prevention import projected_counter_prevention_host
@@ -489,6 +493,9 @@ class _CanonicalDamageTransactionPort(DamageTransactionPort):
             raise DamageError(
                 "Nested damage lost its canonical prepared value"
             )
+        if self.discover is not None:
+            # Reuse the outer transaction and its pending trigger batch.
+            return _commit_damage_batch(self.host, prepared, True, False, self.discover)
         return commit_prepared_damage_batch(self.host, prepared)
 
 
@@ -526,6 +533,7 @@ def damage_proposal(
             else source_snapshot(host, source_ref, controller=actor, combat=combat)
         ),
         recipient=recipient_snapshot(host, target, actor=actor),
+        effect_controller=None if combat else actor,
         amount=amount,
         combat=combat,
         reason=reason,
@@ -652,6 +660,7 @@ def _protection_prevention_effects(
     host: DamageHost,
     proposals: Sequence[DamageProposal],
 ) -> tuple[ReplacementEffect, ...]:
+    from .replacement.damage_redirection import protection_identity
     from .semantic_runtime.player_target_protection import player_protection_verdict_for_damage
 
     effects: dict[str, ReplacementEffect] = {}
@@ -659,13 +668,11 @@ def _protection_prevention_effects(
         recipient = proposal.recipient
         source = proposal.source
         protected = False
-        source_id = ""
         if recipient.kind == "player":
             verdict = player_protection_verdict_for_damage(host, recipient.ref, source)
             if verdict is ProtectionVerdict.UNRESOLVED:
                 raise DamageError("Damage recipient has unresolved protection semantics")
             protected = verdict is ProtectionVerdict.BLOCKED
-            source_id = f"rules:protection:{recipient.ref}"
         else:
             assert recipient.object_id is not None
             card = host.state.cards.get(recipient.object_id)
@@ -676,12 +683,9 @@ def _protection_prevention_effects(
                         "Damage recipient has unresolved protection semantics"
                     )
                 protected = verdict is ProtectionVerdict.BLOCKED
-            source_id = f"rules:protection:{recipient.object_id}"
         if not protected:
             continue
-        effect_id = (
-            f"prevention.protection:{recipient.ref}:{source.ref}"
-        )
+        effect_id, source_id = protection_identity(recipient.ref, recipient.object_id, source.ref)
         effects[effect_id] = ReplacementEffect(
             effect_id=effect_id,
             source_id=source_id,
@@ -752,6 +756,136 @@ def _prepare_damage_result_batch(host, events, *, damage_effects, sources, sourc
     return result_progress, requests
 
 
+def _validate_modifier_turn(host, snapshot):
+    from .damage_modifier_state import DamageModifierDuration
+
+    for modifier in (*snapshot.shields, *snapshot.redirections):
+        turn = host.state.turn_sequence
+        if (modifier.created_turn_sequence > turn
+                or (modifier.duration == DamageModifierDuration.UNTIL_END_OF_TURN
+                    and modifier.created_turn_sequence != turn)):
+            raise DamageError("Damage modifier outside its active turn")
+
+
+@dataclass(frozen=True, slots=True)
+class ExcessRoute:
+    """One causing instruction, identified before replacement choices."""
+    proposal_id: str
+    destination: DamageRecipientSnapshot
+    spill_id: str | None = None
+    spill_amount: int | None = None
+
+
+def _route_excess(host, proposals, route):
+    """Plan independent splits against the same unsplit occurrence."""
+    routes = (route,) if isinstance(route, ExcessRoute) else tuple(route)
+    by_id = {hit.proposal_id: hit for hit in proposals}
+    if len(by_id) != len(proposals):
+        raise DamageError("Duplicate excess damage proposal")
+    splits = {}
+    reserved = set(by_id)
+    routed = {}
+    for instruction in routes:
+        if not isinstance(instruction, ExcessRoute):
+            raise DamageError("Expected an excess route")
+        hit = by_id.get(instruction.proposal_id)
+        if hit is None or hit.combat or hit.recipient.kind != "permanent":
+            raise DamageError("Excess routing requires a unique noncombat permanent hit")
+        rows = routed.setdefault(hit.proposal_id, [])
+        if any(row.destination == instruction.destination for row in rows):
+            raise DamageError("Duplicate excess route")
+        rows.append(instruction)
+
+    # Validate every division against the same unsplit occurrence.
+    groups = {}
+    for hit in proposals:
+        if hit.proposal_id in routed:
+            groups.setdefault(hit.recipient.object_id, []).append(hit)
+    for hits in groups.values():
+        first = hits[0]
+        rows = [row for hit in hits for row in routed[hit.proposal_id]]
+        divided = any(row.spill_amount is not None for row in rows)
+        if not divided and (any(hit.source != first.source for hit in hits)
+                            or any(row.destination != rows[0].destination for row in rows)):
+            raise DamageError("Shared excess requires a division choice")
+        excess, required_touch = _recipient_excess(host, proposals, first)
+        budget = min(sum(hit.amount for hit in hits), excess)
+        for hit in reversed(hits):
+            parts = routed[hit.proposal_id]
+            if len(parts) > 1:
+                # Stable branch identities determine replacement replay order.
+                if any(type(row.spill_id) is not str or not row.spill_id.strip()
+                       or type(row.spill_amount) is not int or row.spill_amount <= 0
+                       for row in parts):
+                    raise DamageError("Each excess destination needs a positive division and event ID")
+                parts.sort(key=lambda row: row.spill_id)
+            remaining = hit.amount
+            overflow = []
+            for row in parts:
+                spill = row.spill_amount if divided else min(remaining, budget)
+                if type(spill) is not int or not 0 <= spill <= min(remaining, budget):
+                    raise DamageError("Invalid excess division")
+                branch = _excess_branch(host, hit, row, reserved, spill)
+                if branch is not None:
+                    overflow.append(branch)
+                remaining -= spill
+                budget -= spill
+            retained = (replace(hit, amount=remaining),) if remaining else ()
+            splits[hit.proposal_id] = (*retained, *overflow)
+        if budget:
+            raise DamageError("Incomplete excess division")
+        # A split cannot derive its budget from a lethal point it moved
+        # elsewhere. Unrouted peers and retained original hits both count.
+        if required_touch and not any(
+            identity not in splits or any(part.proposal_id == identity for part in splits[identity])
+            for identity in required_touch
+        ):
+            raise DamageError("Excess division must retain lethal deathtouch damage")
+    return tuple(part for hit in proposals for part in splits.get(hit.proposal_id, (hit,)))
+
+
+def _recipient_excess(host, proposals, hit):
+    from .deathtouch import source_has_deathtouch
+    from .excess_damage import ExcessThreshold
+
+    target = hit.recipient
+    peers = [p for p in proposals if p.recipient.object_id == target.object_id and p.amount]
+    if any(p.recipient != target for p in peers):
+        raise DamageError("Inconsistent simultaneous recipient snapshots")
+    try:
+        threshold = ExcessThreshold.capture(host, target.object_id, target.logical_object_id)
+    except ValueError as exc:
+        raise DamageError(str(exc)) from exc
+    touch = {p.proposal_id for p in peers if source_has_deathtouch(p.source)}
+    total = sum(p.amount for p in peers)
+    excess = threshold.excess(total, bool(touch))
+    if excess is None:
+        raise DamageError("Excess routing requires a damageable permanent")
+    # Reuse the same native multitype threshold for the counterfactual.
+    if touch and excess == threshold.excess(total, False):
+        touch.clear()
+    return excess, touch
+
+
+def _excess_branch(host, hit, route, reserved, spill):
+    target = hit.recipient
+    destination = route.destination
+    for recipient in (target, destination):
+        if recipient_snapshot(host, recipient.ref, actor=hit.source.controller) != recipient:
+            raise DamageError("Stale excess damage recipient")
+    if target == destination:
+        raise DamageError("Excess requires a different destination")
+    if not spill:
+        return None
+    spill_id = route.spill_id if route.spill_id is not None else f"{hit.proposal_id}:excess"
+    if type(spill_id) is not str or not spill_id.strip():
+        raise DamageError("Excess damage requires a nonempty event ID")
+    if spill_id in reserved:
+        raise DamageError("Duplicate excess damage event")
+    reserved.add(spill_id)
+    return replace(hit, proposal_id=spill_id, recipient=destination, amount=spill)
+
+
 @characteristic_read_method
 def prepare_damage_batch(
     host: DamageHost,
@@ -764,10 +898,14 @@ def prepare_damage_batch(
     aftermath_depth: int = 0,
     aftermath_effect_chain: tuple[str, ...] = (),
     require_all_selections: bool = True,
+    excess_route: ExcessRoute | Sequence[ExcessRoute] | None = None,
 ) -> PreparedDamageBatch:
-    """Resolve CR 120.4b damage and CR 120.4c results before mutation."""
+    """Resolve CR 120.4a-c damage and results before mutation."""
 
     current_modifiers = modifier_snapshot or damage_modifier_snapshot(host)
+    _validate_modifier_turn(host, current_modifiers)
+    if excess_route is not None:
+        proposals = _route_excess(host, proposals, excess_route)
     nonzero = tuple(proposal for proposal in proposals if proposal.amount > 0)
     if not nonzero:
         if selections and require_all_selections:
@@ -802,13 +940,14 @@ def prepare_damage_batch(
     permission = collect_damage_prevention_permissions(host,sources=sources,source_zones=source_zones)
     nonzero = tuple(replace(proposal,unpreventable=proposal.unpreventable or permission.unpreventable(
         proposal.source,combat=proposal.combat)) for proposal in nonzero)
+    ambient = tuple(collect_damage_replacement_effects(
+        host, sources=sources, source_zones=source_zones,
+    ))
     effects = (
-        *collect_damage_replacement_effects(
-            host,
-            sources=sources,
-            source_zones=source_zones,
+        *ambient,
+        *collect_damage_modifier_effects(
+            host, snapshot=current_modifiers, proposals=nonzero, ambient=ambient,
         ),
-        *collect_damage_modifier_effects(host, snapshot=current_modifiers),
         *collect_shield_counter_effects(host),
         *combat_prevention_draw_replacements(host, nonzero),
         *collect_target_combat_damage_multipliers(host),
@@ -823,7 +962,9 @@ def prepare_damage_batch(
     effects = (*effects, *_protection_prevention_effects(host, protection_proposals))
     from .rules.first_combat_outcomes import seal_combat_source_power
 
-    events = tuple(seal_combat_source_power(host, proposal.event()) for proposal in nonzero)
+    events = tuple(seal_combat_source_power(
+        host, proposal.event(), effect_controller=proposal.effect_controller,
+    ) for proposal in nonzero)
     if effects:
         damage_progress = advance_replacement_batch(
             ReplacementEventBatch(
@@ -896,9 +1037,7 @@ def _permanent_result_plan(
     card_types, _subtypes, _supertypes = host._type_parts(
         str(data.get("type_line") or "")
     )
-    damageable = card_types.intersection(
-        {"battle", "creature", "planeswalker"}
-    )
+    damageable = damageable_types(card_types)
     if not damageable:
         raise DamageError(
             f"Damage cannot be dealt to {card.ref}; it is not damageable"
@@ -926,10 +1065,8 @@ def apply_damage_results_to_permanent(
     card_types, _subtypes, _supertypes = host._type_parts(
         str(data.get("type_line") or "")
     )
-    damageable_types = card_types.intersection(
-        {"battle", "creature", "planeswalker"}
-    )
-    if not damageable_types:
+    damageable = damageable_types(card_types)
+    if not damageable:
         raise DamageError(
             f"Damage cannot be dealt to {card.ref}; it is not a Battle, "
             "creature, or planeswalker"
@@ -937,7 +1074,7 @@ def apply_damage_results_to_permanent(
     keywords = set(_normalized_keywords(source_keywords))
     result: dict[str, Any] = {
         "amount": damage,
-        "types": sorted(damageable_types),
+        "types": sorted(damageable),
     }
     if damage == 0:
         return result
@@ -1263,10 +1400,19 @@ def _plan_batch_damage_results(host, prepared):
 
 
 def _validate_damage_result_life_snapshot(host, prepared):
-    for event in prepared.result_events:
-        player = event.affected_player
-        if player is not None and event.payload.get("life_before") != host.state.players[player].life:
-            raise DamageError("Prepared damage result life total changed before commit")
+    from .team import TeamLedger
+
+    try:
+        ledger = TeamLedger.read(host.state)
+        for event in prepared.result_events:
+            player = event.affected_player
+            if player is None:
+                continue
+            before = event.payload.get("life_before")
+            if type(before) is not int or before != ledger.value(host.state, player, "life"):
+                raise DamageError("Prepared damage result life total changed before commit")
+    except (KeyError, ValueError) as exc:
+        raise DamageError("Invalid damage result life snapshot") from exc
 
 
 def _projected_damage_port(host, plan, modifiers):
@@ -1290,9 +1436,17 @@ def commit_prepared_damage_batch(
     log_replacements: bool = True,
     collect_excess: bool = False,
 ) -> DamageBatchResult:
-    """Atomically validate and commit a choice-complete damage batch."""
+    """Roll back the entire batch if an immediate prevention consequence fails."""
+    if prepared.aftermath.instructions or prepared.aftermath.counter_removals:
+        with host.transaction():
+            return _commit_damage_batch(host, prepared, log_replacements, collect_excess)
+    return _commit_damage_batch(host, prepared, log_replacements, collect_excess)
+
+
+def _commit_damage_batch(host, prepared, log_replacements, collect_excess, discover=None):
 
     from .rules.combat_prevention_draw import combat_prevention_draws
+    _validate_modifier_turn(host, damage_modifier_snapshot(host))
 
     try:
         draw_instructions = combat_prevention_draws(host, prepared.events)
@@ -1302,7 +1456,10 @@ def commit_prepared_damage_batch(
     from .counter_prevention import projected_counter_prevention_host, commit_immediate_counter_prevention
     result_host = projected_counter_prevention_host(host, prepared.aftermath.counter_removals)
     try:
-        excess = committed_recipient_excess(result_host, final_events) if collect_excess else ()
+        # Damage-received dispatch needs the pre-marking threshold even when
+        # the causing instruction has no explicit excess follow-up. Keep
+        # collect_excess as a compatibility argument for existing callers.
+        excess = committed_recipient_excess(result_host, final_events)
     except (TypeError, ValueError) as exc:
         raise DamageError(str(exc)) from exc
     try:
@@ -1369,6 +1526,19 @@ def commit_prepared_damage_batch(
     from .damage_prevention_aftermath import commit_prevention_mill
     commit_prevention_mill(host, prepared.events, prepared.effects)
     aftermath_prepared, counter_changed = commit_immediate_counter_prevention(host, prepared.aftermath)
+    event_batch_id = hashlib.sha256(
+            stable_json(
+                sorted(event.event_id for event in prepared.events)
+            ).encode("utf-8")
+        ).hexdigest()
+    if discover is not None:
+        # CR 120.4b. Freeze the occurrence after immediate prevention but
+        # before life, marks and counters. Admission waits for all results.
+        discover(DamageBatchResult(
+            events=tuple(final_events), event_batch_id=event_batch_id,
+            changed_objects=(), changed_players=(), lifelink_gains=(),
+            ring_trigger_items=ring_trigger_items, excess=excess,
+        ))
     first_loss_player = first_own_turn_loss_player_before_commit(host)
     committed = commit_damage_result_plan(host, result_plan)
     try:
@@ -1379,7 +1549,7 @@ def commit_prepared_damage_batch(
         aftermath = commit_prevention_aftermath(
             host,
             aftermath_prepared,
-            damage_port=_CanonicalDamageTransactionPort(host),
+            damage_port=_CanonicalDamageTransactionPort(host, discover),
             result_records=committed.records,
         )
     except PreventionAftermathError as exc:
@@ -1420,11 +1590,7 @@ def commit_prepared_damage_batch(
         changed_objects=tuple(dict.fromkeys(changed_objects)),
         changed_players=tuple(dict.fromkeys(changed_players)),
         lifelink_gains=tuple(gains),
-        event_batch_id=hashlib.sha256(
-            stable_json(
-                sorted(event.event_id for event in prepared.events)
-            ).encode("utf-8")
-        ).hexdigest(),
+        event_batch_id=event_batch_id,
         result_events=committed.records,
         prevention_events=prevention_events,
         aftermath_events=aftermath.events,
@@ -1447,53 +1613,24 @@ def _collect_dealt_damage_triggers(host, context, *, sources, source_zones, trig
         collect_watched_combat_draw_triggers(host, context, trigger_batch)
 
 
-def _collect_damage_result_triggers(
-    host: DamageHost,
-    result: DamageBatchResult,
-    *,
-    trigger_sources: Sequence[Any],
-    trigger_source_zones: Mapping[str, str],
-    trigger_batch: list[Any],
-) -> None:
-    from .counter_placement_events import dispatch_counter_placement_occurrences
+def _discover_dealt(host, result, trigger_sources, trigger_source_zones, trigger_batch):
     from .rules.first_combat_outcomes import collect_grouped_combat_damage
     collect_grouped_combat_damage(host, result, sources=trigger_sources,
         source_zones=trigger_source_zones, trigger_batch=trigger_batch)
     trigger_batch.extend(result.ring_trigger_items)
-    dispatch_counter_placement_occurrences(host,result.counter_occurrences,trigger_batch=trigger_batch)
-    # Stock dispatch releases these reads before trigger admission changes
-    # state. Both notifications consume results already committed above.
-    with characteristic_read_frame(host):
-        dispatch_lifelink_gain_events(host, result.lifelink_gains,
-            sources=trigger_sources, source_zones=trigger_source_zones, trigger_batch=trigger_batch)
-        dispatch_life_loss_records(host, result.result_events, trigger_batch=trigger_batch,
-            sources=trigger_sources, source_zones=trigger_source_zones,
-            first_loss_player=result.first_own_turn_loss_player)
-
-    for prevention in result.prevention_events:
-        occurrence = prevention.trigger_occurrence()
-        if occurrence is not None:
-            ref = host._next_ref("S")
-            trigger_batch.append(
-                prevention_trigger_stack_item(
-                    occurrence,
-                    ref=ref,
-                    stack_id=host._stable_runtime_id("stack", ref),
-                    visibility=host.seats,
-                )
-            )
-        host._dispatch_semantic_event(
-            "damage.prevented",
-            prevention.semantic_context(),
-            sources=trigger_sources,
-            source_zones=trigger_source_zones,
-            trigger_batch=trigger_batch,
-        )
-        if host._semantic_pause_annotation() is not None:
-            break
     if host._semantic_pause_annotation() is None:
         from .trigger_processing import additional_damage_batch_triggers
         trigger_batch.extend(additional_damage_batch_triggers(host, result.events))
+        from .damage_results import damage_dealt_by_sources
+
+        source_hits = {}
+        for hit in result.events:
+            if hit.was_dealt and hit.source_logical_object_id:
+                source_hits.setdefault(hit.source_logical_object_id, []).append(hit)
+        source_totals = {
+            identity: damage_dealt_by_sources(hits, source_logical_object_ids=(identity,))
+            for identity, hits in source_hits.items()
+        }
         for event in result.events:
             if not event.was_dealt:
                 continue
@@ -1535,6 +1672,9 @@ def _collect_damage_result_triggers(
                     )
                 )
             event_context = event.semantic_context()
+            # Preserve per-hit amount for recipient-specific triggers.
+            if event.source_logical_object_id in source_totals:
+                event_context["source_damage_dealt"] = source_totals[event.source_logical_object_id]
             event_context["event_id"] = result.event_batch_id
             _collect_dealt_damage_triggers(host, event_context, sources=trigger_sources,
                 source_zones=trigger_source_zones, trigger_batch=trigger_batch)
@@ -1544,6 +1684,51 @@ def _collect_damage_result_triggers(
         from .damage_received_events import dispatch_received_damage_events
         dispatch_received_damage_events(host, result, sources=trigger_sources,
             source_zones=trigger_source_zones, trigger_batch=trigger_batch)
+
+
+def _collect_damage_result_triggers(
+    host: DamageHost,
+    result: DamageBatchResult,
+    *,
+    trigger_sources: Sequence[Any],
+    trigger_source_zones: Mapping[str, str],
+    trigger_batch: list[Any],
+    dealt_collected: bool = False,
+) -> None:
+    from .counter_placement_events import dispatch_counter_placement_occurrences
+    if not dealt_collected:
+        _discover_dealt(host, result, trigger_sources, trigger_source_zones, trigger_batch)
+    dispatch_counter_placement_occurrences(host,result.counter_occurrences,trigger_batch=trigger_batch)
+    # Stock dispatch releases these reads before trigger admission changes
+    # state. Both notifications consume results already committed above.
+    with characteristic_read_frame(host):
+        dispatch_lifelink_gain_events(host, result.lifelink_gains,
+            sources=trigger_sources, source_zones=trigger_source_zones, trigger_batch=trigger_batch)
+        dispatch_life_loss_records(host, result.result_events, trigger_batch=trigger_batch,
+            sources=trigger_sources, source_zones=trigger_source_zones,
+            first_loss_player=result.first_own_turn_loss_player)
+
+    for prevention in result.prevention_events:
+        occurrence = prevention.trigger_occurrence()
+        if occurrence is not None:
+            ref = host._next_ref("S")
+            trigger_batch.append(
+                prevention_trigger_stack_item(
+                    occurrence,
+                    ref=ref,
+                    stack_id=host._stable_runtime_id("stack", ref),
+                    visibility=host.seats,
+                )
+            )
+        host._dispatch_semantic_event(
+            "damage.prevented",
+            prevention.semantic_context(),
+            sources=trigger_sources,
+            source_zones=trigger_source_zones,
+            trigger_batch=trigger_batch,
+        )
+        if host._semantic_pause_annotation() is not None:
+            break
     nested_index = 0
     if host._semantic_pause_annotation() is None:
         for aftermath in result.aftermath_events:
@@ -1586,6 +1771,7 @@ def _collect_damage_result_triggers(
                 trigger_sources=trigger_sources,
                 trigger_source_zones=trigger_source_zones,
                 trigger_batch=trigger_batch,
+                dealt_collected=dealt_collected,
             )
             nested_index += 1
     if nested_index != len(result.nested_damage_results):
@@ -1600,9 +1786,13 @@ def resolve_damage_batch(
         str | None | Mapping[str, Any]
     ] = (),
     collect_excess: bool = False,
+    excess_route: ExcessRoute | Sequence[ExcessRoute] | None = None,
 ) -> DamageBatchResult:
     """Resolve one typed damage batch through results and trigger discovery."""
 
+    # Pin split IDs before recording replacement-choice receipts.
+    if excess_route is not None:
+        proposals = _route_excess(host, proposals, excess_route)
     trigger_sources = host._semantic_event_sources()
     trigger_source_zones = {
         source.object_id: source.zone for source in trigger_sources
@@ -1622,18 +1812,21 @@ def resolve_damage_batch(
             if waiting_ids != proposal_ids:
                 raise DamageReplacementChoiceRequired(required, proposal_ids) from required
         raise
-    result = commit_prepared_damage_batch(host, prepared, collect_excess=collect_excess)
-
     from .zone_trigger_processing import committed_trigger_source_reads
 
     trigger_batch: list[Any] = []
-    with committed_trigger_source_reads(host):
-        _collect_damage_result_triggers(
-            host,
-            result,
-            trigger_sources=trigger_sources,
-            trigger_source_zones=trigger_source_zones,
-            trigger_batch=trigger_batch,
-        )
-    enqueue_trigger_batch(host, trigger_batch)
+
+    def discover(occurrence):
+        with committed_trigger_source_reads(host):
+            _discover_dealt(host, occurrence, trigger_sources, trigger_source_zones, trigger_batch)
+
+    with host.transaction():
+        result = _commit_damage_batch(host, prepared, True, collect_excess, discover)
+        with committed_trigger_source_reads(host):
+            _collect_damage_result_triggers(
+                host, result, trigger_sources=trigger_sources,
+                trigger_source_zones=trigger_source_zones,
+                trigger_batch=trigger_batch, dealt_collected=True,
+            )
+        enqueue_trigger_batch(host, trigger_batch)
     return result

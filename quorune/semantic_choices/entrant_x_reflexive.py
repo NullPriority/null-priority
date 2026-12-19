@@ -70,6 +70,13 @@ def complete_entrant_x_payment(continuation, response, query):
     actor = continuation.semantic_frame.controller
     if actor not in query.active_seats:
         raise SemanticChoiceError("Entrant payment requires its resolving controller")
+    return quoted_entrant_completion(continuation, response, actor)
+
+
+def quoted_entrant_completion(continuation, response, actor):
+    """Reconstruct the same closed consequence for live and suspended choices."""
+    if actor != continuation.semantic_frame.controller:
+        raise SemanticChoiceError("Entrant payment changed its controller")
     bound = _quoted_x_payment(continuation.effect, payer=actor)
     pay, amount = response.get("pay"), response.get("x")
     if type(pay) is not bool:
@@ -89,4 +96,5 @@ def complete_entrant_x_payment(continuation, response, query):
     return SemanticChoiceCompletion(intents=(*payment, QueueReflexiveTriggerIntent(
         controller=actor, parent_stack_ref=continuation.stack_ref,
         program=FrozenMap(entrant_x_child().to_dict()), paid_mana=amount,
+        payment_receipts=QueueReflexiveTriggerIntent.entrant_receipts(continuation.stack_ref),
     )))

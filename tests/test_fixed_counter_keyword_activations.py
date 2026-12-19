@@ -963,6 +963,107 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
                 self.pass_until(session, lambda: not engine.state.stack)
                 self.assertEqual(amount, target.counters.get(counter, 0))
 
+    def _activate_scavenge(self, seed, *, compiled=False):
+        session = self.session(seed, players=4)
+        source, target, ability = self.stage_keyword(
+            session, name="Deadbridge Goliath", source_zone="graveyard",
+            ref="A-scavenge-power", compiled_card_program=compiled,
+        )
+        engine = session.engine
+        before = sum(engine.state.players["A"].mana_pool.values())
+        result = session.act("pilot:A", {
+            "action_id": f"activate:{source.ref}:{ability.ability_id}",
+            "targets": [target.ref],
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("exile", source.zone)
+        self.assertEqual(before - 6, sum(engine.state.players["A"].mana_pool.values()))
+        self.assertEqual(0, target.counters.get("+1/+1", 0))
+        self.assertEqual(1, len(engine.state.stack))
+        return session, source, target
+
+    def test_scavenge_binds_exile_power_only_at_resolution(self):
+        for index, (power, expected) in enumerate(((8, 8), (0, 0), (-2, 0))):
+            with self.subTest(power=power):
+                session, source, target = self._activate_scavenge(
+                    7029700 + index, compiled=True,
+                )
+                # Supply an effective characteristic after payment without
+                # admitting a variable-power card through the fixed compiler.
+                source.annotations["continuous_power"] = power
+                self.pass_until(session, lambda: not session.engine.state.stack)
+                self.assertEqual(expected, target.counters.get("+1/+1", 0))
+                self.assertEqual("exile", source.zone)
+
+    def test_scavenge_reentered_target_keeps_payment_and_gets_nothing(self):
+        session, source, target = self._activate_scavenge(7029704)
+        engine = session.engine
+        paid = dict(engine.state.players["A"].mana_pool)
+        original = target.logical_object_id
+        engine.move_card(target.object_id, "hand", log=False)
+        engine.move_card(target.object_id, "battlefield", controller="A", log=False)
+        self.assertNotEqual(original, target.logical_object_id)
+        self.pass_until(session, lambda: not engine.state.stack)
+        self.assertEqual("exile", source.zone)
+        self.assertEqual(paid, engine.state.players["A"].mana_pool)
+        self.assertEqual(0, target.counters.get("+1/+1", 0))
+
+    def test_scavenge_invalid_target_rolls_back_graveyard_and_mana(self):
+        session = self.session(7029705, players=4)
+        source, _, ability = self.stage_keyword(
+            session, name="Deadbridge Goliath", source_zone="graveyard",
+            ref="A-scavenge-invalid",
+        )
+        state = session.engine.state
+        before = authoritative_state_hash(state)
+        result = session.act("pilot:A", {
+            "action_id": f"activate:{source.ref}:{ability.ability_id}",
+            "targets": ["B"],
+        })
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(session.engine.state))
+        self.assertEqual("graveyard", session.engine.state.cards[source.object_id].zone)
+
+    def test_scavenge_departure_snapshot_ignores_returned_source(self):
+        from quorune.counter_keyword_abilities import pin_scavenge_departures, scavenge_power
+
+        session, source, target = self._activate_scavenge(7029706)
+        engine = session.engine
+        source.annotations["continuous_power"] = 7
+        item = engine.state.stack[-1]
+        self.assertEqual(7, scavenge_power(engine, item))
+        # Isolate the departure contract from the shared zone transaction.
+        pin_scavenge_departures(engine, (source,), error_type=GameRuleError)
+        engine.move_card(source.object_id, "library", log=False)
+        projector = StateProjector(self.db, engine.state)
+        for seat in engine.seats:
+            principal = f"pilot:{seat}"
+            self.assertEqual(seat == "A", projector._card_visible(source, principal))
+            row = projector._stack_snapshot(principal)[0]
+            self.assertEqual([target.ref], row["targets"])
+            self.assertNotIn("scavenge_exile_power_v1", json.dumps(row))
+        engine.move_card(source.object_id, "exile", log=False)
+        source.annotations["continuous_power"] = 11
+        pin_scavenge_departures(engine, (source,), error_type=GameRuleError)
+        self.assertEqual(7, scavenge_power(engine, item))
+        self.pass_until(session, lambda: not engine.state.stack)
+        self.assertEqual(7, target.counters.get("+1/+1", 0))
+
+    def test_scavenge_rejects_wrong_incarnation_and_malformed_lki(self):
+        from quorune.counter_keyword_abilities import scavenge_power
+
+        session, source, _ = self._activate_scavenge(7029707)
+        engine = session.engine
+        item = engine.state.stack[-1]
+        paid_identity = source.logical_object_id
+        engine.move_card(source.object_id, "hand", log=False)
+        for fact in (None, {"identity": source.logical_object_id, "power": 20},
+                     {"identity": paid_identity, "power": True}):
+            with self.subTest(fact=fact):
+                item.context["scavenge_exile_power_v1"] = fact
+                with self.assertRaises(CounterKeywordAbilityError):
+                    scavenge_power(engine, item)
+
     def test_scavenge_fixed_power_activation_replays_exactly(self):
         session = self.session(7027707)
         engine = session.engine

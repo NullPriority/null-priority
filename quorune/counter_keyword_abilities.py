@@ -15,9 +15,21 @@ from .util import mana_cost_to_vector
 COUNTER_KEYWORD_ACTIVATION_HANDLER_ID = (
     "ability.activated.fixed-counter-keyword.v1"
 )
-FIXED_COUNTER_KEYWORD_MECHANICS = frozenset(
-    {"level up", "outlast", "reinforce", "scavenge"}
-)
+_KEYWORD_ZONES = {
+    "level up": "battlefield",
+    "outlast": "battlefield",
+    "reinforce": "hand",
+    "scavenge": "graveyard",
+}
+
+
+FIXED_COUNTER_KEYWORD_MECHANICS = frozenset(_KEYWORD_ZONES)
+
+
+def counter_keyword_zone(mechanic: str) -> str:
+    return _KEYWORD_ZONES[mechanic]
+
+
 _ABILITY_ID = re.compile(r"^ab[1-9][0-9]*$")
 _ORDINARY_COST = r"(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+"
 _GRAMMARS = {
@@ -138,12 +150,7 @@ class FixedCounterKeywordAbilitySpec:
 
     @property
     def active_zone(self) -> str:
-        return {
-            "level up": "battlefield",
-            "outlast": "battlefield",
-            "reinforce": "hand",
-            "scavenge": "graveyard",
-        }[self.mechanic]
+        return counter_keyword_zone(self.mechanic)
 
     @property
     def has_zone_change_source_cost(self) -> bool:
@@ -205,6 +212,16 @@ class FixedCounterKeywordAbilitySpec:
             mana_cost=FrozenMap(mana_cost),
             amount=value["amount"],
         )
+
+    def counter_effect(self) -> dict[str, Any]:
+        """Keep the v1 program stable. Scavenge binds its quantity at resolution."""
+        return {
+            "op": "place_counters",
+            "card": "$target.0" if self.targets_creature else "$source.zone_object",
+            "counter": self.counter_name,
+            "amount": self.amount,
+            "source": "$source",
+        }
 
     def to_activated_ability(self) -> ActivatedAbility:
         cost_tail = {
@@ -272,6 +289,144 @@ def compile_fixed_counter_keyword_ability(
         mana_cost=FrozenMap(mana_cost),
         amount=amount,
     )
+
+
+_SCAVENGE_PAYMENT = "scavenge_paid_exile_v1"
+_SCAVENGE_LKI = "scavenge_exile_power_v1"
+
+
+def _scavenge_spec(host, item) -> FixedCounterKeywordAbilitySpec | None:
+    context = getattr(item, "context", {}) or {}
+    bound = _SCAVENGE_PAYMENT in context or _SCAVENGE_LKI in context
+    activated = getattr(item, "kind", None) == "activated_ability"
+    program = host.semantics.get(item.semantic_key) if activated else None
+    if program is None or program.active_zone != counter_keyword_zone("scavenge"):
+        if bound:
+            raise CounterKeywordAbilityError("Scavenge payment lacks its activated program")
+        return None
+    from .semantic_runtime.counter_keyword_abilities import fixed_counter_keyword_specs_from_descriptors
+
+    specs = fixed_counter_keyword_specs_from_descriptors(program.handlers)
+    if not any(spec.mechanic == "scavenge" for spec in specs):
+        if bound:
+            raise CounterKeywordAbilityError("Scavenge payment lacks its keyword descriptor")
+        return None
+    if len(specs) != 1 or program.event != "activate":
+        raise CounterKeywordAbilityError("Scavenge requires one activated keyword descriptor")
+    spec = specs[0]
+    if tuple(program.effects) != (spec.counter_effect(),):
+        raise CounterKeywordAbilityError("Scavenge does not match its counter effect")
+    return spec
+
+
+def _expected_exile_identity(item) -> str:
+    # CR 400.7j. Targeted activation is announced before the source cost.
+    # The first move changes the graveyard incarnation to the paid object.
+    origin = item.context.get("source_logical_object_id")
+    source_id = item.source_object_id
+    if type(origin) is not str or type(source_id) is not str or not source_id:
+        raise CounterKeywordAbilityError("Missing Scavenge payment identity")
+    physical, _, serial = origin.rpartition("@")
+    if physical != source_id or re.fullmatch(r"0|[1-9][0-9]*", serial) is None:
+        raise CounterKeywordAbilityError("Invalid Scavenge payment identity")
+    return f"{source_id}@{int(serial) + 1}"
+
+
+def record_scavenge_payment(host, card, *, error_type) -> None:
+    """Consume the announced graveyard incarnation immediately after its move."""
+    try:
+        pending = []
+        for item in host.state.stack:
+            if item.source_object_id != card.object_id or _scavenge_spec(host, item) is None:
+                continue
+            if _SCAVENGE_PAYMENT in item.context:
+                # A later activation may pay with the same physical card.
+                if _paid_exile_identity(item) == card.logical_object_id:
+                    raise CounterKeywordAbilityError("Duplicate Scavenge payment")
+                continue
+            if (_expected_exile_identity(item) != card.logical_object_id
+                    or card.zone != "exile" or card.face_down
+                    or _SCAVENGE_LKI in item.context):
+                raise CounterKeywordAbilityError("Invalid Scavenge exile payment")
+            pending.append(item)
+        if len(pending) > 1:
+            raise CounterKeywordAbilityError("Ambiguous Scavenge exile payment")
+    except (TypeError, ValueError) as exc:
+        raise error_type(str(exc)) from exc
+    if pending:
+        pending[0].context[_SCAVENGE_PAYMENT] = card.logical_object_id
+
+
+def _paid_exile_identity(item) -> str:
+    paid = item.context.get(_SCAVENGE_PAYMENT)
+    if type(paid) is not str or paid != _expected_exile_identity(item):
+        raise CounterKeywordAbilityError("Missing or inconsistent Scavenge exile payment")
+    return paid
+
+
+def _public_exile_power(host, card) -> int:
+    from .object_query import exact_numeric_characteristic
+
+    if card.zone != "exile" or card.face_down:
+        raise CounterKeywordAbilityError("Scavenge requires a public exiled source")
+    power = exact_numeric_characteristic(card, host._effective_card_data(card), "power")
+    if type(power) is not int:
+        raise CounterKeywordAbilityError("Scavenge power is not represented")
+    return power
+
+
+def pin_scavenge_departures(host, cards, *, error_type) -> None:
+    """Capture only the paid incarnation before exile departure, including batches."""
+    departing = {card.object_id: card for card in cards if card.zone == "exile"}
+    if not departing:
+        return
+    updates = []
+    try:
+        for item in host.state.stack:
+            card = departing.get(item.source_object_id)
+            if card is None or _scavenge_spec(host, item) is None:
+                continue
+            identity = _paid_exile_identity(item)
+            if card.logical_object_id != identity:
+                continue
+            fact = {"identity": identity, "power": _public_exile_power(host, card)}
+            if _SCAVENGE_LKI in item.context:
+                old = item.context[_SCAVENGE_LKI]
+                if (not isinstance(old, Mapping) or type(old.get("power")) is not int
+                        or old != fact):
+                    raise CounterKeywordAbilityError("Conflicting Scavenge departure")
+            updates.append((item, fact))
+    except (TypeError, ValueError) as exc:
+        raise error_type(str(exc)) from exc
+    for item, fact in updates:
+        item.context[_SCAVENGE_LKI] = fact
+
+
+def scavenge_power(host, item) -> int:
+    """CR 608.2h. Never inspect characteristics of a later incarnation."""
+    identity = _paid_exile_identity(item)
+    card = host.state.cards.get(item.source_object_id)
+    if card is not None and card.logical_object_id == identity:
+        if _SCAVENGE_LKI in item.context:
+            raise CounterKeywordAbilityError("Premature Scavenge departure")
+        return _public_exile_power(host, card)
+    fact = item.context.get(_SCAVENGE_LKI)
+    if (not isinstance(fact, Mapping) or set(fact) != {"identity", "power"}
+            or fact["identity"] != identity or type(fact["power"]) is not int):
+        raise CounterKeywordAbilityError("Missing or invalid Scavenge exile departure power")
+    return fact["power"]
+
+
+def bind_scavenge_amount(host, item, effect: dict[str, Any]) -> dict[str, Any]:
+    context = getattr(item, "context", None) or {}
+    if effect.get("card") != "$target.0" and _SCAVENGE_PAYMENT not in context:
+        return effect
+    spec = _scavenge_spec(host, item)
+    if spec is None:
+        return effect
+    if effect != spec.counter_effect() or type(effect.get("amount")) is not int:
+        raise CounterKeywordAbilityError("Unexpected Scavenge placement")
+    return {**effect, "amount": max(0, scavenge_power(host, item))}
 
 
 def fixed_counter_keyword_handler_descriptor(

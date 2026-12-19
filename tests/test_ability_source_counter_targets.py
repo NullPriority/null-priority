@@ -30,7 +30,9 @@ import test_life_gain_prohibitions as native
 class AbilitySourceCounterModelTests(unittest.TestCase):
     def test_new_source_information_marker_is_optional_strict_and_legacy_hash_neutral(self):
         state=GameState('source-info',GameConfig(),{},{},{},{},[],None,None)
-        self.assertEqual(3,state.to_dict()['ability_source_information_version'])
+        self.assertEqual(4,state.to_dict()['ability_source_information_version'])
+        version_three=GameState.from_dict({**state.to_dict(),'ability_source_information_version':3})
+        self.assertEqual(3,version_three.to_dict()['ability_source_information_version'])
         version_two=GameState.from_dict({**state.to_dict(),'ability_source_information_version':2})
         self.assertEqual(2,version_two.to_dict()['ability_source_information_version'])
         version_one=GameState.from_dict({**state.to_dict(),'ability_source_information_version':1})
@@ -39,10 +41,10 @@ class AbilitySourceCounterModelTests(unittest.TestCase):
         legacy=GameState.from_dict(raw)
         self.assertIsNone(legacy.ability_source_information_version)
         self.assertEqual(raw,legacy.to_dict())
-        for version in (True,False,0,4,1.0,2.0,'1',{}):
+        for version in (True,False,0,5,1.0,2.0,3.0,4.0,'1',{}):
             with self.subTest(version=version),self.assertRaises(ValueError):
                 GameState.from_dict({**raw,'ability_source_information_version':version})
-        for version in (None,1,2,3):self.assertEqual(version,ability_source_information_version(version))
+        for version in (None,1,2,3,4):self.assertEqual(version,ability_source_information_version(version))
 
     def host(self, *, version=1,kind='activated_ability'):
         source=CardInstance(object_id='source',ref='source',oracle_id='source-model',printed_name='Source',
@@ -136,7 +138,7 @@ class AbilitySourceCounterModelTests(unittest.TestCase):
         self.assertEqual('exile',adventure_resolution_destination(item,'graveyard'))
         complete_adventure_resolution(item,card)
         record=SimpleNamespace(layout='adventure',faces=({'name':'Normal'},{'name':'Alternative'}))
-        host=SimpleNamespace(card_record=lambda source:record)
+        host=SimpleNamespace(card_record=lambda source:record,state=SimpleNamespace(cards={card.object_id:card}))
         self.assertTrue(adventure_cast_permission(host,'B',card))
         self.assertFalse(adventure_cast_permission(host,'A',card))
         card.active_face='Alternative';self.assertFalse(adventure_cast_permission(host,'B',card))

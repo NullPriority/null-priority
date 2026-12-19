@@ -207,6 +207,10 @@ class DamagePreventionCreationTests(DamageReplacementPipelineBase):
         engine._remove_from_zone(source)
         engine._reset_zone_change(source, "stack")
         source.zone = "stack"
+        from quorune.model import StackItem
+        spell = StackItem("chosen-spell", "S-chosen", "spell", "A", source.printed_name,
+                          card_object_id=source.object_id)
+        engine.state.stack.append(spell)
         plan = plan_prevention_shield_creation(
             engine,
             PreventionShieldCreationRequest(
@@ -215,7 +219,7 @@ class DamagePreventionCreationTests(DamageReplacementPipelineBase):
                 mode=PreventionMode.NEXT_INSTANCE,
                 duration=DamageModifierDuration.UNTIL_END_OF_TURN,
                 subjects=(PreventionSubjectAllocation("B", None),),
-                chosen_source_ref=source.ref,
+                chosen_source_ref=spell.ref,
                 source_predicate=ObjectQuerySpec(
                     zones=REPRESENTED_DAMAGE_SOURCE_ZONES,
                     types_all=("creature",),
@@ -226,12 +230,13 @@ class DamagePreventionCreationTests(DamageReplacementPipelineBase):
         chosen = plan.shields[0].chosen_source
         self.assertEqual(
             (
-                f"{source.logical_object_id}|battlefield",
                 f"{source.logical_object_id}|stack",
+                f"{source.object_id}@{source.zone_change_counter + 1}|battlefield",
             ),
             chosen.identity_keys,
         )
         commit_prevention_shield_creation(engine, plan)
+        engine.state.stack.pop()
         engine.move_card(source.object_id, "battlefield", controller="A", log=False)
 
         result = resolve_damage_batch(
@@ -249,6 +254,10 @@ class DamagePreventionCreationTests(DamageReplacementPipelineBase):
         engine._remove_from_zone(source)
         engine._reset_zone_change(source, "stack")
         source.zone = "stack"
+        from quorune.model import StackItem
+        spell = StackItem("chosen-spell", "S-chosen", "spell", "A", source.printed_name,
+                          card_object_id=source.object_id)
+        engine.state.stack.append(spell)
         plan = plan_prevention_shield_creation(
             engine,
             PreventionShieldCreationRequest(
@@ -257,7 +266,7 @@ class DamagePreventionCreationTests(DamageReplacementPipelineBase):
                 mode=PreventionMode.NEXT_INSTANCE,
                 duration=DamageModifierDuration.UNTIL_END_OF_TURN,
                 subjects=(PreventionSubjectAllocation("B", None),),
-                chosen_source_ref=source.ref,
+                chosen_source_ref=spell.ref,
                 source_predicate=ObjectQuerySpec(
                     zones=REPRESENTED_DAMAGE_SOURCE_ZONES,
                     known_to_actor=True,
@@ -265,6 +274,7 @@ class DamagePreventionCreationTests(DamageReplacementPipelineBase):
             ),
         )
         commit_prevention_shield_creation(engine, plan)
+        engine.state.stack.pop()
         engine.move_card(source.object_id, "graveyard", log=False)
 
         result = resolve_damage_batch(

@@ -48,7 +48,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["rules.casting.costs._apply_static_reductions", "rules.casting.costs._apply_convoke", "rules.casting.costs._maximum_affordable_x_with_mechanics"],
+      "implementation_components": ["quorune.rules.casting.static_modifiers.apply_cast_static_reductions", "rules.casting.costs._apply_convoke", "rules.casting.costs._maximum_affordable_x_with_mechanics"],
       "executable_test_ids": ["tests.test_convoke_rules.ConvokeRuntimeTests.test_convoke_applies_after_static_cost_reduction", "tests.test_convoke_rules.ConvokeRuntimeTests.test_raw_keyword_without_compiled_convoke_fails_closed"],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": ["positive", "negative", "interaction"],

@@ -404,7 +404,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         from quorune.mana import ManaMode
         from quorune.mana_activation import complete_mana_plan_activations
 
-        host = SimpleNamespace(state=SimpleNamespace())
+        host = SimpleNamespace(state=SimpleNamespace(players={"A": SimpleNamespace(stats={}, mana_pool={})}))
         card = SimpleNamespace(zone="battlefield", ref="source", object_id="source", tapped=False)
         host._resolve_object = lambda *args, **kwargs: card
         host._type_parts = type_parts
@@ -435,14 +435,17 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             patch("quorune.mana_activation._commit_plan_mode", side_effect=commit),
         ):
             step = {"source": card.ref, "bundle": {"C": 1}}
-            complete_mana_plan_activations(host, "A", [step, step])
+            from quorune.cost_payments import _requested_cost_plan
+
+            with _requested_cost_plan(host, "A", None, [step, step]):
+                complete_mana_plan_activations(host, "A", [step, step])
 
         self.assertEqual(["Snow Land", "Land"], reads)
         self.assertEqual([True, False], committed_snow_flags)
 
     def test_priority_catalog_reuses_only_its_current_pure_read_and_ends_before_mutation(self):
         import quorune.rules.action_catalog as catalog
-        host=SimpleNamespace(state=SimpleNamespace(players={}));value={'power':1};calls=[]
+        host=SimpleNamespace(state=SimpleNamespace(players={}),active_seats=(),_check_priority=lambda _seat:None);value={'power':1};calls=[]
         def read():calls.append(value['power']);return dict(value)
         def offers(*_args):
             first=memoized_characteristic_read(host,'current-characteristic',read)

@@ -4,6 +4,7 @@ from ..characteristic_fragments import CharacteristicQuantityScope, Characterist
 from ..current_life_effect_amount_model import (CurrentLifeEffectAmountSpec,
     CURRENT_LIFE_AMOUNT_KIND as KIND, CURRENT_LIFE_AMOUNT_CAPABILITY as CAP)
 from ..query_effect_amount_model import PublicQueryAmountError
+from .game_numbers import nonnegative_integer
 from .live_modifier_quantities import current_modifier_quantity
 
 
@@ -17,21 +18,28 @@ def resolve_current_life_effect_amount(host, value, item):
     if (type(controller) is not str or not controller or type(getattr(item, 'ref', None)) is not str
             or not item.ref or not isinstance(getattr(item, 'context', None), dict)):
         raise PublicQueryAmountError('Current life requires a locked controller and resolution context')
-    cache = item.context.get('declared_current_life_amounts')
-    if cache is not None and not isinstance(cache, dict):
+    key = 'declared_current_life_amounts'
+    cache = item.context.get(key)
+    if key in item.context and not isinstance(cache, dict):
         raise PublicQueryAmountError('Current-life continuation is malformed')
-    if cache is not None and spec.binding_id in cache:
+    replay = cache is not None and spec.binding_id in cache
+    if replay:
         previous = cache[spec.binding_id]
         if (not isinstance(previous, Mapping) or set(previous) != {'schema_version', 'controller', 'value'}
                 or type(previous['schema_version']) is not int or previous['schema_version'] != 1
-                or previous['controller'] != controller or type(previous['value']) is not int or previous['value'] < 0):
+                or type(previous['controller']) is not str or previous['controller'] != controller):
             raise PublicQueryAmountError('Current-life continuation changed its identity or value')
-        return spec.coefficient * previous['value']
-    amount = current_modifier_quantity(host, item, _LIFE)
-    if cache is None:
-        cache = {}
-        item.context['declared_current_life_amounts'] = cache
-    cache[spec.binding_id] = {'schema_version': 1, 'controller': controller, 'value': amount}
+        amount = previous['value']
+    else:
+        amount = current_modifier_quantity(host, item, _LIFE)
+    # The magnitude is unsigned. Apply the instruction's sign after validation,
+    # including when a sibling result slot reuses the same frozen declaration.
+    if not nonnegative_integer(amount):
+        raise PublicQueryAmountError('Current-life continuation changed its identity or value')
+    if not replay:
+        item.context.setdefault(key, {})[spec.binding_id] = {
+            'schema_version': 1, 'controller': controller, 'value': amount,
+        }
     return spec.coefficient * amount
 
 

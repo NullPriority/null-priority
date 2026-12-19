@@ -77,7 +77,12 @@ def first_combat_outcome_dependencies(program):
             *first_combat_result_dependencies(program, from_attack=False))
 
 
-def seal_combat_source_power(host, event):
+def seal_combat_source_power(host, event, *, effect_controller=None):
+    # All proposals pass here before the first replacement choice, including
+    # noncombat damage. Freeze range alongside other before-damage facts.
+    from ..replacement.damage_redirection import seal_damage_influence
+
+    event = seal_damage_influence(host.state, event, host=host, effect_controller=effect_controller)
     facts = event.payload
     if (facts.get("combat") is not True or facts.get("source_zone") != "battlefield"
             or "creature" not in facts.get("source_types", ()) or not host.semantics.programs_for_event(DAMAGE_EVENT)):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -85,12 +86,57 @@ class StackResolutionCompletionHost(Protocol):
     def semantic_program_is_current_trusted(self, program: Any) -> bool: ...
 
 
+def paid_craft_source(host, item):
+    """A cost identifies the exile incarnation, irrespective of current characteristics."""
+    identity = item.context.get("craft_exile_identity")
+    if type(identity) is not str or not identity.strip():
+        raise GameRuleError("Invalid craft exile identity")
+    source = host.state.cards.get(item.source_object_id)
+    if (source is not None and source.zone == "exile" and source.object_id == item.source_object_id
+            and source.logical_object_id == identity and not source.is_token):
+        return source
+    return None
+
+
 def prepare_resolving_stack_effects(host, item, effects):
     """Capture per-instruction subjects before any resolving effect moves them."""
     from .rules.gift_card_spells import prepare_gift_card_resolution
     from .rules.gift_occurrence import dispatch_resolving_spell_gift
     from .rules.main_phase_creature_cohort import prepare_creature_cohort_addendum
     from .target_permanent_shuffle_reveal_model import bind_target_permanent_shuffle_reveal_owner
+
+    from .gift_card_model import GIFT_CARD_PROMISE_FIELD
+
+    if "delayed_trigger_ref" in item.context:
+        from .trigger_processing import validate_delayed_receipt
+
+        validate_delayed_receipt(host.state, item)
+
+    if item.kind in {"spell", "spell_copy"}:
+        # A compiled subscription cannot double as the resolving spell program.
+        program = host.semantics.get(item.semantic_key)
+        if (program is not None and getattr(program, "oracle_id", None)
+                and (program.event != "resolve" or program.active_zone != "stack")
+                and effects and "dynamic_effects" not in item.context):
+            raise GameRuleError("A spell requires its own stack resolution program")
+        if (GIFT_CARD_PROMISE_FIELD in item.context
+                and (getattr(item, "default_destination", None) == "battlefield" or item.context.get("copy_permanent_spell"))):
+            raise GameRuleError("Permanent Gift requires an entry trigger, not inline delivery")
+
+    if "craft_materials" in item.context or "craft_exile_identity" in item.context:
+        from .zone_object_state import live_craft_materials
+
+        if (item.kind != "activated_ability" or "craft_exile_identity" not in item.context
+                or "craft_materials" not in item.context
+                or list(effects) != [{"op": "return_transformed", "card": "$source"}]):
+            raise GameRuleError("Invalid craft return program or receipt")
+        source = paid_craft_source(host, item)
+        if source is None:
+            item.context.pop("resolving_craft", None)
+            effects = []
+        else:
+            live_craft_materials(host.state, source, item.context["craft_materials"])
+            item.context["resolving_craft"] = True
 
     prepared = bind_ability_resolution_ordinals(host, item, effects)
     prepared = bind_target_permanent_shuffle_reveal_owner(host, item, prepared)
@@ -111,11 +157,11 @@ def bind_ability_resolution_ordinals(host, item, effects):
     from .rules.magecraft_rummage_ordinal import bind_magecraft_result
     from .rules.token_entry_resolution_ordinal import bind_token_entry_ordinal
 
-    token_entry = bind_token_entry_ordinal(host, item, prepared, _record_ability_resolution_ordinal)
+    token_entry = bind_token_entry_ordinal(host, item, prepared, _preview_ability_resolution_ordinal)
     if token_entry is not None:
         return token_entry
 
-    magecraft = bind_magecraft_result(host,item,prepared,_record_ability_resolution_ordinal)
+    magecraft = bind_magecraft_result(host,item,prepared,_preview_ability_resolution_ordinal)
     if magecraft is not None:
         return magecraft
     ordinary_counter = ordinary_third_source_counter(host, item, prepared)
@@ -130,21 +176,35 @@ def bind_ability_resolution_ordinals(host, item, effects):
     if len(prepared) != prefix_count + 1 or found != [prefix_count]:
         raise GameRuleError("An ability-resolution result requires its exact instruction sequence")
     expected_kind = "triggered_ability" if is_triggered_ability_resolution_ordinal(instruction) else "activated_ability"
-    if item.kind != expected_kind and not (counter_replacement and item.kind == "triggered_ability_copy"):
+    if item.kind not in {expected_kind, expected_kind + "_copy"}:
         raise GameRuleError("An ability-resolution result requires its exact stack ability kind")
     try:
         validate_ability_resolution_ordinal(instruction)
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
-    instruction["resolution_ordinal"] = _record_ability_resolution_ordinal(host, item)
+    instruction["resolution_ordinal"] = _preview_ability_resolution_ordinal(host, item)
     return prepared
 
 
-def _record_ability_resolution_ordinal(host, item):
+@dataclass(frozen=True, slots=True)
+class _ResolutionOrdinal:
+    incarnation: str
+    program: str
+    number: int
+
+
+def _next_resolution_ordinal(host, item) -> _ResolutionOrdinal:
+    if ("copied_from_stack" in item.context
+            or getattr(item, "kind", "") in {"triggered_ability_copy", "activated_ability_copy"}):
+        from .trigger_processing import _require_copy_parent
+
+        _require_copy_parent(item)
     incarnation = item.context.get("source_logical_object_id")
     key = item.semantic_key
     history = host.state.turn_history
-    if (history is None or history.schema_version != 1 or history.turn_sequence != host.state.turn_sequence
+    if (history is None or type(history.schema_version) is not int or history.schema_version != 1
+            or type(history.turn_sequence) is not int or type(host.state.turn_sequence) is not int
+            or history.turn_sequence != host.state.turn_sequence
             or item.context.get("targets_revalidated") is not True
             or any(type(value) is not str or not value for value in (incarnation, key))):
         raise GameRuleError("An ability-resolution result requires current history and its source ability identity")
@@ -152,11 +212,48 @@ def _record_ability_resolution_ordinal(host, item):
         event.object_incarnation == incarnation and event.target == key
         for event in host._current_turn_history(ABILITY_RESOLVED_HISTORY)
     )
+    return _ResolutionOrdinal(incarnation, key, prior + 1)
+
+
+_PENDING_ORDINAL = "pending_resolution_ordinal"
+
+
+def _preview_ability_resolution_ordinal(host, item):
+    # A choice may suspend execution. A pending decision belongs to this
+    # stack incarnation only and must not count as a completed resolution.
+    result = _next_resolution_ordinal(host, item)
+    receipt = [item.ref, result.incarnation, result.program, host.state.turn_sequence, result.number]
+    pending = item.context.setdefault(_PENDING_ORDINAL, receipt)
+    if (type(pending) is not list or pending != receipt
+            or any(type(old) is not type(new) for old, new in zip(pending, receipt))):
+        raise GameRuleError("The pending ability resolution changed identity")
+    return result.number
+
+
+def _record_ability_resolution_ordinal(host, item):
+    result = _next_resolution_ordinal(host, item)
     host._record_turn_history(
-        ABILITY_RESOLVED_HISTORY, actor=item.controller, object_incarnation=incarnation,
-        target=key, target_kind="ability_program",
+        ABILITY_RESOLVED_HISTORY, actor=item.controller, object_incarnation=result.incarnation,
+        target=result.program, target_kind="ability_program",
     )
-    return prior + 1
+    return result.number
+
+
+def _finish_pending_ordinal(host, item):
+    if _PENDING_ORDINAL not in item.context:
+        return
+    from .rules.magecraft_rummage_ordinal import FIELD as magecraft
+    from .rules.token_entry_resolution_ordinal import FIELD as token_entry
+
+    program = host.semantics.get(item.semantic_key)
+    if (item.kind not in {"activated_ability", "activated_ability_copy", "triggered_ability", "triggered_ability_copy"}
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not any(is_ability_resolution_ordinal(e) or magecraft in e or token_entry in e
+                       for e in program.effects)):
+        raise GameRuleError("A pending ability count requires its trusted ordinal program")
+    _preview_ability_resolution_ordinal(host, item)
+    _record_ability_resolution_ordinal(host, item)
+    del item.context[_PENDING_ORDINAL]
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +349,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     if uses_attacking_death_branch(effects):
         raise GameRuleError("Attacking death branches require the original registered trigger")
     for effect in nested_effects(effects):
+        if effect["op"].casefold() in {"store_dice", "reroll_stored_dice"}:
+            raise GameRuleError("Linked dice require their original trigger program")
         if CAST_AMASS_FIELD in effect or CAST_AMASS_RECEIPT in effect:
             raise GameRuleError("Cast-amount Amass requires its registered committed cast")
         if effect["op"] == MULTIPLIER_OPERATION and effect.get("schema_version") == 3:
@@ -412,8 +511,98 @@ def _printed_library_position(host, item, destination):
     return "bottom"
 
 
+def live_resolution_item(host, stack_ref: str) -> StackItem:
+    """Resolve a continuation without assuming its parent is topmost."""
+    if type(stack_ref) is not str or not stack_ref:
+        raise StateInvariantError("Resolution requires a named stack item")
+    matches = [entry for entry in host.state.stack if entry.ref == stack_ref]
+    if not matches:
+        raise StateInvariantError("The semantic choice's stack object no longer exists")
+    if len(matches) != 1:
+        raise StateInvariantError("Resolution requires the unique live stack item")
+    item = matches[0]
+    require_unique_stack_identity(host.state.stack, item)
+    return item
+
+
+def require_unique_stack_identity(stack, item: StackItem) -> None:
+    """Both public references and stable IDs address a single occurrence."""
+    stable = getattr(item, "stack_id", None)
+    for other in stack:
+        if other is item:
+            continue
+        aliases = (other.ref, getattr(other, "stack_id", None))
+        if item.ref in aliases or (stable and stable in aliases):
+            raise StateInvariantError("Resolution requires the unique live stack item")
+    # Only one spell may claim the physical card whose eligible effects
+    # the zone transition carries to the resulting permanent.
+    if getattr(item, "kind", None) in {"spell", "spell_copy"} and item.card_object_id and any(
+        other is not item and getattr(other, "kind", None) in {"spell", "spell_copy"}
+        and other.card_object_id == item.card_object_id
+        for other in stack
+    ):
+        raise StateInvariantError("Multiple spells claim the same physical object")
+
+
+def require_live_resolution_item(host, item):
+    """A resolving parent can be below its children, but never aliased."""
+    if live_resolution_item(host, getattr(item, "ref", None)) is not item:
+        raise StateInvariantError("Resolution requires the unique live stack item")
+
+
+def _validate_copy_faces(card, item):
+    """Check both physical faces before completion can publish any history."""
+    from .defined_token_faces import (
+        DEFINED_TOKEN_ACTIVE_FACE_FIELD as active, DEFINED_TOKEN_FACES_FIELD as faces,
+        DEFINED_TOKEN_IDENTITY_FIELD as identity, DefinedTransformingToken,
+        defined_token_creation_identity,
+    )
+
+    values = item.context.get("copy_permanent_characteristics", {})
+    annotations = card.annotations if card is not None else {}
+    if not isinstance(values, Mapping):
+        raise GameRuleError("Invalid permanent spell copy characteristics")
+    if faces not in values and active not in values and identity not in annotations:
+        return
+    try:
+        expected = defined_token_creation_identity(values)[identity]
+        definition = DefinedTransformingToken.from_dict(expected)
+        if (annotations.get(identity) != expected
+                or definition.current_face(card.active_face) != definition.current_face(values.get(active))):
+            raise ValueError("Physical spell copy identity or orientation changed")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GameRuleError("Permanent spell copy lost its physical faces") from exc
+
+
+def _finish_craft_return(host, item):
+    """Only the immediate successor of the paid exile object inherits materials."""
+    if "resolving_craft" in item.context:
+        if (item.context["resolving_craft"] is not True
+                or "craft_materials" not in item.context or "craft_exile_identity" not in item.context):
+            raise GameRuleError("Invalid resolving craft receipt")
+        from .zone_object_state import live_craft_materials
+
+        source = host.state.cards.get(item.source_object_id)
+        if (source is not None and source.object_id == item.source_object_id
+                and source.zone == "battlefield" and source.active_face
+                and not source.is_token and type(source.zone_change_counter) is int and source.zone_change_counter > 0
+                and item.context["craft_exile_identity"] == f"{source.object_id}@{source.zone_change_counter - 1}"):
+            source.annotations["craft_materials"] = live_craft_materials(
+                host.state, source, item.context["craft_materials"]
+            )
+        del item.context["resolving_craft"]
+
+
 def complete_stack_resolution(host: StackResolutionCompletionHost,*,item: StackItem,
         destination: str | None,prepared_replacement: PreparedZoneChange | None) -> None:
+    # A cast during resolution can leave a child above this item. Check
+    # ownership before recording ordinals or scheduling any delayed effect.
+    require_live_resolution_item(host, item)
+    from .trigger_processing import validate_delayed_receipt
+
+    validate_delayed_receipt(host.state, item)
+    if item.context.get("copy_permanent_spell"):
+        _validate_copy_faces(host.state.cards.get(item.card_object_id), item)
     from .stack_resolution_inputs import observe_stack_resolution
     observe_stack_resolution(host, item, host.state.cards.get(item.card_object_id))
     from .rules.entry_cast_information import resolving_entry_cast_information
@@ -424,6 +613,7 @@ def complete_stack_resolution(host: StackResolutionCompletionHost,*,item: StackI
     from .rules.third_resolved_source_trigger import complete_third_source_trigger
 
     complete_third_source_trigger(host, item, record_ordinal=_record_ability_resolution_ordinal)
+    _finish_craft_return(host, item)
     shuffle_owner = _printed_shuffle_owner(host, item, destination)
     library_position = _printed_library_position(host, item, destination)
     with resolving_entry_cast_information(host,item),resolving_ravenous_entry(host,item),resolving_paid_alternative_entry(host,item):
@@ -440,6 +630,112 @@ def complete_stack_resolution(host: StackResolutionCompletionHost,*,item: StackI
     from .crew import dispatch_resolved_crew
 
     dispatch_resolved_crew(host, item)
+    from .mentor import dispatch_resolved_mentor
+
+    dispatch_resolved_mentor(host, item)
+    _finish_pending_ordinal(host, item)
+    FirebendingResolved.observe(host, item)
+    # CR 608.2p. A counter or a failed intervening condition bypasses
+    # completion. Neither an ordinal nor a departure by itself is a success.
+    dispatch_resolution_completed(host, item)
+
+
+def dispatch_resolution_completed(host, item):
+    """Single success boundary for ordinary resolution, merges and planeswalking."""
+    ResolutionCompleted(item.ref, item.kind, item.controller).dispatch(host)
+
+
+FIREBENDING_RESOLVED_EVENT = "player.firebends"
+
+
+@dataclass(frozen=True, slots=True)
+class FirebendingResolved:
+    player: str
+    stack_id: str
+
+    @classmethod
+    def observe(cls, host, item):
+        # CR 702.189b. Inspect the original ability, never the amount
+        # remaining after binding, replacement or a zero-power resolution.
+        if item.kind not in ("triggered_ability", "triggered_ability_copy"):
+            return
+        registry = getattr(host, "semantics", None)
+        listeners = getattr(registry, "programs_for_event", None)
+        if not listeners or not listeners(FIREBENDING_RESOLVED_EVENT):
+            return
+        program = registry.get(item.semantic_key) if item.semantic_key else None
+        if (program is None or program.event != "creature.attacks"
+                or "trigger.keyword.firebending.fixed" not in program.capability_dependencies
+                or len(program.effects) != 1):
+            return
+        from .rules.source_power_firebending import (
+            source_power_firebending_dependencies, uses_source_power_firebending,
+        )
+        effect = program.effects[0]
+        if uses_source_power_firebending(effect):
+            required = source_power_firebending_dependencies(program)
+            if not required or not set(required).issubset(program.capability_dependencies):
+                return
+        else:
+            from .compiler.keyword_event_effect_nodes import FixedKeywordEventEffectSpec
+            amount = effect.get("amount")
+            if type(amount) is not int or not 1 <= amount <= 20:
+                return
+            spec = FixedKeywordEventEffectSpec("firebending", amount)
+            if effect != spec.effects[0] or program.event_condition != spec.event_condition:
+                return
+        occurrence = cls(item.controller, item.stack_id)
+        host._dispatch_semantic_event(
+            FIREBENDING_RESOLVED_EVENT,
+            {"player": occurrence.player, "stack_id": occurrence.stack_id},
+            sources=host._semantic_event_sources(zones={"battlefield"}),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ResolutionCompleted:
+    stack_ref: str
+    kind: str
+    controller: str
+
+    def dispatch(self, host):
+        registry = getattr(host, "semantics", None)
+        subscriptions = getattr(registry, "programs_for_event", None)
+        if subscriptions is None or not subscriptions("stack.resolved"):
+            return
+        host._dispatch_semantic_event(
+            "stack.resolved",
+            {"stack_ref": self.stack_ref, "stack_kind": self.kind, "player": self.controller},
+            sources=host._semantic_event_sources(zones={"battlefield"}),
+        )
+
+
+def _finish_refused_permanent_entry(
+    host: StackResolutionCompletionHost,
+    card: CardInstance,
+    stack_identity: str,
+    *,
+    spell_copy: bool = False,
+) -> None:
+    """CR 608.3e–f. Only retry an unchanged stack incarnation."""
+    if (
+        host.state.cards.get(card.object_id) is not card
+        or card.zone != "stack"
+        or card.logical_object_id != stack_identity
+    ):
+        return
+    if spell_copy:
+        # The provisional token conversion never took effect.
+        card.object_kind = "spell_copy"
+        card.is_token = False
+    host.move_card(
+        card.object_id,
+        "graveyard",
+        controller=card.owner,
+        reason="permanent spell could not enter the battlefield",
+        log=False,
+        semantic_events=True,
+    )
 
 
 def _complete_stack_resolution(
@@ -451,6 +747,8 @@ def _complete_stack_resolution(
     library_position: str | None = None,
 ) -> None:
     """Commit the final physical stack-object transition once choices end."""
+
+    from .control_effects import resolving_spell_control
 
     item.context.pop("currently_resolving", None)
     if item.card_object_id:
@@ -482,21 +780,24 @@ def _complete_stack_resolution(
             or item.label.removesuffix(" " + _COPY_TERM)
         )
         card.annotations["copy_overrides"] = characteristics
+        stack_identity = card.logical_object_id
         # CR 608.3f/707.10f: this same spell-copy object becomes a token
         # permanent. It is not a newly created token.
         card.object_kind = "token"
         card.is_token = True
-        host.move_card(
-            card.object_id,
-            "battlefield",
-            controller=item.controller,
-            putting_player=item.controller,
-            **aura_resolution_move_kwargs(item),
-            prepared_replacement=prepared_replacement,
-            reason="permanent spell copy resolved",
-            log=False,
-            semantic_events=True,
-        )
+        with resolving_spell_control(host.state, item):
+            host.move_card(
+                card.object_id,
+                "battlefield",
+                controller=item.controller,
+                putting_player=item.controller,
+                **aura_resolution_move_kwargs(item),
+                prepared_replacement=prepared_replacement,
+                reason="permanent spell copy resolved",
+                log=False,
+                semantic_events=True,
+            )
+        _finish_refused_permanent_entry(host, card, stack_identity, spell_copy=True)
         return
     if not item.card_object_id:
         return
@@ -518,31 +819,36 @@ def _complete_stack_resolution(
     from .rules.casting.blitz import granted_blitz_stack_grant_applies
 
     granted_blitz_cleanup = granted_blitz_stack_grant_applies(host, item, card)
-    final_destination = fixed_cast_lifecycle_resolution_destination(item, destination) or "graveyard"
-    host.move_card(
-        card.object_id,
-        final_destination,
-        controller=item.controller,
-        **({"putting_player": item.controller} if final_destination == "battlefield" else {}),
-        **({"position": library_position} if library_position is not None and final_destination == "library" else {}),
-        enter_face=item.chosen_face if final_destination == 'battlefield' else None,
-        tapped=(
-            True
-            if isinstance(
-                item.context.get("fixed_cast_lifecycle"), dict
-            )
-            and item.context["fixed_cast_lifecycle"].get("kind")
-            == "sneak"
-            else None
-        ),
-        **{**aura_resolution_move_kwargs(item),
-            **({'aura_target_ref': item.context['copied_entry_aura_target']}
-                if 'copied_entry_aura_target' in item.context else {})},
-        prepared_replacement=prepared_replacement,
-        reason="spell resolved",
-        log=False,
-        semantic_events=True,
-    )
+    final_destination = fixed_cast_lifecycle_resolution_destination(
+        item, destination, replacement_prepared=prepared_replacement is not None,
+    ) or "graveyard"
+    with (resolving_spell_control(host.state, item) if final_destination == "battlefield" else nullcontext()):
+        host.move_card(
+            card.object_id,
+            final_destination,
+            controller=item.controller,
+            **({"putting_player": item.controller} if final_destination == "battlefield" else {}),
+            **({"position": library_position} if library_position is not None and final_destination == "library" else {}),
+            enter_face=item.chosen_face if final_destination == 'battlefield' else None,
+            tapped=(
+                True
+                if isinstance(
+                    item.context.get("fixed_cast_lifecycle"), dict
+                )
+                and item.context["fixed_cast_lifecycle"].get("kind")
+                == "sneak"
+                else None
+            ),
+            **{**aura_resolution_move_kwargs(item),
+                **({'aura_target_ref': item.context['copied_entry_aura_target']}
+                    if 'copied_entry_aura_target' in item.context else {})},
+            prepared_replacement=prepared_replacement,
+            reason="spell resolved",
+            log=False,
+            semantic_events=True,
+        )
+    if final_destination == "battlefield":
+        _finish_refused_permanent_entry(host, card, resolved_logical_object_id)
     complete_fixed_cast_lifecycle_resolution(
         host,
         item=item,

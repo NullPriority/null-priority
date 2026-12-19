@@ -22,7 +22,7 @@ class SourceCounterQuantityCompilerTests(unittest.TestCase):
                 'At the beginning of your upkeep, put a muster counter on this enchantment. Then create a 1/1 red and white Soldier creature token with haste for each muster counter on this enchantment.',
                 '{2}, {T}: Put a charge counter on this artifact, then draw a card for each charge counter on it.'):
             with self.subTest(text=text):
-                ir=compile_oracle_card(replace(query_record(text),type_line='Artifact Creature â€” Goblin'),capability_registry=load_default_capability_registry(),capability_profile='commander_review')
+                ir=compile_oracle_card(replace(query_record(text),type_line='Artifact Creature — Goblin'),capability_registry=load_default_capability_registry(),capability_profile='commander_review')
                 self.assertEqual('exact',ir.status,ir.material_residuals)
                 effects=ir.faces[0].nodes[0].effects
                 self.assertEqual(2,len(effects));self.assertEqual('place_counters',effects[0]['op'])

@@ -430,13 +430,14 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
-    def session(self, seed: int, *, players: int = 4):
+    def session(self, seed: int, *, players: int = 4, prepared=None):
         session = make_session(
             self.db,
             self.mishra,
             self.zimone,
             players=players,
             seed=seed,
+            prepared_rules_by_players=prepared,
             auto_pass_empty=False,
         )
         keep_all(session)
@@ -567,6 +568,53 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         self.resolve_stack(session)
 
         self.assertEqual(2, source.counters["+1/+1"])
+
+    def test_training_committed_results_distinguish_prevention_and_departure(self):
+        from quorune import counter_placement_events as events
+
+        # Reuse only the immutable prepared rules for these identical source decks.
+        prepared = {}
+        for i, (effect, expected) in enumerate([
+            (None, 1), ("Solemnity", 0), ("Doubling Season", 2), ("gone", 0), ("Dethrone", 1)
+        ]):
+            with self.subTest(effect=effect):
+                game = self.session(702149301 + i, prepared=prepared)
+                engine = game.engine
+                kind = CombatKeywordTriggerKind.TRAINING
+                if effect == "Dethrone":
+                    kind = CombatKeywordTriggerKind.DETHRONE
+                    engine.state.players["B"].life = 60
+                elif effect and effect != "gone":
+                    self.database_permanent(engine, effect, ref="placement-effect")
+                card = self.permanent(engine, "Source", power=2, card_object=True,
+                    kinds=(kind,))
+                other = self.permanent(engine, "Other", power=4)
+                self.assertTrue(self.declare(game, {card.ref:"B", other.ref:"B"}).ok)
+                self.assertEqual(len(game.state.stack), 1)
+                occurrence = AttackCounterTriggerOccurrence.from_dict(
+                    game.state.stack[-1].context["attack_counter_trigger"])
+                self.assertEqual(occurrence.kind, kind)
+                oid = card.object_id
+                self.assertEqual(occurrence.source.object_id, oid)
+                if effect == "gone":
+                    engine.move_card(oid, "graveyard")
+                else:
+                    card.counters["+1/+1"] = 1
+                with patch.object(events, "dispatch_committed_counter_events",
+                                  wraps=events.dispatch_committed_counter_events) as spy, \
+                     patch.object(events, "dispatch_prepared_counter_events",
+                                  wraps=events.dispatch_prepared_counter_events) as consumer:
+                    self.resolve_stack(game)
+                rows = [(r.subject_id, r.requested, r.placed)
+                        for call in spy.call_args_list for r in call.args[2]
+                        if r.counter_name == "+1/+1" and r.placed > 0]
+                self.assertEqual(rows, [(oid, 1, expected)] if expected else [])
+                forwarded = [(r.subject_id, r.requested, r.placed)
+                             for call in consumer.call_args_list for r in call.kwargs["results"]
+                             if r.counter_name == "+1/+1" and r.placed > 0]
+                self.assertEqual(forwarded, rows)
+                if effect != "gone":
+                    self.assertEqual(game.state.cards[oid].counters["+1/+1"], 1 + expected)
 
     def test_training_uses_declaration_power_and_quantity_replacement(self):
         session = self.session(702_149_001)

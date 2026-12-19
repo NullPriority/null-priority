@@ -34,7 +34,12 @@ class ActualLifeTransferHandler:
             intents=(LifeChangeIntent(context.actor,context.actor,effect['amount'],context.stack_label,context.source_ref),) if effect['amount'] else ()
             return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=intents,
                 auto_continue=AutoContinue(reason='Actual opponent life loss transferred'))
-        opponents=tuple(p for p in context.query.active_seats if p!=context.actor)
+        from ..rules.influence import opponents_for
+        try:
+            opponents = opponents_for(context.query.active_seats, context.actor,
+                                      getattr(context.query, "team_groups", ()))
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
         intents=(LifeLossBatchIntent(context.actor,opponents,effect['amount'],context.stack_label,context.source_ref),) if opponents and effect['amount'] else ()
         gain=FrozenMap({**dict(effect),'stage':'gain','amount':0})
         return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=intents,

@@ -202,6 +202,20 @@ class CleanupStepRuleTests(unittest.TestCase):
         }
         turn = engine.state.turn_sequence
 
+        from quorune.damage import apply_damage_results_to_permanent
+
+        def marked_artifact(amount):
+            ref, = engine.create_token("A", name=f"Relic {amount}", characteristics={
+                "type_line": "Token Creature — Construct", "power": "3", "toughness": "4"})
+            card = next(c for c in engine.state.cards.values() if c.ref == ref)
+            apply_damage_results_to_permanent(engine, card, amount)
+            card.annotations["copy_overrides"] = {"name": "Dormant", "type_line": "Artifact"}
+            self.assertFalse(engine._stabilize())
+            self.assertEqual("Artifact", engine._effective_card_data(card)["type_line"])
+            self.assertEqual(amount, card.marked_damage)
+            return card
+
+        first = marked_artifact(2)
         self.enter_cleanup(session)
 
         self.assertEqual("graveyard", creature.zone)
@@ -219,8 +233,13 @@ class CleanupStepRuleTests(unittest.TestCase):
             exception.details["reasons"],
         )
 
+        self.assertEqual(0, first.marked_damage)
+        second = marked_artifact(1)
         engine._pass_priority("A")
+        self.assertEqual(1, second.marked_damage)
         engine._pass_priority("B")
+        for card in (first, second):
+            self.assertEqual(("battlefield", 0), (card.zone, card.marked_damage))
 
         self.assertEqual("B", engine.state.active_player)
         self.assertEqual(turn + 1, engine.state.turn_sequence)
@@ -242,6 +261,54 @@ class CleanupStepRuleTests(unittest.TestCase):
                 for event in engine.state.events
             ),
         )
+
+    def test_cleanup_damage_expiry_state_action_and_waiting_trigger_replay(self):
+        session = self.make_session(5141206)
+        engine = session.engine
+        source = self.card(session, "A", "Sai, Master Thopterist")
+        engine.move_card(source.object_id, "battlefield", controller="A", log=False)
+        source.annotations["copy_overrides"] = {
+            "name": source.printed_name, "type_line": "Creature — Human Artificer", "power": "1", "toughness": "0"}
+        source.annotations["until_end_of_turn"] = {"toughness": 1}
+        ref, = engine.create_token("A", name="Witness", characteristics={
+            "type_line": "Token Creature — Construct", "power": "1", "toughness": "2"})
+        witness = next(c for c in engine.state.cards.values() if c.ref == ref)
+        witness.annotations["until_end_of_turn"] = {"toughness": 2}
+        witness.marked_damage = 3
+        identity = witness.logical_object_id
+        engine.schedule_delayed_trigger(
+            controller="A", label="Combined cleanup witness", event_kind="step.begin",
+            condition={"phase": "ending", "step": "cleanup", "player": "A"},
+            stack_template={"label": "Combined cleanup witness", "context": {"test": "CR 120.6"}})
+        player = engine.state.players["A"]
+        player.max_hand_size = len(player.zones["hand"]) - 1
+        self.enter_cleanup(session)
+        decision = engine.state.pending_decision
+        self.assertEqual("cleanup.discard", decision.kind)
+        self.assertEqual(3, witness.marked_damage)
+        self.assertEqual([], engine.state.stack)
+        choice = decision.payload_by_actor["A"]["hand"][0]["id"]
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        command = {"a": "discard", "cards": [choice]}
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        state = session.state
+        current = state.cards[witness.object_id]
+        self.assertEqual(("battlefield", identity, 0), (current.zone, current.logical_object_id, current.marked_damage))
+        self.assertNotIn("until_end_of_turn", current.annotations)
+        self.assertEqual("graveyard", state.cards[source.object_id].zone)
+        self.assertEqual(["Combined cleanup witness"], [row.label for row in state.stack])
+        self.assertEqual("A", state.priority_player)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cleanup-witness"
+            session.save(path)
+            replay = replay_record(path, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(1, replay["commands"])
+        self.assertEqual(authoritative_state_hash(state), replay["final_state_hash"])
 
     def test_next_cleanup_trigger_waits_until_cleanup_actions_finish(self):
         session = self.make_session(51405)

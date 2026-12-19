@@ -55,7 +55,7 @@ def commit_turn_land_mana_trigger(host, actor, source, spec):
         if card is not None else ()
     )
     resolved = ResolvedTurnLandManaTrigger(
-        host._next_ref("PR"), source.stack_ref, host._next_zone_timestamp(), spec, "snow" in super_types,
+        host._next_ref("PR"), source.stack_ref, host._next_zone_timestamp(), spec, "snow" in super_types, controller=actor,
     )
     commit_continuous_effect(host.state, resolved)
     host._log(actor, "rule.all_players.turn.created", "A temporary land mana trigger applies.",

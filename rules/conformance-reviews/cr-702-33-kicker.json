@@ -106,15 +106,47 @@
       "rule_id": "702.33g",
       "rule_text_sha256": "5d5d9e952ff0f4496355fe14b054d099f83ba9f0652fce60bc21ec5d9eebc8b8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/kicker.json"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["results that count how many times a spell was kicked are not represented"],
-      "notes": ["The bounded contract records a Boolean paid fact only."]
+      "implementation_components": [
+        "mechanics/contracts/kicker.json",
+        "quorune.compiler.kicked_targets",
+        "quorune.kicked_target_model",
+        "quorune.rules.casting.kicked_targets",
+        "quorune.multikicker_result_amounts.resolve_multikicker_amount"
+      ],
+      "executable_test_ids": [
+        "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_jilt_ordinary_and_paid_have_distinct_required_roles_and_real_results",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_river_and_landslide_pay_nonmana_costs_and_keep_separate_target_domains",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_probe_requires_its_discard_target_only_when_paid_after_private_prefix_draw_discard",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_partial_and_all_target_loss_use_original_roles_and_do_not_retarget_returned_incarnations",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_copy_inherits_paid_roles_and_new_target_constraints_without_paying_again",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_unpaid_copy_cannot_add_the_conditional_target",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_one_eligible_creature_keeps_normal_jilt_available_and_withholds_impossible_paid_option",
+        "tests.test_multikicker_result_amounts.MultikickerResultRuntimeTests.test_actual_lightkeeper_pays_zero_or_three_and_uses_sealed_entry_count_after_source_departure"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction",
+        "positive",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "positive",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The November rule concerns conditional targets. The sealed kicked flag sets the conditional group minimum and maximum to zero or one. Probe omits the unpaid role, Jilt still casts normally with one candidate and an unpaid copy cannot add the role."
+      ]
     },
     {
       "rule_id": "702.33h",

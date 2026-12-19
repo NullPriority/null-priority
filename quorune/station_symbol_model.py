@@ -1,4 +1,4 @@
-"""Immutable CR721 Station-symbol thresholds and compiled child identities."""
+"""Immutable CR 722.1 Station-symbol thresholds and compiled child identities."""
 from dataclasses import dataclass
 from collections.abc import Mapping
 
@@ -61,8 +61,6 @@ class StationSymbolsSpec:
                 or any(not isinstance(s, StationSymbolSpec) for s in self.symbols)
                 or tuple(s.minimum for s in self.symbols) != tuple(sorted({s.minimum for s in self.symbols}))):
             raise ValueError('Station cards require one or two increasing distinct symbols')
-        if any(s.power is not None for s in self.symbols[:-1]):
-            raise ValueError('This representation places its single P/T box in the final striation')
         keys = [key for symbol in self.symbols for key in symbol.semantic_keys]
         if len(keys) != len(set(keys)):
             raise ValueError('One component cannot belong to multiple Station symbols')

@@ -21,7 +21,7 @@ class PermanentCompositionTests(unittest.TestCase):
                                   for side in ("Front", "Back"))
                     record = SimpleNamespace(layout="transform", faces=faces)
                     card = SimpleNamespace(active_face=current, annotations={}, face_down=False,
-                                           is_token=False, oracle_id="fixture")
+                                           is_token=False, object_kind="card", oracle_id="fixture")
                     host = SimpleNamespace(card_record=lambda _: record, _type_parts=type_parts,
                                            card_db=SimpleNamespace(by_oracle_id=lambda _: record))
                     self.assertEqual((current, destination) if permitted else None,
@@ -394,8 +394,10 @@ class CompositionCaptureNativeTests(unittest.TestCase):
         self.assert_normal_complete_program_closed(session,source)
         H.ready(self,session,source,{'C':5});H.checkpoint(self,session)
         self.assertTrue(session.act('pilot:A',{'action_id':'cast-morph:'+source.ref,'pay':'auto','reserve':{'C':2}}).ok)
-        identity=engine.state.cards[source.object_id].logical_object_id
+        stack_identity=engine.state.cards[source.object_id].logical_object_id
         self.assertIsNone(H.resolve(self,session),'A validated Morph spell resolves as its current face-down creature')
+        identity=engine.state.cards[source.object_id].logical_object_id
+        self.assertNotEqual(stack_identity,identity)
         self.assertTrue(engine.state.cards[source.object_id].face_down)
         self.assertEqual('Creature',engine._effective_card_data(engine.state.cards[source.object_id])['type_line'])
         self.assertTrue(session.act('pilot:A',{'action_id':'turn-face-up:'+source.ref,'pay':'auto'}).ok)
@@ -556,7 +558,10 @@ class CompositionCaptureNativeTests(unittest.TestCase):
             if any(item.kind=='spell_copy' for item in engine.state.stack):break
             self.assertTrue(session.act(session.pending_principals()[0],{'action_id':'pass'}).ok)
         copied=next(item for item in engine.state.stack if item.kind=='spell_copy')
-        copied_id=copied.card_object_id;identity=engine.state.cards[copied_id].logical_object_id
+        from quorune.stack_resolution_authority_model import permanent_entry_counter
+        copied_id=copied.card_object_id
+        expected_counter=permanent_entry_counter(engine.state.cards[copied_id].zone_change_counter,engine.state.permanent_entry_identity_version)
+        identity=f"{copied_id}@{expected_counter}"
         self.assertEqual('spell_copy',engine.state.cards[copied_id].object_kind)
         self.assertFalse(engine.state.cards[copied_id].is_token)
         if copy_value_mode==1:self.assertEqual(2,engine.state.cards[copied_id].annotations[DEFINED_TOKEN_IDENTITY_FIELD]['schema_version'])

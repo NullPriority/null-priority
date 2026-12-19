@@ -10,7 +10,7 @@ from .model import (
     ReplacementEffect,
     ReplacementEffectError,
 )
-from .damage_redirection import DAMAGE_RECIPIENT_TYPES_FIELD
+from .damage_redirection import DAMAGE_RECIPIENT_TYPES_FIELD, prevention_in_range
 
 DAMAGE_SOURCE_RED_OR_ARTIFACT_FIELD = "damage_source_red_or_artifact_v1"
 COUNTER_RECIPIENT_TYPES_FIELD = "counter_recipient_types_v1"
@@ -195,6 +195,7 @@ def replacement_choice(
         and effect.effect_id not in event.applied_effects
         and (effect.occurrence_id is None or effect.occurrence_id not in used_occurrences)
         and matches(effect)
+        and prevention_in_range(event, effect)
         and entry_land_discard_applicable(event, effect.operations)
         and all(not isinstance(operation,GraveyardCopyEntryOperation) or len(operation.eligible_cards(event)) >= 2
                 for operation in effect.operations)

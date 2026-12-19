@@ -32,6 +32,17 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "hideaway.sqlite3"
+        # A distinct test-only land exercises the modern keyword without
+        # borrowing Mosswort's independent tapped-entry paragraph.
+        original = ROOT / "tests/fixtures/hideaway-linked-play-cards.json"
+        fixture = json.loads(original.read_text(encoding="utf-8"))
+        land, = fixture["cards"]
+        land.update(name="Modern Four Bridge", oracle_id="a2420029-7027-45ab-8702-000000000004",
+                    oracle_text=land["oracle_text"].replace("This land enters tapped.\n", ""))
+        fixture["rulings"] = []
+        fixture["source"] = "Synthetic modern Hideaway land"
+        modern = path.with_suffix(".json")
+        modern.write_text(json.dumps(fixture), encoding="utf-8")
         build_fixture_database([
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/chosen-type-event-cards.json",
@@ -39,8 +50,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
             ROOT / "tests/fixtures/next-personal-turn-protection-cards.json",
             ROOT / "tests/fixtures/resolution-mana-choice-cards.json",
-            ROOT / "tests/fixtures/hideaway-linked-play-cards.json",
-            ROOT / "tests/fixtures/precons-finish-cards.json",
+            original, modern,
             ROOT / "tests/fixtures/precons-wave1-cards.json",
             ROOT / "tests/fixtures/activation-target-view-cards.json",
             ROOT / "tests/fixtures/precons-finish-cards.json",
@@ -106,12 +116,12 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, name, zone="library", ref="hideaway-top-" + name.casefold())
         return game, bridge, selected, creature
 
-    def enter_and_choose(self, game, bridge, selected, *, intervene=None):
+    def enter_and_choose(self, game, bridge, selected, *, intervene=None, tapped=True, viewers="A"):
         self.prepare(game)
         self.checkpoint(game)
         play, = [row for row in self.actions(game, "A") if row.get("kind") == "play_land" and row.get("card") == bridge.ref]
         self.command(game, "A", {"action_id": play["id"]})
-        self.assertTrue(game.state.cards[bridge.object_id].tapped)
+        self.assertEqual(tapped, game.state.cards[bridge.object_id].tapped)
         if intervene is not None:
             intervene()
         pending = self.resolve(game)
@@ -120,20 +130,29 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("fixed_library_selection", context["operation"])
         self.assertEqual(4, len(context["objects"]))
         remainder_refs = {row["id"] for row in context["objects"]} - {selected.ref}
-        foreign = json.dumps(game.packet("pilot:C", full=True))
-        self.assertNotIn(selected.ref, foreign)
+        for seat in "BCD":
+            foreign = json.dumps(game.packet(f"pilot:{seat}", full=True))
+            for ref in remainder_refs | {selected.ref}:
+                self.assertNotIn(ref, foreign)
         self.rejected(game, "C", {"action_id": "choose", "cards": [selected.ref]})
         self.rejected(game, "A", {"action_id": "choose", "cards": []})
+        self.rejected(game, "A", {"action_id": "choose", "cards": {
+            "exile": [selected.ref], "bottom": sorted(remainder_refs),
+        }})
         game = self.replay(game, load=True)
         self.command(game, "A", {"action_id": "choose", "cards": [selected.ref]})
         self.assertIsNone(self.resolve(game))
         exiled = game.state.cards[selected.object_id]
         self.assertTrue(exiled.face_down)
         self.assertEqual("exile", exiled.zone)
-        self.assertEqual({"A"}, face_down_exile_viewers(game.state, exiled))
+        self.assertEqual(set(viewers), face_down_exile_viewers(game.state, exiled))
         remainder = game.state.players["A"].zones["library"][:3]
         self.assertEqual(remainder_refs, {game.state.cards[object_id].ref for object_id in remainder})
-        self.assert_hidden_exile(game, "C", selected)
+        for seat in "ABCD":
+            if seat in viewers:
+                self.assertEqual(exiled.printed_name, self.exile_row(game, seat, exiled)["n"])
+            else:
+                self.assert_hidden_exile(game, seat, exiled)
         return game
 
     def activate(self, game, bridge, actor="A"):
@@ -412,6 +431,323 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(dependencies({**hideaway, "schema_version": RANDOM_REVEALED_CREATURE_ENTRY_VERSION}))
         self.assertFalse(dependencies({**creature, "schema_version": HIDEAWAY_SELECTION_VERSION}))
 
+    def test_hideaway_four_needs_independent_tapped_entry(self):
+        for land, tapped in ((NAME, True), ("Modern Four Bridge", False)):
+            with self.subTest(land=land):
+                game, bridge, selected, _ = self.setup(7027504, land=land)
+                game = self.enter_and_choose(game, bridge, selected, tapped=tapped)
+                replayed = self.replay(game, load=True)
+                self.assertEqual(tapped, replayed.state.cards[bridge.object_id].tapped)
+
+    def test_hideaway_land_program_preserves_reviewed_wire_contract(self):
+        from quorune.hideaway_model import validate_hideaway_selection
+
+        ir = compile_oracle_card(self.db.lookup(NAME), capability_registry=self.registry,
+                                 capability_profile="commander_review")
+        node, = [node for node in ir.faces[0].nodes if node.event == "permanent.enter.self"]
+        self.assertTrue(node.exact)
+        self.assertEqual("hideaway-private-four-v1", node.template_id)
+        self.assertCountEqual((
+            "trigger.keyword.hideaway", "library.select.fixed_controller",
+            "zone.change.destination_replacement", "zone.exile.linked_ability_pair",
+        ), node.capability_dependencies)
+        expected = {
+            "op": "fixed_library_selection", "schema_version": 35, "player": "$controller",
+            "look_count": 4, "public_reveal": False, "selected_reveal": False,
+            "selection_policy": "fixed_any", "minimum": 1, "maximum": 1, "predicate_groups": [],
+            "remainder_destination": "library_bottom", "remainder_order": "random",
+            "selected_destination": "exile_face_down_hideaway",
+        }
+        self.assertEqual((expected,), node.effects)
+        decoded = validate_hideaway_selection(expected, player="$controller")
+        self.assertFalse(decoded.nonland)
+        self.assertEqual(expected, decoded.effect())
+        self.assertEqual(node.template_id, decoded.template_id)
+        for marker in (False, 0, 1, "land"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                validate_hideaway_selection({**expected, "nonland_source": marker}, player="$controller")
+
+    def test_hideaway_numbered_keyword_requires_independent_authority(self):
+        record = self.db.lookup(NAME)
+        for text in ("Hideaway 5", record.oracle_text.splitlines()[0].replace(
+                "Hideaway 4", "Hideaway 5").replace("top four", "top five")):
+            ir = compile_oracle_card(replace(record, oracle_text=text),
+                                     capability_registry=self.registry, capability_profile="commander_review")
+            trigger, = [node for node in ir.faces[0].nodes if node.event == "permanent.enter.self"]
+            self.assertEqual(5, trigger.effects[0]["look_count"])
+            self.assertIn("trigger.keyword.hideaway_numbered", trigger.capability_dependencies)
+            self.assertFalse(trigger.exact)
+            self.assertTrue(ir.material_residuals)
+        for text in ("Hideaway", "Hideaway 0", "Hideaway 05", "Hideaway X"):
+            with self.subTest(text=text):
+                ir = compile_oracle_card(replace(record, oracle_text=text),
+                                         capability_registry=self.registry, capability_profile="commander_review")
+                self.assertFalse(any(effect.get("schema_version") == HIDEAWAY_SELECTION_VERSION
+                                     for node in ir.faces[0].nodes for effect in node.effects))
+        for count in (False, True, 0, -1, "5", 5.0, None):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                hideaway_selection_effect(look_count=count)
+
+    def test_hideaway_program_cannot_change_count_or_privacy(self):
+        from types import SimpleNamespace
+        from quorune.rules.hideaway_library import hideaway_selection_program_dependencies
+
+        effect = hideaway_selection_effect(look_count=5)
+        program = SimpleNamespace(
+            effects=(effect,), handlers=(), coverage=("hideaway",), event="permanent.enter.self",
+            active_zone="battlefield", provenance={"template_id": "hideaway-private-numbered-5-v1"},
+            cost_schema=None, target_schema=None, event_condition=None,
+        )
+        required = hideaway_selection_program_dependencies(program)
+        self.assertIn("trigger.keyword.hideaway_numbered", required)
+        self.assertNotIn("trigger.keyword.hideaway", required)
+        for mutation in ({"look_count": 4}, {"look_count": 6}, {"look_count": True},
+                         {"public_reveal": True}, {"selected_reveal": True}, {"minimum": 0},
+                         {"maximum": 2}, {"remainder_order": "chosen"}, {"player": "B"}):
+            program.effects = ({**effect, **mutation},)
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                hideaway_selection_program_dependencies(program)
+        program.effects = (effect,)
+        program.trigger_limit = {"schema_version": 1, "kind": "once_per_turn"}
+        with self.assertRaises(ValueError):
+            hideaway_selection_program_dependencies(program)
+        program.trigger_limit = None
+        program.provenance = {"template_id": "hideaway-private-four-v1"}
+        with self.assertRaises(ValueError):
+            hideaway_selection_program_dependencies(program)
+
+    def nonland_trigger(self, type_line, text):
+        record = replace(self.db.lookup(NAME), type_line=type_line, oracle_text=text, produced_mana=())
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        trigger, = [node for node in ir.faces[0].nodes if node.event == "permanent.enter.self"]
+        self.assertTrue(ir.material_residuals)
+        self.assertFalse(trigger.exact)
+        self.assertIn("trigger.keyword.hideaway_nonland", trigger.capability_dependencies)
+        self.assertNotIn("trigger.keyword.hideaway", trigger.capability_dependencies)
+        return trigger
+
+    def test_hideaway_nonland_producer_and_payload_minimum_agree(self):
+        from types import SimpleNamespace
+        from quorune.rules.hideaway_library import hideaway_selection_program_dependencies
+
+        reminder = ("Hideaway 5 (When this enchantment enters, look at the top five cards of your library, "
+                    "exile one face down, then put the rest on the bottom in a random order.)")
+        for kind, text, count in (("Enchantment", reminder, 5), ("Artifact", "Hideaway 4", 4),
+                                  ("Creature", "Hideaway 5", 5)):
+            with self.subTest(kind=kind):
+                trigger = self.nonland_trigger(kind, text)
+                effect, = trigger.effects
+                self.assertEqual(count, effect["look_count"])
+                self.assertIs(True, effect["nonland_source"])
+                self.assertEqual(count != 4, "trigger.keyword.hideaway_numbered" in trigger.capability_dependencies)
+                program = SimpleNamespace(
+                    effects=trigger.effects, handlers=(), coverage=(), event=trigger.event,
+                    active_zone=trigger.active_zone, provenance={"template_id": trigger.template_id},
+                    cost_schema=None, target_schema=None, event_condition=None,
+                )
+                self.assertCountEqual(trigger.capability_dependencies, hideaway_selection_program_dependencies(program))
+                self.assertCountEqual(trigger.capability_dependencies, fixed_library_selection_node_capabilities(
+                    effects=trigger.effects, target_schema=None, mechanic_ids=("fixed-library-selection",),
+                ))
+                for marker in (False, 1, "true", None):
+                    program.effects = ({**effect, "nonland_source": marker},)
+                    with self.assertRaises(ValueError):
+                        hideaway_selection_program_dependencies(program)
+                # Removing the marker cannot turn a nonland template into a land.
+                program.effects = (hideaway_selection_effect(look_count=count),)
+                with self.assertRaises(ValueError):
+                    hideaway_selection_program_dependencies(program)
+
+    def test_hideaway_nonland_rejects_wrong_subject_count_and_spell(self):
+        reminder = ("Hideaway 5 (When this enchantment enters, look at the top five cards of your library, "
+                    "exile one face down, then put the rest on the bottom in a random order.)")
+        for kind, text in (("Artifact", reminder), ("Enchantment", reminder.replace("top five", "top four")),
+                           ("Instant", "Hideaway 5"), ("Sorcery", "Hideaway 4")):
+            with self.subTest(kind=kind):
+                record = replace(self.db.lookup(NAME), type_line=kind, oracle_text=text, produced_mana=())
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertFalse(any(effect.get("schema_version") == HIDEAWAY_SELECTION_VERSION
+                                     for node in ir.faces[0].nodes for effect in node.effects))
+
+    def test_hideaway_five_short_and_empty_library(self):
+        from types import SimpleNamespace
+        from quorune.semantic_choices.fixed_library_selection import FixedLibrarySelectionChoiceHandler
+
+        game = self.session(7027506)
+        only = self.add(game.engine, "Island", zone="library", ref="only-visible")
+        rows = {}
+        query = SimpleNamespace(active_seats=tuple("ABCD"),
+                                library_refs=lambda player, **kwargs: tuple(rows),
+                                object=lambda ref, **kwargs: rows[ref])
+        context = SimpleNamespace(actor="A", stack_controller="A", stack_ref="hideaway-short",
+                                  stack_label="Hideaway", query=query)
+        handler = FixedLibrarySelectionChoiceHandler()
+        effect = hideaway_selection_effect("A", look_count=5)
+        empty = handler.prepare(effect, context)
+        self.assertIsNone(empty.request)
+        empty_intent, = empty.preparation_intents
+        self.assertEqual((), empty_intent.arrangement.looked)
+        self.assertEqual((), empty_intent.arrangement.selected_refs)
+
+        rows[only.ref] = only
+        with patch.object(context, "stack_controller", "B"), self.assertRaises(ValueError):
+            handler.prepare(effect, context)
+        short = handler.prepare(effect, context)
+        self.assertEqual((only.ref,), short.request.choice.legal_refs)
+        continuation = SimpleNamespace(effect=short.continuation_effect, stack_ref=context.stack_ref)
+        with self.assertRaises(ValueError):
+            handler.complete(continuation, {"cards": []}, query)
+        intent, = handler.complete(continuation, {"cards": [only.ref]}, query).intents
+        self.assertEqual((only.ref,), intent.arrangement.selected_refs)
+        self.assertEqual((), intent.arrangement.remainder_refs)
+
+    def test_hideaway_five_private_partition_and_wrong_window_rollback(self):
+        from random import Random
+        from types import SimpleNamespace
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.hideaway_model import HideawaySelection, validate_hideaway_selection
+        from quorune.control_effects import change_control
+        from quorune.model import GameState
+        from quorune.rules import library_selection
+        from quorune.rules.hideaway_library import _commit_hideaway_partition
+        from quorune.rules.library_selection import LibrarySelectionError
+        from quorune.semantic_choices.fixed_library_selection import FixedLibrarySelectionChoiceHandler
+
+        # Isolate the partition owner. No trusted five-card program is installed.
+        game = self.session(7027505)
+        bridge = self.add(game.engine, NAME)
+        names = ("Forest", "Grizzly Bears", "Island", "Wastes", "Plains", "Forest")
+        for index, name in enumerate(names):
+            self.add(game.engine, name, zone="library", ref=f"window-{index}")
+        library = game.state.players["A"].zones["library"]
+        untouched = library[:-5]
+        window = [game.state.cards[oid] for oid in reversed(library[-5:])]
+        selected = window[-1]
+        rows = {game.state.cards[oid].ref: game.state.cards[oid] for oid in reversed(library)}
+
+        def library_refs(player, *, top_first):
+            self.assertEqual(("A", True), (player, top_first))
+            return tuple(rows)
+
+        query = SimpleNamespace(active_seats=tuple("ABCD"), library_refs=library_refs,
+                                object=lambda ref, **kwargs: rows[ref])
+        context = SimpleNamespace(actor="A", stack_controller="A", stack_ref="hideaway-five",
+                                  stack_label="Hideaway", query=query)
+        handler = FixedLibrarySelectionChoiceHandler()
+        # Consume the compiler's blocked effect directly, without granting admission.
+        trigger = self.nonland_trigger("Enchantment", "Hideaway 5")
+        effect = {**trigger.effects[0], "player": "A"}
+        spec = validate_hideaway_selection(effect, player="A")
+        prepared = handler.prepare(effect, context)
+        reveal, = prepared.preparation_intents
+        self.assertFalse(reveal.public)
+        self.assertEqual("A", reveal.viewer)
+        self.assertEqual(tuple(card.ref for card in window), reveal.refs_top_first)
+        choice = prepared.request.choice
+        self.assertEqual("actor_private", choice.visibility)
+        self.assertEqual(tuple(card.ref for card in window), tuple(choice.legal_refs))
+        continuation = SimpleNamespace(effect=prepared.continuation_effect, stack_ref=context.stack_ref)
+        with self.assertRaises(ValueError):
+            handler.complete(continuation, {"cards": [tuple(rows)[5]]}, query)
+        with self.assertRaises(ValueError):
+            handler.complete(continuation, {"cards": [window[0].ref, selected.ref]}, query)
+        with patch.object(query, "library_refs", return_value=tuple(rows)[1:]):
+            with self.assertRaises(ValueError):
+                handler.complete(continuation, {"cards": [selected.ref]}, query)
+        completed = handler.complete(continuation, {"cards": [selected.ref]}, query)
+        intent, = completed.intents
+        self.assertFalse(intent.looked_are_public)
+        self.assertFalse(intent.selected_are_public)
+        arrangement = intent.arrangement
+        looked = arrangement.looked
+        # A forged internal arrangement must not choose the shuffle's input permutation.
+        with self.assertRaises(LibrarySelectionError):
+            replace(arrangement, remainder_refs=arrangement.remainder_refs[::-1])
+        self.assertEqual((selected.ref,), arrangement.selected_refs)
+        self.assertEqual("random", arrangement.remainder_order)
+        options = dict(source=ContinuousObjectIdentity(bridge.object_id, bridge.logical_object_id),
+                       actor="A", arrangement=arrangement, cards={card.ref: card for card in window},
+                       reason="Hideaway", source_stack_ref="hideaway-five", replacement_selections=())
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(LibrarySelectionError):
+            _commit_hideaway_partition(game.engine, selection=HideawaySelection(4), **options)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        expected_bottom = [identity.object_id for identity in looked[:-1]]
+        shuffle = library_selection._shuffle_bottom_selection
+
+        def observe_shuffle(host, player, stack_ref, bottom_ids):
+            # Reconstruct the seeded order from the post-exile journal position.
+            seed = f"{host.state.config.seed}|A|fixed-library-selection|{host.state.event_sequence}|hideaway-five"
+            Random(seed).shuffle(expected_bottom)
+            shuffle(host, player, stack_ref, bottom_ids)
+
+        with patch.object(library_selection, "_shuffle_bottom_selection", side_effect=observe_shuffle) as called:
+            result = _commit_hideaway_partition(game.engine, selection=spec, **options)
+        called.assert_called_once()
+        self.assertEqual(expected_bottom, library[:4])
+        self.assertEqual(tuple(identity.ref for identity in looked), result)
+        self.assertEqual(untouched, library[4:])
+        self.assertCountEqual([identity.object_id for identity in looked[:-1]], library[:4])
+        moved = game.state.cards[selected.object_id]
+        self.assertEqual(("exile", True), (moved.zone, moved.face_down))
+        self.assertEqual({"A"}, face_down_exile_viewers(game.state, moved))
+        for seat in "BCD":
+            self.assert_hidden_exile(game, seat, moved)
+        change_control(game.engine, bridge.object_id, "B", reason="Transfer Hideaway permanent")
+        self.assertEqual({"A", "B"}, face_down_exile_viewers(game.state, moved))
+        for seat in "AB":
+            self.assertEqual(moved.printed_name, self.exile_row(game, seat, moved)["n"])
+        for seat in "CD":
+            self.assert_hidden_exile(game, seat, moved)
+        loaded = GameState.from_dict(json.loads(json.dumps(game.state.to_dict())))
+        self.assertEqual(expected_bottom, loaded.players["A"].zones["library"][:4])
+        self.assertEqual({"A", "B"}, face_down_exile_viewers(loaded, loaded.cards[moved.object_id]))
+
+    def test_hideaway_five_cannot_commit_through_live_four_trigger(self):
+        from quorune.hideaway_model import HIDEAWAY_DESTINATION
+        from quorune.rules.library_selection import (
+            LibrarySelectionArrangement, LibrarySelectionError, LibrarySelectionObjectIdentity,
+            commit_library_selection,
+        )
+
+        game, bridge, selected, _ = self.setup(7027562)
+        self.prepare(game)
+        self.checkpoint(game)
+        play, = [row for row in self.actions(game, "A")
+                 if row.get("kind") == "play_land" and row.get("card") == bridge.ref]
+        self.command(game, "A", {"action_id": play["id"]})
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        stack_ref = game.state.stack[-1].ref
+        library = game.state.players["A"].zones["library"]
+        window = [game.state.cards[oid] for oid in reversed(library[-5:])]
+        self.assertEqual(5, len(window))
+        self.assertEqual(selected.ref, window[3].ref)
+        before = authoritative_state_hash(game.state)
+        for count, public_look, public_selected, error in (
+                (5, False, False, "original top N"), (3, False, False, "original top N"),
+                (4, True, False, "private library window"), (4, False, True, "private library window")):
+            with self.subTest(count=count, look=public_look, selected=public_selected):
+                looked = tuple(LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref)
+                               for card in window[:count])
+                arrangement = LibrarySelectionArrangement(
+                    looked=looked, selected_refs=(looked[-1].ref,),
+                    remainder_refs=tuple(row.ref for row in looked[:-1]),
+                    remainder_destination="library_bottom", remainder_order="random",
+                    selected_destination=HIDEAWAY_DESTINATION,
+                )
+                with self.assertRaisesRegex(LibrarySelectionError, error):
+                    commit_library_selection(
+                        game.engine, actor="A", player="A", arrangement=arrangement, reason="Hideaway",
+                        source_stack_ref=stack_ref, looked_are_public=public_look, selected_are_public=public_selected,
+                    )
+                self.assertEqual(before, authoritative_state_hash(game.state))
+        self.command(game, "A", {"action_id": "choose", "cards": [selected.ref]})
+        self.assertIsNone(self.resolve(game))
+        replayed = self.replay(game, load=True)
+        self.assertEqual("exile", replayed.state.cards[selected.object_id].zone)
+        self.assertEqual(window[-1].object_id, replayed.state.players["A"].zones["library"][-1])
+
     def test_mosswort_private_random_partition_and_free_spell(self):
         game, bridge, selected, _ = self.setup(7027510)
         game = self.enter_and_choose(game, bridge, selected)
@@ -436,6 +772,40 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(game.state.cards[selected.object_id].face_down)
         self.replay(game, load=True)
 
+    def test_hideaway_does_not_follow_reentered_source_or_reexiled_card(self):
+        from quorune.control_effects import change_control
+        from quorune.rules.hideaway_library import grant_hideaway_control_view
+
+        for reset in ("source", "exiled"):
+            with self.subTest(reset=reset):
+                game, bridge, selected, _ = self.setup(7027563)
+                game = self.enter_and_choose(game, bridge, selected)
+                engine = game.engine
+                transition = ZoneTransitionOwner(engine)
+                current = game.state.cards[bridge.object_id]
+                exiled = game.state.cards[selected.object_id]
+                change_control(engine, current.object_id, "B", reason="First transfer")
+                self.assertEqual({"A", "B"}, face_down_exile_viewers(game.state, exiled))
+                if reset == "source":
+                    old_source = current.logical_object_id
+                    transition.move_card(current.object_id, "hand", reason="Return source")
+                    current = transition.move_card(current.object_id, "battlefield", controller="A",
+                                                   reason="New source incarnation")
+                    self.assertNotEqual(old_source, current.logical_object_id)
+                    expected = {"A", "B"}
+                else:
+                    old_exile = exiled.logical_object_id
+                    transition.move_card(exiled.object_id, "library", reason="Return exiled card")
+                    exiled = transition.move_card(exiled.object_id, "exile", private_library_exile_viewer="A",
+                                                  private_replacement_journal=True, reason="Unrelated private exile")
+                    self.assertNotEqual(old_exile, exiled.logical_object_id)
+                    expected = {"A"}
+                change_control(engine, current.object_id, "C", reason="Transfer after a zone change")
+                self.assertEqual((), grant_hideaway_control_view(engine, current, "C"))
+                self.assertEqual(expected, face_down_exile_viewers(game.state, exiled))
+                for seat in set("ABCD") - expected:
+                    self.assert_hidden_exile(game, seat, exiled)
+
     def test_mosswort_new_controller_can_see_and_cast_foreign_exile(self):
         game, bridge, selected, _ = self.setup(7027540)
         theft = self.add(game.engine, "Confiscate", seat="B", zone="hand")
@@ -452,7 +822,8 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("B", game.state.cards[bridge.object_id].controller)
         self.assertEqual({"A", "B"}, face_down_exile_viewers(game.state, game.state.cards[selected.object_id]))
         self.assertEqual(selected.printed_name, self.exile_row(game, "B", selected)["n"])
-        self.assert_hidden_exile(game, "C", selected)
+        for seat in "CD":
+            self.assert_hidden_exile(game, seat, selected)
         game = self.replay(game, load=True)
         self.turn(game, "B")
         self.activate(game, bridge, actor="B")
@@ -493,6 +864,38 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("battlefield", "battlefield"),
                          tuple(game.state.cards[card.object_id].zone for card in (first, second)))
         self.replay(game, load=True)
+
+    def test_mosswort_transfer_before_resolution_keeps_the_window_private(self):
+        from copy import deepcopy
+        from quorune.rules.hideaway_library import grant_hideaway_control_view
+
+        game, bridge, selected, _ = self.setup(7027561)
+        theft = self.add(game.engine, "Confiscate", seat="B", zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        for index in range(6):
+            self.add(game.engine, "Island", seat="B", ref=f"hideaway-early-mana-{index}")
+
+        def intervene():
+            self.cast_for(game, "B", theft, (bridge.ref,))
+            self.resolve_top(game)
+            self.assertEqual("B", game.state.cards[bridge.object_id].controller)
+
+        # A still controls the pending trigger. B may inspect the exiled card only
+        # after the private selection, without seeing A's other three cards.
+        game = self.enter_and_choose(game, bridge, selected, intervene=intervene, viewers="AB")
+        current = game.state.cards[bridge.object_id]
+        detached = deepcopy(current)
+        detached.controller = "D"
+        before = authoritative_state_hash(game.state)
+        self.assertEqual((), grant_hideaway_control_view(game.engine, current, "C"))
+        self.assertEqual((), grant_hideaway_control_view(game.engine, detached, "D"))
+        self.assertEqual((), grant_hideaway_control_view(game.engine, current, "B"))
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        replayed = self.replay(game, load=True)
+        exiled = replayed.state.cards[selected.object_id]
+        self.assertEqual({"A", "B"}, face_down_exile_viewers(replayed.state, exiled))
+        for seat in "CD":
+            self.assert_hidden_exile(replayed, seat, exiled)
 
     def test_mosswort_phased_source_grants_look_when_control_returns(self):
         game, bridge, selected, _ = self.setup(7027560)

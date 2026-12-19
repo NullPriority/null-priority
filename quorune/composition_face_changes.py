@@ -18,6 +18,8 @@ def commit_composition_transform(owner,prepared):
         root.permanent_composition=prepared.after
         root.transform_count+=1
         prepared.after.validate_carrier(root)
+        from .characteristic_read_frames import invalidate_characteristic_reads
+        invalidate_characteristic_reads(owner.host)
         return prepared.after
 
 
@@ -31,8 +33,30 @@ def prepare_composition_transform_instruction(host,card,*,expected_transform_cou
         expected_transform_count=expected_transform_count)
 
 
+def current_face_up_subject(state, card):
+    """Bind payment and prospective resolution to the same physical permanent."""
+    from .replacement.face_status_copy import face_up_copy_subject
+    from copy import deepcopy
+    from .manifest import CLOAK_MARKER, MANIFEST_MARKER
+    from .morph import (EFFECT_FACE_DOWN_ANNOTATION, MORPH_FACE_DOWN_ANNOTATION,
+                        MORPH_METHOD_ANNOTATION, MorphError, validate_retained_face_down_status)
+
+    if (state.cards.get(card.object_id) is not card or card.zone != "battlefield"
+            or card.phased_out is not False):
+        raise GameRuleError("Face-up subject changed before commitment")
+    try:
+        validate_retained_face_down_status(card)
+        keys = (CLOAK_MARKER, MANIFEST_MARKER, EFFECT_FACE_DOWN_ANNOTATION,
+                MORPH_FACE_DOWN_ANNOTATION, MORPH_METHOD_ANNOTATION, "copy_overrides")
+        status = tuple((key, deepcopy(card.annotations[key])) for key in keys if key in card.annotations)
+        return (face_up_copy_subject(card), status, card.printed_name, card.object_id, card.oracle_id, card.owner,
+                card.active_face, card.object_kind, card.is_token, card.permanent_composition,
+                tuple(card.known_to), tuple(card.revealed_to), card.transform_count, card.shared_type_doors)
+    except (MorphError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def commit_face_up_status(owner,card,*,viewers,copy_selections=(),prospective_composition=None):
-    from dataclasses import replace
     from .entry_results import begin_face_status_copy
     from .errors import StateInvariantError
     from .face_status_timestamp_model import planned_face_up_timestamp
@@ -40,14 +64,26 @@ def commit_face_up_status(owner,card,*,viewers,copy_selections=(),prospective_co
     from .semantic_runtime.entry_copy import resolve_face_up_copy
     from .zone_object_state import turn_card_face_up
 
-    if not isinstance(card,CardInstance) or owner.state.cards.get(card.object_id) is not card:
+    if not isinstance(card, CardInstance):
         raise GameRuleError('Turning face up requires its exact current object')
     try:
         timestamp=planned_face_up_timestamp(owner.state)
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
-    preview=replace(card,face_down=False,permanent_composition=prospective_composition)
+    # A pending replacement may suspend. Project the actual status transition
+    # on detached annotations without spending a timestamp or disclosing live data.
+    from copy import deepcopy
+    subject = current_face_up_subject(owner.state, card)
+    viewers = tuple(viewers)
+    before = deepcopy(card.annotations)
+    # Keep mutable disclosure lists and counters private to the preview.
+    preview = deepcopy(card, {id(card.permanent_composition): card.permanent_composition})
+    preview.permanent_composition = prospective_composition
+    turn_card_face_up(preview, viewers=viewers)
     result=resolve_face_up_copy(owner.host,card,preview=preview,selections=copy_selections)
+    if (current_face_up_subject(owner.state, card) != subject or card.annotations != before
+            or planned_face_up_timestamp(owner.state) != timestamp):
+        raise GameRuleError("Face-up replacement subject changed before commitment")
     turn_card_face_up(card,viewers=viewers,timestamp=timestamp)
     if timestamp is not None and owner.next_timestamp()!=timestamp:
         raise StateInvariantError('Face-up timestamp changed during commitment')
@@ -92,18 +128,33 @@ def commit_face_down_status(owner, card):
     from .face_status_timestamp_model import planned_face_up_timestamp
     from .model import CardInstance
     from .replacement.immutable import FrozenMap
-    from .rules.composition_faces import _component_characteristic_view
+    from .rules.composition_faces import _component_characteristic_view, validate_component_status
     from .zone_object_state import turn_card_face_down
 
     if not isinstance(card, CardInstance) or owner.state.cards.get(card.object_id) is not card:
         raise GameRuleError("Turning face down requires its exact current object")
-    if card.zone != "battlefield" or card.face_down or card.phased_out:
+    if card.zone != "battlefield" or card.phased_out:
         return False
     composition = card.permanent_composition
-    parts = tuple((snapshot.detached_card(), component.is_token)
-                  for snapshot, component in zip(composition.parts, composition.topology.components, strict=True)
-                  ) if composition is not None else ((card, card.is_token),)
-    if any(_double_faced_part(owner.host, physical, token=token) for physical, token in parts):
+    if composition is not None:
+        try:
+            validate_component_status(card, composition)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+    if card.face_down:
+        return False
+    if composition is not None:
+        # A retained meld may be underneath later merges or copy effects.
+        # Its validated physical pair already establishes the CR 713.7 veto.
+        if composition.melded_face is not None:
+            return False
+        parts = tuple(
+            (snapshot.detached_card(), component.is_token)
+            for snapshot, component in zip(composition.parts, composition.topology.components, strict=True)
+        )
+    else:
+        parts = ((card, card.is_token),)
+    if any(_prevents_turn_face_down(owner.host, physical, token=token) for physical, token in parts):
         return False
     after = None
     if composition is not None:
@@ -129,10 +180,17 @@ def commit_face_down_status(owner, card):
     return True
 
 
-def _double_faced_part(host, physical, *, token):
-    if token:
-        from .defined_token_faces import defined_token_definition
-        from .rules.composition_faces import _component_characteristic_view
-        return defined_token_definition(_component_characteristic_view(physical,is_token=True)) is not None
-    record = host.card_db.by_oracle_id(physical.oracle_id)
-    return record is not None and record.layout in {"transform", "modal_dfc", "meld", "reversible_card"}
+def _prevents_turn_face_down(host, physical, *, token: bool) -> bool:
+    """Check physical construction only. Meld fronts are distinct from DFCs (CR 713.1)."""
+    from .carddb import PhysicalLayout
+    from .rules.composition_faces import physical_face_record, physical_token_faces
+
+    try:
+        if token:
+            return physical_token_faces(host, physical) is not None
+        record = physical_face_record(host, physical.oracle_id)
+    except KeyError as exc:
+        raise GameRuleError("Physical face definition is absent from the pinned database") from exc
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    return PhysicalLayout.read(record.layout).full_or_partial_reverse or record.layout == "reversible_card"

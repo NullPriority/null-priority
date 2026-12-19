@@ -25,7 +25,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["evoke.FixedManaEvokeSpec", "rules.casting.costs._with_evoke_cost", "rules.casting.commit.commit_cast", "stack_resolution.resolve_top", "trigger_discovery._shared_evoke_trigger_item"],
+      "implementation_components": ["evoke.FixedManaEvokeSpec", "rules.casting.costs._with_evoke_cost", "rules.casting.commit.commit_cast", "quorune.stack_resolution.complete_stack_resolution", "trigger_discovery._shared_evoke_trigger_item"],
       "executable_test_ids": [
         "tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_evoke_nonmana_descriptor_and_raw_cost_fail_closed",
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_evoke_cost_marks_and_sacrifices_on_entry",

@@ -24,8 +24,46 @@ def revalidate_cast_source(host, proposal, details, response):
         card = require_outside_cast_copy(host, proposal.seat, proposal.card_ref)
     else:
         card = host._resolve_object(proposal.seat, proposal.card_ref, zones={proposal.origin}, owned_only=False)
+    if getattr(card, "object_kind", None) == "dungeon":
+        raise CastProposalError("A dungeon cannot be cast", reason="invalid_source")
     if card.object_id != proposal.object_id or card.zone != proposal.origin:
         raise CastProposalError('The casting source changed after proposal construction', reason='stale_source')
+    from ..action_proposals import CastProposal
+    if isinstance(proposal, CastProposal):
+        from ..fixed_payment_groups import FIXED_DISCARD_SACRIFICE_ORDER
+        from ...util import stable_json
+        from ...object_query import require_attempting_player, ObjectQueryError
+
+        try:
+            actor = require_attempting_player(proposal.seat, host.state)
+        except ObjectQueryError as exc:
+            raise CastProposalError("Invalid attempting player", reason="invalid_actor") from exc
+        selected = details.get("selected_cost_option")
+        if details.get("adventure_recast") is True:
+            from ...adventure import adventure_cast_permission
+            from .face_queries import selected_cast_card_view
+            if details.get("cast_authority", {}).get("incarnation") != card.logical_object_id:
+                raise CastProposalError("The Adventure changed incarnation", reason="stale_source")
+            view = selected_cast_card_view(host, card, proposal.face, details.get("cast_method"))
+            if not adventure_cast_permission(host, actor, view):
+                raise CastProposalError("The Adventure lost its exile permission", reason="stale_source")
+        if not isinstance(selected, dict) or stable_json(details.get("cast_authority")) != stable_json({
+            "actor": actor,
+            "incarnation": card.logical_object_id,
+            "payment_order": selected.get(FIXED_DISCARD_SACRIFICE_ORDER),
+        }):
+            raise CastProposalError("Changed casting authority or payment order", reason="stale_source")
+    if card.zone == "exile":
+        from .disturb_costs import current_exile_view_allowed, cast_view_zone_permission
+        from .face_queries import selected_cast_card_view
+
+        if (not current_exile_view_allowed(host, proposal.seat, card)
+                or host.state.cards.get(card.object_id) is not card):
+            raise CastProposalError("Exile view permission expired", reason="stale_source")
+        if card.face_down and details.get("during_resolution") is not True:
+            view = selected_cast_card_view(host, card, proposal.face, details.get("cast_method"))
+            if not cast_view_zone_permission(host, proposal.seat, view):
+                raise CastProposalError("Exile cast permission expired", reason="stale_source")
     record = host.card_record(card)
     if record is None:
         raise CastProposalError('The casting card record is unavailable')

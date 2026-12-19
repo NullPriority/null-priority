@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-"""Fixed random hand subsets committed through canonical discard transitions."""
+"""Private chooser plans and random subsets for canonical discard transitions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 
+from .errors import GameRuleError
 from .replacement.immutable import FrozenMap
 from .discard_effect_origin import DiscardEffectOrigin
 from .whole_hand_discard import whole_hand_input_snapshot
@@ -137,6 +138,100 @@ def random_discard_input_snapshot(host, effect, *, actor):
     }, actor=actor)
 
 
+@dataclass(frozen=True, slots=True)
+class DiscardChoicePlan:
+    """Trusted, server-only selection for a single hand under CR 701.9b.
+
+    Only project options_for to clients. An explicit chooser does not imply
+    permission to inspect a hand. The resolving owner supplies a separately
+    authorized set of legal refs, never taken from the response.
+    """
+
+    actor: str
+    affected: str
+    chooser: str | None
+    count: int
+    instruction: str
+    _members: tuple[tuple[str, str, str], ...] = field(repr=False)
+    _options: tuple[str, ...] = field(repr=False)
+
+    @classmethod
+    def for_choice(cls, host, *, actor, affected, count, instruction, chooser=None,
+                   authorized_refs=None):
+        if chooser is None:
+            chooser = affected
+        if (any(type(value) is not str or not value for value in
+                (actor, affected, instruction, chooser))
+                or chooser not in host.active_seats or type(count) is not int or count < 1):
+            raise GameRuleError("Invalid discard choice scope")
+        if chooser != affected and authorized_refs is None:
+            raise GameRuleError("Another chooser requires explicit discard options")
+        hand = whole_hand_input_snapshot(host, {
+            "op": "discard_whole_hands", "actor": actor, "players": [affected],
+        }, actor=actor)["hands"][0]
+        return cls._from_hand(hand, actor, chooser, count, instruction, authorized_refs)
+
+    @classmethod
+    def _from_hand(cls, hand, actor, chooser, count, instruction, authorized_refs=None):
+        members = tuple((row["object_id"], row["logical_object_id"], row["ref"])
+                        for row in hand["members"])
+        refs = tuple(row[2] for row in members)
+        if authorized_refs is not None:
+            if (not isinstance(authorized_refs, (list, tuple))
+                    or any(type(ref) is not str or ref not in refs for ref in authorized_refs)
+                    or len(set(authorized_refs)) != len(authorized_refs)):
+                raise GameRuleError("Invalid discard options")
+            refs = tuple(authorized_refs)
+        return cls(actor, hand["seat"], chooser, count, instruction, members, refs)
+
+    def options_for(self, viewer):
+        if self.chooser is None or viewer != self.chooser:
+            return ()
+        return self._options
+
+    def resolve_choice(self, host, *, responder, instruction, refs, commit_batch):
+        """Validate the retained plan before passing any refs to the movement owner."""
+        self.validate_answer(responder=responder, instruction=instruction, refs=refs)
+        current = self.for_choice(
+            host, actor=self.actor, affected=self.affected, count=self.count,
+            instruction=self.instruction, chooser=self.chooser, authorized_refs=self._options,
+        )
+        if current != self:
+            raise GameRuleError("Discard hand changed before resolution")
+        return commit_batch(tuple(refs)) if refs else ()
+
+    def validate_answer(self, *, responder, instruction, refs):
+        if (self.chooser is None or responder != self.chooser or instruction != self.instruction
+                or not isinstance(refs, (tuple, list))
+                or len(refs) != min(self.count, len(self._options))
+                or any(type(ref) is not str or ref not in self._options for ref in refs)
+                or len(set(refs)) != len(refs)):
+            raise GameRuleError("Invalid discard response")
+
+    @classmethod
+    def for_affected_rows(cls, rows, *, affected, count, instruction):
+        """Semantic queries already expose only the resolving player's hand."""
+        members = []
+        for row in rows:
+            if row.owner != affected:
+                raise GameRuleError("Invalid discard owner")
+            members.append({"object_id": row.object_id, "logical_object_id": row.logical_object_id,
+                            "ref": row.ref})
+        refs = tuple(member["ref"] for member in members)
+        return cls._from_hand({"seat": affected, "members": members},
+                              affected, affected, count, instruction, refs)
+
+    def _sample(self, seed, exclude_object_ids):
+        if self.chooser is not None:
+            raise GameRuleError("A chosen discard cannot be sampled")
+        rows = ({"object_id": oid, "ref": ref} for oid, _, ref in self._members
+                if oid not in exclude_object_ids)
+        return tuple(row["ref"] for row in sample_identity_rows(
+            rows, self.count, seed=seed, instruction_key=self.instruction,
+            namespace="random-discard", seat=self.affected,
+        ))
+
+
 def resolve_random_discard(host, intent: RandomDiscardIntent, *, commit_batch, exclude_object_ids=()):
     if (not isinstance(exclude_object_ids,tuple) or any(type(oid) is not str or not oid for oid in exclude_object_ids)
             or len(set(exclude_object_ids))!=len(exclude_object_ids)):
@@ -146,8 +241,8 @@ def resolve_random_discard(host, intent: RandomDiscardIntent, *, commit_batch, e
     }, actor=intent.actor)
     selected = []
     for hand in snapshot["hands"]:
-        members = sorted((row for row in hand['members'] if row['object_id'] not in exclude_object_ids),key=lambda row:row['object_id'])
-        selected.extend(row['ref'] for row in sample_identity_rows(members,intent.count,
-            seed=host.state.config.seed,instruction_key=intent.randomization_key,
-            namespace='random-discard',seat=hand['seat']))
+        plan = DiscardChoicePlan._from_hand(
+            hand, intent.actor, None, intent.count, intent.randomization_key,
+        )
+        selected.extend(plan._sample(host.state.config.seed, exclude_object_ids))
     return commit_batch(tuple(selected)) if selected else ()

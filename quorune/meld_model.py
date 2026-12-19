@@ -1,4 +1,4 @@
-"""Closed printed pair and result declarations for CR 712.5."""
+"""Closed printed pair and result declarations for CR 713.2."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ MELD_MECHANIC = "fixed-meld-pair"
 MELD_TEMPLATE = "fixed-owned-controlled-meld-pair-v1"
 MELD_OPERATION = "linked_exile_return"
 
-# CR 712.5 supplies pair data. Every pair uses the same physical owners.
+# CR 713.2 supplies pair data. Every pair uses the same physical owners.
 _MELD_PAIRS = (
     (("Midnight Scavengers", "Graf Rats"), "Chittering Host"),
     (("Hanweir Garrison", "Hanweir Battlements"), "Hanweir, the Writhing Township"),

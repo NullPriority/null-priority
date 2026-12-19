@@ -52,5 +52,5 @@ unsupported targets/costs/layers/replacements, or incomplete interaction,
 privacy, replay, and mutation evidence.
 
 See the [Game Record compatibility contract](../reference/game-record.md) and
-generated [compiler status](../COMPILER_COVERAGE_STATUS.md). Git history retains
+generated [compiler status](../development/ci-pipeline.md#generated-reports). Git history retains
 the implementation chronology that this compatibility reference omits.

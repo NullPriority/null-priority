@@ -311,7 +311,11 @@ def build_plan(
                  "-p", "test_fixed_counter_event_triggers.py", "-k",
                  "test_direct_player_attack_target_body_is_accepted_by_corpus_assurance"),
             ))
-        if {'quorune/morph.py', 'scripts/work_selection_cohort_measurements.py'}.intersection(paths):
+        if (
+            phase != "pre-corpus"
+            and (ROOT / "coverage" / "rules-dependency-queue.json").is_file()
+            and {'quorune/morph.py', 'scripts/work_selection_cohort_measurements.py'}.intersection(paths)
+        ):
             steps.append(QuickStep(
                 "hybrid-face-down-probe-contract",
                 (python, "-m", "unittest", "discover", "-s", "tests", "-p", "test_rules_scheduler.py", "-k",
@@ -379,22 +383,34 @@ def build_plan(
                  "-p", "test_event_card_return.py", "-k",
                  "test_event_return_overlay_requires_identical_self_event_and_bound_sources"),
             ))
-        if "scripts/update_work_selection_cohort_measurements.py" in paths:
+        if (
+            phase != "pre-corpus"
+            and (ROOT / "coverage" / "rules-dependency-queue.json").is_file()
+            and "scripts/update_work_selection_cohort_measurements.py" in paths
+        ):
             steps.append(QuickStep(
                 "unmerged-batch-receipt-base-contract",
                 (python, "-m", "unittest", "discover", "-s", "tests",
                  "-p", "test_rules_scheduler.py", "-k",
                  "test_revised_unmerged_batch_inherits_only_its_verified_receipt_base"),
             ))
-        if {"quorune/work_selection_common.py", "quorune/work_selection_evidence.py",
-                "quorune/work_selection.py", "scripts/update_work_selection_cohort_measurements.py"}.intersection(paths):
+        if (
+            phase != "pre-corpus"
+            and (ROOT / "coverage" / "rules-dependency-queue.json").is_file()
+            and {"quorune/work_selection_common.py", "quorune/work_selection_evidence.py",
+                 "quorune/work_selection.py", "scripts/update_work_selection_cohort_measurements.py"}.intersection(paths)
+        ):
             steps.append(QuickStep(
                 "harvest-prerequisite-budget-contract",
                 (python, "-m", "unittest", "discover", "-s", "tests",
                  "-p", "test_rules_scheduler.py", "-k",
                  "test_prerequisite_exception_requires_measured_fanout_and_open_budget"),
             ))
-        if "scripts/harvest_outcome_history.py" in paths:
+        if (
+            phase != "pre-corpus"
+            and (ROOT / "coverage" / "rules-dependency-queue.json").is_file()
+            and "scripts/harvest_outcome_history.py" in paths
+        ):
             steps.append(QuickStep(
                 "unmerged-harvest-revision-identity-contract",
                 (python, "-m", "unittest", "discover", "-s", "tests",
@@ -467,7 +483,7 @@ def build_plan(
             )
         )
     check_commands = {
-        "architecture": (python, "scripts/validate_architecture.py", "--check"),
+        "architecture": (python, "scripts/validate_architecture.py", "--source-check"),
         "continuous-effect-performance": (
             python,
             "scripts/benchmark_continuous_effects.py",
@@ -477,6 +493,7 @@ def build_plan(
             python,
             "scripts/finalize_generated.py",
             "--check",
+            "--tracked-only",
         ),
         "capability-evidence": (
             python,

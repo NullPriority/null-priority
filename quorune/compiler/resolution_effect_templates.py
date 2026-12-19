@@ -485,6 +485,18 @@ def _source_context_resolution_template(
 
 
 def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate | None:
+    from .direct_target import direct_permanent_target_spec
+
+    clause = " ".join(text.casefold().split()).removesuffix(".")
+    for subject in ("target creature", "target permanent"):
+        passive = clause == f"all damage dealt to {subject} is healed"
+        if passive or clause == f"heal all damage dealt to {subject}":
+            spec = direct_permanent_target_spec(subject)
+            if spec is None:
+                return None
+            return ("fixed-target-heal-v1", ({"op": "heal", "target": "$target.0",
+                                               "passive": passive},),
+                    spec.to_target_schema(), ("cr-115-targets", "heal"))
     from .ring_templates import fixed_ring_legendary_color_search_template
 
     if ring_search := fixed_ring_legendary_color_search_template(text):
@@ -893,6 +905,18 @@ def typed_resolution_effect_template(
     if source_is_permanent is False and text.startswith("Time travel"):
         from .time_travel import time_travel_template
         return time_travel_template(text)
+    # These sentences describe one event. Sequential sentences must never
+    # be collapsed into this instruction. Bind "you" only at resolution.
+    result = {
+        "the game is a draw.": "draw",
+        "you simultaneously win and lose the game.": "controller_win_and_loss",
+        "you win and lose the game simultaneously.": "controller_win_and_loss",
+        "you simultaneously lose and win the game.": "controller_win_and_loss",
+        "you lose and win the game simultaneously.": "controller_win_and_loss",
+    }.get(text.casefold())
+    if result is not None:
+        return ("simultaneous-result-v1", ({"op": "simultaneous_result", "result": result},),
+                None, ("cr-104-ending-the-game",))
     if source_is_permanent is False and text.casefold().endswith("untap them."):
         from .fixed_public_characteristic_sets import controller_subtype_stat_untap_template
 
@@ -913,6 +937,10 @@ def typed_resolution_effect_template(
 
             return TEMPLATE, (revolt_destruction_effect(),), revolt_destruction_schema(), ("destroy", "cr-115-targets")
     if source_is_permanent is False:
+        from .attraction_templates import attraction_template
+
+        if attraction := attraction_template(text):
+            return attraction
         from .opponent_top_exile_templates import opponent_next_turn_top_exile_spell_template
 
         if exiled := opponent_next_turn_top_exile_spell_template(text):

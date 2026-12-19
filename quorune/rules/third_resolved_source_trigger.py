@@ -89,7 +89,7 @@ def third_source_trigger_runtime_dependencies(program):
 
 
 def _admitted_third_source_trigger(host, item, program):
-    if (item.kind != "triggered_ability" or item.targets or item.controller not in host.active_seats
+    if (item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets or item.controller not in host.active_seats
             or not host.semantic_program_is_current_trusted(program)):
         raise GameRuleError("A reflexive fight requires its original trusted resolving trigger")
     try:
@@ -113,7 +113,7 @@ def ordinary_third_source_counter(host, item, effects):
 
 
 def complete_third_source_trigger(host, item, *, record_ordinal):
-    if item.kind != "triggered_ability" or item.semantic_key is None:
+    if item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.semantic_key is None:
         return
     program = host.semantics.get(item.semantic_key)
     if program is None or not any(THIRD_SOURCE_TRIGGER_FIELD in effect for effect in program.effects):

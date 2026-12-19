@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ..life_gain_permission import LifeGainPermissionSnapshot
 from ..life_state import LifeChange
+from ..team import TeamLedger
 from ..replacement.immutable import thaw_value
 
 
@@ -115,20 +116,75 @@ def is_closed_optional_player_life_exchange_program(program):
 
 def plan_player_life_exchange(
     first: str, second: str, lives: Mapping[str, int], gain_permissions: LifeGainPermissionSnapshot,
+    *, ledger: TeamLedger = TeamLedger(),
 ) -> tuple[LifeChange, ...] | None:
     """Return both life instructions, or omit the whole exchange when a half is unavailable."""
+    return plan_life_redistribution(
+        ((first, second), (second, first)), lives, gain_permissions, ledger=ledger,
+    )
+
+
+def _selected_pools(selected, ledger, lives):
+    # Partial observations are valid. Where both replicas were supplied,
+    # never offer or commit an exchange against divergent pool snapshots.
+    if ledger.shared_life:
+        totals = {}
+        for seat, value in lives.items():
+            if type(value) is not int or totals.setdefault(ledger.owner(seat), value) != value:
+                raise ValueError("Inconsistent team life")
+
+    if any(type(seat) is not str or not seat or seat not in lives for seat in selected):
+        return None
+    owners = {ledger.owner(seat) for seat in selected}
+    return owners if len(owners) == len(selected) else None
+
+
+def redistribution_candidates(lives: Mapping[str, int], selected: tuple[str, ...],
+                              *, ledger: TeamLedger = TeamLedger()) -> tuple[str, ...]:
+    """Keep seat order and remove every already represented pool, even unchanged seats."""
+    if type(selected) is not tuple:
+        return ()
+    owners = _selected_pools(selected, ledger, lives)
+    if owners is None:
+        return ()
+    return tuple(seat for seat in lives if ledger.owner(seat) not in owners)
+
+
+def plan_life_redistribution(
+    assignments: tuple[tuple[str, str], ...],
+    lives: Mapping[str, int],
+    gain_permissions: LifeGainPermissionSnapshot,
+    *, ledger: TeamLedger = TeamLedger(),
+) -> tuple[LifeChange, ...] | None:
+    """Validate a proposed permutation of active players' observed life totals.
+
+    Each pair names a recipient and the seat supplying its original total.
+    Preserve instruction order. None rejects this assignment as a whole, while
+    an empty tuple represents a legal assignment with no life events.
+    """
     if not isinstance(gain_permissions, LifeGainPermissionSnapshot):
         raise ValueError("Exchange requires current typed life gain permissions")
-    if type(first) is not str or type(second) is not str or first == second:
+    if not isinstance(assignments, tuple) or not assignments:
         return None
-    if first not in lives or second not in lives:
+    if any(type(pair) is not tuple or len(pair) != 2 for pair in assignments):
         return None
-    one, two = lives[first], lives[second]
-    if type(one) is not int or type(two) is not int:
-        raise ValueError("Exchange requires two integer life totals")
-    if one == two:
-        return ()
-    recipient, payer = (first, second) if one < two else (second, first)
-    if not gain_permissions.allows_gain(recipient) or not gain_permissions.allows_loss(payer):
+    if any(type(seat) is not str or not seat for pair in assignments for seat in pair):
         return None
-    return LifeChange(first, two - one), LifeChange(second, one - two)
+    recipients = {player for player, _ in assignments}
+    if len(recipients) != len(assignments) or recipients != {source for _, source in assignments}:
+        return None
+    # CR 810.9e-f applies even to an identity permutation with no life events.
+    if _selected_pools(recipients, ledger, lives) is None:
+        return None
+    observed = {player: lives[player] for player, _ in assignments}
+    gain_permissions = ledger.life_permissions(gain_permissions)
+    if any(type(total) is not int for total in observed.values()):
+        raise ValueError("Exchange requires integer life totals")
+    changes = []
+    for player, source in assignments:
+        delta = observed[source] - observed[player]
+        if not gain_permissions.allows_delta(player, delta):
+            return None
+        if delta:
+            changes.append(LifeChange(player, delta))
+    return tuple(changes)

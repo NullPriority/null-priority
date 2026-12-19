@@ -34,63 +34,61 @@ def selected_composition_order(request,refs):
 def resolve_composition_departure(owner,object_id,destination,*,reason,position='top',
         replacement_selections=(),transition_kind=ZoneTransitionKind.ORDINARY,prepared_replacement=None,
         damage_clears=()):
-    from .composition_departure_commit import _prepare
-    actor=_ACTOR.get()
-    if actor is None:raise GameRuleError('Composition departure has no represented resolving-effect actor')
-    root=owner.state.cards.get(object_id)
-    if root is None or root.permanent_composition is None:raise GameRuleError('Composed departure source disappeared')
-    _root,_storage,plan=_prepare(owner,object_id,destination,root.permanent_composition.topology.physical_object_ids,
-        None,actor,reason,position,replacement_selections,transition_kind,prepared_replacement)
-    if plan is None:return ()
-    from .composition_replacements import composition_ordering_principal
-    chooser=composition_ordering_principal(owner.host,root,plan.prepared_replacement,actor)
-    from .composition_replacements import composition_component_destinations
-    redirects,actors=composition_component_destinations(owner.host,root,plan.prepared_replacement,actor)
-    if actors:
-        from .composition_batch_order_model import CompositionDepartureSubject,CompositionDepartureBatchRequest
-        subject=CompositionDepartureSubject(FrozenMap(root.to_dict()),destination,plan.destination,chooser,
-            plan.library_position or 'top',transition_kind.value,redirects,actors)
-        batch=CompositionDepartureBatchRequest((subject,),tuple(owner.host.apnap_order()))
-        if not batch.choices:
-            return owner.depart_composition(object_id,destination,physical_order=batch.ordered_ids(()),
-                chooser=chooser,actor=actor,reason=reason,position=position,replacement_selections=replacement_selections,
-                transition_kind=transition_kind,prepared_replacement=prepared_replacement,damage_clears=damage_clears)
-        ordering_actor=batch.choices[0][0][0]
-        request=CompositionOrderRequest(root.to_dict(),destination,actor,ordering_actor,reason,
-            plan.library_position or 'top',transition_kind.value,4,plan.destination,ordering_actor,
-            batch_request=batch)
-        selection=_SELECTION.get()
-        if selection is None:raise CompositionOrderChoiceRequired(request)
-        selected,refs=selection
-        if replace(selected,chooser=ordering_actor,ordering_actor=ordering_actor,orders=())!=request:
-            raise GameRuleError('Composition selection belongs to a different or stale departure')
-        selected.validate_order(refs)
-        orders=(*selected.orders,tuple(refs))
-        if len(orders)<len(batch.choices):
-            next_actor=batch.choices[len(orders)][0][0]
-            raise CompositionOrderChoiceRequired(replace(request,chooser=next_actor,ordering_actor=next_actor,orders=orders))
-        return owner.depart_composition(object_id,destination,physical_order=batch.ordered_ids(orders),
-            chooser=chooser,actor=actor,reason=reason,position=position,replacement_selections=replacement_selections,
-            transition_kind=transition_kind,prepared_replacement=prepared_replacement,damage_clears=damage_clears)
-    changed=plan.destination!=destination or chooser!=(root.owner if destination in ('graveyard','library','hand','command') else actor)
-    from .composition_commander_replacement_model import commander_component_destinations
-    redirects=FrozenMap(commander_component_destinations(plan.prepared_replacement.event.payload))
-    version=3 if redirects else 2 if changed else 1
-    request=CompositionOrderRequest(root.to_dict(),destination,actor,chooser,reason,
-        plan.library_position or 'top',transition_kind.value,version,
-        plan.destination if version in {2,3} else None,chooser if version in {2,3} else None,redirects)
-    if plan.destination in {'hand','command','outside'} or len(request.refs)<=1:
-        return owner.depart_composition(object_id,destination,physical_order=request.ordered_ids(request.refs),
-            chooser=chooser,actor=actor,reason=reason,position=position,
-            replacement_selections=replacement_selections,transition_kind=transition_kind,prepared_replacement=prepared_replacement,damage_clears=damage_clears)
-    selection=_SELECTION.get()
-    if selection is None:raise CompositionOrderChoiceRequired(request)
-    selected,refs=selection
-    if selected!=request:raise GameRuleError('Composition selection belongs to a different or stale departure')
-    return owner.depart_composition(object_id,destination,physical_order=request.ordered_ids(refs),
-        chooser=chooser,actor=actor,reason=reason,position=position,
-        replacement_selections=replacement_selections,transition_kind=transition_kind,
-        prepared_replacement=prepared_replacement,damage_clears=damage_clears)
+    from .composition_departure_commit import (
+        commit_prepared_composition_departures, prepare_single_composition_batch,
+    )
+
+    actor = _ACTOR.get()
+    if actor is None:
+        raise GameRuleError('Composition departure has no represented resolving-effect actor')
+    batch = prepare_single_composition_batch(
+        owner, object_id, destination, actor=actor, reason=reason, position=position,
+        replacement_selections=replacement_selections, transition_kind=transition_kind,
+        prepared_replacement=prepared_replacement,
+    )
+    selection = _SELECTION.get()
+    choices = batch.request.decisions if batch is not None else ()
+    if not choices:
+        if selection is not None:
+            raise GameRuleError('Composition selection no longer matches a physical order')
+        if batch is None:
+            return ()
+        return commit_prepared_composition_departures(owner, batch.with_orders(()), damage_clears=damage_clears)
+
+    subject = batch.request.subjects[0]
+    chooser = choices[0][0][0]
+    # Preserve existing wire versions. Only split ordering principals need the batch on the wire.
+    if subject.component_ordering_actors or choices != batch.request.choices:
+        request = CompositionOrderRequest(
+            subject.card_state, destination, actor, chooser, reason, subject.position,
+            transition_kind.value, 4, subject.destination, chooser, batch_request=batch.request,
+        )
+    else:
+        default = subject.card_state['owner'] if destination in ('graveyard','library','hand','command') else actor
+        changed = subject.destination != destination or chooser != default
+        version = 3 if subject.component_destinations else 2 if changed else 1
+        request = CompositionOrderRequest(
+            subject.card_state, destination, actor, chooser, reason, subject.position, transition_kind.value,
+            version, subject.destination if version > 1 else None, chooser if version > 1 else None,
+            subject.component_destinations,
+        )
+
+    if selection is None:
+        raise CompositionOrderChoiceRequired(request)
+    selected, refs = selection
+    original = (replace(selected, chooser=chooser, ordering_actor=chooser, orders=())
+                if selected.schema_version == 4 else selected)
+    if original != request:
+        raise GameRuleError('Composition selection belongs to a different or stale departure')
+    selected.validate_order(refs)
+    orders = (*selected.orders, tuple(refs))
+    if len(orders) < len(choices):
+        next_actor = choices[len(orders)][0][0]
+        raise CompositionOrderChoiceRequired(
+            replace(request, chooser=next_actor, ordering_actor=next_actor, orders=orders),
+        )
+    # Keep choices in player order until commit. Projecting IDs here would reverse bottom twice.
+    return commit_prepared_composition_departures(owner, batch.with_responses(orders), damage_clears=damage_clears)
 
 
 def resolve_composition_departure_batch(owner,changes,*,reason,replacement_selections,transition_kinds,
@@ -131,7 +129,7 @@ def resolve_ordered_sacrifice_batch(owner, object_ids, *, actor, reason, replace
         owner, changes, actor=actor, reason=reason, transition_kinds=kinds,
         prepared_replacements=replacements, ordered_sacrifice=True,
     )
-    choices = batch.request.choices
+    choices = batch.request.decisions
     selection = _SELECTION.get()
     if not choices:
         if selection is not None:
@@ -156,7 +154,7 @@ def resolve_ordered_sacrifice_batch(owner, object_ids, *, actor, reason, replace
         raise CompositionOrderChoiceRequired(
             replace(request, chooser=next_owner, ordering_actor=next_owner, orders=orders),
         )
-    return commit_prepared_composition_departures(owner, batch.with_orders(orders))
+    return commit_prepared_composition_departures(owner, batch.with_responses(orders))
 
 
 def _matches_chosen_owner_library_move(host, item, program, retained, instruction_pointer, request):

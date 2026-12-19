@@ -187,12 +187,12 @@ class DrawRestrictionIntegrationTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
-    def session(self, seed: int):
+    def session(self, seed: int, *, players: int = 2):
         session = make_session(
             self.db,
             self.mishra,
             self.zimone,
-            players=2,
+            players=players,
             seed=seed,
             auto_pass_empty=False,
         )
@@ -242,6 +242,154 @@ class DrawRestrictionIntegrationTests(unittest.TestCase):
             )
         )
         return source
+
+    def test_stale_dredge_and_draw_choices_reject_before_collection(self):
+        from quorune.drawing.coordinator import complete_draw_replacement
+        from quorune.record import authoritative_state_hash
+
+        engine = self.session(121205, players=3).engine
+        loam = self.card(engine, "B", "Life from the Loam")
+        engine.move_card(loam.object_id, "graveyard", log=False, semantic_events=False)
+        with mock.patch.object(
+            CommanderEngine, "semantic_program_is_current_trusted", return_value=True,
+        ):
+            engine._begin_draw_sequence("B", 1, reason="pending draw")
+            decision = engine.state.pending_decision
+            self.assertEqual("draw.replacement", decision.kind)
+            self.assertEqual({"B"}, set(decision.payload_by_actor))
+            self.assertEqual(
+                {"draw", loam.ref},
+                {item["id"] for item in decision.payload_by_actor["B"]["options"]},
+            )
+            self.stage_restriction(engine, controller="A", relation="opponent", maximum=0)
+            before = authoritative_state_hash(engine.state)
+            with mock.patch(
+                "quorune.drawing.coordinator.collect_draw_replacement_effects",
+                side_effect=AssertionError("ordinary replacements consulted under lock"),
+            ):
+                for choice in (loam.ref, "draw", loam.ref):
+                    replay = replace(decision, responses={"B": {"choice": choice}})
+                    with self.assertRaisesRegex(DrawError, "Draw permission changed"):
+                        complete_draw_replacement(engine, replay)
+                    self.assertEqual(before, authoritative_state_hash(engine.state))
+
+                    legacy = replace(replay, continuation={
+                        "candidates": [{"id": loam.ref, "mill": 3}],
+                        "reason": "pending draw", "private": True, "remaining_draws": 1,
+                    })
+                    with self.assertRaisesRegex(DrawError, "Draw permission changed"):
+                        complete_draw_replacement(engine, legacy)
+                    self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_draw_lock_precedes_ordinary_prevention(self):
+        from quorune.replacement import PreventDraw, ReplacementClass, ReplacementEffect
+
+        engine = self.session(121208, players=3).engine
+        prevention = ReplacementEffect(
+            effect_id="ordinary-prevention",
+            source_id="fixture:prevention",
+            event_kind="draw",
+            replacement_class=ReplacementClass.OTHER,
+            conditions={"is_draw": {"eq": True}},
+            operations=(PreventDraw(),),
+        )
+        library = tuple(engine.state.players["B"].zones["library"])
+        with (
+            mock.patch.object(
+                CommanderEngine, "semantic_program_is_current_trusted", return_value=True,
+            ),
+            mock.patch(
+                "quorune.drawing.coordinator.collect_draw_replacement_effects",
+                return_value=(prevention,),
+            ) as collect,
+        ):
+            engine._begin_draw_sequence("B", 1, reason="preventable")
+            self.assertEqual("card.draw.prevented", engine.state.events[-1].code)
+            collect.assert_called_once_with(engine, "B")
+            collect.reset_mock()
+            self.stage_restriction(engine, controller="A", relation="opponent", maximum=0)
+            engine._begin_draw_sequence("B", 1, reason="prohibited")
+            collect.assert_not_called()
+        self.assertEqual("card.draw.prohibited", engine.state.events[-1].code)
+        self.assertEqual(library, tuple(engine.state.players["B"].zones["library"]))
+
+    def test_lock_between_draws_preserves_first_committed_card(self):
+        from quorune.drawing import coordinator
+
+        engine = self.session(121206, players=3).engine
+        hand = engine.state.players["B"].zones["hand"]
+        initial = tuple(hand)
+        snapshots = []
+        commit = coordinator.commit_prepared_draw_result
+
+        def commit_then_lock(host, prepared):
+            result = commit(host, prepared)
+            snapshots.append(tuple(host.state.players["B"].zones["hand"]))
+            if len(snapshots) == 1:
+                self.stage_restriction(host, controller="A", relation="opponent", maximum=0)
+            return result
+
+        with (
+            mock.patch.object(
+                CommanderEngine, "semantic_program_is_current_trusted", return_value=True,
+            ),
+            mock.patch.object(coordinator, "commit_prepared_draw_result", commit_then_lock),
+            mock.patch.object(
+                coordinator, "collect_draw_replacement_effects",
+                wraps=coordinator.collect_draw_replacement_effects,
+            ) as collect,
+        ):
+            engine._begin_draw_sequence("B", 2, reason="new restriction")
+        collect.assert_called_once_with(engine, "B")
+        self.assertEqual(2, len(snapshots))
+        self.assertEqual(len(initial) + 1, len(snapshots[0]))
+        self.assertEqual(snapshots[0], snapshots[1])
+        self.assertEqual("card.draw.prohibited", engine.state.events[-1].code)
+
+    def test_sacrifice_offer_and_payment_share_incarnation_lock(self):
+        from quorune.abilities import ActivatedAbility
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.continuous_effect_state import commit_continuous_effect
+        from quorune.errors import GameRuleError
+        from quorune.mana_mode_effects import _apply_sacrifice
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.activation.availability import _source_cost_availability
+        from quorune.sacrifice_prohibition_model import ResolvedSacrificeProhibition
+
+        engine = self.session(121207, players=3).engine
+        source = self.card(engine, "A", "Island")
+        engine.move_card(source.object_id, "battlefield", controller="A",
+                         log=False, semantic_events=False)
+        ability = ActivatedAbility(
+            ability_id="test-sacrifice", line_index=0, oracle_line="Sacrifice this land: Add {U}.",
+            cost_text="Sacrifice this land", effect_text="Add {U}.", zones=("battlefield",),
+            mana={}, sacrifice_source=True, mana_ability=True,
+        )
+
+        def offer():
+            return _source_cost_availability(engine, "A", source, ability)
+
+        def pay():
+            _apply_sacrifice(engine, seat="A", source=source, payment_id=None,
+                             replacement_selections_by_event=None)
+
+        self.assertIsNone(offer())
+        commit_continuous_effect(engine.state, ResolvedSacrificeProhibition(
+            effect_id="locked-land", timestamp=engine._next_zone_timestamp(),
+            subject=ContinuousObjectIdentity(source.object_id, source.logical_object_id),
+        ))
+        before = authoritative_state_hash(engine.state)
+        for _ in range(2):
+            self.assertEqual(("unavailable", "sacrifice_source_prohibited"), offer())
+            with self.assertRaisesRegex(GameRuleError, "cannot be sacrificed"):
+                pay()
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+        engine.move_card(source.object_id, "hand", log=False, semantic_events=False)
+        engine.move_card(source.object_id, "battlefield", controller="A",
+                         log=False, semantic_events=False)
+        self.assertIsNone(offer())
+        pay()
+        self.assertEqual("graveyard", source.zone)
 
     def test_mandatory_multi_draw_partially_occurs_under_maximum_one(self):
         session = self.session(121201)

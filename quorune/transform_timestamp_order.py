@@ -16,6 +16,13 @@ _CONTEXT_FIELDS=('active_player','turn_sequence','phase_index','phase','step')
 
 
 def select_transform_timestamp_cards(host,cards,*,reason,day_night_instruction,expected_counts,opponent_choices=()):
+    # Verify the same APNAP invariant before issuing a choice and on resume.
+    from .transform_timestamp_model import ordered_transform_cards
+    cards = tuple(cards)
+    if len({card.object_id for card in cards}) != len(cards):
+        raise GameRuleError("Duplicate transform timestamp subject")
+    if len(cards) > 1 and cards != ordered_transform_cards(cards, host.apnap_order()):
+        raise GameRuleError("Transform timestamp APNAP order changed")
     request=TransformTimestampRequest(tuple(FrozenMap(card.to_dict()) for card in cards),reason,
         day_night_instruction,FrozenMap({card.object_id:expected_counts[card.object_id]
             for card in cards if card.object_id in expected_counts}), tuple(opponent_choices))
@@ -64,6 +71,12 @@ def _previous_opponents(frame):
 
 
 def _issue(host,frame):
+    # Recheck the retained order before exposing any controller's choice.
+    frame.request.validate_current(host)
+    if frame.resume_kind == "resolution":
+        # Validate before every new principal receives a prompt, including
+        # intermediate APNAP handoffs after a restored decision.
+        _resolution_item(host, frame.resolution, designation=bool(frame.request.opponent_choices))
     opponent = frame.current_opponent_choice
     if opponent is not None:
         actor = opponent.controller
@@ -118,19 +131,69 @@ def _selected_order(frame):
     finally:_SELECTED.reset(token)
 
 
+def _validate_delayed_face_parent(host, item, retained):
+    """A single dynamic instruction must still match its consumed delayed trigger."""
+    from .delayed_object_model import OBJECT_TIMINGS, validate_delayed_object_instruction
+
+    effect = retained["effect"]
+    original = {key: value for key, value in effect.items() if key != "reason"}
+    try:
+        validate_delayed_object_instruction(original)
+    except (TypeError, KeyError, ValueError) as exc:
+        raise GameRuleError("Malformed delayed face instruction") from exc
+    source = host.state.cards.get(item.source_object_id)
+    obj = original["object"]
+    if (source is None or not obj or source.zone != "battlefield" or source.phased_out
+            or source.ref != obj["reference"] or source.logical_object_id != obj["logical_object_id"]
+            or original["expected_transform_count"] is None
+            or source.transform_count != original["expected_transform_count"]):
+        raise GameRuleError("Delayed face source changed while choosing an opponent")
+    trigger_ref = item.context.get("delayed_trigger_ref")
+    matches = [row for row in host.state.delayed_triggers if row.ref == trigger_ref]
+    if type(trigger_ref) is not str or not trigger_ref or len(matches) != 1:
+        raise GameRuleError("Missing original delayed face trigger")
+    trigger, = matches
+    expected = (FrozenMap(original),)
+    if (not host.state.stack or host.state.stack[-1] is not item
+            or item.kind != "triggered_ability" or item.semantic_key
+            or trigger.active is not False or trigger.once is not True
+            or item.context.get("event") != "step.begin"
+            or trigger.event_kind != "step.begin" or trigger.condition != OBJECT_TIMINGS["end_of_combat"]
+            or trigger.controller != item.controller or trigger.source_object_id != item.source_object_id
+            or trigger.source_logical_object_id != item.context.get("source_logical_object_id")
+            or obj["logical_object_id"] != trigger.source_logical_object_id
+            or retained["remaining"] or retained["destination"] != item.default_destination
+            or retained["note"] != item.notes or retained["semantic_frame"]["instruction_pointer"] != 0
+            or tuple(item.context.get("dynamic_effects", ())) != expected
+            or tuple(trigger.stack_template.get("context", {}).get("dynamic_effects", ())) != expected):
+        raise GameRuleError("Delayed face instruction changed while choosing an opponent")
+
+
 def _resolution_item(host, retained, *, designation=False):
     from .semantic_choices.model import SemanticChoiceFrame
     from .card_overrides import normalize_game_record_v3_effect
     from .rules.subtype_transform import SubtypeTransformSpec
-    if not designation or retained['effect'].get('card') is None:
-        SubtypeTransformSpec.from_effect(retained['effect'])
-    elif retained['effect'].get('op') != 'transform':
-        raise GameRuleError('The designation parent is not a transform instruction')
+    from .delayed_object_model import DELAYED_FACE_ACTIONS, RESOLVE_OBJECT_ACTION
+
+    effect = retained["effect"]
+    delayed = (designation and effect.get("op") == RESOLVE_OBJECT_ACTION
+               and effect.get("schema_version") in DELAYED_FACE_ACTIONS)
+    if not delayed:
+        if not designation or effect.get("card") is None:
+            SubtypeTransformSpec.from_effect(effect)
+        elif effect.get("op") != "transform":
+            raise GameRuleError("The designation parent is not a transform instruction")
     semantic = SemanticChoiceFrame.from_dict(retained['semantic_frame'])
-    item = next((item for item in host.state.stack if item.ref==retained['stack_ref']),None)
-    if item is None or item.controller!=semantic.controller:
+    matches = [item for item in host.state.stack if item.ref == retained['stack_ref']]
+    if len(matches) != 1 or matches[0] is not host.state.stack[-1]:
+        raise GameRuleError('Transform ordering requires one current top stack object')
+    item, = matches
+    if item.controller!=semantic.controller:
         raise GameRuleError('Transform ordering resolving stack object changed')
     host._validate_semantic_frame(semantic.to_dict(),item)
+    if delayed:
+        _validate_delayed_face_parent(host, item, retained)
+        return item, semantic
     program=host.semantics.get(item.semantic_key)
     pointer=semantic.instruction_pointer
     if (program is None or not host.semantic_program_is_current_trusted(program)
@@ -143,10 +206,11 @@ def _resolution_item(host, retained, *, designation=False):
 
 
 def issue_transform_resolution_order(host,item,required,effect,remaining,destination,note,instruction_pointer):
+    semantic_frame = host._semantic_frame(item, instruction_pointer=instruction_pointer)
+    if semantic_frame["semantic_program_id"] is None:
+        semantic_frame = {**semantic_frame, "semantic_program_id": ""}
     retained=FrozenMap({'stack_ref':item.ref,'effect':dict(effect),'remaining':list(remaining),
-        'destination':destination,'note':note,
-        'semantic_frame':host._semantic_frame(item,instruction_pointer=instruction_pointer)})
-    _resolution_item(host,retained,designation=bool(required.request.opponent_choices))
+        'destination':destination,'note':note, 'semantic_frame':semantic_frame})
     frame=TransformTimestampContinuation(required.request,
         FrozenMap({key:getattr(host.state,key) for key in _CONTEXT_FIELDS}),
         'resolution',host.state.priority_player,(),resolution=retained)

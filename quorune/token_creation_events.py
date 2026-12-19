@@ -165,7 +165,7 @@ def publish_token_creations(
         for context in entries:
             host._dispatch_semantic_event("token.created", context, trigger_batch=trigger_batch)
             entry = context
-            if getattr(host.state, BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD, None) == 1:
+            if getattr(host.state, BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD, None) in (1, 2):
                 entry = {**context, "putting_player": creation.controller}
             permanent_entry = {**entry, GROUP_FIELD: unpaid_members} if unpaid_members else entry
             if opposing_group is not None:

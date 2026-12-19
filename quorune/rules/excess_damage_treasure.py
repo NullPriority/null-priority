@@ -3,9 +3,7 @@ from __future__ import annotations
 """Count excess dealt to the original creature from one resolving damage instruction."""
 
 from collections.abc import Mapping
-from math import ceil
 
-from ..deathtouch import source_has_deathtouch
 from ..errors import GameRuleError
 from ..query_effect_amount_model import CastXAmountSpec
 from ..replacement.immutable import thaw_value
@@ -81,21 +79,23 @@ def is_closed_excess_treasure_program(program):
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
-def committed_creature_lethal_threshold(host, proposal):
+def require_excess_creature(host, proposal):
     recipient = proposal.recipient
     card = host.state.cards.get(recipient.object_id)
     if (recipient.kind != "permanent" or "creature" not in recipient.types or card is None
             or card.logical_object_id != recipient.logical_object_id):
         raise GameRuleError("Excess damage requires its current creature incarnation")
-    toughness = host._numeric_stat(card.object_id, "toughness")
-    remaining = max(0, ceil(toughness - card.marked_damage))
-    return min(1, remaining) if source_has_deathtouch(proposal.source) else remaining
 
 
-def excess_treasure_after_damage(recipe, proposal, result, *, lethal_threshold):
-    dealt = sum(
-        event.dealt_amount for event in result.events
-        if event.source_logical_object_id == proposal.source.logical_object_id
-        and event.target_logical_object_id == proposal.recipient.logical_object_id
-    )
-    return quantity_followup_from_count(recipe, max(0, dealt - lethal_threshold))
+def excess_treasure_after_damage(recipe, proposal, result):
+    from ..excess_damage import excess_for_incarnation
+
+    # This instruction submits one source. Only its original target may pay out.
+    target = proposal.recipient.logical_object_id
+    sources = {event.source_logical_object_id for event in result.events
+               if event.target_logical_object_id == target and event.dealt_amount > 0}
+    if proposal.source.logical_object_id not in sources:
+        return quantity_followup_from_count(recipe, 0)
+    if len(sources) != 1:
+        raise GameRuleError("A single-source excess result cannot include unrelated damage")
+    return quantity_followup_from_count(recipe, excess_for_incarnation(result.excess, target))

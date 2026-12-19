@@ -98,9 +98,18 @@ def _validate_entry_selection(effect, query, actor, looked, selected):
 def _entry_intent(effect, query, actor, looked, selected, reason):
     _validate_entry_selection(effect, query, actor, looked, selected)
     retained = revealed_entry_inputs(effect, selected)
+    # Serialized continuation rows are arrays. Restore the immutable shape
+    # before validating issuer, membership and ordering on the typed intent.
+    orders = retained.get("timestamp_orders", ())
+    if not isinstance(orders, (tuple, list)) or any(
+        not isinstance(row, (tuple, list)) or len(row) != 2 or not isinstance(row[1], (tuple, list))
+        for row in orders
+    ):
+        raise SemanticChoiceError("Invalid entry timestamp order")
     return RevealedBattlefieldMoveIntent(
         actor=actor, object_refs=selected, expected_zones=("library",), destination="battlefield", reason=reason,
         owned_only=True, battlefield_controller=PublicBattlefieldController.ACTOR,
+        timestamp_orders=tuple((seat, tuple(refs)) for seat, refs in orders),
         aura_targets=FrozenMap(retained["aura_targets"]), battle_protectors=FrozenMap(retained["battle_protectors"]),
         replacement_selections=tuple(retained["replacement_selections"]),
     )

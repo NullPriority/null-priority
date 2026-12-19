@@ -302,6 +302,25 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
         and "target" in value
     )
     target_dependencies = ("target.revalidate_resolution",) if targeted else ()
+    if isinstance(value, Mapping) and value.get("op") == "create_token":
+        from ..fixed_token_production import SHARD_TOKEN_CHARACTERISTICS
+
+        data = value.get("characteristics")
+        if isinstance(data, Mapping) and (
+            value.get("name") == "Shard Token"
+            or data.get("activated_ability_profile") == SHARD_TOKEN_CHARACTERISTICS["activated_ability_profile"]
+            or data.get("type_line") == SHARD_TOKEN_CHARACTERISTICS["type_line"]
+            or (data.get("type_line") == "Token Artifact — Food" and data.get("keywords"))
+        ):
+            fixed = dict(value)
+            if targeted:
+                if fixed.pop("target") != "$target.0" or "controller" in fixed:
+                    raise ValueError("Invalid predefined token creator")
+                fixed["controller"] = "$controller"
+            closure = _fixed_predefined_effect_is_closed(fixed)
+            if not fixed_token_effect_shape_is_closed(fixed) or closure is None:
+                raise ValueError("Unrepresented predefined token payload")
+            return (*closure[0], *target_dependencies)
     from .red_green_mana_token import dependencies as red_green_mana_dependencies
     if isinstance(value, Mapping) and (red_green := red_green_mana_dependencies(value)):
         return red_green
@@ -446,6 +465,7 @@ _PREDEFINED_CAPABILITIES = {
     "Treasure": ("mana.activated.fixed_output",),
     "Gold": ("mana.activated.fixed_output",),
     "Food": ("life.change.effect",),
+    "Shard": ("library.scry.fixed_controller", "zone.draw.library_to_hand"),
     "Map": ("keyword_action.explore.single",),
     "Clue": ("zone.draw.library_to_hand",),
     "Powerstone": ("mana.activated.restricted_fixed_output",),
@@ -507,13 +527,28 @@ def _fixed_predefined_effect_is_closed(
     base_name = former[0] if former is not None else name
     if base_name not in _PREDEFINED_CAPABILITIES:
         return None
-    expected = fixed_token_creation_effect_template(
-        f"Create a {base_name} token."
-    )
-    if expected is None:
-        return None
-    canonical = dict(expected.effect)
+    from ..fixed_token_production import PREDEFINED_TOKENS, predefined_token_identity
+    from ..replacement.immutable import thaw_value
+
+    profile = PREDEFINED_TOKENS.get(base_name.casefold() + " token")
+    if profile is not None:
+        token_name, values = predefined_token_identity(profile.name, profile.characteristics)
+        canonical = {"op": "create_token", "controller": "$controller", "name": token_name,
+                     "characteristics": values, "quantity": 1}
+    else:
+        expected = fixed_token_creation_effect_template(f"Create a {base_name} token.")
+        if expected is None:
+            return None
+        canonical = dict(expected.effect)
+    bonus = ()
+    if base_name == "Food" and characteristics.get("keywords"):
+        if former is None:
+            return None
+        canonical["characteristics"]["keywords"] = ["Indestructible"]
+        bonus = ("permanent.indestructible.ordinary",)
     if former is None:
+        if base_name == "Shard":
+            return None
         legacy = historical_unnamed_token_view(canonical["name"], canonical["characteristics"])
         if legacy is None:
             return None
@@ -521,6 +556,7 @@ def _fixed_predefined_effect_is_closed(
     supplied = dict(effect)
     supplied["quantity"] = 1
     supplied.pop("tapped", None)
+    supplied["characteristics"] = thaw_value(characteristics)
     if supplied != canonical:
         return None
     keywords = characteristics.get("keywords", [])
@@ -528,6 +564,7 @@ def _fixed_predefined_effect_is_closed(
         (
             "token.creation.fixed_definition",
             *_PREDEFINED_CAPABILITIES[base_name],
+            *bonus,
         ),
         {_TOKEN_MECHANIC, *(str(value).casefold() for value in keywords)},
     )

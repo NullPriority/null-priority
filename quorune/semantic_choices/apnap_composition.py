@@ -50,12 +50,11 @@ class ApnapCompositionOrder:
         object.__setattr__(self, "replacement_selections", tuple(
             FrozenMap(value) if isinstance(value, Mapping) else value for value in self.replacement_selections
         ))
-        # Complete the uncollected groups with their offered order for validation only.
-        self.request.ordered_ids((*self.orders, *(refs for _, refs in self.request.choices[len(self.orders):])))
+        self.request.validate_responses(self.orders)
 
     @property
     def current_choice(self):
-        choices = self.request.choices
+        choices = self.request.decisions
         return choices[len(self.orders)] if len(self.orders) < len(choices) else None
 
     def with_order(self, refs):
@@ -146,8 +145,8 @@ def prepare_apnap_composition_movement(
     if saved is not None:
         if saved.continuation != continuation or saved.request != batch.request or saved.current_choice is not None:
             raise SemanticChoiceError("The APNAP physical batch changed before the submitted order could commit")
-        return batch.with_orders(saved.orders), False
-    if not batch.request.choices:
+        return batch.with_responses(saved.orders), False
+    if not batch.request.decisions:
         return batch.with_orders(()), False
     kind, identity = semantic_intent_identity(intent)
     _issue(host, ApnapCompositionOrder(

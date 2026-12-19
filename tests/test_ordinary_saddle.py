@@ -210,6 +210,161 @@ class SaddleNativeTests(unittest.TestCase):
         self.assert_closed(session, mount)
         return session, mount, helpers
 
+    def test_saddle_is_unavailable_on_an_opponents_main_phase(self):
+        session, mount, helpers = self.fixture(70217141)
+        self.prepare(session, active="B")
+        self.checkpoint(session)
+        self.assertEqual("A", session.state.priority_player)
+        self.assertFalse(self.offers(session, mount))
+        self.assertFalse(any(card.tapped for card in helpers))
+        self.assertFalse(is_saddled(mount))
+
+    def test_saddle_copy_values_exclude_the_resolved_designation(self):
+        session, mount, helpers = self.fixture(70217142)
+        self.prepare(session)
+        self.checkpoint(session)
+        original = session.engine._copyable_characteristics(mount)
+        action, = self.offers(session, mount)
+        accepted = session.act("pilot:A", {
+            "action_id": action["id"], "cost_cards": [card.ref for card in helpers[:2]],
+        })
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(session))
+        current = session.state.cards[mount.object_id]
+        self.assertTrue(is_saddled(current))
+        self.assertEqual(original, session.engine._copyable_characteristics(current))
+        restored = self.replay(session, load=True)
+        restored_mount = restored.state.cards[mount.object_id]
+        self.assertTrue(is_saddled(restored_mount))
+        self.assertEqual(original, restored.engine._copyable_characteristics(restored_mount))
+
+    def test_saddle_payment_facts_survive_stifle_without_marking_the_mount(self):
+        from quorune.saddle import SaddlePayment
+
+        session, mount, helpers = self.fixture(70217143)
+        counter = self.add(session.engine, "Stifle", seat="B", zone="hand")
+        private = self.add(session.engine, "Generic Bound Body", seat="C",
+                           zone="hand", ref="private-saddle-canary")
+        opponent = self.add(session.engine, "Generic Bound Body", seat="D",
+                            ref="foreign-saddle-helper")
+        helpers[-1].tapped = True
+        self.prepare(session)
+        session.state.players["B"].mana_pool.update({"U": 1})
+        self.checkpoint(session)
+        action, = self.offers(session, mount)
+        chosen = [card.ref for card in helpers[:2]]
+
+        def payments(game):
+            return tuple(fact for event in game.state.events
+                         for fact in SaddlePayment.from_event(event))
+
+        before = authoritative_state_hash(session.state)
+        for extra in (helpers[-1], mount, private, opponent):
+            rejected = session.act("pilot:A", {
+                "action_id": action["id"], "cost_cards": [*chosen, extra.ref],
+            })
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            self.assertEqual((), payments(session))
+        accepted = session.act("pilot:A", {"action_id": action["id"], "cost_cards": chosen})
+        self.assertTrue(accepted.ok, accepted.summary)
+        facts = payments(session)
+        self.assertEqual([("A", mount.ref, ref) for ref in chosen],
+                         [(fact.actor, fact.source_ref, fact.payer_ref) for fact in facts])
+        self.assertEqual(facts[0].event_id, facts[1].event_id)
+        self.assertFalse(is_saddled(session.state.cards[mount.object_id]))
+        for seat in "ABD":
+            self.assertNotIn(private.ref, json.dumps(session.packet(f"pilot:{seat}", full=True)))
+        self.cast(session, "B", counter, (session.state.stack[-1].ref,))
+        self.assertIsNone(self.resolve(session))
+        self.assertFalse(session.state.stack)
+        self.assertFalse(is_saddled(session.state.cards[mount.object_id]))
+        self.assertTrue(all(session.state.cards[card.object_id].tapped for card in helpers[:2]))
+        self.assertEqual(facts, payments(session))
+        restored = self.replay(session, load=True)
+        self.assertEqual(facts, payments(restored))
+        for seat in "ABD":
+            for card in helpers[:2]:
+                shown = restored.projector._obj(restored.state.cards[card.object_id], f"pilot:{seat}")
+                self.assertEqual(1, shown["saddle_payments_this_turn"])
+                self.assertNotIn(card.logical_object_id, json.dumps(shown))
+
+    def test_saddle_cost_event_is_the_only_source_of_saddling_occurrences(self):
+        from quorune.errors import GameRuleError
+        from quorune.model import Event
+        from quorune.saddle import SaddlePayment
+
+        cost = Event(event_id=5, revision=1, turn_sequence=1, active_player="A",
+                     phase="precombat_main", step="main", actor="A", code="cost.saddle",
+                     summary="", details={"source": "mount", "objects": ["z", "a"],
+                                          "threshold": 3, "total_power": 3},
+                     changed_objects=["one", "two"])
+        self.assertEqual((SaddlePayment(5, "A", "mount", "z"), SaddlePayment(5, "A", "mount", "a")),
+                         SaddlePayment.from_event(cost))
+        from quorune.card_inspection_projection import CardInspectionProjection
+        reader = CardInspectionProjection()
+        reader.state = SimpleNamespace(turn_sequence=1, events=[cost], players={"A": None})
+        payer = SimpleNamespace(object_id="one", ref="z")
+        reader._event_visible = lambda event, principal: False
+        self.assertEqual(0, reader._public_saddle_payments(payer))
+        reader._event_visible = lambda event, principal: principal == "spectator"
+        self.assertEqual(1, reader._public_saddle_payments(payer))
+        reader.state.events.append(replace(cost, event_id=6))
+        self.assertEqual(2, reader._public_saddle_payments(payer))
+        reader.state.events.append(replace(cost, event_id=7, code="zone.move"))
+        self.assertEqual(0, reader._public_saddle_payments(payer))
+        for code in ("cost.crew", "permanent.tap", "permanent.saddled", "stack.counter"):
+            with self.subTest(code=code):
+                self.assertEqual((), SaddlePayment.from_event(replace(cost, code=code)))
+        for invalid in ({"objects": ["z", "z"]}, {"objects": ["mount", "a"]},
+                        {"objects": ["z"]}, {"total_power": 2}, {"threshold": True}):
+            with self.subTest(invalid=invalid), self.assertRaises(GameRuleError):
+                SaddlePayment.from_event(replace(cost, details={**cost.details, **invalid}))
+
+    def test_saddle_stale_late_payer_rejects_the_whole_plan(self):
+        from quorune.crew import CrewAbilityError, commit_crew_cost, prepare_crew_cost
+
+        session, mount, helpers = self.fixture(70217144)
+        self.prepare(session)
+        plan = prepare_crew_cost(session.engine, seat="A", source=mount, threshold=3,
+                                 response={"cost_cards": [card.ref for card in helpers[:2]]},
+                                 kind="saddle")
+        helpers[1].zone_change_counter += 1
+        before = authoritative_state_hash(session.state)
+        with self.assertRaises(CrewAbilityError):
+            commit_crew_cost(session.engine, plan)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertFalse(helpers[0].tapped)
+        self.assertFalse(any(event.code == "cost.saddle" for event in session.state.events))
+
+    def test_saddle_payment_display_ends_on_payer_departure(self):
+        session, mount, helpers = self.fixture(70217145)
+        blink = self.add(session.engine, "Cloudshift", zone="hand")
+        self.prepare(session, mana={"W": 1})
+        self.checkpoint(session)
+        action, = self.offers(session, mount)
+        paid = session.act("pilot:A", {
+            "action_id": action["id"], "cost_cards": [card.ref for card in helpers[:2]],
+        })
+        self.assertTrue(paid.ok, paid.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertTrue(is_saddled(session.state.cards[mount.object_id]))
+
+        def counts():
+            return [session.projector._obj(session.state.cards[card.object_id], "pilot:D")
+                    .get("saddle_payments_this_turn") for card in helpers]
+
+        self.assertEqual([1, 1, None, None], counts())
+        original = session.state.cards[helpers[0].object_id].logical_object_id
+        self.cast(session, "A", blink, [helpers[0].ref])
+        self.assertIsNone(self.resolve(session))
+        self.assertNotEqual(original, session.state.cards[helpers[0].object_id].logical_object_id)
+        self.assertTrue(is_saddled(session.state.cards[mount.object_id]))
+        self.assertEqual([None, 1, None, None], counts())
+        self.until(session, lambda game: game.state.active_player == "B" and game.state.step == "upkeep")
+        self.assertNotIn("saddle_payments_this_turn", json.dumps(session.packet("pilot:D", full=True)))
+        self.replay(session, load=True)
+
     def test_actual_saddle_pays_signed_power_and_seals_attack_before_cleanup(self):
         session, mount, helpers = self.fixture(70217101)
         engine = session.engine
@@ -1284,7 +1439,9 @@ class SaddleNativeTests(unittest.TestCase):
         vehicle, = [row for row in session.state.cards.values() if row.is_token and row.zone == "battlefield"
                     and row.ref not in flying_refs]
         effective = session.engine._effective_card_data(vehicle)
-        self.assertEqual(("3", "2"), (effective["power"], effective["toughness"]))
+        copied = session.engine._copyable_characteristics(vehicle)
+        self.assertEqual((None, None), (effective["power"], effective["toughness"]))
+        self.assertEqual(("3", "2"), (copied["power"], copied["toughness"]))
         self.assertIn("vehicle", session.engine._type_parts(effective["type_line"])[1])
         self.assertIn("flying", session.engine._combat_keywords(vehicle))
         self.assertTrue(any(ability.crew_threshold == 1 for ability in session.engine._activated_abilities(vehicle)))

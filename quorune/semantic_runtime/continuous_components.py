@@ -152,6 +152,7 @@ class ContinuousEffectSourceContext:
     linked_characteristic_cards: tuple = ()
     linked_ability_pair: str | None = None
     source_commander_colors: tuple[str, ...] | None = None
+    source_without_commander: bool = False
     recipient_attack_counts: tuple[tuple[ContinuousObjectIdentity, int], ...] | None = None
     attachment_protection_cutoff: int | None = None
     resolved_base_stat_quantity: int | None = None

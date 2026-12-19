@@ -74,7 +74,17 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             imports=(),
             tree=ast.parse(""),
         )
-        failures = module_classification_failures(analyses, self.policy)
+        from scripts.update_module_classifications import build_classifications
+
+        classifications_path = ROOT / "platform" / "module-classifications.json"
+        classifications = (
+            json.loads(classifications_path.read_text(encoding="utf-8"))
+            if classifications_path.is_file()
+            else build_classifications()
+        )
+        failures = module_classification_failures(
+            analyses, self.policy, classifications=classifications
+        )
         failure = next(
             row
             for row in failures
@@ -90,14 +100,15 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "all production Python modules",
             self.source["scope"]["identity_flow_scope"],
         )
-        classified = {
-            row["file"]
-            for row in json.loads(
-                (ROOT / "platform" / "module-classifications.json").read_text(
-                    encoding="utf-8"
-                )
-            )["modules"]
-        }
+        from scripts.update_module_classifications import build_classifications
+
+        classifications_path = ROOT / "platform" / "module-classifications.json"
+        classifications = (
+            json.loads(classifications_path.read_text(encoding="utf-8"))
+            if classifications_path.is_file()
+            else build_classifications()
+        )
+        classified = {row["file"] for row in classifications["modules"]}
         self.assertEqual(set(self.analyses), classified)
 
     def test_state_write_identity_does_not_depend_on_source_line(self):

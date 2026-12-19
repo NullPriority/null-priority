@@ -28,7 +28,7 @@ def hand_redraw_offer(host, seat: str) -> dict[str, str] | None:
     if (
         state.started or state.phase != "setup" or state.step != "mulligan"
         or not player.in_game or player.kept_hand or player.mulligan_status != "pending"
-        or player.mulligans_taken - free >= state.config.opening_hand_size
+        or player.mulligans_taken - free >= host._opening_hand_size(seat)
     ):
         return None
 
@@ -85,6 +85,28 @@ def commit_hand_redraw(host, seat: str, offered: Any) -> None:
 def issue_bottom_choices(host, seats, *, after_keep=None):
     """Keep legacy simultaneous redraws and a single keeper's private choice distinct."""
     state = host.state
+    from ..opening_hand_model import OpeningOrder, starting_size
+
+    order = OpeningOrder.read(state)
+    seats = tuple(seats)
+    deferred = after_keep is not None
+    if deferred:
+        if len(seats) != 1:
+            raise GameRuleError("Expected one keeping player")
+        order.validate_round(state, after_keep, list(seats), seats[0])
+    elif not seats or seats != tuple(s for s in order.seats
+                                     if state.players[s].mulligan_status == "bottoming"):
+        raise GameRuleError("Incomplete simultaneous bottom group")
+    free = state.config.effective_free_mulligans(len(order.seats))
+    for seat in seats:
+        player = state.players[seat]
+        count = player.mulligan_penalty
+        if (deferred != bool(state.config.mulligan_bottom_on_keep_version)
+                or player.kept_hand or not player.in_game
+                or type(count) is not int or type(player.mulligans_taken) is not int
+                or count != player.mulligans_taken - free
+                or not 0 < count <= min(starting_size(state, seat), len(player.zones["hand"]))):
+            raise GameRuleError("Invalid paid mulligan")
     host.permissions.issue(
         kind="mulligan.bottom",
         role="pilot",
@@ -105,12 +127,16 @@ def issue_bottom_choices(host, seats, *, after_keep=None):
     )
 
 
-def mulligan_policy(config, after_free: bool, next_penalty: int) -> str:
+def mulligan_policy(config, after_free: bool, next_penalty: int, starting_size: int | None = None) -> str:
     if not after_free:
         return "This is the multiplayer free-mulligan decision. Mulligan only for a materially better chance at a functional opener, not a perfect one."
     if config.mulligan_bottom_on_keep_version:
         return ("Keep a functional hand. A redraw draws a new opening hand. "
                 f"If you keep the new hand, put {next_penalty} card(s) on the bottom.")
+    size = config.opening_hand_size if starting_size is None else starting_size
+    if size != 7:
+        return (f"A redraw draws {size} cards. Immediately bottom {next_penalty} "
+                f"for a {size - next_penalty}-card hand.")
     return (
         "KEEP any functional hand after the free redraw. Do not chase an ideal seven: "
         "rejecting this hand means selecting the next opener from seven and immediately "

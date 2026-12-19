@@ -21,7 +21,7 @@ from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, read_card_fixture
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -29,10 +29,26 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 def focused_card_database(directory: str) -> CardDatabase:
     database = Path(directory) / "cascade.sqlite3"
+    # The ordinary fixture's second face is a land. Keep both new faces
+    # castable to isolate the resulting-spell mana-value check.
+    data = read_card_fixture(ROOT / "tests" / "fixtures" / "cascade-cards.json")
+    by_name = {row["name"]: row for row in data["cards"]}
+    source = dict(by_name["Maelstrom Colossus"], name="Cascade Four", mana_cost="{4}", cmc=4,
+                  oracle_id="40000000-0000-4000-8000-000000000042")
+    modal = deepcopy(by_name["Cascade Creature // Cascade Refuge"])
+    front = modal["card_faces"][0]
+    front["name"] = "Cascade Three"
+    back = dict(front, name="Cascade Five", mana_cost="{4}{G}")
+    modal.update(name="Cascade Three // Cascade Five", mana_cost="{2}{G} // {4}{G}",
+                 type_line=front["type_line"] + " // " + back["type_line"],
+                 oracle_id="40000000-0000-4000-8000-000000000043", card_faces=[front, back])
+    data["cards"].extend([source, modal])
+    cascade_fixture = Path(directory) / "cascade-bounds.json"
+    cascade_fixture.write_text(json.dumps(data), encoding="utf-8")
     build_fixture_database(
         [
             ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "cascade-cards.json",
+            cascade_fixture,
         ],
         database,
     )
@@ -348,6 +364,543 @@ class CascadeRuntimeTests(unittest.TestCase):
         self.assertEqual("selection.exile_cast", engine.state.pending_decision.kind)
         return source, trigger, candidate, portal, island
 
+    def prepare_bounded_cascade(self, session, *, hit=True):
+        engine = session.engine
+        modal = "Cascade Three // Cascade Five"
+        self.register(engine, modal)
+        cards = [
+            self.deck_card(engine, "A", "Island"),
+            self.add_card(engine, seat="A", name="Cascade Four", ref="equal-four", zone="library"),
+        ]
+        if hit:
+            cards.append(self.add_card(engine, seat="A", name=modal, ref="modal-three", zone="library"))
+            hidden = self.add_card(engine, seat="A", name="Island", ref="cascade-hidden-tail", zone="library")
+            hidden.known_to = []
+            hidden.revealed_to = []
+            engine.move_card(hidden.object_id, "library", position="top", log=False)
+        else:
+            keep = {card.object_id for card in cards}
+            for object_id in list(engine.state.players["A"].zones["library"]):
+                if object_id not in keep:
+                    engine.move_card(object_id, "outside", log=False)
+        for card in reversed(cards):
+            engine.move_card(card.object_id, "library", position="top", log=False)
+        self.cast_cascade_source(engine, "Cascade Four", ref="source-four")
+        trigger = engine.state.stack[-1]
+        self.assertEqual("builtin:cascade", trigger.semantic_key)
+        self.assertEqual(4, trigger.context["source_spell_mana_value"])
+        self.begin_top_resolution(engine)
+        return trigger, cards
+
+    def test_land_window_compiler_requires_exact_grant_and_review(self):
+        from quorune.cascade import CascadeLandHandler
+        from quorune.compiler.battlefield_cascade_grants import battlefield_cascade_grant_handler
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime.static_cast_rules import default_static_cast_rule_registry
+
+        handler = CascadeLandHandler()
+        clause = "As you cascade, you may put a land card from among the exiled cards onto the battlefield tapped."
+        for bad in ("a creature card", "two land cards", "a basic land card"):
+            self.assertIsNone(battlefield_cascade_grant_handler(clause.replace("a land card", bad)))
+        self.assertIsNone(battlefield_cascade_grant_handler(clause.replace(" tapped", "")))
+        for change in ({"schema_version": True}, {"requires_complete_card_program": 1}, {"count": 2}):
+            with self.assertRaises(SemanticNodeError):
+                handler.validate({**handler.descriptor(), **change})
+        compiled = battlefield_cascade_grant_handler(clause)
+        if default_static_cast_rule_registry().describe(handler.handler_id) is None:
+            self.assertIsNone(compiled)
+        else:
+            self.assertEqual(handler.descriptor(), compiled[1])
+            self.assertEqual(handler.capability_dependencies, compiled[2])
+
+        from quorune.semantic_runtime.component_registry import RuntimeComponentRegistry
+
+        registry = RuntimeComponentRegistry((handler,)).freeze()
+        with patch("quorune.semantic_runtime.static_cast_rules.default_static_cast_rule_registry",
+                   return_value=registry):
+            template, descriptor, dependencies = battlefield_cascade_grant_handler(clause)
+            self.assertEqual("cascade-land-tapped-v1", template)
+            self.assertEqual((handler,), registry.lower(descriptor, None))
+            self.assertEqual(handler.capability_dependencies, dependencies)
+
+    def test_land_window_uses_only_current_controlled_declared_components(self):
+        from types import SimpleNamespace
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.cascade import CascadeLandHandler, CascadeWindow, _actions
+        from quorune.errors import StateInvariantError
+        from quorune.linked_exile_return_model import ExiledObjectIdentity
+
+        engine = self.session(70285503).engine
+        source = self.add_card(engine, seat="A", name="Island", ref="land-source", zone="battlefield")
+        land = self.add_card(engine, seat="A", name="Island", ref="exiled-land", zone="exile")
+        identity = ExiledObjectIdentity(land.object_id, land.ref, land.logical_object_id)
+        window = CascadeWindow("A", "trigger", (identity,), None)
+        handler = CascadeLandHandler()
+        program = SimpleNamespace(key="as-you-cascade", coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                                  capability_dependencies=handler.capability_dependencies,
+                                  handlers=(handler.descriptor(),))
+        keys = {source.object_id: (program.key,)}
+        module = "quorune.semantic_runtime.battlefield_cascade_grants"
+        with (
+            patch.object(engine.semantics, "programs_for_event", return_value=(program,)),
+            patch.object(engine.semantics, "runtime_handler_programs_for_oracle", return_value=(program,)),
+            patch.object(engine, "_effective_static_component_key_map", return_value=keys),
+            patch.object(engine, "_semantic_event_sources", return_value=(source,)),
+            patch.object(engine, "semantic_program_is_current_trusted", return_value=True) as trusted,
+            patch.object(engine, "_effective_card_data", return_value={"type_line": "Basic Land"}),
+            patch(module + ".program_matches_face", return_value=True) as face,
+            patch(module + ".program_has_complete_card_program_admission", return_value=True) as admitted,
+        ):
+            option, = _actions(engine, window)
+            self.assertEqual((identity,), option.cards)
+            for check in (trusted, face, admitted):
+                check.return_value = False
+                self.assertEqual((), _actions(engine, window))
+                check.return_value = True
+            for attr, changed in (("controller", "B"), ("phased_out", True), ("zone", "graveyard")):
+                with patch.object(source, attr, changed):
+                    self.assertEqual((), _actions(engine, window))
+            keys.clear()
+            self.assertEqual((), _actions(engine, window))
+            keys[source.object_id] = (program.key,)
+            program.capability_dependencies = ("trigger.keyword.cascade",)
+            with self.assertRaises(StateInvariantError):
+                _actions(engine, window)
+            self.assertEqual("exile", land.zone)
+
+    def test_land_window_hit_and_miss_recheck_source_before_tapped_entry(self):
+        from types import SimpleNamespace
+        from quorune.cascade import CascadeLandHandler
+
+        for hit in (False, True):
+            with self.subTest(hit=hit):
+                session = self.session(70285501 + int(hit))
+                engine = session.engine
+                source = self.add_card(engine, seat="A", name="Island", ref="land-provider", zone="battlefield")
+                handler = CascadeLandHandler()
+                program = SimpleNamespace(key="land-window", capability_dependencies=handler.capability_dependencies,
+                                          handlers=(handler.descriptor(),))
+                registry_type = type(engine.semantics)
+                original = registry_type.programs_for_event
+
+                def programs(registry, event):
+                    return (program,) if event == handler.event else original(registry, event)
+
+                # Substitute the reviewed program boundary only. Use the live
+                # window, land filter, zone owner and ordinary command rollback.
+                def grants(host, seat, owner, *, include_copies):
+                    self.assertEqual(("A", handler, True), (seat, owner, include_copies))
+                    current = host.state.cards[source.object_id]
+                    return ((current, "land-window:0", handler),)
+
+                with patch.object(registry_type, "programs_for_event", programs), patch(
+                    "quorune.semantic_runtime.battlefield_cascade_grants.current_battlefield_keyword_grants",
+                    grants,
+                ):
+                    trigger, cards = self.prepare_bounded_cascade(session, hit=hit)
+                    island, equal = cards[:2]
+                    pending = engine.state.pending_decision
+                    self.assertEqual("selection.cascade_action", pending.kind)
+                    actions = pending.payload_by_actor["A"]["legal_actions"]
+                    self.assertEqual([[island.ref], None], [row.get("cards") for row in actions])
+                    for seat in "ABCD":
+                        projection = StateProjector(self.db, engine.state)._decision("pilot:" + seat)
+                        self.assertEqual(seat == "A", projection is not None)
+                        self.assertNotIn("land-window", json.dumps(projection))
+                    command = {"action_id": "cascade:0"}
+                    with patch("quorune.semantic_runtime.battlefield_cascade_grants.current_battlefield_keyword_grants",
+                               return_value=()):
+                        before = authoritative_state_hash(engine.state)
+                        self.assertFalse(session.act("pilot:A", command).ok)
+                        self.assertEqual(before, authoritative_state_hash(engine.state))
+                    session.initial_checkpoint = checkpoint_envelope(engine.state)
+                    session.commands.clear()
+                    session.decisions.clear()
+                    result = session.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    entered = engine.state.cards[island.object_id]
+                    self.assertEqual(("battlefield", True, "A"), (entered.zone, entered.tapped, entered.controller))
+                    if hit:
+                        self.assertEqual("selection.exile_cast", engine.state.pending_decision.kind)
+                        self.assertEqual(cards[-1].ref, engine.state.pending_decision.payload_by_actor["A"]["card"])
+                        self.assertTrue(session.act("pilot:A", {"action_id": "decline"}).ok)
+                    self.assertNotIn(trigger.ref, [item.ref for item in engine.state.stack])
+                    self.assertEqual("library", engine.state.cards[equal.object_id].zone)
+                    self.assertNotIn(island.object_id, engine.state.players["A"].zones["library"])
+                    with tempfile.TemporaryDirectory() as directory:
+                        record_dir = Path(directory) / "land-window"
+                        session.save(record_dir)
+                        replay = replay_record(record_dir, self.db, verify=True)
+                    self.assertTrue(replay["ok"], replay)
+                    self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
+
+    def test_cascade_four_checks_both_mana_values_and_seeded_bottom(self):
+        import random
+
+        session = self.session(70285401)
+        engine = session.engine
+        trigger, (island, equal, hit) = self.prepare_bounded_cascade(session)
+        pending = engine.state.pending_decision
+        self.assertEqual("selection.exile_cast", pending.kind)
+        self.assertEqual(hit.ref, pending.payload_by_actor["A"]["card"])
+        self.assertEqual([island.ref, equal.ref, hit.ref],
+                         [row["ref"] for row in pending.continuation["selection"]["payload"]["cleanup"]])
+        options = pending.payload_by_actor["A"]["cast_options"]
+        self.assertEqual([("Cascade Three", 3)], [(row["face"], row["mana_value"]) for row in options])
+        # The back face would be legal given a large enough ceiling.
+        larger = engine._one_shot_exile_cast_options(actor="A", card=hit, maximum_mana_value=6)
+        self.assertIn(("Cascade Five", 5), [(row["face"], row["mana_value"]) for row in larger])
+        before = authoritative_state_hash(engine.state)
+        denied = session.act("pilot:A", {"action_id": "cast", "face": "Cascade Five"})
+        self.assertFalse(denied.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        mana = dict(engine.state.players["A"].mana_pool)
+        result = session.act("pilot:A", {"action_id": "cast", "face": "Cascade Three"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(mana, dict(engine.state.players["A"].mana_pool))
+        spell = engine.state.stack[-1]
+        self.assertEqual(hit.object_id, spell.card_object_id)
+        self.assertEqual("without_mana_cost", spell.context["cost_option"])
+        expected = [island.object_id, equal.object_id]
+        random.Random(f"70285401|A|library-bottom-random|{trigger.stack_id}").shuffle(expected)
+        self.assertEqual(expected, engine.state.players["A"].zones["library"][:2])
+
+    @staticmethod
+    def cascade_grant(engine, *, index=0, return_to_exile=False, observations=None):
+        from quorune.cascade import CascadeAction
+
+        def move(host, selected):
+            card, = selected
+            host.move_card(card.object_id, "hand", reason="Intervening Cascade action")
+            if return_to_exile:
+                host.move_card(card.object_id, "exile", reason="New exile incarnation", reveal_to=host.seats)
+
+        def options(host, window):
+            if observations is not None:
+                observations.append((window.trigger_ref, [entry.ref for entry in window.cards],
+                                     window.candidate.ref if window.candidate else None))
+            return (CascadeAction("fixture:return", "Return the card to hand", (window.cards[index],), move),)
+
+        return patch.object(type(engine), "_cascade_action_options", options, create=True)
+
+    def test_cascade_action_after_final_exile_before_offer_replays(self):
+        session = self.session(70285402)
+        engine = session.engine
+        observed = []
+        with self.cascade_grant(engine, observations=observed):
+            trigger, (island, equal, hit) = self.prepare_bounded_cascade(session)
+            self.assertEqual([(trigger.ref, [island.ref, equal.ref, hit.ref], hit.ref)], observed)
+            self.assertEqual("selection.cascade_action", engine.state.pending_decision.kind)
+            for seat in "ABCD":
+                principal = "pilot:" + seat
+                projection = StateProjector(self.db, engine.state)._decision(principal)
+                self.assertEqual(seat == "A", projection is not None)
+                if projection is not None:
+                    projected = json.dumps(projection)
+                    self.assertIn(island.ref, projected)
+                    self.assertNotIn("object_id", projected)
+                    self.assertNotIn("fixture:return", projected)
+                self.assertNotIn("cascade-hidden-tail", json.dumps(session.packet(principal, full=True)))
+            session.initial_checkpoint = checkpoint_envelope(engine.state)
+            session.commands.clear()
+            session.decisions.clear()
+            result = session.act("pilot:A", {"action_id": "cascade:0"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual("hand", engine.state.cards[island.object_id].zone)
+            self.assertEqual("selection.exile_cast", engine.state.pending_decision.kind)
+            self.assertEqual(hit.ref, engine.state.pending_decision.payload_by_actor["A"]["card"])
+            result = session.act("pilot:A", {"action_id": "decline"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual("hand", engine.state.cards[island.object_id].zone)
+            self.assertEqual({equal.object_id, hit.object_id}, set(engine.state.players["A"].zones["library"][:2]))
+            self.assertEqual(1, sum(event.code == "cascade.resolve" for event in engine.state.events))
+            with tempfile.TemporaryDirectory() as directory:
+                record_dir = Path(directory) / "cascade-action"
+                session.save(record_dir)
+                replay = replay_record(record_dir, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertGreaterEqual(replay["commands"], 2)
+            self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
+
+
+    def test_cascade_action_on_miss_precedes_cleanup_and_can_be_declined(self):
+        for take_action in (False, True):
+            with self.subTest(take_action=take_action):
+                session = self.session(70285403 + int(take_action))
+                engine = session.engine
+                observed = []
+                with self.cascade_grant(engine, observations=observed):
+                    trigger, (island, equal) = self.prepare_bounded_cascade(session, hit=False)
+                    self.assertEqual([(trigger.ref, [island.ref, equal.ref], None)], observed)
+                    self.assertEqual("selection.cascade_action", engine.state.pending_decision.kind)
+                    self.assertEqual([], engine.state.players["A"].zones["library"])
+                    self.assertEqual(("exile", "exile"), (island.zone, equal.zone))
+                    self.assertFalse(any(event.code == "cascade.resolve" for event in engine.state.events))
+                    command = {"action_id": "cascade:0" if take_action else "decline"}
+                    result = session.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    resolved, = [event for event in engine.state.events if event.code == "cascade.resolve"]
+                    self.assertEqual("no_candidate", resolved.details["outcome"])
+                    self.assertEqual(1 if take_action else 2, resolved.details["bottom_count"])
+                    self.assertEqual("hand" if take_action else "library", engine.state.cards[island.object_id].zone)
+                    self.assertEqual("library", engine.state.cards[equal.object_id].zone)
+                    self.assertNotIn(trigger.ref, [item.ref for item in engine.state.stack])
+
+    def test_cascade_action_does_not_cast_or_bottom_reexiled_candidate(self):
+        session = self.session(70285405)
+        engine = session.engine
+        with self.cascade_grant(engine, index=-1, return_to_exile=True):
+            _, (island, equal, hit) = self.prepare_bounded_cascade(session)
+            old_identity = hit.logical_object_id
+            next_card = engine.state.players["A"].zones["library"][-1]
+            result = session.act("pilot:A", {"action_id": "cascade:0"})
+            self.assertTrue(result.ok, result.summary)
+            current = engine.state.cards[hit.object_id]
+            self.assertNotEqual(old_identity, current.logical_object_id)
+            self.assertEqual("exile", current.zone)
+            self.assertEqual(next_card, engine.state.players["A"].zones["library"][-1])
+            self.assertEqual({island.object_id, equal.object_id}, set(engine.state.players["A"].zones["library"][:2]))
+            resolved, = [event for event in engine.state.events if event.code == "cascade.resolve"]
+            self.assertEqual("cast_unavailable", resolved.details["outcome"])
+            self.assertEqual(hit.ref, resolved.details["candidate"])
+
+    def test_cascade_action_stale_input_and_duplicate_resume_are_atomic(self):
+        from quorune.cascade import begin_cascade_resolution, complete_cascade_action
+        from quorune.errors import GameRuleError
+
+        session = self.session(70285406)
+        engine = session.engine
+        with self.cascade_grant(engine):
+            trigger, (island, equal, hit) = self.prepare_bounded_cascade(session)
+            command = {"action_id": "cascade:0"}
+            before = authoritative_state_hash(engine.state)
+            with self.assertRaises(GameRuleError):
+                begin_cascade_resolution(engine, trigger)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            for principal, fields in (("B", {}), ("A", {"cards": [equal.ref]}),
+                                      ("A", {"choice": "cascade:999"})):
+                result = session.act("pilot:" + principal, {**command, **fields})
+                self.assertFalse(result.ok)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+            with self.cascade_grant(engine, index=-1):
+                result = session.act("pilot:A", command)
+                self.assertFalse(result.ok)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+            # A valid receipt for the wrong instance or ceiling is also stale.
+            for field, changed in (("cascade_instance", 2), ("source_spell_mana_value", 6)):
+                saved = engine.state.stack[-1].context[field]
+                engine.state.stack[-1].context[field] = changed
+                altered = authoritative_state_hash(engine.state)
+                rejected = session.act("pilot:A", command)
+                self.assertFalse(rejected.ok)
+                self.assertEqual(altered, authoritative_state_hash(engine.state))
+                engine.state.stack[-1].context[field] = saved
+            original = deepcopy(engine.state.pending_decision)
+            original.responses["A"] = {"action": "choose", "choice": "cascade:0"}
+            result = session.act("pilot:A", command)
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual("selection.exile_cast", engine.state.pending_decision.kind)
+            self.assertEqual("hand", engine.state.cards[island.object_id].zone)
+            before = authoritative_state_hash(engine.state)
+            with self.assertRaises(GameRuleError):
+                complete_cascade_action(engine, original)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            self.assertEqual("exile", engine.state.cards[hit.object_id].zone)
+
+    def test_cascade_window_revalidates_unselected_exiles_and_order(self):
+        session = self.session(70285407)
+        engine = session.engine
+        with self.cascade_grant(engine):
+            _, (_, equal, _) = self.prepare_bounded_cascade(session)
+            decision = engine.state.pending_decision
+            raw = deepcopy(decision.continuation)
+            raw["selection"]["payload"]["cards"][:2] = reversed(raw["selection"]["payload"]["cards"][:2])
+            original = decision.continuation
+            decision.continuation = raw
+            before = authoritative_state_hash(engine.state)
+            result = session.act("pilot:A", {"action_id": "decline"})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            engine.state.pending_decision.continuation = original
+            engine.move_card(equal.object_id, "graveyard", reason="Stale unselected exile")
+            engine.move_card(equal.object_id, "exile", reason="Different exile incarnation")
+            before = authoritative_state_hash(engine.state)
+            result = session.act("pilot:A", {"action_id": "cascade:0"})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+
+
+    def test_cascade_action_requires_a_trusted_grant_and_actual_exiles(self):
+        from unittest.mock import Mock
+
+        for empty in (True, False):
+            with self.subTest(empty=empty):
+                engine = self.session(70285408 + int(empty)).engine
+                island = self.deck_card(engine, "A", "Island")
+                engine.move_card(island.object_id, "library", position="top", log=False)
+                for oid in list(engine.state.players["A"].zones["library"]):
+                    if empty or oid != island.object_id:
+                        engine.move_card(oid, "outside", log=False)
+                self.cast_cascade_source(engine, "Maelstrom Colossus", ref="no-action-source")
+                engine.state.stack[-1].context["as_you_cascade"] = {"move_to_hand": island.ref}
+                # Neither a serialized suggestion nor an instance attribute grants an action.
+                injected = Mock(side_effect=AssertionError("untrusted Cascade provider"))
+                with patch.object(engine, "_cascade_action_options", injected, create=True):
+                    if empty:
+                        with patch.object(type(engine), "_cascade_action_options", injected, create=True):
+                            self.begin_top_resolution(engine)
+                    else:
+                        self.begin_top_resolution(engine)
+                injected.assert_not_called()
+                self.assertIsNone(engine.state.pending_decision)
+                self.assertEqual([] if empty else [island.object_id], engine.state.players["A"].zones["library"])
+                resolved, = [e for e in engine.state.events if e.code == "cascade.resolve"]
+                self.assertEqual("no_candidate", resolved.details["outcome"])
+
+    def test_cascade_action_consumes_a_group_once_and_rejects_interrupted_commit(self):
+        from quorune.cascade import CascadeAction
+        from quorune.errors import GameRuleError
+
+        session = self.session(70285410)
+        engine = session.engine
+        moves = []
+        interrupt = True
+
+        def take_two(host, selected):
+            self.assertIsNone(host.state.pending_decision)
+            for card in selected:
+                host.move_card(card.object_id, "hand", reason="Grouped Cascade action")
+                if interrupt:
+                    raise GameRuleError("Interruption after the first card")
+                moves.append(card.ref)
+
+        def grant(host, window):
+            return (CascadeAction("fixture:pair", "Return two cards", window.cards[:2], take_two),)
+
+        with patch.object(type(engine), "_cascade_action_options", grant, create=True):
+            trigger, (first, second, hit) = self.prepare_bounded_cascade(session)
+            command = {"action_id": "cascade:0"}
+            before = authoritative_state_hash(engine.state)
+            rejected = session.act("pilot:A", command)
+            self.assertFalse(rejected.ok)
+            self.assertIn("Interruption after the first card", rejected.summary)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            self.assertEqual(["exile"] * 3, [engine.state.cards[card.object_id].zone
+                                            for card in (first, second, hit)])
+            interrupt = False
+            result = session.act("pilot:A", command)
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual([first.ref, second.ref], moves)
+            pending = engine.state.pending_decision
+            self.assertEqual("selection.exile_cast", pending.kind)
+            self.assertEqual(trigger.ref, pending.payload_by_actor["A"]["stack"])
+            self.assertEqual([hit.ref], [row["ref"] for row in pending.continuation["selection"]["payload"]["cleanup"]])
+            result = session.act("pilot:A", {"action_id": "cast", "face": "Cascade Three"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual([first.ref, second.ref], moves)
+            self.assertEqual("stack", engine.state.cards[hit.object_id].zone)
+            self.assertEqual(["hand", "hand"], [engine.state.cards[c.object_id].zone for c in (first, second)])
+            resolved, = [event for event in engine.state.events if event.code == "cascade.resolve"]
+            self.assertEqual(("cast", 0), (resolved.details["outcome"], resolved.details["bottom_count"]))
+
+
+    def test_cascade_window_rejects_mismatched_or_duplicate_options_before_issue(self):
+        from quorune.cascade import CascadeAction
+        from quorune.errors import StateInvariantError
+
+        for invalid in ("foreign", "duplicate", "empty"):
+            with self.subTest(invalid=invalid):
+                session = self.session(70285412)
+                engine = session.engine
+                self.arrange_library(engine, "A", ("Island", "Sol Ring"))
+                self.cast_cascade_source(engine, "Maelstrom Colossus", ref="invalid-cascade-grant")
+
+                def grant(host, window):
+                    selected = window.cards[:1]
+                    if invalid == "foreign":
+                        selected = (replace(selected[0], logical_object_id="foreign@1"),)
+                    if invalid == "empty":
+                        selected = ()
+                    option = CascadeAction("fixture:invalid", "Invalid selection", selected,
+                                           lambda *_: self.fail("Invalid option was applied"))
+                    return (option, option) if invalid == "duplicate" else (option,)
+
+                with patch.object(type(engine), "_cascade_action_options", grant, create=True):
+                    before = authoritative_state_hash(engine.state)
+                    with self.assertRaisesRegex(StateInvariantError, "Invalid as-you-cascade option"):
+                        with engine.transaction():
+                            self.begin_top_resolution(engine)
+                    self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_cascade_decline_retains_the_original_hit_and_all_exiles(self):
+        session = self.session(70285413)
+        engine = session.engine
+        with self.cascade_grant(engine):
+            trigger, cards = self.prepare_bounded_cascade(session)
+            pending = engine.state.pending_decision
+            original = deepcopy(pending.payload_by_actor)
+            pending.payload_by_actor["A"]["legal_actions"][0]["cards"] = [cards[-1].ref]
+            before = authoritative_state_hash(engine.state)
+            rejected = session.act("pilot:A", {"action_id": "decline"})
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            engine.state.pending_decision.payload_by_actor = original
+            result = session.act("pilot:A", {"action_id": "decline"})
+            self.assertTrue(result.ok, result.summary)
+            pending = engine.state.pending_decision
+            self.assertEqual("selection.exile_cast", pending.kind)
+            self.assertEqual(trigger.ref, pending.payload_by_actor["A"]["stack"])
+            self.assertEqual(cards[-1].ref, pending.payload_by_actor["A"]["card"])
+            self.assertEqual([card.ref for card in cards],
+                             [row["ref"] for row in pending.continuation["selection"]["payload"]["cleanup"]])
+            result = session.act("pilot:A", {"action_id": "decline"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual({card.object_id for card in cards}, set(engine.state.players["A"].zones["library"][:3]))
+            self.assertEqual(1, sum(event.code == "cascade.resolve" for event in engine.state.events))
+
+
+    def test_cascade_rejects_nonfinite_trigger_ceiling_before_exile(self):
+        from quorune.cascade import begin_cascade_resolution
+        from quorune.errors import StateInvariantError
+
+        engine = self.session(70285414).engine
+        self.arrange_library(engine, "A", ("Island", "Sol Ring"))
+        self.cast_cascade_source(engine, "Maelstrom Colossus", ref="bad-ceiling-source")
+        engine.permissions.invalidate_current()
+        trigger = engine.state.stack[-1]
+        library = list(engine.state.players["A"].zones["library"])
+        original = trigger.context["source_spell_mana_value"]
+        for ceiling in (float("nan"), float("inf"), 10 ** 400, True, -1):
+            with self.subTest(ceiling=ceiling):
+                trigger.context["source_spell_mana_value"] = ceiling
+                with self.assertRaisesRegex(StateInvariantError, "Cascade trigger mana value"):
+                    begin_cascade_resolution(engine, trigger)
+                self.assertEqual(library, engine.state.players["A"].zones["library"])
+        trigger.context["source_spell_mana_value"] = original
+
+    def test_cascade_discovery_ignores_detached_and_mismatched_cast_sources(self):
+        from quorune.cascade import cascade_trigger_items
+
+        session = self.session(70285415)
+        engine = session.engine
+        source = self.cast_cascade_source(engine, "Maelstrom Colossus", ref="attached-cascade")
+        spell, trigger = engine.state.stack
+        self.assertEqual(spell.ref, trigger.context["source_spell_ref"])
+        self.assertEqual("stack", source.zone)
+        other = self.add_card(engine, seat="A", name="Maelstrom Colossus", ref="other-copy", zone="hand")
+        for entry, card in ((deepcopy(spell), source), (spell, other), (spell, deepcopy(source))):
+            before = authoritative_state_hash(engine.state)
+            self.assertEqual((), cascade_trigger_items(engine, spell=entry, card=card))
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+        # Once created, the independent occurrence survives removal of its source.
+        self.arrange_library(engine, "A", ("Sol Ring",))
+        engine.move_card(source.object_id, "graveyard", reason="Cascade source left the stack")
+        self.assertEqual([trigger.ref], [item.ref for item in engine.state.stack])
+        self.assertEqual((), cascade_trigger_items(engine, spell=spell, card=source))
+        self.begin_top_resolution(engine)
+        self.assertEqual("selection.exile_cast", engine.state.pending_decision.kind)
+        self.assertEqual(trigger.ref, engine.state.pending_decision.payload_by_actor["A"]["stack"])
+
     def test_cascade_exiles_casts_and_random_bottoms(self):
         session = self.session(7028501)
         engine = session.engine
@@ -608,6 +1161,45 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
                     self.cast(session, caster, candidate)
                     self.assertEqual(int(caster == "A"), len(self.cascade_occurrences(session, candidate)))
                 self.replay(session, load=True)
+
+    def test_printed_and_granted_instances_use_independent_action_windows(self):
+        session = self.session(70285411)
+        engine = session.engine
+        giver = self.add(engine, "Zhulodok, Void Gorger")
+        source = self.add(engine, "Maelstrom Colossus", zone="hand")
+        self.assert_closed(session, giver)
+        self.assert_closed(session, source)
+        cards = [
+            self.add(engine, "Universal Automaton", zone="library", ref=f"cascade-hit-{index}")
+            for index in range(3)
+        ]
+        for card in reversed(cards):
+            engine.move_card(card.object_id, "library", position="top", log=False)
+            card.known_to = []
+            card.revealed_to = []
+        self.prepare(session, mana={"C": 8})
+        self.checkpoint(session)
+        with CascadeRuntimeTests.cascade_grant(engine):
+            self.cast(session, "A", source)
+            triggers = self.cascade_occurrences(session, source)
+            self.assertEqual({1, 2, 3}, {item.context["cascade_instance"] for item in triggers})
+            self.assertEqual(3, len({item.ref for item in triggers}))
+            for i, trigger in enumerate(reversed(triggers)):
+                self.until(session, lambda game: game.state.pending_decision is not None
+                           and game.state.pending_decision.kind == "selection.cascade_action")
+                payload = session.state.pending_decision.payload_by_actor["A"]
+                self.assertEqual(trigger.ref, payload["stack"])
+                self.assertEqual([cards[i].ref], payload["legal_actions"][0]["cards"])
+                for later in cards[i + 1:]:
+                    for seat in "ABCD":
+                        self.assertNotIn(later.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
+                result = session.act("pilot:A", {"action_id": "cascade:0"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("hand", session.state.cards[cards[i].object_id].zone)
+            self.assertEqual([item.ref for item in reversed(triggers)],
+                             [event.details["stack"] for event in session.state.events if event.code == "cascade.resolve"])
+            self.assertEqual([source.object_id], [item.card_object_id for item in session.state.stack])
+            self.replay(session, load=True)
 
     def test_zhulodok_adds_two_distinct_instances_only_for_the_matching_origin_and_value(self):
         from quorune.impulse_access import grant_temporary_cast_permission
@@ -1091,12 +1683,21 @@ class AsCastManaValueRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                                         "payment": {"C": 5, "R": 3}})
         self.assertTrue(response.ok, response.summary)
         self.order_tempest_cascades(game)
+        original, trigger_one, trigger_two = game.state.stack
+        self.assertNotEqual(trigger_one.ref, trigger_two.ref)
+        self.assertNotEqual(trigger_one.stack_id, trigger_two.stack_id)
+        self.assertEqual({1, 2}, {entry.context["cascade_instance"] for entry in (trigger_one, trigger_two)})
+        self.assertEqual({original.ref}, {entry.context["source_spell_ref"] for entry in (trigger_one, trigger_two)})
         self.cascade_response(game, first, "decline")
+        self.assertEqual([original.ref, trigger_one.ref], [item.ref for item in game.state.stack])
         self.cascade_response(game, second, "decline")
         self.assertEqual(1, len(game.state.stack))
         self.cast(game, "A", copy_spell, [game.state.stack[-1].ref])
         self.resolve_top(game)
         self.assertEqual(["spell", "spell_copy"], [item.kind for item in game.state.stack])
+        self.assertFalse(game.state.pending_trigger_batches)
+        self.assertEqual([trigger_two.ref, trigger_one.ref],
+                         [event.details["stack"] for event in game.state.events if event.code == "cascade.resolve"])
         self.resolve_top(game)
         self.assertEqual([8, 2], self.public_cast_values(game, "A"))
         self.assertEqual(10, game.state.cards[creatures["B"].object_id].marked_damage)

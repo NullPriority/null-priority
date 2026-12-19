@@ -127,8 +127,16 @@ class AnnouncedPermanentRevealTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "cards": [body.ref]}).ok)
         game = self.replay(game, load=True)
         self.choose(game, (body, land))
+        self.assertEqual("earliest_first", self.decision(game)["ctx"]["legal_actions"][0]["choice_schema"]["order"])
+        before = authoritative_state_hash(game.state)
+        for pilot, refs in (("B", [body.ref, land.ref]), ("A", [body.ref]), ("A", [body.ref, body.ref]),
+                            ("A", [body.ref, outside.ref])):
+            self.assertFalse(game.act("pilot:" + pilot, {"action_id": "choose", "cards": refs}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.choose(game, (land, body))
         self.assertEqual(["battlefield", "battlefield"], [self.card(game, card).zone for card in (body, land)])
-        self.assertEqual(self.card(game, body).zone_timestamp, self.card(game, land).zone_timestamp)
+        self.assertGreater(self.card(game, body).zone_timestamp, self.card(game, land).zone_timestamp)
         self.assertEqual("library", self.card(game, optional).zone)
         order = self.decision(game)["ctx"]["legal_actions"][0]["choice_schema"]
         self.assertEqual({optional.ref, expensive.ref, nonpermanent.ref}, set(order["legal_refs"]))
@@ -152,9 +160,10 @@ class AnnouncedPermanentRevealTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
         self.choose(game, (peace, land))
+        self.choose(game, (peace, land))
         self.assertEqual(("battlefield", "battlefield", "exile"),
                          tuple(self.card(game, card).zone for card in (peace, land, rest)))
-        self.assertEqual(self.card(game, peace).zone_timestamp, self.card(game, land).zone_timestamp)
+        self.assertLess(self.card(game, peace).zone_timestamp, self.card(game, land).zone_timestamp)
         self.assertEqual("exile", self.card(game, spell).zone)
         self.assertFalse(self.card(game, rest).object_id in game.state.players["A"].zones["graveyard"])
         self.replay(game, load=True)
@@ -213,6 +222,9 @@ class AnnouncedPermanentRevealTests(InheritedNativeFixture, unittest.TestCase):
         with patch.object(zone_transitions, "dispatch_committed_batch_zone_events",
                           wraps=zone_transitions.dispatch_committed_batch_zone_events) as dispatch:
             result = game.act("pilot:A", {"action_id": "choose", "protector": "C"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual(["library"] * 3, [self.card(game, row).zone for row in (aura, battle, body)])
+            self.choose(game, (body, battle, aura))
         self.assertTrue(result.ok, result.summary)
         grouped_entries = [tuple(occurrence.card_ref for occurrence in call.args[2]
                                  if occurrence.origin == "library" and occurrence.destination == "battlefield")
@@ -223,7 +235,7 @@ class AnnouncedPermanentRevealTests(InheritedNativeFixture, unittest.TestCase):
         recorded = [row.object_incarnation for row in game.state.turn_history.events[history_start:]
                     if row.kind == "permanent_entered" and row.actor == "A"]
         self.assertEqual([card.logical_object_id for card in actual], recorded)
-        self.assertEqual(actual[1].zone_timestamp, actual[2].zone_timestamp)
+        self.assertGreater(actual[1].zone_timestamp, actual[2].zone_timestamp)
         self.assertGreaterEqual(actual[0].zone_timestamp, actual[1].zone_timestamp)
         self.assertEqual(existing.object_id, self.card(game, aura).attached_to)
         self.assertEqual("C", self.card(game, battle).battle_protector)
@@ -246,3 +258,34 @@ class AnnouncedPermanentRevealTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("graveyard", "battlefield", "graveyard"),
                          tuple(self.card(game, row).zone for row in (aura, body, rest)))
         self.replay(game, load=True)
+
+
+    def test_historical_reveal_retains_shared_timestamp_and_no_extra_choice(self):
+        game = self.session(2866137)
+        game.state.entry_timestamp_version = None
+        spell = self.add(game.engine, CARD, zone="hand")
+        pair = self.library(game, ("Grizzly Bears", "Generic Bound Plains"))
+        self.cast(game, spell, 2)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.choose(game, pair)
+        cards = [self.card(game, card) for card in pair]
+        self.assertEqual(["battlefield", "battlefield"], [card.zone for card in cards])
+        self.assertEqual(cards[0].zone_timestamp, cards[1].zone_timestamp)
+
+    def test_native_entry_components_follow_their_own_arrival(self):
+        from quorune.continuous_effect_state import ResolutionEffectSource
+        from quorune.entry_results import EntryCharacteristicAddition
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(2866138)
+        card = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        addition = EntryCharacteristicAddition(ResolutionEffectSource("entry-source"), (), (), True, (4, 5))
+        ZoneTransitionOwner(game.engine).move_cards_simultaneously(
+            [(card.object_id, "battlefield")], reason="animated entry",
+            entry_characteristic_additions={card.object_id: addition},
+        )
+        card = self.card(game, card)
+        effects = [row for row in game.state.continuous_effects if row.source_id == "entry-source"]
+        self.assertEqual(2, len(effects))
+        self.assertEqual({card.zone_timestamp + 1}, {row.timestamp for row in effects})
+        self.assertEqual({card.logical_object_id}, {row.locked_objects[0].logical_object_id for row in effects})

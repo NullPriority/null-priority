@@ -37,5 +37,8 @@ def with_zone_event_numerics(host, card, characteristics):
 
 @characteristic_read_method
 def current_zone_event_characteristics(host,card):
-    captured = permanent_event_characteristics(host, card, host._effective_card_data(card))
+    data = host._effective_card_data(card)
+    if isinstance(data, dict) and "regeneration_sources" in data:
+        data = {k: v for k, v in data.items() if k != "regeneration_sources"}
+    captured = permanent_event_characteristics(host, card, data)
     return with_zone_event_numerics(host, card, captured)

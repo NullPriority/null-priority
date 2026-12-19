@@ -63,6 +63,8 @@ class ExactZimoneClosureTests(unittest.TestCase):
         engine._prepare_stack_resolution()
 
     def prepare_main(self, engine, seat: str) -> None:
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.active_player = seat
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
@@ -127,6 +129,8 @@ class ExactZimoneClosureTests(unittest.TestCase):
         )
 
         engine.state.players["B"].mana_pool["C"] = 2
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.priority_player = "B"
         engine._activate(
             "B",
@@ -553,7 +557,11 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 self.assertEqual(0, session.state.players["B"].mana_pool["G"])
                 records = [event for event in session.state.events
                     if event.event_id > before and event.code == "token.create" and event.actor == "B"]
-                self.assertEqual([0, 1] if zero else [1], [len(event.details["objects"]) for event in records])
+                self.assertEqual([1], [len(event.details["objects"]) for event in records])
+                if zero:
+                    self.assertFalse(any(
+                        event.details.get("base_name") == "Utopia Sprawl" for event in records
+                    ))
 
     def test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave(
         self,
@@ -1133,6 +1141,8 @@ class ExactZimoneClosureTests(unittest.TestCase):
         shaman.acquired_control_turn_count = -1
         before_life = engine.state.players["A"].life
         engine.state.players["B"].mana_pool["C"] = 2
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.priority_player = "B"
         engine._activate(
             "B",
@@ -1447,6 +1457,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 if amount
             },
         )
+        engine.state.priority_player = "B"
         engine._activate_mana_plan(
             "B",
             [{"source": plants[0].ref, "bundle": {"G": 1}}],

@@ -118,7 +118,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "oracle_ir.OracleIRCompiler",
+        "quorune.oracle_ir.compile_oracle_card",
         "continuous_effects.ContinuousEffect"
       ],
       "executable_test_ids": [
@@ -184,7 +184,7 @@
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
-        "CommanderEngine._cost_options_for_cast",
+        "quorune.rules.casting.costs._cast_cost_options_for_submission",
         "StackItem.context"
       ],
       "executable_test_ids": [

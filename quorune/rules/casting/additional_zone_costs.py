@@ -254,6 +254,27 @@ def select_zone_change_additional_cost(host,seat,source,option,costs,response,*,
     try:cost=fixed_zone_change_additional_cost(costs[position])
     except AdditionalCostError:return False,None
     if cost is None:return None
+    from .casualty_costs import grouped_casualty_specs
+    if grouped_casualty_specs(option, costs):
+        candidates = fixed_zone_change_cost_candidates(
+            host, actor=seat, cost=cost, exclude_object_id=source.object_id)
+        if not candidates:
+            return False, None
+        previous = choice_schema.get(cost.choice_field, {}).get("legal_refs", ()) if position else ()
+        choice_schema[cost.choice_field] = {
+            "type": "object_ref_array", "count": len(costs),
+            "legal_refs": list(dict.fromkeys((*previous, *candidates))),
+            "zone": cost.origin_zone, "destination": cost.destination_zone, "payment": cost.log_kind,
+        }
+        if hint:
+            return True, None
+        refs = response.get(cost.choice_field)
+        if (not isinstance(refs, (list, tuple)) or len(refs) != len(costs)
+                or any(type(ref) is not str for ref in refs) or refs[position] not in candidates
+                or len(set(refs)) != len(refs) or "cost_cards" in response):
+            return False, None
+        return True, {"kind": ZONE_CHANGE_COST_KIND, "operation": cost.operation,
+                      "cost_position": position, "card": refs[position]}
     from ...cast_lifecycles import GRANTED_ESCAPE_USE_FIELD
 
     if GRANTED_ESCAPE_USE_FIELD in option:
@@ -321,40 +342,59 @@ def ordered_discard_sacrifice_selections(option, cost_schema, response):
 
     dependencies = fixed_discard_sacrifice_dependencies(cost_schema)
     raw = option.get("additional_costs")
+    from .casualty_costs import grouped_casualty_specs, casualty_cast_context
+    if grouped_casualty_specs(option, raw or ()):
+        if dependencies or FIXED_DISCARD_SACRIFICE_ORDER in option:
+            raise ValueError("Conflicting ordered cast costs")
+        casualty_cast_context(option)
+        prices = tuple(fixed_zone_change_additional_cost(row) for row in raw)
+        return _ordered_zone_selections(option, response, prices, tuple(range(len(prices))))
     order = fixed_discard_sacrifice_order(option, raw)
     if not dependencies and not order and FIXED_DISCARD_SACRIFICE_ORDER not in option:
         return ()
     if not dependencies or not order or raw != cost_schema["additional_costs"]:
         raise ValueError("The selected cost order does not match the compiled spell")
     costs = fixed_discard_sacrifice_costs(raw)
+    return _ordered_zone_selections(option, response, costs, order)
+
+
+def _ordered_zone_selections(option, response, costs, order):
     selections = option.get("selected_additional_costs")
-    if not isinstance(selections, (list, tuple)) or len(selections) != 2:
-        raise ValueError("The cast requires both selected payments")
+    if not isinstance(selections, (list, tuple)) or len(selections) != len(costs):
+        raise ValueError("The cast requires every selected payment")
     by_position = {}
     for selected in selections:
         if not isinstance(selected, Mapping) or set(selected) != {"kind", "operation", "cost_position", "card"}:
             raise ValueError("A mandatory zone cost selection is malformed")
         pos = selected["cost_position"]
         ref = selected["card"]
-        if (type(pos) is not int or pos not in (0, 1) or pos in by_position
+        if (type(pos) is not int or pos not in order or pos in by_position
                 or selected["kind"] != ZONE_CHANGE_COST_KIND or selected["operation"] != costs[pos].operation
                 or type(ref) is not str or not ref):
-            raise ValueError("The two selected zone costs do not match their declared leaves")
+            raise ValueError("Selected zone costs do not match their declared leaves")
         by_position[pos] = selected
-    if len({row["card"] for row in by_position.values()}) != 2:
-        raise ValueError("The two mandatory payments require distinct objects")
+    if len({row["card"] for row in by_position.values()}) != len(costs):
+        raise ValueError("Ordered payments require distinct objects")
 
     raw_journal = response.get("_mana_replacement_selections") or {}
     if not isinstance(raw_journal, Mapping):
         raise ValueError("The casting replacement journal is malformed")
-    per_position = {0: {}, 1: {}}
+    per_position = {pos: {} for pos in order}
+    from ...semantic_runtime.zone_life_followup import zone_life_event_ref
     for event, choices in raw_journal.items():
         if type(event) is not str or not isinstance(choices, (list, tuple)):
             raise ValueError("The casting replacement journal is malformed")
+        life_ref = zone_life_event_ref(event)
+        if life_ref is not None:
+            matches = [pos for pos, row in by_position.items() if row["card"] == life_ref]
+            if len(matches) != 1:
+                raise ValueError("Life replacement must name a selected payment")
+            per_position[matches[0]][event] = tuple(choices)
+            continue
         if not event.startswith("zone.change:"):
             continue
         matched = [pos for pos, row in by_position.items() if event.endswith(f":{row['card']}")]
-        if len(matched) != 1 or per_position[matched[0]]:
+        if len(matched) != 1 or any(key.startswith("zone.change:") for key in per_position[matched[0]]):
             raise ValueError("A zone replacement journal belongs to exactly one selected payment")
         per_position[matched[0]][event] = tuple(choices)
     return tuple((by_position[pos], {**response, "_mana_replacement_selections": per_position[pos]}) for pos in order)

@@ -54,6 +54,8 @@ class LifeTotalTransition:
 
 def plan_life_total_setting(value,players,life_totals,*,starting_life,counts=None):
     """Freeze every requested total before any replacement or life mutation."""
+    from .rules.game_numbers import multiplied_total, ordinary_fraction
+
     if (not isinstance(value,LifeTotalValueSpec) or not isinstance(players,tuple) or not players
             or any(type(player) is not str for player in players) or len(set(players))!=len(players)
             or not isinstance(life_totals,Mapping) or not life_totals
@@ -70,8 +72,10 @@ def plan_life_total_setting(value,players,life_totals,*,starting_life,counts=Non
     ):
         raise ValueError('Count-based life totals require exact known counts for every affected player')
     if value.kind == DOUBLE_TARGET_LIFE_KIND:
-        return tuple(LifeTotalTransition(player, life_totals[player], 2 * life_totals[player]) for player in players)
-    fixed={'fixed':value.total,'starting':starting_life,'starting_half_rounded_up':(starting_life + 1) // 2,
+        return tuple(LifeTotalTransition(player, life_totals[player], multiplied_total(life_totals[player], 2))
+                     for player in players)
+    fixed={'fixed':value.total,'starting':starting_life,
+        'starting_half_rounded_up':ordinary_fraction(starting_life, 2, 'up'),
         'highest':max(life_totals.values()),'lowest':min(life_totals.values())}
     return tuple(LifeTotalTransition(player,life_totals[player],
         fixed[value.kind] if value.kind in fixed else counts[player]) for player in players)

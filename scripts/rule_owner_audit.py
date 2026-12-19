@@ -21,7 +21,7 @@ class OwnerIndex:
         self.short = defaultdict(set)
         self.aliases = defaultdict(set)
         self.parents = defaultdict(list)
-        for path in sorted((root / "quorune").rglob("*.py")):
+        for path in sorted(p for package in ("quorune", "server") for p in (root / package).rglob("*.py")):
             relative = path.relative_to(root)
             module = ".".join(relative.with_suffix("").parts)
             package = module.rpartition(".")[0]
@@ -53,7 +53,7 @@ class OwnerIndex:
             for name in names:
                 key = f"{scope}.{name}"
                 self.locations[key].add(f"{filename}:{node.lineno}")
-                if scope == module:
+                if scope == module and module.split(".", 1)[0] == "quorune":
                     self.short[name].add(key)
                 if isinstance(node, ast.ClassDef):
                     self.parents[key] = [
@@ -106,6 +106,15 @@ class OwnerIndex:
                 return citation
             return None
         if not all(part.isidentifier() for part in citation.split(".")):
+            return None
+        if citation.startswith("server."):
+            # Require a direct definition. Server aliases and basename guesses
+            # cannot supply evidence for a production admission boundary.
+            matches = self.locations.get(citation, ())
+            if len(matches) == 1 and not self.aliases.get(citation):
+                location = next(iter(matches))
+                if ":" in location:
+                    return location
             return None
         if citation.startswith("quorune."):
             candidates = [citation]

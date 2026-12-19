@@ -3,22 +3,17 @@
 from dataclasses import replace
 from collections.abc import Mapping
 
-from ..event_spell_copy_model import (EventSpellCopySource,EVENT_SPELL_COPY_CONTEXT,EVENT_SPELL_COPY_MECHANIC,EVENT_SPELL_COPY_CAPABILITY,event_spell_copy_effect)
+from ..event_spell_copy_model import (EVENT_SPELL_COPY_CONTEXT,EVENT_SPELL_COPY_MECHANIC,EVENT_SPELL_COPY_CAPABILITY,event_spell_copy_effect)
 from .nonmana_activation_copy_model import (
     ACTIVATION_COPY_CONTEXT, ActivationCopySource, COPY_SOURCE_VERSION, TRIGGER_COPY_SOURCE_VERSION,
 )
 from ..replacement.immutable import thaw_value
+from .event_spell_copy_source import EventSpellCopySource
 
 
 def decode_event_spell_copy_source(value):
     """Validate nested physical data at the rules-owned source boundary."""
-    from ..defined_token_faces import DEFINED_TOKEN_FACES_FIELD,DEFINED_TOKEN_ACTIVE_FACE_FIELD,defined_token_creation_identity
-    source=EventSpellCopySource.from_dict(value)
-    if DEFINED_TOKEN_FACES_FIELD in source.characteristics:
-        defined_token_creation_identity(source.characteristics)
-    elif DEFINED_TOKEN_ACTIVE_FACE_FIELD in source.characteristics:
-        raise ValueError('Copied spell orientation requires its complete physical faces')
-    return source
+    return EventSpellCopySource.from_dict(value)
 
 
 def capture_event_spell_copy_source(host,item,*,departed=False):
@@ -29,10 +24,10 @@ def capture_event_spell_copy_source(host,item,*,departed=False):
     if (program is not None and not host.semantic_program_is_current_trusted(program)
             or program is None and trusted_generic_empty_resolution(host,item,None) is None):
         raise ValueError('Referenced spell has no current trusted resolution program')
-    raw=item.to_dict();context=dict(raw['context'])
-    for key in ('semantic_frame','currently_resolving','declared_scalar_amounts','targets_revalidated','target_groups_current'):
-        context.pop(key,None)
-    raw['context']=context
+    from ..selection.copy_targets import announced_copy_context
+
+    raw = item.to_dict()
+    raw["context"] = announced_copy_context(raw["context"])
     from ..token_copy_faces import spell_copy_characteristics
     return EventSpellCopySource(raw,spell_copy_characteristics(host,card),host._stack_target_schema(item,program),card.logical_object_id,departed)
 

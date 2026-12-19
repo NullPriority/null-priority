@@ -40,7 +40,7 @@ def bind_miracle_cast_instruction(item, effect):
 
 def miracle_cast_options(host, *, item, actor, effect):
     if (item is None or item.kind != 'triggered_ability' or item.controller != actor
-            or actor not in host.active_seats or not item.context.get('currently_resolving')):
+            or actor not in host.active_seats or item.context.get('currently_resolving') is not True):
         return ()
     hand = revealed_hand_for_trigger(item)
     if (hand is None or MiracleRevealedHand.from_dict(effect.get('hand')) != hand
@@ -58,6 +58,11 @@ def miracle_cast_options(host, *, item, actor, effect):
     try:
         hand.require_current_hand(card)
     except MiracleModelError:
+        return ()
+    # A copied trigger may have another controller. The revealed object
+    # still has to occupy its original drawer's hand exactly once.
+    drawer = host.state.players.get(hand.drawer)
+    if drawer is None or drawer.zones.get('hand', ()).count(hand.card_object_id) != 1:
         return ()
     source_program = host.semantics.get(hand.program_key)
     if (source_program is None or source_program.oracle_id != program.oracle_id

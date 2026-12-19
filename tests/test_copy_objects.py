@@ -520,9 +520,11 @@ class CopyObjectLifecycleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int):
@@ -532,6 +534,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
             self.zimone,
             players=2,
             seed=seed,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()
@@ -636,6 +639,32 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         copied = self.copy_spell(engine, original)
 
         self.assertEqual([referred.object_id], copied.referred_object_ids)
+
+    def test_copy_inherits_announcement_but_starts_its_own_resolution(self):
+        engine = self.make_session(70713).engine
+        original = self.put_spell_on_stack(engine, "A", "Chaos Warp", ref="S-fresh-resolution")
+        paid = self.card(engine, "B", "Sol Ring")
+        original.referred_object_ids = [paid.object_id]
+        original.modes = ["mode_1", "mode_1_repeat_2"]
+        original.x_value = 4
+        original.context.update({
+            "semantic_frame": {"choice": "private-answer"},
+            "currently_resolving": True, "declared_scalar_amounts": {"amount": 8},
+            "target_groups_current": {"stale": ["B"]}, "targets_revalidated": True,
+        })
+        clone = engine._copy_stack_item(controller="B", target=original, targets=[],
+                                        target_groups={}, reason="fresh resolution")
+        self.assertEqual(("B", "B"), (clone.controller, engine.state.cards[clone.card_object_id].owner))
+        self.assertEqual((4, ["mode_1", "mode_1_repeat_2"], [paid.object_id]),
+                         (clone.x_value, clone.modes, clone.referred_object_ids))
+        self.assertFalse(clone.context["targets_revalidated"])
+        for key in ("semantic_frame", "currently_resolving", "declared_scalar_amounts", "target_groups_current"):
+            self.assertIn(key, original.context)
+            self.assertNotIn(key, clone.context)
+        original.modes.clear()
+        original.referred_object_ids.clear()
+        self.assertEqual(["mode_1", "mode_1_repeat_2"], clone.modes)
+        self.assertEqual([paid.object_id], clone.referred_object_ids)
 
     def test_countered_spell_copy_reaches_graveyard_then_ceases(self):
         engine = self.make_session(70702).engine
@@ -773,7 +802,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         self.assertEqual("battlefield", copy_object.zone)
         self.assertEqual("token", copy_object.object_kind)
         self.assertTrue(copy_object.is_token)
-        self.assertEqual(
+        self.assertNotEqual(
             stack_incarnation,
             copy_object.logical_object_id,
         )
@@ -785,6 +814,30 @@ class CopyObjectLifecycleTests(unittest.TestCase):
                 for event in engine.state.events
             ),
         )
+
+    def test_spell_copy_legacy_entry_keeps_only_its_own_stack_identity(self):
+        from quorune.model import GameState
+
+        engine = self.make_session(70705).engine
+        engine.state.permanent_entry_identity_version = None
+        original = self.put_spell_on_stack(
+            engine, "A", "Sol Ring", ref="S-legacy-permanent-copy-source",
+        )
+        copied = self.copy_spell(engine, original)
+        historical = engine.state.to_dict()
+        self.assertNotIn("permanent_entry_identity_version", historical)
+        restored = GameState.from_dict(historical)
+        self.assertIsNone(restored.permanent_entry_identity_version)
+        source_id = restored.cards[original.card_object_id].logical_object_id
+        copy_id = restored.cards[copied.card_object_id].logical_object_id
+        self.assertNotEqual(source_id, copy_id)
+        engine._begin_resolve_item(copied, [], "battlefield")
+        token = engine.state.cards[copied.card_object_id]
+        self.assertEqual(("battlefield", "token", copy_id),
+                         (token.zone, token.object_kind, token.logical_object_id))
+        self.assertEqual([original.ref], [item.ref for item in engine.state.stack])
+        self.assertEqual(source_id, engine.state.cards[original.card_object_id].logical_object_id)
+        self.assertEqual("stack", engine.state.cards[original.card_object_id].zone)
 
     def test_chosen_permanent_spell_copy_uses_public_stack_identity(self):
         engine = self.make_session(70713).engine
@@ -967,9 +1020,11 @@ class EntryCopySelectorRuntimeTests(unittest.TestCase):
         session = self.session(524001)
         engine = session.engine
         source = self.add(engine, 'Masterwork of Ingenuity', zone='hand')
+        from quorune.attachments import attach_objects
         equipment = self.add(engine, 'Echo Circlet', seat='B', ref='selected-equipment')
         enemy_body = self.add(engine, 'Generic Bound Body', seat='B', ref='enemy-equipped-body')
-        equipment.attached_to = enemy_body.object_id
+        attach_objects(engine.state.cards, equipment, enemy_body,
+                       source_timestamp=equipment.zone_timestamp, players=engine.state.players)
         body = self.add(engine, 'Generic Bound Body', ref='copier-equip-recipient')
         other = self.add(engine, 'Sol Ring', seat='B', ref='ineligible-mana-artifact')
         private = self.add(engine, 'Generic Bound Body', seat='C', zone='hand', ref='copy-private-hand')

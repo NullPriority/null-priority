@@ -17,6 +17,10 @@ from scripts.validate_python_runtime import require_supported_python
 
 
 CLOUD_RUNNER_BUDGET = 6
+PR_RUNNER_BUDGET = 2
+_PARALLEL_EXPR = re.compile(
+    r"^max-parallel:\s*\$\{\{\s*github\.event_name\s*==\s*'pull_request'\s*&&\s*([1-9]\d*)\s*\|\|\s*([1-9]\d*)\s*\}\}$"
+)
 
 
 def _literals(raw: str) -> tuple[str, ...]:
@@ -33,11 +37,19 @@ def _literals(raw: str) -> tuple[str, ...]:
     return values
 
 
-_FOUNDATION_BOUND = "max-parallel: ${{ github.event_name == 'pull_request' && 1 || 5 }}"
+def _normalize_parallel_bounds(text: str, *, pull_request: bool) -> str:
+    return "\n".join(
+        (
+            f"      max-parallel: {m.group(1) if pull_request else m.group(2)}"
+            if (m := _PARALLEL_EXPR.fullmatch(line.strip())) is not None
+            else line
+        )
+        for line in text.splitlines()
+    ) + ("\n" if text.endswith("\n") else "")
 
 
 def _job_schedule(text: str, *, pull_request: bool = False):
-    text = text.replace(_FOUNDATION_BOUND, "max-parallel: 1" if pull_request else "max-parallel: 5")
+    text = _normalize_parallel_bounds(text, pull_request=pull_request)
     if "\njobs:\n" not in text:
         raise ValueError("Cloud workflow has no jobs section")
     source = text.split("\njobs:\n", 1)[1]
@@ -56,20 +68,29 @@ def _job_schedule(text: str, *, pull_request: bool = False):
         if "      matrix:" in body and (not values or parallel is None):
             raise ValueError(f"Cloud owner matrix needs a literal owner list and runner bound: {name}")
         weights[name] = min(len(values), int(parallel[1])) if values else 1
-        flat = " ".join(body.split())
+        flat = " ".join(body.replace("\\\n", " ").split())
         commands = tuple(re.finditer(
             r'python scripts/cloud_generated_artifacts\.py run-owner --owner ("[^"]+"|[^ ]+)', flat))
         if len(commands) != flat.count("python scripts/cloud_generated_artifacts.py run-owner"):
             raise ValueError(f"Unrecognized cloud owner command: {name}")
+        loop_owners: tuple[str, ...] = ()
+        loop_match = re.search(r'for owner in ([a-z0-9_ -]+); do', flat)
+        if loop_match is not None:
+            loop_owners = _literals("\n".join(f"- {item}" for item in loop_match.group(1).split()))
         for ordinal, command in enumerate(commands):
             argument = command[1].strip('"')
-            owners = values if argument == "${{ matrix.owner }}" else _literals(argument)
+            if argument == "${{ matrix.owner }}":
+                owners = values
+            elif argument == "$owner":
+                owners = loop_owners
+            else:
+                owners = _literals(argument)
             if not owners:
                 raise ValueError(f"Cloud owner command has no matrix values: {name}")
-            for owner in owners:
+            for sub_ordinal, owner in enumerate(owners):
                 if owner in producers:
                     raise ValueError(f"Duplicate cloud generated owner producer: {owner}")
-                producers[owner] = (name, ordinal)
+                producers[owner] = (name, ordinal * 100 + sub_ordinal)
     if not jobs or len(jobs) > 20:
         raise ValueError("Cloud job graph requires a bounded concurrency review")
     return jobs, producers, weights
@@ -122,13 +143,16 @@ def validate_cloud_schedule(*, root: Path = ROOT, workflow_text: str | None = No
                 continue
             peak = max(peak, sum(weights[name] for name in group))
             pr_peak = max(pr_peak, sum(pr_weights[name] for name in group))
-    if pr_peak > 2:
-        raise ValueError("PR artifact verification exceeds the two reserved package slots")
+    if pr_peak > PR_RUNNER_BUDGET:
+        raise ValueError(
+            f"PR artifact verification exceeds its reserved slots: {pr_peak} > {PR_RUNNER_BUDGET}"
+        )
     if peak > CLOUD_RUNNER_BUDGET:
         raise ValueError(f"Cloud runner concurrency exceeds its checked budget: {peak} > {CLOUD_RUNNER_BUDGET}")
     return {"ok": True, "owners": sorted(producers), "owner_jobs": {
         owner: job for owner, (job, _ordinal) in sorted(producers.items())},
-        "peak_parallel_runners": peak, "runner_budget": CLOUD_RUNNER_BUDGET}
+        "peak_parallel_runners": peak, "pr_peak_parallel_runners": pr_peak,
+        "runner_budget": CLOUD_RUNNER_BUDGET, "pr_runner_budget": PR_RUNNER_BUDGET}
 
 
 def main() -> int:

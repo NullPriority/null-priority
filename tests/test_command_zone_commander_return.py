@@ -27,6 +27,68 @@ PARTNERS = ("Beacon Partner Alpha", "Beacon Partner Beta")
 PROFILE = "commander_review"
 
 
+class CommanderSelectionTests(unittest.TestCase):
+    def test_either_current_commander_and_stale_offers_across_effects(self):
+        from types import SimpleNamespace
+        from quorune.object_query import ObjectQueryResult
+        from quorune.rules.commander_return_choice import commander_battlefield_entry_effect
+        from quorune.rules.owned_commander_amount import owned_commander_amount_effect
+        from quorune.semantic_choices.commander_return import prepare_commander_return, complete_commander_return
+        from quorune.semantic_choices.model import SemanticChoiceError
+        from quorune.semantic_choices.owned_commander_amount import (
+            CANDIDATES_FIELD, prepare_owned_commander_amount, complete_owned_commander_amount,
+        )
+
+        pair = tuple(ObjectQueryResult(
+            object_id=ref, ref=ref, logical_object_id="current-" + ref, printed_name="Same name",
+            commander=True, owner="A", controller="A", zone="command", mana_value=value,
+        ) for ref, value in (("a", 1), ("b", 4)))
+        rows = list(pair)
+        query = SimpleNamespace(active_seats=("A", "B"), rules_profile="commander_duel",
+                                objects=lambda **kwargs: tuple(rows))
+        context = SimpleNamespace(query=query, actor="A", stack_controller="A",
+                                  stack_ref="stack", stack_label="current")
+        for effect, prepare, complete in (
+            (commander_return_effect, prepare_commander_return, complete_commander_return),
+            (commander_battlefield_entry_effect, prepare_commander_return, complete_commander_return),
+            (owned_commander_amount_effect, prepare_owned_commander_amount, complete_owned_commander_amount),
+        ):
+            with self.subTest(effect=effect.__name__):
+                rows[:] = pair
+                offered = prepare(effect("A"), context)
+                self.assertEqual(("a", "b"), offered.request.choice.legal_refs)
+                pending = SimpleNamespace(effect=offered.continuation_effect,
+                                          semantic_frame=SimpleNamespace(controller="A"))
+                for ref in ("a", "b"):
+                    result = complete(pending, {"objects": [ref]}, query)
+                    if effect is commander_return_effect:
+                        self.assertEqual((ref,), result.intents[0].object_refs)
+                    elif effect is owned_commander_amount_effect:
+                        self.assertEqual(1 if ref == "a" else 4, result.prepend_effects[0]["count"])
+                    else:
+                        entry = result.prepend_effects[0]
+                        self.assertEqual(ref, entry["card"])
+                        self.assertEqual("current-" + ref, entry["selected_commander_battlefield_entry"]["logical_object_id"])
+                for rejected in (["a", "b"], ["copy"], [1]):
+                    with self.assertRaises(SemanticChoiceError):
+                        complete(pending, {"objects": rejected}, query)
+                rows[0] = replace(pair[0], logical_object_id="reentered")
+                with self.assertRaises(SemanticChoiceError):
+                    complete(pending, {"objects": ["b"]}, query)
+                rows[0] = replace(pair[0], logical_object_id=pair[1].logical_object_id)
+                with self.assertRaises(SemanticChoiceError):
+                    prepare(effect("A"), context)
+                if effect is owned_commander_amount_effect:
+                    rows[0] = replace(pair[0], mana_value=2)
+                    with self.assertRaises(SemanticChoiceError):
+                        complete(pending, {"objects": ["b"]}, query)
+                    rows[:] = pair
+                    pending.effect = {**pending.effect, CANDIDATES_FIELD:
+                                      (("a", "current-a", True), ("b", "current-b", 4))}
+                    with self.assertRaises(SemanticChoiceError):
+                        complete(pending, {"objects": ["b"]}, query)
+
+
 class CommandZoneReturnCompilerTests(unittest.TestCase):
     def test_compiler_requires_the_complete_paid_nontargeted_commander_return(self):
         registry = load_default_capability_registry()
@@ -444,7 +506,8 @@ class OwnedCommanderAmountGameplayTests(unittest.TestCase):
         self.assertEqual(3, len(drawn))
         for object_id in drawn:
             ref = game.state.cards[object_id].ref
-            self.assertNotIn(ref, str(game.packet("pilot:B", full=True)))
+            for seat in "BCD":
+                self.assertNotIn(ref, str(game.packet("pilot:" + seat, full=True)))
         self.replay(game)
 
     def test_owned_commander_amount_zero_and_single_current_candidates(self):

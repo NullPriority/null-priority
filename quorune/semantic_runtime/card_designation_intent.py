@@ -19,7 +19,14 @@ class SetCardDesignationIntent:
     apply_as_subtype: bool = False
     land_name_scope: tuple[str, str] | None = None
 
+    noted_charge_key: str | None = None
+
     def __post_init__(self) -> None:
+        if self.noted_charge_key is not None and (
+            self.designation != "last_noted_mana_type" or type(self.noted_charge_key) is not str
+            or not self.noted_charge_key
+        ):
+            raise ValueError("Invalid noted mana charge identity")
         if self.designation not in {
             "chosen_name",
             "chosen_creature_type",

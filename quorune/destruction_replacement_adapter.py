@@ -7,33 +7,43 @@ from typing import Any, Mapping, Sequence
 from .counter_state import CounterChange, plan_counter_changes
 from .destruction_replacement_options import DestructionReplacementSubject
 from .destruction_replacement_planning import resolve_destruction_replacements
-from .keyword_abilities import normalized_effective_keywords
+from .keyword_abilities import normalized_characteristic_keywords
+from .regeneration import current_regeneration_sources
 from .replacement.immutable import thaw_value
 from .umbra_armor import current_umbra_armor_protections
 
 
-def prepare_destruction_replacement_if_needed(host, requests, **kwargs):
+def prepare_destruction_replacement_if_needed(host, requests, *, subject_cache=None, **kwargs):
     if not requests:
         return None
     ids = {request.object_id for request in requests}
     protections = current_umbra_armor_protections(host)
     has_umbra = any(protection.recipient_object_id in ids for protection in protections)
-    has_competing = kwargs["cause"].value == "effect" and not kwargs["regeneration_prohibited"] and any(
-        host.state.cards[object_id].counters.get("shield", 0)
-        and host.state.cards[object_id].regeneration_shields
-        and "indestructible" not in normalized_effective_keywords(host, host.state.cards[object_id])
-        for object_id in ids if object_id in host.state.cards
-    )
-    if not has_umbra and not has_competing:
-        return None
     try:
-        return prepare_replaced_destructions(host, requests, **kwargs)
+        subjects = subject_cache if subject_cache is not None else {}
+        for object_id in sorted(ids):
+            subjects[object_id] = current_destruction_subject(host, object_id)
+        if not has_umbra and not any(
+            _needs_replacement_stage(subject, kwargs["cause"], kwargs["regeneration_prohibited"])
+            for subject in subjects.values()
+        ):
+            return None
+        return prepare_replaced_destructions(host, requests, subject_cache=subjects, **kwargs)
     except ValueError as exc:
         from .replacement.ordering import ReplacementChoiceRequired
         from .destruction import DestructionError
         if isinstance(exc, ReplacementChoiceRequired):
             raise
         raise DestructionError(str(exc)) from exc
+
+
+def _needs_replacement_stage(subject, cause, regeneration_prohibited):
+    # The staged planner retains source incarnations for stale-plan detection.
+    return bool(subject.regeneration_sources or (
+        cause.value == "effect" and not regeneration_prohibited
+        and subject.shield_counters and subject.regeneration_shields
+        and not subject.indestructible
+    ))
 
 
 def current_destruction_subject(host: Any, object_id: str) -> DestructionReplacementSubject:
@@ -43,20 +53,26 @@ def current_destruction_subject(host: Any, object_id: str) -> DestructionReplace
     if card.zone != "battlefield" or card.phased_out:
         raise ValueError("Only a phased-in battlefield permanent can be destroyed")
     try:
-        keywords = normalized_effective_keywords(host, card)
+        data = host._effective_card_data(card, ignore_face_down=False)
+        keywords = normalized_characteristic_keywords(data)
     except ValueError as exc:
         raise ValueError(f"Unable to compute effective destruction keywords: {exc}") from exc
     return DestructionReplacementSubject(
         card.object_id, card.ref, card.logical_object_id, card.owner, card.controller,
         "indestructible" in keywords,
-        card.counters.get("shield", 0), card.regeneration_shields,
+        card.counters.get("shield", 0), getattr(card, "regeneration_shields", None),
+        current_regeneration_sources(host, card, data),
     )
 
 
-def legacy_destruction_entry(host: Any, request: Any, *, cause: Any, regeneration_prohibited: bool):
+def legacy_destruction_entry(host: Any, request: Any, *, cause: Any,
+                             regeneration_prohibited: bool, subject=None):
     from .destruction import DestructionEntry, DestructionError, _destruction_disposition
     try:
-        subject = current_destruction_subject(host, request.object_id)
+        if subject is None:
+            subject = current_destruction_subject(host, request.object_id)
+        if subject.regeneration_sources:
+            raise ValueError("Destruction plan is stale: regeneration sources changed")
         if subject.logical_object_id != request.logical_object_id:
             raise ValueError("Destruction permanent changed logical identity")
         disposition = _destruction_disposition(cause=cause, indestructible=subject.indestructible,
@@ -73,6 +89,7 @@ def prepare_replaced_destructions(
     reason: str, regeneration_prohibited: bool,
     event_order: Sequence[str], replacement_selections: Sequence[str | Mapping[str, Any]],
     require_all_selections: bool = True,
+    subject_cache=None,
 ):
     from .destruction import DestructionDisposition, DestructionEntry, DestructionPlan
     protections = current_umbra_armor_protections(host)
@@ -87,7 +104,9 @@ def prepare_replaced_destructions(
             break
         needed = expanded
     relevant = tuple(protection for protection in protections if protection.recipient_object_id in needed)
-    subjects = tuple(current_destruction_subject(host, object_id) for object_id in sorted(needed))
+    cached = subject_cache or {}
+    subjects = tuple(cached.get(object_id) or current_destruction_subject(host, object_id)
+                     for object_id in sorted(needed))
     by_id = {subject.object_id: subject for subject in subjects}
     for request in requests:
         if by_id[request.object_id].logical_object_id != request.logical_object_id:
@@ -108,10 +127,14 @@ def prepare_replaced_destructions(
     shield_changes = []
     for object_id, disposition in resolved.dispositions:
         subject = by_id[object_id]
+        static_source = subject.static_replacements().get(disposition)
+        if static_source is not None:
+            disposition = "regeneration"
         entries.append(DestructionEntry(
             object_id, subject.object_ref, subject.logical_object_id, subject.controller,
             DestructionDisposition(disposition), subject.indestructible,
             subject.shield_counters, subject.regeneration_shields,
+            static_source=static_source,
         ))
         if disposition == "shield_counter":
             shield_changes.append(CounterChange("permanent", object_id, "shield", -1,

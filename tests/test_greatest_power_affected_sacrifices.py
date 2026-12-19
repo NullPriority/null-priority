@@ -327,6 +327,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         game = self.session(77134001)
         doom = self.add(game.engine, DOOM, zone="hand")
         prevention = self.add(game.engine, "The Wanderer", seat="B")
+        prevention.counters["loyalty"] = 5
         first = self.add(game.engine, "Ancient Brontodon", seat="B")
         tied = self.add(game.engine, "Ancient Brontodon", seat="B", ref="other-highest-b")
         low = self.add(game.engine, "Walking Corpse", seat="B")

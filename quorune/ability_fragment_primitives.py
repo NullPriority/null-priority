@@ -10,6 +10,7 @@ from quorune.native_rules import translated_wire as _generated_decode
 
 PARTNER_WITH_FRAGMENT_HANDLER_ID = "ability.static.partner-with.v1"
 TOXIC_ABILITY_FRAGMENT_KIND = "toxic"
+CANT_CREW_VEHICLES_KIND = "cant_crew_vehicles"
 CREW_POWER_BONUS_KIND = "crew_power_bonus"
 CREW_POWER_BONUS_CAPABILITY = "activation.crew.fixed_power_bonus"
 CREW_POWER_BONUS_HANDLER_ID = "ability.static.crew-power-bonus.v1"
@@ -41,6 +42,26 @@ def current_saga_read_ahead_grants(state):
 
 class AbilityFragmentError(ValueError):
     """A typed executable ability fragment is malformed or unsupported."""
+
+
+@dataclass(frozen=True, slots=True)
+class CrewProhibitionSpec:
+    """An effective ability that prohibits this creature from crewing Vehicles."""
+
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise AbilityFragmentError("Unsupported Crew prohibition schema version")
+
+    def to_dict(self) -> dict[str, int]:
+        return {"schema_version": self.schema_version}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> CrewProhibitionSpec:
+        if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
+            raise AbilityFragmentError("Crew prohibition fragments have a closed schema")
+        return cls(schema_version=value["schema_version"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +227,8 @@ class PartnerWithSpec:
 
 __all__ = [
     "AbilityFragmentError",
+    "CANT_CREW_VEHICLES_KIND",
+    "CrewProhibitionSpec",
     "CREW_POWER_BONUS_CAPABILITY",
     "CREW_POWER_BONUS_HANDLER_ID",
     "CREW_POWER_BONUS_KIND",

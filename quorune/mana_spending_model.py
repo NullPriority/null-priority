@@ -15,11 +15,18 @@ class ManaSpendingMode(StrEnum):
     ANY_TYPE = 'any_type'
 
 
+def mana_count(value: object) -> int:
+    """Match the native payment boundary even when the native quote declines."""
+    if type(value) is not int or value < 0:
+        raise ValueError('Mana matching requires canonical nonnegative integer counts')
+    return value
+
+
 def _counts(value: Mapping[str, int], *, requirements: bool = False) -> dict[str, int]:
     keys = (*COLORS, 'GENERIC') if requirements else COLORS
-    if set(value)-set(keys) or any(type(n) is not int or n < 0 for n in value.values()):
+    if set(value)-set(keys):
         raise ValueError('Mana matching requires canonical nonnegative integer counts')
-    return {key:value.get(key, 0) for key in keys}
+    return {key: mana_count(value.get(key, 0)) for key in keys}
 
 
 @dataclass(frozen=True, slots=True)

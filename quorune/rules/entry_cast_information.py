@@ -9,15 +9,43 @@ resolution/zone owner must establish that relationship before attaching it.
 from contextlib import contextmanager
 from contextvars import ContextVar
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from ..spell_mana_counts import SpellManaSpentCounts
 
 from ..source_entry_cast_information import (CastSpellReceipt,EntryCastInformation,
     SOURCE_ENTRY_CAST_CONDITION,SOURCE_ENTRY_CAST_INFORMATION_FIELD, PAID_WHITE_ENTRY_TARGET_CAPABILITY,
     SOURCE_ENTRY_ESCAPE_SACRIFICE_CAPABILITY)
 from ..continuous_effect_model import ContinuousObjectIdentity
+from ..model import StackItem
 from ..turn_history import current_turn_history_events
 
-_RESOLVING_ENTRY:ContextVar[object]=ContextVar('resolving_entry_cast_information',default=None)
+
+@dataclass(frozen=True, slots=True)
+class _ResolvingEntry:
+    host: object
+    object_id: str
+    stack_identity: str
+    receipt: CastSpellReceipt | None
+    payment: SpellManaSpentCounts | None
+
+    def __post_init__(self):
+        if self.receipt is not None and self.receipt.stack_logical_object_id != self.stack_identity:
+            raise ValueError("The resolving entry changed its original stack incarnation")
+        if self.payment is not None and (self.payment.object_id != self.object_id
+                                         or self.payment.logical_object_id != self.stack_identity):
+            raise ValueError("The resolving entry changed its original payment incarnation")
+
+    def matches(self, host, card, departure):
+        if self.host is not host or self.object_id != card.object_id or departure.origin != "stack":
+            return False
+        if self.stack_identity != departure.logical_object_id:
+            raise ValueError("The resolving entry changed its original stack incarnation")
+        return True
+
+
+_RESOLVING_ENTRY: ContextVar[_ResolvingEntry | None] = ContextVar(
+    'resolving_entry_cast_information', default=None,
+)
 
 
 def source_entry_cast_reader_present(host):
@@ -99,6 +127,23 @@ def _entry_reads_white_payment(host, card):
     return any(_program_reads_white_entry(host, program) for program, _ in programs)
 
 
+def resolving_spell_payment(card, item):
+    """Validate original cast units before either replacement or trigger reads."""
+
+    payment = getattr(item, "mana_spent_counts", None)
+    if payment is None or card.zone != "stack":
+        return None
+    if (not isinstance(payment, SpellManaSpentCounts) or item.kind != "spell"
+            or item.card_object_id != card.object_id):
+        raise ValueError("Payment requires the original resolving spell")
+    total = payment.total_for(card)
+    if "mana_spent_total" in item.context:
+        declared = item.context["mana_spent_total"]
+        if type(declared) is not int or declared != total:
+            raise ValueError("Mana total disagrees with original resolving payment")
+    return payment
+
+
 @contextmanager
 def resolving_entry_cast_information(host, item):
     from .unpaid_creature_entry import reader_present as unpaid_entry_reader_present
@@ -111,15 +156,18 @@ def resolving_entry_cast_information(host, item):
         yield
         return
     card = host.state.cards.get(item.card_object_id or "")
-    receipt = payment = None
+    receipt = payment = current = None
     # A spell can move itself before generic resolution finishes.
     if card is not None and card.zone == "stack" and item.kind == "spell":
+        live = _current_stack_spell(host, card)
+        if live is not item:
+            raise ValueError("Entry information requires the original resolving stack item")
         if cast_reader or escape_reader:
-            receipt = capture_stack_cast_receipt(host, card, include_escape=escape_reader)
-        if payment_reader and item.mana_spent_counts is not None:
-            payment = item.mana_spent_counts
-            payment.count_for(card, "W")
-    token = _RESOLVING_ENTRY.set((host, item.card_object_id, receipt, payment))
+            receipt = _spell_receipt(host, card, live, include_escape=escape_reader)
+        if payment_reader:
+            payment = resolving_spell_payment(card, item)
+        current = _ResolvingEntry(host, card.object_id, card.logical_object_id, receipt, payment)
+    token = _RESOLVING_ENTRY.set(current)
     try:
         yield
     finally:
@@ -148,18 +196,13 @@ def information_for_committed_entry(host, card, departure):
         return None
     current = _RESOLVING_ENTRY.get()
     receipt = payment = None
-    if current is not None and current[0] is host and current[1] == card.object_id and departure.origin == "stack":
+    if current is not None and current.matches(host, card, departure):
         if cast_reader or escape_reader:
-            receipt = current[2]
-            if receipt is not None:
-                if receipt.stack_logical_object_id != departure.logical_object_id:
-                    raise ValueError("The resolving entry changed its original stack incarnation")
-                if receipt.escaped and not escape_reader:
-                    receipt = replace(receipt, schema_version=1, escaped=False)
+            receipt = current.receipt
+            if receipt is not None and receipt.escaped and not escape_reader:
+                receipt = replace(receipt, schema_version=1, escaped=False)
         if payment_reader:
-            payment = current[3]
-            if payment is not None and payment.logical_object_id != departure.logical_object_id:
-                raise ValueError("The resolving entry changed its original payment incarnation")
+            payment = current.payment
     source = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
     return EntryCastInformation(source, receipt, 2 if payment_reader else 1, payment).to_dict()
 
@@ -235,13 +278,58 @@ def entry_condition_actual(host, field, condition, *, source, context):
         raise GameRuleError(str(exc)) from exc
 
 
+def stack_spell_used_escape(item: StackItem | None, *, card=None, strict_origin=False) -> bool:
+    """Use one physical designation check for counters and cast receipts."""
+    from ..cast_lifecycles import (
+        FIXED_CAST_LIFECYCLE_CONTEXT_FIELD,
+        FIXED_CAST_LIFECYCLE_STACK_ANNOTATION,
+        FixedCastLifecycleKind,
+        FixedCastLifecycleSpec,
+    )
+
+    if item is None or item.kind != "spell":
+        return False
+    raw = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
+    selected = FixedCastLifecycleSpec.from_dict(raw) if raw is not None else None
+    escaped = selected is not None and selected.kind is FixedCastLifecycleKind.ESCAPE
+    marker = getattr(card, "annotations", {}).get(FIXED_CAST_LIFECYCLE_STACK_ANNOTATION)
+    if marker is not None:
+        original = FixedCastLifecycleSpec.from_dict(marker)
+        if (escaped or original.kind is FixedCastLifecycleKind.ESCAPE) and original != selected:
+            raise ValueError("Escape receipt disagrees with the original cast designation")
+    if escaped and item.context.get("cast_origin") != "graveyard":
+        if strict_origin:
+            raise ValueError("An escaped cast receipt requires graveyard origin")
+        return False
+    return escaped
+
+
 def capture_stack_cast_receipt(host,card,*,include_escape=False):
     if card.zone!='stack':return None
+    item = _current_stack_spell(host, card)
+    if item.kind == "spell_copy":
+        return None
+    return _spell_receipt(host, card, item, include_escape=include_escape)
+
+
+def _current_stack_spell(host, card):
     items=tuple(item for item in host.state.stack
         if item.card_object_id==card.object_id and item.kind in {'spell','spell_copy'})
     if len(items)!=1:raise ValueError('Cast information requires one exact current stack spell')
     item=items[0]
-    if item.kind=='spell_copy':return None
+    from ..stack_resolution import require_live_resolution_item
+    from ..errors import StateInvariantError
+
+    if host.state.cards.get(card.object_id) is not card:
+        raise ValueError("Cast history requires the current physical stack card")
+    try:
+        require_live_resolution_item(host, item)
+    except StateInvariantError as exc:
+        raise ValueError("Cast history requires an unambiguous stack reference") from exc
+    return item
+
+
+def _spell_receipt(host, card, item, *, include_escape):
     records=tuple(event for event in current_turn_history_events(host.state.turn_history,
         turn_sequence=host.state.turn_sequence,kind='spell_cast')
         if event.object_incarnation==card.logical_object_id)
@@ -251,12 +339,6 @@ def capture_stack_cast_receipt(host,card,*,include_escape=False):
         raise ValueError('Cast history and stack origin disagree')
     if event.actor not in host.state.players or card.owner not in host.state.players:
         raise ValueError('A cast receipt cannot name an unknown player')
-    escaped = False
-    if include_escape:
-        from ..cast_lifecycles import FIXED_CAST_LIFECYCLE_CONTEXT_FIELD, FixedCastLifecycleKind, FixedCastLifecycleSpec
-
-        raw = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
-        if raw is not None:
-            escaped = FixedCastLifecycleSpec.from_dict(raw).kind is FixedCastLifecycleKind.ESCAPE
+    escaped = bool(include_escape) and stack_spell_used_escape(item, card=card, strict_origin=True)
     return CastSpellReceipt(event.actor,origin,card.owner,item.ref,card.logical_object_id,
                             schema_version=2 if escaped else 1, escaped=escaped)

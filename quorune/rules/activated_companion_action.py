@@ -18,6 +18,14 @@ def _role(host,seat):
     return raw
 
 
+def paid_companion_entry(host, card, destination):
+    """The action marks exactly this outside incarnation used after successful payment."""
+    role = _role(host, card.owner)
+    return bool(role and role["used"] and destination == "hand" and card.owner == card.controller
+                and role["object_id"] == card.object_id and role["outside_identity"] == card.logical_object_id
+                and role["ref"] == card.ref)
+
+
 def _current_card_and_program(host,seat):
     role=_role(host,seat)
     if role is None or role['used']:return None
@@ -30,29 +38,45 @@ def _current_card_and_program(host,seat):
     try:required=runtime_dependencies(program)
     except (TypeError,ValueError,KeyError):return None
     if CAPABILITY not in required or not set(required)<=set(program.capability_dependencies):return None
+    from .commander_companion_roles import companion_available_by_name
+    if not companion_available_by_name(host, seat, card):
+        return None
+
     return card,program
 
 
-def companion_action_offer(host,seat):
-    selected=_current_card_and_program(host,seat)
-    if (selected is None or seat not in host.active_seats or host.state.active_player!=seat
-            or (host.state.phase,host.state.step) not in {('precombat_main','main'),('postcombat_main','main')}
-            or host.state.stack or not host._cost_is_affordable(seat,REQUIREMENTS,spend_context=None)):
+def _current_offer(host,seat):
+    try:
+        host._check_priority(seat)
+    except GameRuleError:
         return None
-    card,program=selected
-    return ActionOffer(action_id=f'{ROLE_ACTION}:{card.ref}',action=ROLE_ACTION,seat=seat,
+    if (seat not in host.active_seats or host.state.active_player!=seat
+            or (host.state.phase,host.state.step) not in {('precombat_main','main'),('postcombat_main','main')}
+            or host.state.stack or _role(host,seat) is None
+            or not host._cost_is_affordable(seat,REQUIREMENTS,spend_context=None)):
+        return None
+    selected = _current_card_and_program(host,seat)
+    if selected is None:
+        return None
+    card, _ = selected
+    offer = ActionOffer(action_id=f'{ROLE_ACTION}:{card.ref}',action=ROLE_ACTION,seat=seat,
         label=f'Put companion {card.printed_name} into your hand — {{3}}',expiry_revision=host.state.revision,
         payload=freeze_json({'kind':ROLE_ACTION,'card':card.ref,
                              'requirements':dict(REQUIREMENTS),'auto_pay':True}))
 
 
+    return offer, card
+
+
+def companion_action_offer(host,seat):
+    selected = _current_offer(host, seat)
+    return selected[0] if selected is not None else None
+
+
 def commit_companion_action(host,*,seat,response):
-    host._check_priority(seat)
-    offer=companion_action_offer(host,seat)
-    if offer is None:raise GameRuleError('The companion action is not currently legal')
-    selected=_current_card_and_program(host,seat)
-    if selected is None:raise GameRuleError('The original companion incarnation is unavailable')
-    card,program=selected
+    selected = _current_offer(host, seat)
+    if selected is None:raise GameRuleError('The companion action is not currently legal')
+    offer, card = selected
     if response.get('card')!=card.ref:
         raise GameRuleError('Companion action changed its original card')
     supplied=response.get('proposal_fingerprint')
@@ -61,10 +85,34 @@ def commit_companion_action(host,*,seat,response):
         if (type(expiry) is not int or host.state.revision not in {expiry,expiry+1}
                 or str(supplied)!=replace(offer,expiry_revision=expiry).fingerprint):
             raise GameRuleError('The advertised companion action is stale')
-    journal=response.get('_mana_replacement_selections') or {}
-    if not isinstance(journal,Mapping):raise GameRuleError('Companion replacement journal is malformed')
-    rows=[value for key,value in journal.items() if type(key) is str and key.startswith('zone.change:') and key.endswith(':'+card.ref)]
-    if len(rows)>1 or any(not isinstance(row,(tuple,list)) for row in rows):
+    if '_mana_replacement_selections' not in response:
+        journal={}
+    else:
+        journal=response['_mana_replacement_selections']
+        if not isinstance(journal,Mapping):raise GameRuleError('Companion replacement journal is malformed')
+    from ..mana_mode_effects import mana_damage_event_belongs_to_payment, mana_result_event_belongs_to_payment
+    from .mana_life_result import mana_life_event_belongs_to_payment
+    from .mana_point_result import mana_counter_event_belongs_to_payment
+    payment_id=response.get('_mana_payment_id')
+    has_payment=type(payment_id) is str and bool(payment_id)
+    rows=[]
+    for key,value in journal.items():
+        if type(key) is not str:
+            raise GameRuleError('Companion replacement journal is malformed')
+        if key.startswith('zone.change:'):
+            parts=key.split(':')
+            if (len(parts)!=4 or not (parts[1].isascii() and parts[1].isdigit())
+                    or not (parts[2].isascii() and parts[2].isdigit())
+                    or parts[3]!=card.ref or not isinstance(value,(tuple,list))):
+                raise GameRuleError('Companion movement replacement journal is malformed')
+            rows.append(value)
+        elif not (has_payment and (
+                mana_result_event_belongs_to_payment(key,payment_id)
+                or mana_life_event_belongs_to_payment(key,payment_id)
+                or mana_counter_event_belongs_to_payment(key,payment_id)
+                or mana_damage_event_belongs_to_payment(key,payment_id))):
+            raise GameRuleError('Companion replacement journal contains an unexpected event')
+    if len(rows)>1:
         raise GameRuleError('Companion movement replacement journal is malformed')
     clear_mana_undo_stack(host.state.players[seat].stats)
     paid=host._pay_for_cost(seat,REQUIREMENTS,response,spend_context=None)

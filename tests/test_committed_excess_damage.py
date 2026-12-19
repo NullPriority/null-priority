@@ -74,6 +74,54 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
         with self.assertRaises(ValueError):
             committed_recipient_excess(host, (event,))
 
+    def test_defense_loyalty_excess_after_prevention(self):
+        card = SimpleNamespace(object_id="x", logical_object_id="x@1", zone="battlefield",
+                               counters={"loyalty": 4, "defense": 2})
+        types = {"planeswalker", "battle"}
+        host = SimpleNamespace(state=SimpleNamespace(cards={"x": card}),
+                               _effective_card_data=lambda _: {"type_line": "Planeswalker Battle"},
+                               _type_parts=lambda _: (types, set(), set()))
+
+        def excess(prevented):
+            hits = tuple(SimpleNamespace(
+                target_kind="permanent", target_object_id="x", target_logical_object_id="x@1",
+                source_logical_object_id=source, source_keywords=(), dealt_amount=amount,
+            ) for source, amount in (("a", 3), ("b", 3 - prevented)))
+            result, = committed_recipient_excess(host, hits)
+            return result.amount
+
+        self.assertEqual((4, 2), (excess(0), excess(2)))
+        types.remove("battle")
+        self.assertEqual((2, 0), (excess(0), excess(2)))
+        self.assertEqual({"loyalty": 4, "defense": 2}, card.counters)
+
+
+    def test_defense_and_prevented_deathtouch_in_simultaneous_damage(self):
+        types = {"creature", "planeswalker", "battle"}
+        card = SimpleNamespace(object_id="x", logical_object_id="x@1", zone="battlefield",
+                       counters={"loyalty": 4, "defense": 2}, marked_damage=1,
+                       deathtouch_damage=False)
+        host = SimpleNamespace(state=SimpleNamespace(cards={"x": card}),
+                       _effective_card_data=lambda _: {"type_line": "Creature Planeswalker Battle"},
+                       _type_parts=lambda _: (types, set(), set()),
+                       _numeric_stat=lambda *_: 6)
+
+        def event(source, amount, keywords=()):
+            return SimpleNamespace(target_kind="permanent", target_object_id="x",
+                  target_logical_object_id="x@1", source_logical_object_id=source,
+                  dealt_amount=amount, source_keywords=keywords)
+
+        for second, keywords, expected in (
+            (0, ("deathtouch",), 0), (3, (), 3), (3, ("deathtouch",), 4)
+        ):
+            batch = (event("a", 2), event("b", second, keywords))
+            for order in (batch, batch[::-1]):
+                with self.subTest(order=order):
+                    rows = committed_recipient_excess(host, order)
+                    self.assertEqual([(r.logical_object_id, r.amount) for r in rows],
+                                     [("x@1", expected)])
+        self.assertEqual(card.counters, {"loyalty": 4, "defense": 2})
+
     def test_simultaneous_final_amounts_use_one_threshold_per_recipient(self):
         from unittest.mock import patch
         from quorune import excess_damage

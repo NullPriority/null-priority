@@ -1483,6 +1483,16 @@ def _collect_dynamic_runtime_requirements(program):
 
 def _cost_and_resolution_runtime_requirements(program, required, blockers):
     from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
+    from ..semantic_runtime.emerge import emerge_program_spec
+
+    # An Emerge handler has a common envelope but its sacrifice quality
+    # determines the minimum dependencies, even for stored programs.
+    try:
+        emerge = emerge_program_spec(program)
+        if emerge is not None:
+            required.update(emerge.capabilities)
+    except (KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_emerge:invalid:{exc}")
 
     try:
         required.update(paid_graveyard_copy_program_dependencies(program))

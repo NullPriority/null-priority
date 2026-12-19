@@ -196,14 +196,14 @@ def semantic_event_value(
         return partner.logical_object_id if partner is not None else None
     locked_controller = context.get(
         "intervening_condition_controller",
-        source.controller,
+        None if source is None else source.controller,
     )
     substitutions = {
         "$source.controller": locked_controller,
-        "$source.owner": source.owner,
-        "$source.ref": source.ref,
-        "$source.object_id": source.object_id,
-        "$active_player": host.state.active_player,
+        "$source.owner": None if source is None else source.owner,
+        "$source.ref": None if source is None else source.ref,
+        "$source.object_id": None if source is None else source.object_id,
+        "$active_player": getattr(getattr(host, "state", None), "active_player", None),
     }
     if isinstance(value, str) and value in substitutions:
         return substitutions[value]
@@ -627,6 +627,13 @@ def semantic_event_matches(
     )
     if not event_matches or program.active_zone != event_source_zone(event, source_zone or source.zone):
         return False
+    provenance = getattr(program, "provenance", None)
+    linked_paragraph = provenance.get("linked_static_paragraph") if isinstance(provenance, Mapping) else None
+    if linked_paragraph is not None and (
+        type(linked_paragraph) is not str or not linked_paragraph
+        or context.get("authorizing_paragraph") != linked_paragraph
+    ):
+        return False
     from .rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
     if event == GRAVEYARD_DEPARTURE_LOOKBACK_EVENT and context.get("to") == "stack":
         from .rules.grouped_graveyard_departure import COVERAGE, DEPARTURE_DRAW_COVERAGE
@@ -869,9 +876,15 @@ def _event_programs_for_source(
         programs = command_emblem_programs(host.semantics, source,
             program_is_trusted=host.semantic_program_is_current_trusted)
         return active_zone, characteristics, [(p, None) for p in programs if p.event != 'characteristics.evaluate']
+    from .command_sources import may_observe
+
+    concealed = (
+        (source.face_down and active_zone in {"battlefield", "stack", "exile"})
+        or not may_observe(host, source, active_zone)
+    )
     programs = (
         []
-        if source.face_down and active_zone in {"battlefield", "stack"}
+        if concealed
         else [
             program
             for program in host.semantics.programs_for_oracle(
@@ -881,7 +894,7 @@ def _event_programs_for_source(
             if not program.provenance.get("granted_only")
         ]
     )
-    if not (source.face_down and active_zone in {'battlefield','stack'}):
+    if not concealed:
         from .composition_characteristics import copiable_source_trigger_programs
         copied_programs=copiable_source_trigger_programs(host,characteristics,active_zone)
         if copied_programs is not None:programs=copied_programs

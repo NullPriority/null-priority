@@ -14,7 +14,6 @@ from ..replacement.immutable import FrozenMap
 
 
 _RESOLUTION_ENTRY_GRANT = "resolution_entry_subtype_grant"
-_RESOLUTION_ENTRY_ENCHANTMENT = "resolution_entry_enchantment_form"
 
 
 @dataclass(frozen=True,slots=True,order=True)
@@ -41,42 +40,37 @@ class EntryEnchantmentForm:
             raise ValueError("An enchantment entry needs its original resolving source")
 
 
-def with_resolution_entry_enchantment(plan, form: EntryEnchantmentForm):
-    """Attach the resolving type change to the final accepted entry."""
-    if not isinstance(form, EntryEnchantmentForm):
-        raise GameRuleError("A resolving enchantment entry needs a typed form")
-    if plan.destination != "battlefield":
-        return plan
-    event = plan.prepared_replacement.event
-    if _RESOLUTION_ENTRY_ENCHANTMENT in event.payload:
-        raise GameRuleError("The entry already has a resolving enchantment form")
-    payload = FrozenMap({**event.payload, _RESOLUTION_ENTRY_ENCHANTMENT: form.source_ref})
-    prepared = replace(plan.prepared_replacement, event=replace(event, payload=payload))
-    return replace(plan, prepared_replacement=prepared)
-
-
 def entry_enchantment_form(event):
-    if _RESOLUTION_ENTRY_ENCHANTMENT not in event.payload:
-        return None
-    return EntryEnchantmentForm(event.payload[_RESOLUTION_ENTRY_ENCHANTMENT])
+    from .entry_enchantment_setting import EntryEnchantmentSetting, entry_type_setting
+
+    setting = entry_type_setting(event)
+    return EntryEnchantmentForm(setting.source_ref) if isinstance(setting, EntryEnchantmentSetting) else None
 
 
-def commit_entry_enchantment_form(host, card, form):
-    if form is None:
-        return
-    from ..resolution_characteristic_model import IndefiniteEnchantmentFormSpec
+def entry_clock(host, card):
+    state = host.state
+    if card.zone != "battlefield" or state.cards.get(card.object_id) is not card:
+        raise ValueError("Entry effects require the live battlefield incarnation")
+    clock = state.timestamp_sequence
+    if type(clock) is not int or type(card.zone_timestamp) is not int or not 0 <= card.zone_timestamp <= clock:
+        raise ValueError("Entry effect clock must include the resulting object timestamp")
+    return clock
 
-    if not isinstance(form, EntryEnchantmentForm) or card.zone != "battlefield":
-        raise ValueError("Enchantment form requires its resulting battlefield incarnation")
-    (layer, sublayer, operations), = IndefiniteEnchantmentFormSpec().layer_operations()
-    effect = ContinuousEffect(
-        effect_id=f"entry-enchantment:{form.source_ref}:{card.logical_object_id}",
-        source_id=form.source_ref, layer=layer, sublayer=sublayer, timestamp=host._next_zone_timestamp(),
-        operations=operations, origin=ContinuousEffectOrigin.RESOLUTION, duration=ContinuousEffectDuration.ZONE_OBJECT,
-        applies=ObjectQuerySpec(zones=("battlefield",)),
-        locked_objects=(ContinuousObjectIdentity(card.object_id, card.logical_object_id),),
-    )
-    commit_continuous_effect(host.state, effect)
+
+def commit_entry_effects(host, effects: tuple[ContinuousEffect, ...]):
+    """Preflight the entire ordered batch before consuming any CR 613.7n stamps."""
+    journal = host.state.continuous_effects
+    if journal is None:
+        raise ValueError("Entry effects require an available journal")
+    seen = {effect.effect_id for effect in journal}
+    for effect in effects:
+        if effect.effect_id in seen:
+            raise ValueError("Duplicate entry effect identity")
+        seen.add(effect.effect_id)
+    for effect in effects:
+        if host._next_zone_timestamp() != effect.timestamp:
+            raise ValueError("Entry timestamp changed during commitment")
+        commit_continuous_effect(host.state, effect)
 
 
 def with_resolution_entry_subtype(plan, grant: EntrySubtypeGrant):
@@ -115,19 +109,21 @@ def entry_subtype_grants(event):
 
 
 def commit_entry_subtype_grants(host,card,grants):
-    if card.zone!='battlefield':
-        if grants:raise ValueError('Entry subtype grants require the resulting battlefield object')
+    if not grants:
         return ()
+    clock = entry_clock(host, card)
     effects=[]
     for grant in grants:
         if not isinstance(grant,EntrySubtypeGrant):raise ValueError('Entry subtype commit requires typed results')
         effect=ContinuousEffect(effect_id=f'entry-subtype:{grant.effect_id}:{card.logical_object_id}:{grant.sequence}',
-            source_id=grant.effect_id,layer=Layer.TYPE,sublayer='4',timestamp=host._next_zone_timestamp(),
+            source_id=grant.effect_id,layer=Layer.TYPE,sublayer='4',timestamp=clock + len(effects) + 1,
             operations=(ContinuousOperation('add_types',(grant.subtype.title(),),field='subtypes'),),
             origin=grant.origin,duration=ContinuousEffectDuration.ZONE_OBJECT,
             applies=ObjectQuerySpec(zones=('battlefield',), types_any=(
                 ('creature', 'kindred') if grant.origin is ContinuousEffectOrigin.RESOLUTION else ()
             )),
             locked_objects=(ContinuousObjectIdentity(card.object_id,card.logical_object_id),))
-        commit_continuous_effect(host.state,effect);effects.append(effect)
-    return tuple(effects)
+        effects.append(effect)
+    batch = tuple(effects)
+    commit_entry_effects(host, batch)
+    return batch

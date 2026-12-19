@@ -44,7 +44,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["rules.casting.costs._apply_static_reductions", "rules.casting.costs._apply_convoke", "rules.casting.costs._apply_delve"],
+      "implementation_components": ["quorune.rules.casting.static_modifiers.apply_cast_static_reductions", "rules.casting.costs._apply_convoke", "rules.casting.costs._apply_delve"],
       "executable_test_ids": ["tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_convoke_and_delve_compose_in_one_cast_payment"],
       "required_scenarios": ["positive", "interaction"],
       "covered_scenarios": ["positive", "interaction"],

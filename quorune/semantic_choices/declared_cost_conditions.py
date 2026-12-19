@@ -11,8 +11,13 @@ def prepare_declared_cost_condition(effect, context):
         if effect['player'] != context.actor or context.actor != context.stack_controller:
             raise ValueError('Declared-cost condition controller changed')
         otherwise = effect['otherwise_effects']
-        validate_resolution_result_children(effect, effects, otherwise, context)
         matched = condition.matches(effect['cast_fact'])
+        if 'target_binding' in effect:
+            # No child is bound on decline. An individually illegal target may
+            # also be absent while the independent prefix remains legal.
+            if not matched or effects[0]['card'] is None:
+                effects = ()
+        validate_resolution_result_children(effect, effects, otherwise, context)
     except (ValueError, TypeError, KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
     return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
         auto_continue=AutoContinue(reason='Linked casting declaration selected its ordinary result',

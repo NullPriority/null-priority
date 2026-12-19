@@ -16,6 +16,7 @@ TEMPLATE = "destroy-creature-or-planeswalker-then-paid-convoke-connive-v1"
 MECHANIC = "fixed-destruction-then-committed-convoke-connive"
 RECEIPT = "actual_convoked_creature_receipt"
 GROUPS = "sealed_connive_groups"
+_STARTED = "paid_connive_started_v2"
 DEPENDENCIES = (CAPABILITY, CONNIVE_CAPABILITY, "casting.payment.convoke", "permanent.destroy.effect",
                 "resolution.effect_sequence.fixed_clauses",
                 "target.revalidate_resolution")
@@ -89,7 +90,9 @@ def read_convoked_connive_objects(value):
             or not isinstance(value["rows"], (list, tuple))):
         raise ValueError("The paid Convoke receipt has a closed scope and version")
     rows = tuple(ConnivingObject.from_dict(row) for row in value["rows"])
-    if len({row.object_id for row in rows}) != len(rows):
+    if (len({row.object_id for row in rows}) != len(rows)
+            or len({row.logical_object_id for row in rows}) != len(rows)
+            or len({row.ref for row in rows}) != len(rows)):
         raise ValueError("A Convoke creature cannot appear twice in one payment receipt")
     return rows
 
@@ -111,19 +114,45 @@ def bound_connive_step(conniver):
             "_connive_stage": "draw", "_conniver": conniver.to_dict()}
 
 
+def _unstarted_groups(host, item, paid):
+    from ..semantic_choices.connive import subject_groups
+
+    started = item.context.get(_STARTED, ())
+    if (not isinstance(started, (list, tuple)) or any(type(key) is not str for key in started)
+            or len(started) != len(set(started))
+            or not set(started) <= {row.logical_object_id for row in paid}):
+        raise ValueError("Connive progress differs from the payment receipt")
+    return subject_groups(
+        host.apnap_order(), (row for row in paid if row.logical_object_id not in started),
+        lambda row: host.state.cards.get(row.object_id),
+    )
+
+
+def _bound_rows(seat, subjects):
+    return tuple({**row.to_dict(), "controller": seat} for row in subjects)
+
+
 def bind_paid_connive_step(host, item, effect):
     if RECEIPT not in item.context:
         return
     from .connive_type_facts import PAID_CONVOKER_LKI, begin
 
     retained = ConnivingObject.from_dict(effect["_conniver"])
-    identity = (retained.object_id, retained.logical_object_id, retained.ref)
     paid = read_convoked_connive_objects(item.context[RECEIPT])
-    if not any(identity == (row.object_id, row.logical_object_id, row.ref) for row in paid):
+    if _STARTED in item.context:
+        from ..semantic_choices.connive import next_subject
+
+        selected = next_subject(_unstarted_groups(host, item, paid), retained.controller, [retained.ref])
+        if retained.to_dict() != {**selected.to_dict(), "controller": retained.controller}:
+            raise ValueError("Connive step changed the chosen creature's incarnation")
+    elif not any((retained.object_id, retained.logical_object_id, retained.ref) ==
+                 (row.object_id, row.logical_object_id, row.ref) for row in paid):
         raise ValueError("Connive step lost its original paid creature")
     card = host.state.cards.get(retained.object_id)
     last_known = item.context.get(PAID_CONVOKER_LKI, {}).get(retained.logical_object_id)
     begin(host, item, retained, card, last_known=last_known)
+    if _STARTED in item.context:
+        item.context[_STARTED] = [*item.context[_STARTED], retained.logical_object_id]
 
 
 def bind_convoked_connive(host, item, raw):
@@ -133,19 +162,21 @@ def bind_convoked_connive(host, item, raw):
             or not host.semantic_program_is_current_trusted(program)):
         raise ValueError("Conniving payment creatures require the original resolving removal spell")
     retained = read_convoked_connive_objects(item.context.get(RECEIPT))
-    by_controller = {player: [] for player in host.apnap_order()}
-    for original in retained:
-        card = host.state.cards.get(original.object_id)
-        controller = (card.controller if card is not None and (card.zone, card.logical_object_id) ==
-                      ("battlefield", original.logical_object_id) else original.controller)
-        if controller in by_controller:
-            by_controller[controller].append(ConnivingObject(original.object_id, original.logical_object_id,
-                                                               original.ref, controller).to_dict())
-    groups = tuple(tuple(rows) for rows in by_controller.values() if rows)
+    eligible = _unstarted_groups(host, item, retained)
     if FrozenMap(raw) == FrozenMap(program.effects[1]):
-        if not groups:
+        if not eligible:
             return None
-        return {**raw, "controller": item.controller, GROUPS: groups, "player": groups[0][0]["controller"]}
+        # The continuation re-enters here after the entire draw/discard/counter/event
+        # sequence. Only the authoritative receipt and committed starts survive it.
+        item.context.setdefault(_STARTED, [])
+        seat, subjects = eligible[0]
+        offer = {"schema_version": 2, "rows": _bound_rows(seat, subjects)}
+        return {**raw, "controller": item.controller, GROUPS: offer, "player": seat}
+
+    # Only historical checkpoints can contain preordered controller suffixes.
+    if _STARTED in item.context:
+        raise ValueError("Paid Connive must refresh the remaining payment creatures")
+    groups = tuple(_bound_rows(seat, subjects) for seat, subjects in eligible)
     normalized = {**program.effects[1], "controller": item.controller}
     if ({key: value for key, value in raw.items() if key not in {GROUPS, "player"}} != normalized
             or not isinstance(raw.get(GROUPS), (tuple, list)) or not raw[GROUPS]

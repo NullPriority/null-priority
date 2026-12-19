@@ -361,7 +361,9 @@ def reject_repeated_suspend_nodes(
             lifecycle = handler.get("lifecycle")
             if isinstance(lifecycle, dict):
                 kind = str(lifecycle.get("kind") or "")
-                if kind:
+                # CR 702.88c retains both source spans. The trusted
+                # collector validates distinct IDs before selecting one receipt.
+                if kind and kind != FixedCastLifecycleKind.REBOUND.value:
                     by_kind.setdefault(kind, []).append(index)
     positions = sorted(
         index

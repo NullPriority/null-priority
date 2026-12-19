@@ -553,6 +553,8 @@ class FixedTokenProductionTests(unittest.TestCase):
         for program in programs:
             item = StackItem(stack_id=f"stack:{program.ability_id}", ref=f"S-{program.ability_id}", kind="triggered_ability", controller="A", label=program.label, source_object_id=cache.object_id, semantic_key=program.key, visibility=list(engine.seats), context={"source_logical_object_id": cache.logical_object_id})
             engine.state.stack.append(item)
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
             engine._continue_resolution(stack_ref=item.ref, effects=[dict(effect) for effect in program.effects], destination=None, note=program.notes)
         created = {card.printed_name: card for card in engine.state.cards.values() if card.is_token}
         self.assertTrue({"Clue Token", "Powerstone Token", "Junk Token", "Vibranium Token"}.issubset(created))

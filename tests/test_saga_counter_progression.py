@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT, make_rules_fixture_session, load_fixture_decks
 from scripts.build_test_database import build_fixture_database
+from scripts.compact_ci_dependencies import read_card_fixture
 from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
@@ -84,6 +85,26 @@ class SagaCounterProgressionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         database = Path(cls.temporary.name) / "saga-counters.sqlite3"
+        # Give both equivalent printings real database identities so replay
+        # restores the same printed abilities as the original session.
+        fixture = read_card_fixture(
+            ROOT / "tests" / "fixtures" / "ordinary-saga-chapter-programs.json"
+        )
+        template = next(
+            row for row in fixture["cards"] if row["name"] == "Ordinary Saga Chapter Fixture"
+        )
+        for suffix, form, prefix in (
+            ("01", "Grouped", "I, II — You gain 2 life."),
+            ("02", "Expanded", "I — You gain 2 life.\nII — You gain 2 life."),
+        ):
+            fixture["cards"].append({
+                **template,
+                "name": f"{form} Chapter Fixture",
+                "oracle_id": f"00000000-0000-4000-8000-7152000000{suffix}",
+                "oracle_text": prefix + "\nIII — Draw a card.",
+            })
+        chapters = Path(cls.temporary.name) / "chapters.json"
+        chapters.write_text(json.dumps(fixture), encoding="utf-8")
         build_fixture_database(
             [
                 ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
@@ -95,10 +116,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
                 / "tests"
                 / "fixtures"
                 / "read-ahead-saga-cards.json",
-                ROOT
-                / "tests"
-                / "fixtures"
-                / "ordinary-saga-chapter-programs.json",
+                chapters,
             ],
             database,
         )
@@ -526,6 +544,44 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
         self.assertEqual(life_before + 2, engine.state.players["A"].life)
 
+    def test_canonical_chapters_feed_contiguous_read_ahead_and_ordinary_programs(self):
+        symbols = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI")
+        lines = tuple(f"{symbol} — Draw a card." for symbol in symbols)
+        expected = tuple(range(1, 12))
+        for number, line in enumerate(lines, start=1):
+            with self.subTest(line=line):
+                self.assertEqual((number,), saga_chapter_line(line).chapters)
+        self.assertEqual(expected, saga_chapter_numbers(lines))
+        self.assertEqual(
+            expected,
+            saga_chapter_numbers((", ".join(symbols) + " — Draw a card.",)),
+        )
+        self.assertEqual(
+            (), saga_chapter_numbers((*lines, "XI, IIX — Draw a card."))
+        )
+        self.assertEqual((), saga_chapter_numbers(lines[:-2] + lines[-1:]))
+        self.assertEqual(
+            (4, 9, 11, 49, 944, 3888, 3999),
+            saga_chapter_line(
+                "iv, IX, XI, XLIX, CMXLIV, MMMDCCCLXXXVIII, MMMCMXCIX — Draw a card."
+            ).chapters,
+        )
+        record = self.db.lookup("Ordinary Saga Chapter Fixture", fuzzy=False)
+        ir = compile_oracle_card(
+            replace(record, oracle_text="\n".join(lines)),
+            capability_registry=self.capabilities,
+            capability_profile="commander_review",
+        )
+        self.assertEqual(
+            [f"saga.chapter.{number}" for number in expected],
+            [
+                node.event
+                for face in ir.faces
+                for node in face.nodes
+                if node.exact and str(node.event).startswith("saga.chapter.")
+            ],
+        )
+
     def test_ordinary_saga_chapter_grammar_fails_closed(self):
         record = self.db.lookup("Ordinary Saga Chapter Fixture", fuzzy=False)
         parsed = saga_chapter_line("II, III — Draw a card.")
@@ -535,7 +591,13 @@ class SagaCounterProgressionTests(unittest.TestCase):
         for malformed in (
             "III, II — Draw a card.",
             "I, I — Draw a card.",
-            "XI — Draw a card.",
+            "IIX — Draw a card.",
+            "ı — Draw a card.",
+            "IIII — Draw a card.",
+            "IXIX — Draw a card.",
+            "I, IL — Draw a card.",
+            "I, VX — Draw a card.",
+            "MMMM — Draw a card.",
             "I —",
         ):
             with self.subTest(malformed=malformed):
@@ -566,6 +628,83 @@ class SagaCounterProgressionTests(unittest.TestCase):
                         for node in face.nodes
                     )
                 )
+
+    def test_grouped_chapters_cross_order_resolve_and_replay_like_separate_lines(self):
+        outcomes = []
+        for form in ("Grouped", "Expanded"):
+            with self.subTest(form=form):
+                session = self.session(715202, players=4)
+                engine = session.engine
+                saga = self.add_permanent(
+                    engine, seat="A", name=f"{form} Chapter Fixture", ref="chapter-pair",
+                )
+                saga.counters["lore"] = 0
+                self.add_permanent(
+                    engine, seat="A", name="Doc Samson, Super Psychiatrist", ref="extra-lore",
+                )
+                engine.state.active_player = "A"
+                engine.state.phase_index = TURN_STEPS.index(("beginning", "draw"))
+                engine.state.stack.clear()
+                engine.state.pending_trigger_batches.clear()
+                engine._grant_priority("A")
+                engine.pump()
+                initial_life = engine.state.players["A"].life
+                session.initial_checkpoint = checkpoint_envelope(engine.state)
+                session.commands.clear()
+                session.decisions.clear()
+
+                def pass_round():
+                    for seat in ("A", "B", "C", "D"):
+                        result = session.act(f"pilot:{seat}", {"action_id": "pass"})
+                        self.assertTrue(result.ok, result.summary)
+
+                # Replay must include the single placement crossing both thresholds.
+                pass_round()
+                self.assertEqual(2, engine.state.cards[saga.object_id].counters["lore"])
+                self.assertEqual("trigger.order", engine.state.pending_decision.kind)
+                (batch,) = engine.state.pending_trigger_batches
+                events = [item.normalized_event_id for item in batch.items]
+                self.assertCountEqual(["saga.chapter.1", "saga.chapter.2"], events)
+                self.assertEqual(2, len({item.source_ability_id for item in batch.items}))
+                for seat in ("B", "C", "D"):
+                    self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
+                decision = session.packet("pilot:A", full=True)["decision"]
+                refs = [row["id"] for row in decision["ctx"]["triggers"]]
+                self.assertEqual(2, len(refs))
+                self.assertEqual(2, len(set(refs)))
+                before = authoritative_state_hash(engine.state)
+                stale = session.act(
+                    "pilot:A", {"action_id": "order", "triggers": [refs[0], "stale"]},
+                )
+                self.assertFalse(stale.ok)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+                accepted = session.act(
+                    "pilot:A", {"action_id": "order", "triggers": refs[::-1]},
+                )
+                self.assertTrue(accepted.ok, accepted.summary)
+                stack_events = [
+                    engine.semantics.get(item.semantic_key).event for item in engine.state.stack
+                ]
+                self.assertCountEqual(events, stack_events)
+                self.assertEqual(initial_life, engine.state.players["A"].life)
+                trace = []
+                for remaining, gain in ((1, 2), (0, 4)):
+                    pass_round()
+                    self.assertEqual(remaining, len(engine.state.stack))
+                    life_delta = engine.state.players["A"].life - initial_life
+                    self.assertEqual(gain, life_delta)
+                    trace.append((remaining, life_delta))
+                self.assertEqual("battlefield", engine.state.cards[saga.object_id].zone)
+                outcomes.append((stack_events, trace))
+                expected_hash = authoritative_state_hash(engine.state)
+                with tempfile.TemporaryDirectory() as temporary:
+                    record_dir = Path(temporary) / "paired-chapters"
+                    session.save(record_dir)
+                    replay = replay_record(record_dir, self.db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(expected_hash, replay["final_state_hash"])
+        self.assertEqual(2, len(outcomes))
+        self.assertEqual(outcomes[0], outcomes[1])
 
     def test_compiled_saga_chapters_batch_in_apnap_order_and_round_trip(self):
         session = self.session(7143032, players=4)
@@ -1826,6 +1965,69 @@ class SagaCounterProgressionTests(unittest.TestCase):
             prepare_state_based_execution(engine, batch)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("battlefield", saga.zone)
+
+    def test_completed_saga_and_legend_choice_share_one_departure(self):
+        from quorune.saga_progression import saga_final_chapter_snapshot
+        from quorune.state_based_legend_choices import current_legend_choices
+
+        # Start at the state check. The session fixture supplies actual chapter
+        # programs, and the overrides stage a same-name legendary conflict.
+        for lore, keep in ((2, 1), (3, 0), (3, 1)):
+            with self.subTest(lore=lore, keep=keep):
+                session = self.session(714451)
+                engine = session.engine
+                saga = self.card(engine, "A", "Urza's Saga")
+                engine.move_card(saga.object_id, "battlefield", controller="A",
+                                 log=False, semantic_events=False)
+                engine.state.pending_trigger_batches.clear()
+                engine.state.stack.clear()
+                saga.counters["lore"] = lore
+                saga.annotations["copy_overrides"] = {"type_line": "Legendary Enchantment Land — Urza’s Saga"}
+                other = self.add_permanent(engine, seat="A", name="Island", ref="legend-twin")
+                other.annotations["copy_overrides"] = {"name": saga.printed_name, "type_line": "Legendary Land"}
+                engine.permissions.invalidate_current()
+                engine.state.pending_decision = engine.state.priority_player = None
+                engine.state.priority_passes = []
+                self.assertEqual(lore == 3, saga_final_chapter_snapshot(engine, saga).requires_sacrifice)
+                engine.pump()
+                self.assertEqual("state.legend", engine.state.pending_decision.kind)
+                session.initial_checkpoint = checkpoint_envelope(engine.state)
+                session.commands.clear()
+                session.decisions.clear()
+                action = {"action_id": "choose", "card": (saga, other)[keep].ref}
+                before = authoritative_state_hash(session.state)
+                incarnation = saga.logical_object_id
+                self.assertFalse(session.act("pilot:B", action).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                with patch.object(engine, "_dispatch_semantic_event",
+                                  wraps=engine._dispatch_semantic_event) as dispatch:
+                    result = session.act("pilot:A", action)
+                self.assertIsNone(current_legend_choices())
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual([(saga.ref, incarnation)] if lore == 3 else [], [
+                    (call.args[1]["card"], call.args[1]["card_object_identity"])
+                    for call in dispatch.call_args_list if call.args[0] == "permanent.sacrificed"
+                ])
+                self.assertEqual(1, session.state.players["A"].zones["graveyard"].count(
+                    (saga, other)[1 - keep].object_id
+                ))
+                self.assertEqual([[(saga, other)[1 - keep].ref]], [
+                    e.details["put_in_graveyard"] for e in session.state.events
+                    if e.code == "state.creatures_died"
+                ])
+                self.assertEqual(["graveyard" if lore == 3 or keep else "battlefield",
+                                  "battlefield" if keep else "graveyard"],
+                                 [session.state.cards[c.object_id].zone for c in (saga, other)])
+                self.assertEqual([[saga.ref]] if lore == 3 else [],
+                                 [e.details["objects"] for e in session.state.events
+                                  if e.code == "state.saga_sacrificed"])
+                expected = authoritative_state_hash(session.state)
+                with tempfile.TemporaryDirectory() as temp:
+                    target = Path(temp) / "saga-legend"
+                    session.save(target)
+                    replay = replay_record(target, self.db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(expected, replay["final_state_hash"])
 
     def test_final_chapter_completion_replays_exactly(self):
         session = self.session(7144008)

@@ -40,6 +40,8 @@ def commit_resolved_zone_movement(
             return None
         if cause is not None:
             move = ZoneTransitionOwner(host).move_card
+    from ..aura.runtime import effect_aura_target_ref
+
     return move(
         card.object_id,
         destination,
@@ -53,7 +55,7 @@ def commit_resolved_zone_movement(
         semantic_events=True,
         transition_kind=transition_kind,
         replacement_selections=tuple(effect.get("_replacement_selections") or ()),
-        aura_target_ref=(str(effect["_aura_target_ref"]) if effect.get("_aura_target_ref") is not None else None),
+        aura_target_ref=effect_aura_target_ref(effect),
     )
 
 
@@ -299,7 +301,8 @@ def _apply_move_if_in_zone(
         raise GameRuleError(str(exc)) from exc
     if raw_grant is not None and grant is None:
         raise GameRuleError("Linked cast permission must be a typed object")
-    if grant is not None and grant.player != actor:
+    warp = grant is not None and grant.source.startswith("warp:")
+    if grant is not None and not warp and grant.player != actor:
         raise GameRuleError("Linked cast-permission player changed")
     try:
         card = host._resolve_object(
@@ -365,12 +368,29 @@ def _apply_move_if_in_zone(
     ):
         return None
     destination = str(effect.get("destination") or "graveyard")
+    if warp:
+        from ..cast_lifecycles import warp_exile_grant
+
+        boundary = grant.not_before_turn_sequence
+        if (operation != "move_if_in_zone" or expected_zone != "battlefield"
+                or destination != "exile" or card.object_kind != "card"
+                or expected_identity != card.logical_object_id
+                or type(expected_counter) is not int or expected_counter != card.zone_change_counter
+                or card.annotations.get("pending_warp_identity") != expected_identity
+                or type(boundary) is not int or not 1 <= boundary <= host.state.turn_sequence + 1
+                or grant != warp_exile_grant(card, boundary - 1)):
+            raise GameRuleError("Warp requires the paid permanent and its owner's delayed grant")
+        grant = warp_exile_grant(card, host.state.turn_sequence)
     moved = commit_resolved_zone_movement(
         host, card, effect, destination=destination, reason=reason, actor=actor,
         transition_kind=(ZoneTransitionKind.SACRIFICE if effect.get("transition_kind") == "sacrifice"
                          else ZoneTransitionKind.ORDINARY),
     )
     if grant is not None and moved is not None and card.zone == destination:
+        if warp:
+            if card.zone_change_counter != expected_counter + 1:
+                return moved
+            card.annotations["warped_exile_identity"] = card.logical_object_id
         grant_temporary_cast_permission(
             host,
             card=card,

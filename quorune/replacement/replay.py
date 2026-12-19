@@ -5,7 +5,10 @@ from typing import Any, Mapping
 
 from ..additional_cost_vocabulary import BLIGHT_CAST_PAYMENT_FIELD
 from ..trigger_batches import PendingTriggerItem, TriggerBatchError
-from ..turn_skip_model import TURN_BOUNDARY_SKIP_EVENT, TURN_BOUNDARY_SKIP_RESUME, TURN_START_SKIP_RESUME, TurnBoundary
+from ..turn_skip_model import (
+    TURN_BOUNDARY_SKIP_EVENT, TURN_BOUNDARY_SKIP_RESUME, TURN_START_SKIP_RESUME,
+    TurnBoundary, turn_skip_rider_id,
+)
 from .cost_replay import _prior_casting_zone_cost_event_ids, _priority_action_cost_event_ids
 from .immutable import FrozenMap, thaw_value
 from .model import (
@@ -239,6 +242,17 @@ class ReplacementContinuation:
             from ..drawing.coordinator import decode_dredge_mill_replacement
 
             return decode_dredge_mill_replacement(cls, value, batch, effects)
+        if resume_kind == "special_discard":
+            sealed = value["special_discard"]
+            if (not isinstance(sealed, Mapping) or set(sealed) != {"seat", "key", "identity", "turn"}
+                    or any(type(sealed[k]) is not str or not sealed[k] for k in ("seat", "key", "identity"))
+                    or type(sealed["turn"]) is not int or sealed["turn"] < 0
+                    or len(batch.events) != 1 or batch.events[0].kind != "zone.change"
+                    or batch.events[0].payload.get("origin") != "hand"
+                    or batch.events[0].payload.get("destination") != "graveyard"):
+                raise ReplacementEffectError("Malformed special discard continuation")
+            return cls(batch=batch, effects=effects, resume_kind=resume_kind,
+                       effect=FrozenMap(dict(sealed)), replacement_selections=_decode_combat_selections(value))
         if resume_kind == "draw_discard_or_mill":
             from ..drawing.discard_coordination import decode_draw_discard_replacement
 
@@ -327,6 +341,8 @@ def _validate_continuation_shape(value: Mapping[str, Any]) -> str:
     shapes = {
         'opening_hand_entry': ({'replacement_resume_kind','opening_hand_entry','replacement_selections',
             'replacement_batch','replacement_effects'},'opening-hand entry continuation'),
+        "special_discard": ({"replacement_resume_kind", "special_discard", "replacement_selections",
+                             "replacement_batch", "replacement_effects"}, "special discard continuation"),
         "combat_damage": (_COMBAT_FIELDS, "combat continuation"),
         "semantic": (_SEMANTIC_FIELDS, "semantic continuation"),
         "mana_payment": (_MANA_FIELDS, "mana-payment continuation"),
@@ -458,7 +474,7 @@ def _decode_turn_start_skip(continuation_type, value, batch, effects):
     exact_fields(entry, {"turn_id", "player", "extra", "source", "created_sequence", "skip_steps"},
                  field_name="pending extra turn")
     if (
-        actor not in batch.apnap_order or entry["player"] != actor or entry["extra"] is not True
+        actor not in batch.apnap_order or entry["player"] != actor or type(entry["extra"]) is not bool
         or type(entry["turn_id"]) is not str or not entry["turn_id"]
         or entry["source"] is not None and type(entry["source"]) is not str
         or type(frame["active_player"]) is not str or not frame["active_player"]
@@ -481,6 +497,18 @@ def _decode_turn_start_skip(continuation_type, value, batch, effects):
             or event.payload != {"skipped": False, "boundary": "turn", "turn_id": entry["turn_id"]}
             or len(effects) < 2 or any(effect.event_kind != TURN_BOUNDARY_SKIP_EVENT for effect in effects)):
         raise ReplacementEffectError("Extra-turn replacement event is malformed")
+    # Only a counted grant with a distinct rider can suspend a normal
+    # turn. A static extra-turn choice cannot be recast as a normal one.
+    if entry["extra"] and entry["turn_id"].startswith("N") and entry["turn_id"][1:].isdecimal():
+        raise ReplacementEffectError("Normal turn cannot become an extra turn")
+    if not entry["extra"]:
+        if (entry["source"] is not None or entry["created_sequence"] != frame["turn_sequence"]
+                or len(effects) != 2 or not entry["turn_id"].startswith("N")):
+            raise ReplacementEffectError("Malformed scheduled normal turn")
+        plain, rider = effects
+        if (plain.source_id != plain.effect_id or rider.source_id != plain.source_id
+                or rider.effect_id != turn_skip_rider_id(plain.effect_id)):
+            raise ReplacementEffectError("Malformed normal turn skip options")
     return continuation_type(
         batch=batch, effects=effects, resume_kind=TURN_START_SKIP_RESUME,
         turn_action_actor=actor, turn_action_frame=FrozenMap(frame), held_turn_entry=FrozenMap(entry),

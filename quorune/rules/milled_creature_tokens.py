@@ -46,7 +46,7 @@ class MilledCreatureTokens:
                 "zone.change.destination_replacement", *fixed_followup_capabilities(self.token))
 
     def from_committed_results(self, host, results):
-        from ..milling import MillResult
+        from ..milling import MillResult, current_public_milled_card
 
         count = 0
         for result in results:
@@ -55,9 +55,8 @@ class MilledCreatureTokens:
             for outcome in result.cards:
                 if outcome.destination != "graveyard":
                     continue
-                card = host.state.cards.get(outcome.identity.object_id)
-                if (card is None or card.zone != "graveyard" or card.logical_object_id != outcome.destination_logical_object_id
-                        or card.owner != result.player or not card.is_card_object or card.face_down):
+                card = current_public_milled_card(host, result.player, outcome)
+                if card is None:
                     raise GameRuleError("A committed Mill card lost its public graveyard incarnation")
                 values = host._effective_card_data(card)
                 types, _, _ = host._type_parts(str(values.get("type_line") or ""))

@@ -3955,6 +3955,8 @@ class RulesSchedulerTests(unittest.TestCase):
         for source in (
             "I — Draw a card.",
             "II, III — You gain 2 life.",
+            "XI — Draw a card.",
+            "IX, X, XI — You gain 2 life.",
         ):
             with self.subTest(source=source):
                 self.assertTrue(
@@ -3968,7 +3970,8 @@ class RulesSchedulerTests(unittest.TestCase):
         for source in (
             "III, II — Draw a card.",
             "I, I — Draw a card.",
-            "XI — Draw a card.",
+            "IIX — Draw a card.",
+            "IX, X, IIX — You gain 2 life.",
             "I —",
         ):
             with self.subTest(source=source):

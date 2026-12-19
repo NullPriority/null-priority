@@ -581,7 +581,10 @@ class DependencySourceScope:
             for node in parsed.syntax.walk():
                 modules = []
                 if isinstance(node, ast.ImportFrom) and node.module:
-                    modules.append(node.module)
+                    if node.module == "tests":
+                        modules.extend(alias.name for alias in node.names)
+                    else:
+                        modules.append(node.module)
                 elif isinstance(node, ast.Import):
                     modules.extend(alias.name for alias in node.names)
                 for module in modules:
@@ -701,7 +704,15 @@ def _environments(
     return result
 
 
-def _assignment_mode(value: ast.AST, *, has_local_builder: bool) -> str | None:
+def _assignment_mode(
+    value: ast.AST,
+    *,
+    has_local_builder: bool,
+    local_builders: frozenset[str] = frozenset(),
+    name_modes: Mapping[tuple[str, str], str] = (),
+    class_modes: Mapping[str, str] = (),
+    symbol: str = "",
+) -> str | None:
     if isinstance(value, ast.Call):
         name = _call_name(value.func)
         if name == "load_assets":
@@ -710,6 +721,14 @@ def _assignment_mode(value: ast.AST, *, has_local_builder: bool) -> str | None:
             if value.args and isinstance(value.args[0], ast.Name):
                 return "compact" if value.args[0].id == "DB_PATH" else "local"
             return "local"
+        if name in local_builders:
+            return "local"
+        if name == "DeckLoader" and value.args:
+            arg_mode = _receiver_mode(
+                value.args[0], symbol=symbol, class_modes=class_modes, name_modes=name_modes,
+            )
+            if arg_mode is not None:
+                return arg_mode
         if any(marker in name.casefold() for marker in ("focused", "fixture")):
             return "local"
     if (
@@ -733,9 +752,69 @@ def _database_modes(
         isinstance(node, ast.Call) and _call_name(node.func) == "build_fixture_database"
         for node in walk(tree)
     )
+    local_builders: set[str] = set()
+    for node in walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if any(
+            isinstance(child, ast.Call)
+            and _call_name(child.func) in {"build_card_database", "build_fixture_database"}
+            for child in walk(node)
+        ):
+            local_builders.add(node.name)
+            symbol = _source_symbol(node, functions)
+            class_name = _class_for_symbol(symbol)
+            if class_name:
+                local_builders.add(f"self.{node.name}")
+                local_builders.add(f"cls.{node.name}")
+                local_builders.add(f"{class_name}.{node.name}")
+    frozen_local_builders = frozenset(local_builders)
     class_modes: dict[str, str] = {}
     name_modes: dict[tuple[str, str], str] = {}
+    # Mark in-memory mock classes that define their own `lookup` / `by_oracle_id`
+    # without delegating to another DB object (e.g. `return self.cards[name]`).
+    for cls_node in walk(tree):
+        if not isinstance(cls_node, ast.ClassDef):
+            continue
+        for member in cls_node.body:
+            if (
+                isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and member.name in {"lookup", "by_oracle_id"}
+                and not any(
+                    isinstance(child, ast.Call)
+                    and isinstance(child.func, ast.Attribute)
+                    and child.func.attr in {"lookup", "by_oracle_id"}
+                    for child in walk(member)
+                )
+            ):
+                class_modes.setdefault(cls_node.name, "local")
+                break
     for node in walk(tree):
+        if isinstance(node, ast.With):
+            symbol = _source_symbol(node, functions)
+            class_name = _class_for_symbol(symbol)
+            for item in node.items:
+                if item.optional_vars is None:
+                    continue
+                mode = _assignment_mode(
+                    item.context_expr,
+                    has_local_builder=has_local_builder,
+                    local_builders=frozen_local_builders,
+                    name_modes=name_modes,
+                    class_modes=class_modes,
+                    symbol=symbol,
+                )
+                if mode is None:
+                    continue
+                if isinstance(item.optional_vars, ast.Name):
+                    name_modes[(symbol, item.optional_vars.id)] = mode
+                elif (
+                    isinstance(item.optional_vars, ast.Attribute)
+                    and item.optional_vars.attr in {"db", "database"}
+                    and class_name
+                ):
+                    class_modes[class_name] = mode
+            continue
         if not isinstance(node, (ast.Assign, ast.AnnAssign)):
             continue
         value = node.value
@@ -751,7 +830,14 @@ def _database_modes(
                     elif isinstance(first, ast.Attribute) and class_name:
                         class_modes[class_name] = "compact"
             continue
-        mode = _assignment_mode(value, has_local_builder=has_local_builder)
+        mode = _assignment_mode(
+            value,
+            has_local_builder=has_local_builder,
+            local_builders=frozen_local_builders,
+            name_modes=name_modes,
+            class_modes=class_modes,
+            symbol=symbol,
+        )
         if mode is None:
             continue
         for target in targets:
@@ -763,6 +849,31 @@ def _database_modes(
                 and class_name
             ):
                 class_modes[class_name] = mode
+    # Second pass catches `loader = DeckLoader(db)` when `db` was assigned earlier/later.
+    for node in walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        value = node.value
+        if not (isinstance(value, ast.Call) and _call_name(value.func) == "DeckLoader"):
+            continue
+        symbol = _source_symbol(node, functions)
+        class_name = _class_for_symbol(symbol)
+        mode = _assignment_mode(
+            value,
+            has_local_builder=has_local_builder,
+            local_builders=frozen_local_builders,
+            name_modes=name_modes,
+            class_modes=class_modes,
+            symbol=symbol,
+        )
+        if mode is None:
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            if isinstance(target, ast.Name):
+                name_modes[(symbol, target.id)] = mode
+            elif isinstance(target, ast.Attribute) and target.attr == "loader" and class_name:
+                class_modes[class_name] = mode
     return class_modes, name_modes
 
 
@@ -772,10 +883,24 @@ def _receiver_mode(
     symbol: str,
     class_modes: Mapping[str, str],
     name_modes: Mapping[tuple[str, str], str],
+    local_builders: frozenset[str] = frozenset(),
 ) -> str | None:
+    if isinstance(receiver, ast.Call):
+        name = _call_name(receiver.func)
+        if name in local_builders or (name == "CardDatabase" and (
+            not receiver.args or not isinstance(receiver.args[0], ast.Name) or receiver.args[0].id != "DB_PATH"
+        )):
+            return "local"
+        return None
     if isinstance(receiver, ast.Name):
         return name_modes.get((symbol, receiver.id))
     if isinstance(receiver, ast.Attribute) and receiver.attr in {"db", "database"}:
+        if isinstance(receiver.value, ast.Name) and receiver.value.id in class_modes:
+            return class_modes[receiver.value.id]
+        if isinstance(receiver.value, ast.Attribute) and receiver.value.attr in class_modes:
+            return class_modes[receiver.value.attr]
+        if isinstance(receiver.value, ast.Name) and (symbol, receiver.value.id) in name_modes:
+            return name_modes[(symbol, receiver.value.id)]
         class_name = _class_for_symbol(symbol)
         return class_modes.get(class_name)
     return None
@@ -1005,6 +1130,24 @@ def discover_module_requirements(
         path: sources.database_modes(value)
         for path, value in parsed.items()
     }
+    combined_local_builders = frozenset().union(*(
+        {
+            node.name,
+            *(
+                (f"self.{node.name}", f"cls.{node.name}", f"{cls_name}.{node.name}")
+                for cls_name in (_class_for_symbol(_source_symbol(node, sources.functions(value.tree))),)
+                if cls_name
+            ),
+        }
+        for value in parsed.values()
+        for node in value.syntax.walk(value.tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and any(
+            isinstance(child, ast.Call)
+            and _call_name(child.func) in {"build_card_database", "build_fixture_database"}
+            for child in value.syntax.walk(node)
+        )
+    ))
     combined_class_modes = {
         name: mode
         for class_modes, _ in modes_by_path.values()
@@ -1014,6 +1157,7 @@ def discover_module_requirements(
     while changed:
         changed = False
         for value in parsed.values():
+            functions_here = sources.functions(value.tree)
             for node in sources.class_nodes(value.tree, syntax=value.syntax):
                 inherited = next(
                     (
@@ -1026,6 +1170,60 @@ def discover_module_requirements(
                 if inherited is not None and node.name not in combined_class_modes:
                     combined_class_modes[node.name] = inherited
                     changed = True
+                if node.name in combined_class_modes:
+                    continue
+                for stmt in node.body:
+                    if (
+                        isinstance(stmt, (ast.Assign, ast.AnnAssign))
+                        and isinstance(stmt.value, ast.Attribute)
+                        and stmt.value.attr in {"setUp", "setUpClass"}
+                    ):
+                        owner = _call_name(stmt.value.value)
+                        if owner in combined_class_modes:
+                            combined_class_modes[node.name] = combined_class_modes[owner]
+                            changed = True
+                            break
+                    elif (
+                        isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and stmt.name in {"setUp", "setUpClass"}
+                    ):
+                        for child in value.syntax.walk(stmt):
+                            if (
+                                isinstance(child, ast.Call)
+                                and isinstance(child.func, ast.Attribute)
+                                and child.func.attr in {"setUp", "setUpClass"}
+                            ):
+                                owner = _call_name(child.func.value)
+                                if owner in combined_class_modes:
+                                    combined_class_modes[node.name] = combined_class_modes[owner]
+                                    changed = True
+                                    break
+                            elif (
+                                isinstance(child, ast.Assign)
+                                and isinstance(child.value, ast.Call)
+                                and any(
+                                    isinstance(t, ast.Attribute)
+                                    and isinstance(t.value, ast.Name)
+                                    and t.value.id in {"self", "cls"}
+                                    and t.attr in {"db", "database"}
+                                    for t in child.targets
+                                )
+                            ):
+                                owner = _call_name(child.value.func)
+                                if owner in combined_class_modes:
+                                    combined_class_modes[node.name] = combined_class_modes[owner]
+                                    changed = True
+                                    break
+                        if node.name in combined_class_modes:
+                            break
+    local_methods_by_class: dict[str, set[str]] = {}
+    for value in parsed.values():
+        functions_here = sources.functions(value.tree)
+        for node in value.syntax.walk(value.tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                class_name = _class_for_symbol(_source_symbol(node, functions_here))
+                if class_name and combined_class_modes.get(class_name) == "local":
+                    local_methods_by_class.setdefault(class_name, set()).add(node.name)
     wrappers = tuple(
         wrapper
         for path, value in parsed.items()
@@ -1045,8 +1243,70 @@ def discover_module_requirements(
         relative = path.relative_to(root).as_posix()
         functions = sources.functions(tree)
         environments = sources.environments(value, root=root)
-        local_class_modes, name_modes = modes_by_path[path]
+        local_class_modes, raw_name_modes = modes_by_path[path]
         class_modes = {**combined_class_modes, **local_class_modes}
+        name_modes = dict(raw_name_modes)
+        # Propagate local-DB modes through `alias = SomeLocalClass` / `db = alias.db` / `lookup = db.lookup` / `for db in (a, b):`.
+        for _ in range(3):
+            progressed = False
+            for assign in walk(tree):
+                if isinstance(assign, (ast.ListComp, ast.GeneratorExp, ast.SetComp)):
+                    sym = _source_symbol(assign, functions)
+                    for gen in assign.generators:
+                        if isinstance(gen.target, ast.Name) and isinstance(gen.iter, (ast.Tuple, ast.List)) and gen.iter.elts:
+                            modes_here = {
+                                _receiver_mode(elt, symbol=sym, class_modes=class_modes, name_modes=name_modes, local_builders=combined_local_builders)
+                                for elt in gen.iter.elts
+                            }
+                            if modes_here == {"local"} and name_modes.get((sym, gen.target.id)) != "local":
+                                name_modes[(sym, gen.target.id)] = "local"
+                                progressed = True
+                    continue
+                if isinstance(assign, ast.For) and isinstance(assign.target, ast.Name) and isinstance(assign.iter, (ast.Tuple, ast.List)) and assign.iter.elts:
+                    sym = _source_symbol(assign, functions)
+                    modes_here = {
+                        _receiver_mode(elt, symbol=sym, class_modes=class_modes, name_modes=name_modes, local_builders=combined_local_builders)
+                        for elt in assign.iter.elts
+                    }
+                    if modes_here == {"local"} and name_modes.get((sym, assign.target.id)) != "local":
+                        name_modes[(sym, assign.target.id)] = "local"
+                        progressed = True
+                    continue
+                if not isinstance(assign, (ast.Assign, ast.AnnAssign)) or assign.value is None:
+                    continue
+                sym = _source_symbol(assign, functions)
+                targets = assign.targets if isinstance(assign, ast.Assign) else [assign.target]
+                mode_val = None
+                if isinstance(assign.value, ast.Call):
+                    cname = _call_name(assign.value.func).rsplit(".", 1)[-1]
+                    if cname in class_modes:
+                        mode_val = class_modes[cname]
+                elif isinstance(assign.value, ast.Attribute) and assign.value.attr in {"db", "database", "lookup", "by_oracle_id"}:
+                    mode_val = _receiver_mode(
+                        assign.value.value if assign.value.attr in {"lookup", "by_oracle_id"} else assign.value,
+                        symbol=sym, class_modes=class_modes,
+                        name_modes=name_modes, local_builders=combined_local_builders,
+                    )
+                elif isinstance(assign.value, (ast.Name, ast.Attribute)):
+                    cname = _call_name(assign.value).rsplit(".", 1)[-1]
+                    if cname in class_modes:
+                        mode_val = class_modes[cname]
+                if mode_val is None:
+                    continue
+                for target in targets:
+                    if isinstance(target, ast.Name) and name_modes.get((sym, target.id)) != mode_val:
+                        name_modes[(sym, target.id)] = mode_val
+                        progressed = True
+                    elif isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}:
+                        if name_modes.get((sym, target.attr)) != mode_val:
+                            name_modes[(sym, target.attr)] = mode_val
+                            progressed = True
+                        cname = _class_for_symbol(sym)
+                        if cname and mode_val == "local" and class_modes.get(target.attr) != mode_val:
+                            class_modes[target.attr] = mode_val
+                            progressed = True
+            if not progressed:
+                break
         function_parameters: dict[str, set[str]] = {}
         function_nodes: dict[str, ast.AST] = {}
         builder_literals = None
@@ -1105,7 +1365,31 @@ def discover_module_requirements(
                     symbol=symbol,
                     class_modes=class_modes,
                     name_modes=name_modes,
+                    local_builders=combined_local_builders,
                 ) == "local":
+                    continue
+                if receiver is None and name_modes.get((symbol, call_name)) == "local":
+                    continue
+                if (
+                    receiver is None
+                    and symbol in function_nodes
+                    and any(
+                        (
+                            isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                            and child.name == call_name
+                            and child is not function_nodes[symbol]
+                        )
+                        or (
+                            isinstance(child, ast.Assign)
+                            and any(isinstance(t, ast.Name) and t.id == call_name for t in child.targets)
+                            and not (
+                                isinstance(child.value, ast.Attribute)
+                                and child.value.attr in {"lookup", "by_oracle_id"}
+                            )
+                        )
+                        for child in walk(function_nodes[symbol])
+                    )
+                ):
                     continue
                 argument = call.args[0]
                 if (
@@ -1136,7 +1420,9 @@ def discover_module_requirements(
                 and call.args
             ):
                 class_name = _class_for_symbol(symbol)
-                if class_modes.get(class_name) == "local":
+                if class_modes.get(class_name) == "local" or _receiver_mode(
+                    call.func.value, symbol=symbol, class_modes=class_modes, name_modes=name_modes,
+                ) == "local":
                     continue
                 values = _expression_values(call.args[0], environment)
                 if values is None:
@@ -1169,12 +1455,25 @@ def discover_module_requirements(
             for wrapper in wrappers_by_name.get(call_name, ()):
                 # A dynamic declaration can intentionally make a fixture-local
                 # card part of the shared catalog. Preserve that checked input.
-                if wrapper.database_parameter is not None and (relative, symbol) not in declared_sites:
-                    receiver = _call_argument(call, *wrapper.database_parameter)
-                    if receiver is not None and _receiver_mode(
-                        receiver, symbol=symbol, class_modes=class_modes, name_modes=name_modes,
-                    ) == "local":
-                        continue
+                if (relative, symbol) not in declared_sites:
+                    if wrapper.database_parameter is not None:
+                        receiver = _call_argument(call, *wrapper.database_parameter)
+                        if receiver is not None and _receiver_mode(
+                            receiver, symbol=symbol, class_modes=class_modes,
+                            name_modes=name_modes, local_builders=combined_local_builders,
+                        ) == "local":
+                            continue
+                    elif isinstance(call.func, ast.Attribute):
+                        target_val = call.func.value
+                        target_cls = (
+                            _class_for_symbol(symbol)
+                            if isinstance(target_val, ast.Name) and target_val.id in {"self", "cls"}
+                            else None
+                        )
+                        if target_cls and call_name in local_methods_by_class.get(target_cls, ()):
+                            continue
+                        if isinstance(target_val, ast.Name) and name_modes.get((symbol, target_val.id)) == "local":
+                            continue
                 argument = _call_argument(call, wrapper.parameter, wrapper.position)
                 values = (
                     wrapper.default_values

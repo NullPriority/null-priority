@@ -540,7 +540,7 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
         engine.move_card(daretti.object_id, "battlefield", controller="A", log=False)
         self.prepare_main(engine)
         self.assertEqual(
-            ("unresolved", "unresolved_loyalty_cost_modification"),
+            ("payable", None),
             engine._ability_availability(
                 "A", daretti, engine._activated_abilities(daretti)[0]
             ),
@@ -552,6 +552,7 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
                 "A", daretti, engine._activated_abilities(daretti)[0]
             ),
         )
+        source.phased_out = False
         engine.permissions.invalidate_current()
         engine.state.priority_player = None
         engine._grant_priority("A")
@@ -573,7 +574,7 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
             {"action_id": activation["id"]},
         )
         self.assertTrue(result.ok, result.summary)
-        self.assertEqual(before + 2, daretti.counters["loyalty"])
+        self.assertEqual(before + 3, daretti.counters["loyalty"])
 
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "typed-loyalty-cost-replay"

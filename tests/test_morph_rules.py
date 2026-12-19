@@ -118,10 +118,13 @@ class FixedManaMorphModelTests(unittest.TestCase):
         from quorune.semantics import SemanticRegistry
         from quorune.zone_transitions import ZoneTransitionOwner
         from quorune.zone_object_state import ZoneObjectStateError
+        from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
         state=self.face_timestamp_state();state.timestamp_sequence=9
+        mask=face_down_characteristics('morph')
         card=CardInstance(object_id='FACE',ref='FACE',oracle_id='face-source',printed_name='Face fixture',
             owner='A',controller='B',zone='battlefield',zone_timestamp=4,face_down=True,counters={'charge':2},
-            marked_damage=1,tapped=True,acquired_control_turn_count=3)
+            marked_damage=1,tapped=True,acquired_control_turn_count=3,
+            annotations={MORPH_FACE_DOWN_ANNOTATION: dict(mask)})
         from test_granted_skulk import record as fixture_record
         from quorune.zone_trigger_events import type_parts
         printed=replace(fixture_record('Morph {2}','Creature — Human'),oracle_id=card.oracle_id,name=card.printed_name)
@@ -136,12 +139,12 @@ class FixedManaMorphModelTests(unittest.TestCase):
              card.marked_damage,card.tapped,card.acquired_control_turn_count))
         self.assertEqual((['A','B'],['A','B']),(card.known_to,card.revealed_to))
         before=card.to_dict()
-        with self.assertRaises(ZoneObjectStateError):owner.turn_face_up(card,viewers=('A','B'))
+        with self.assertRaises(GameRuleError):owner.turn_face_up(card,viewers=('A','B'))
         self.assertEqual((10,before),(state.timestamp_sequence,card.to_dict()))
-        card.face_down=True;state.face_status_timestamp_version=None
+        card.face_down=True;card.annotations[MORPH_FACE_DOWN_ANNOTATION]=dict(mask);state.face_status_timestamp_version=None
         owner.turn_face_up(card,viewers=('A','B'))
         self.assertEqual((10,10,False),(state.timestamp_sequence,card.zone_timestamp,card.face_down))
-        card.face_down=True;state.face_status_timestamp_version=1
+        card.face_down=True;card.annotations[MORPH_FACE_DOWN_ANNOTATION]=dict(mask);state.face_status_timestamp_version=1
         for mode,clock,phased,viewers,source in ((True,10,False,('A','B'),card),
                 (1,True,False,('A','B'),card),(1,8,False,('A','B'),card),
                 (1,10,True,('A','B'),card),(1,10,False,('A',1),card),
@@ -163,13 +166,13 @@ class FixedManaMorphModelTests(unittest.TestCase):
         for method in ('morph', 'megamorph', 'disguise'):
             spec = SimpleNamespace(cost_text='{2}{G}', requirements_dict={'GENERIC': 2, 'G': 1}, method=method)
             with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), mock.patch(
-                'quorune.manifest.is_manifested', return_value=False):
+                'quorune.rules.morph_actions.public_face_down_method', return_value=method):
                 advertised = build_turn_face_up_offer(host, 'A', card)
                 rebuilt = build_turn_face_up_offer(host, 'A', card, method=method)
             self.assertEqual('turn-face-up:FACE-DOWN', advertised.action_id)
             self.assertEqual(advertised.fingerprint, rebuilt.fingerprint)
             with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), mock.patch(
-                'quorune.manifest.is_manifested', return_value=True):
+                'quorune.rules.morph_actions.public_face_down_method', return_value='manifest'):
                 alternative = build_turn_face_up_offer(host, 'A', card, method=method)
             self.assertEqual('turn-face-up:FACE-DOWN:' + method, alternative.action_id)
 
@@ -287,7 +290,7 @@ class FixedManaMorphModelTests(unittest.TestCase):
                 reads.clear()
                 host._effective_type_parts = lambda current: (types, set())
                 with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), \
-                        mock.patch('quorune.manifest.is_manifested', return_value=False):
+                        mock.patch('quorune.rules.morph_actions.public_face_down_method', return_value='disguise'):
                     offers = build_turn_face_up_offers(host, 'A', card)
                 self.assertEqual(3, len(offers))
                 self.assertEqual(3, len({offer.action_id for offer in offers}))
@@ -664,13 +667,15 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         raise AssertionError("Replacement sequence did not converge")
 
     def cast_face_down(self, session, card, *, method: str) -> None:
-        action = next(
-            value
-            for value in session.engine._priority_action_hints(
-                card.controller
-            )["actions"]
-            if value["id"] == f"cast-{method}:{card.ref}"
-        )
+        from quorune.turn_priority_owner import inspection_telemetry_scope
+        with inspection_telemetry_scope(session.state):
+            action = next(
+                value
+                for value in session.engine._priority_action_hints(
+                    card.controller
+                )["actions"]
+                if value["id"] == f"cast-{method}:{card.ref}"
+            )
         result = session.act(
             f"pilot:{card.controller}",
             {"action_id": action["id"]},
@@ -1372,6 +1377,130 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             replay = replay_record(directory, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def test_turn_up_checks_stack_controller_and_stale_payment_before_committing(self):
+        from quorune.rules.morph_actions import build_turn_face_up_offer
+
+        session = self.session(7080701, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Zoetic Cavern", ref="TURN7")
+        engine.state.players["B"].mana_pool["C"] = 5
+        self.prepare_priority(session)
+        morph = next(row for row in engine._priority_action_hints("B")["actions"]
+                     if row["id"] == f"cast-morph:{card.ref}")
+        engine.permissions.invalidate_current()
+        engine._cast("B", morph)
+        engine.state.priority_player = "B"
+        self.assertEqual("stack", card.zone)
+        self.assertTrue(card.face_down)
+        before = authoritative_state_hash(engine.state)
+        self.assertIsNone(build_turn_face_up_offer(engine, "B", card))
+        with self.assertRaises(GameRuleError):
+            commit_turn_face_up(engine, seat="B", response={"card": card.ref, "pay": "auto"})
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        engine.state.priority_player = None
+        engine._prepare_stack_resolution()
+        engine.state.priority_player = "B"
+        self.assertEqual("battlefield", card.zone)
+        self.assertIsNone(build_turn_face_up_offer(engine, "A", card))
+        offer = build_turn_face_up_offer(engine, "B", card)
+        self.assertIsNotNone(offer)
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(GameRuleError, "stale"):
+            commit_turn_face_up(engine, seat="B", response={
+                "card": card.ref, "pay": "auto", "proposal_fingerprint": offer.fingerprint,
+                "expiry_revision": engine.state.revision - 2,
+            })
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(2, engine.state.players["B"].mana_pool["C"])
+        self.assertTrue(card.face_down)
+
+    def test_animated_morph_land_restores_copy_values_without_reentry(self):
+        session = self.session(7080801, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Zoetic Cavern", ref="TURN8")
+        engine.state.players["B"].mana_pool["C"] = 5
+        self.prepare_priority(session)
+        self.cast_face_down(session, card, method="morph")
+        identity = card.logical_object_id, card.entered_battlefield_turn_sequence
+        masked = engine._copyable_characteristics(card)
+        self.assertEqual(("Creature", "2", "2"),
+                         (masked["type_line"], masked["power"], masked["toughness"]))
+        self.assertFalse(masked.get("name"))
+        self.assertFalse(masked.get("mana_cost"))
+        animation = create_resolution_continuous_effect(
+            engine, source=ResolutionEffectSource(stack_ref="test:animate-cavern"),
+            targets=(card,), layer=Layer.TYPE, sublayer="4",
+            operations=(ContinuousOperation("add_types", ("Creature",), field="card_types"),),
+        )
+        self.assertIsNotNone(animation)
+        create_resolution_continuous_effect(
+            engine, source=ResolutionEffectSource(stack_ref="test:animate-cavern"),
+            targets=(card,), layer=Layer.POWER_TOUGHNESS, sublayer="7b",
+            operations=(ContinuousOperation("set_power_toughness", (2, 2)),),
+        )
+        from quorune.face_down_copy import revealed_face_down_characteristics
+
+        before = authoritative_state_hash(engine.state)
+        revealed = revealed_face_down_characteristics(engine, card)
+        self.assertEqual(("Zoetic Cavern", "Land"), (revealed["name"], revealed["type_line"]))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual("Creature", engine._effective_card_data(card)["type_line"])
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        engine.state.priority_player = "B"
+        start = len(engine.state.events)
+        commit_turn_face_up(engine, seat="B", response={"card": card.ref, "pay": "auto"})
+        self.assertEqual(identity, (card.logical_object_id, card.entered_battlefield_turn_sequence))
+        restored = engine._copyable_characteristics(card)
+        self.assertEqual(("Zoetic Cavern", "Land"), (restored["name"], restored["type_line"]))
+        types = engine._type_parts(engine._effective_card_data(card)["type_line"])[0]
+        self.assertTrue({"land", "creature"}.issubset(types))
+        codes = [event.code for event in engine.state.events[start:]]
+        self.assertEqual(1, codes.count("permanent.turn_face_up"))
+        self.assertNotIn("zone.change", codes)
+        self.assertNotIn("landfall", codes)
+
+    def test_prospective_copy_lookup_precedes_status_and_turn_up_dispatch(self):
+        from unittest.mock import patch
+        from quorune.rules import morph_actions
+        from quorune.semantic_runtime import entry_copy
+
+        session = self.session(7081101, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Lumithread Field", ref="TURN11")
+        engine.state.players["B"].mana_pool.update({"C": 4, "W": 1})
+        self.prepare_priority(session)
+        self.cast_face_down(session, card, method="morph")
+        engine.state.priority_player = "B"
+        order = []
+        lookup = entry_copy.resolve_face_up_copy
+        dispatch = morph_actions.dispatch_permanent_turn_face_up
+
+        def observe_lookup(host, source, *, preview, selections):
+            self.assertIs(card, source)
+            self.assertTrue(source.face_down)
+            self.assertFalse(preview.face_down)
+            self.assertEqual(card.logical_object_id, preview.logical_object_id)
+            result = lookup(host, source, preview=preview, selections=selections)
+            order.append("lookup")
+            return result
+
+        def observe_dispatch(host, source, actor):
+            self.assertIs(card, source)
+            self.assertFalse(source.face_down)
+            self.assertEqual("Lumithread Field", host._effective_card_data(source)["name"])
+            order.append("dispatch")
+            return dispatch(host, source, actor)
+
+        with patch.object(entry_copy, "resolve_face_up_copy", observe_lookup), patch.object(
+            morph_actions, "dispatch_permanent_turn_face_up", observe_dispatch
+        ):
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
+            commit_turn_face_up(engine, seat="B", response={"card": card.ref, "pay": "auto"})
+        self.assertEqual(["lookup", "dispatch"], order)
 
     def test_land_card_has_only_the_trusted_morph_cast_offer(self):
         session = self.session(70237004, players=2)

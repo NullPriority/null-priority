@@ -121,6 +121,22 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(1, len(result.failures))
             self.assertEqual([], result.errors)
 
+    def test_614_6_unreplaced_gain_dispatches_only_gain(self):
+        game = self.session(119614610)
+        gain = self.add(game.engine, "Heroes' Reunion", zone="hand")
+        loss_observer = self.add(game.engine, "Exquisite Blood")
+        gain_observer = self.add(game.engine, "Sanguine Bond", seat="B")
+        for card in (gain, loss_observer, gain_observer):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"G": 1, "W": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", gain, ["B"])
+        self.resolve_top(game)
+        self.assertEqual((40, 47), tuple(game.state.players[seat].life for seat in "AB"))
+        self.assertEqual(1, self.trigger_count(game, gain_observer))
+        self.assertEqual(0, self.trigger_count(game, loss_observer))
+        self.replay(game, load=True)
+
     def test_actual_gain_becomes_loss_and_only_the_matching_loss_observer_triggers(self):
         game = self.session(119614610)
         source = self.add(game.engine, "Tainted Remedy", zone="hand")

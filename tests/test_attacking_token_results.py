@@ -227,6 +227,67 @@ from scripts.build_test_database import build_fixture_database
 
 
 class AttackingTokenResultNativeTests(InheritedNativeFixture, unittest.TestCase):
+    def test_token_entry_retains_the_original_defender_incarnation(self):
+        from unittest.mock import patch
+        from quorune.model import CombatState
+        from quorune.token_creation import create_tokens
+
+        game = self.session(508400398)
+        engine, state = game.engine, game.state
+        state.active_player = "A"
+        state.phase, state.step = "combat", "declare_attackers"
+        state.combat = CombatState(attackers_declared=True)
+        initial = dict(target="walker", kind="planeswalker", defending_player="B",
+                       logical_object_id="walker@1")
+        for current, expected in ((dict(initial, defending_player="C"), True),
+                                  (dict(initial, logical_object_id="walker@2"), False)):
+            with self.subTest(current=current), patch.object(
+                engine, "_attack_target_details", side_effect=[initial, current],
+            ):
+                ref, = create_tokens(engine, "A", name="Cat", attacking="walker",
+                                     characteristics={"type_line": "Token Creature — Cat",
+                                                      "power": "1", "toughness": "1"})
+                card, = (c for c in state.cards.values() if c.ref == ref)
+                self.assertEqual("battlefield", card.zone)
+                self.assertFalse(card.tapped)
+                self.assertEqual("walker" if expected else None, card.attacking)
+                self.assertEqual(expected, card.object_id in state.combat.attackers)
+                self.assertEqual(current if expected else None,
+                                 state.combat.attack_target_context.get(card.object_id))
+
+    def test_token_entry_rechecks_controller_recipient_and_creature_status(self):
+        from quorune.model import CombatState
+        from quorune.token_creation import create_tokens
+
+        game = self.session(508400399)
+        state = game.state
+        state.active_player = "A"
+        state.phase, state.step = "combat", "declare_blockers"
+        state.combat = CombatState(attackers_declared=True, blockers_declared=True)
+        for controller, target, creature, expected in (
+            ("A", "D", True, True),
+            ("B", "D", True, False),
+            ("A", "A", True, False),
+            ("A", "D", False, False),
+        ):
+            with self.subTest(controller=controller, target=target, creature=creature):
+                before = set(state.players[controller].zones["battlefield"])
+                characteristics = ({"type_line": "Token Creature — Cat", "power": "1", "toughness": "1"}
+                                   if creature else {"type_line": "Token Artifact"})
+                refs = create_tokens(game.engine, controller, name="Entry", tapped=True,
+                                     attacking=target, characteristics=characteristics)
+                oid, = set(state.players[controller].zones["battlefield"]) - before
+                card = state.cards[oid]
+                self.assertEqual([card.ref], refs)
+                self.assertEqual(controller, card.controller)
+                self.assertTrue(card.tapped)
+                self.assertEqual(target if expected else None, card.attacking)
+                self.assertEqual(expected, oid in state.combat.attackers)
+                self.assertEqual(expected, oid in state.combat.attack_target_context)
+                if expected:
+                    self.assertEqual(target, state.combat.attackers[oid])
+                    self.assertEqual(target, state.combat.attack_target_context[oid]["defending_player"])
+
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()

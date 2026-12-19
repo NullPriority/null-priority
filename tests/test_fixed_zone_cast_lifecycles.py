@@ -93,6 +93,25 @@ class FixedZoneCastLifecycleCompilerTests(unittest.TestCase):
                     node.runtime_coverage,
                 )
 
+    def test_jump_start_heading_indexes_child_and_both_zone_obligations(self):
+        from quorune.semantic_runtime.cast_lifecycles import FixedCastLifecycleHandler
+
+        handler = FixedCastLifecycleHandler()
+        self.assertEqual(
+            ("702.133", "702.133a"),
+            tuple(rule for rule in handler.rule_references if rule.startswith("702.133")),
+        )
+        compiled = compile_oracle_card(
+            self.db.lookup("Jump-start Lifecycle Fixture"),
+            capability_registry=self.capabilities, capability_profile="commander_review",
+        )
+        node, = (n for face in compiled.faces for n in face.nodes if n.event == "cast.cost")
+        self.assertIs(handler.validate(node.handlers[0]).kind, FixedCastLifecycleKind.JUMP_START)
+        self.assertTrue({
+            "owner_graveyard_cast_permission", "typed_card_discard_additional_cost",
+            "mandatory_stack_leave_exile",
+        }.issubset(node.runtime_coverage))
+
     def test_open_zone_cast_forms_remain_residual(self):
         base = self.db.lookup("Escape Lifecycle Fixture")
         cases = (
@@ -524,6 +543,101 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("graveyard", second.zone)
 
+    def test_jump_start_uses_selected_face_and_own_graveyard(self):
+        from quorune.rules.casting.lifecycle_costs import jump_start_result_allowed
+
+        session = self.session(70213305, players=4)
+        engine = session.engine
+        source = self.add_card(
+            session, name="Jump-start Lifecycle Fixture", ref="JUMP-FACES", zone="graveyard",
+        )
+        record = replace(
+            engine.card_record(source), layout="modal_dfc", type_line="Instant // Creature",
+            faces=(
+                {"name": "First", "type_line": "Instant — Arcane"},
+                {"name": "Second", "type_line": "Creature — Wizard"},
+            ),
+        )
+        projection = "quorune.rules.cross_zone_characteristics.prospective_cross_zone_spell_type_line"
+        with patch.object(engine, "card_record", return_value=record), patch(projection, return_value=None):
+            instant = replace(source, active_face="First")
+            creature = replace(source, active_face="Second")
+            self.assertTrue(jump_start_result_allowed(engine, "A", instant))
+            self.assertFalse(jump_start_result_allowed(engine, "A", creature))
+            for opponent in "BCD":
+                self.assertFalse(jump_start_result_allowed(engine, opponent, instant))
+            self.assertFalse(jump_start_result_allowed(engine, "A", replace(instant, zone="hand")))
+        self.assertEqual("graveyard", source.zone)
+        self.assertFalse(engine.state.stack)
+
+    def test_jump_start_replaces_hand_destination_only_for_paid_method(self):
+        for origin, expected in (("hand", "hand"), ("graveyard", "exile")):
+            with self.subTest(origin=origin):
+                session = self.session(70213304)
+                engine = session.engine
+                source = self.add_card(
+                    session, name="Jump-start Lifecycle Fixture", ref="JUMP-MOVE", zone=origin,
+                )
+                discard = self.add_card(
+                    session, name="Sol Ring", ref="JUMP-MOVE-COST", register=False,
+                )
+                engine.state.players["A"].mana_pool.update({"C": 2, "U": 1})
+                self.prepare_main(session)
+                response = {"card": source.ref, "from": origin, "pay": "auto"}
+                if origin == "graveyard":
+                    response.update(cost_option="jump-start", discard_cards=[discard.ref])
+                engine.permissions.invalidate_current()
+                engine._cast("A", response)
+                item = engine.state.stack[-1]
+                self.assertEqual(origin, discard.zone)
+                engine._counter_stack_item(
+                    item.ref, destination="hand", reason="fixture", countered_by="B",
+                )
+                self.assertEqual(expected, source.zone)
+                self.assertNotIn(FIXED_CAST_LIFECYCLE_STACK_ANNOTATION, source.annotations)
+
+    def test_jump_start_resulting_spell_rechecked_before_discard(self):
+        session = self.session(70213303, players=4)
+        engine = session.engine
+        source = self.add_card(
+            session, name="Jump-start Lifecycle Fixture", ref="JUMP-TYPE", zone="graveyard",
+        )
+        discard = self.add_card(
+            session, name="Sol Ring", ref="JUMP-PRIVATE-COST", register=False,
+        )
+        engine.state.players["A"].mana_pool.update({"C": 2, "U": 1})
+        self.prepare_main(session)
+        cast = self.action(engine, card=source, action="cast")
+        option = next(value for value in cast["cost_options"] if value["id"] == "jump-start")
+        self.assertIn(discard.ref, option["choice_schema"]["discard_cards"]["legal_refs"])
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(discard.ref, json.dumps(session.packet(principal, full=True)))
+        from quorune.rules.casting.lifecycle_costs import zone_lifecycle_base_options
+
+        def offered():
+            return [value["id"] for value in zone_lifecycle_base_options(
+                engine, "A", source, [{"id": "normal"}], cast_without_mana=False,
+                force_without_mana_cost=False, suppress_source_costs=False,
+            )]
+
+        projection = "quorune.rules.cross_zone_characteristics.prospective_cross_zone_spell_type_line"
+        with patch(projection, return_value="Kindred Sorcery — Wizard"):
+            self.assertEqual(["jump-start"], offered())
+        with patch(projection, return_value="Creature — Wizard"):
+            self.assertEqual([], offered())
+            engine.permissions.invalidate_current()
+            before = authoritative_state_hash(engine.state)
+            with self.assertRaises(GameRuleError):
+                engine._cast("A", {
+                    "card": source.ref, "from": "graveyard", "cost_option": "jump-start",
+                    "discard_cards": [discard.ref], "pay": "auto",
+                })
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            self.assertEqual("hand", discard.zone)
+            self.assertEqual("graveyard", source.zone)
+            self.assertFalse(engine.state.stack)
+        self.assertEqual(["jump-start"], offered())
+
     def test_jump_start_discards_then_self_exiles_when_countered(self):
         session = self.session(70213301)
         engine = session.engine
@@ -563,7 +677,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         self.assertEqual("exile", source.zone)
 
     def test_jump_start_resolution_departure_replays_exactly(self):
-        session = self.session(70213302)
+        session = self.session(70213302, players=4)
         engine = session.engine
         source = self.add_card(
             session,

@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from ..fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD
-from ..gift_card_model import GIFT_CARD_PROMISE_FIELD, GIFT_EXTRA_TURN_COST_FIELD, GiftCardPromise
+from ..gift_card_model import GIFT_EXTRA_TURN_COST_FIELD, gift_target_matches
 from ..phasing_model import (
     CONTROLLED_PERMANENT_PHASE_OUT_CAPABILITY, PHASE_OUT_CAPABILITY, PHASING_CAPABILITY,
     controlled_permanent_set_phase_out_effect,
@@ -63,14 +63,7 @@ def gift_extra_turn_runtime_dependencies(program):
     return DEPENDENCIES
 
 
-def prepare_gift_extra_turn_resolution(host, item, effects):
-    if item.kind not in {"spell", "spell_copy"} or tuple(effects) != gift_extra_turn_protection_effects():
+def gift_extra_turn_remaining_effects(effects, promised):
+    if not gift_target_matches(tuple(effects), gift_extra_turn_protection_effects()):
         raise ValueError("The resolving Gift an extra turn spell lost its validated instructions")
-    promise = GiftCardPromise.from_dict(item.context.get(GIFT_CARD_PROMISE_FIELD))
-    if promise.recipient is None:
-        return [effects[0]]
-    if promise.recipient not in host.state.players:
-        raise ValueError("The resolving Gift an extra turn spell lost its chosen player")
-    if promise.recipient not in host.active_seats:
-        return effects
-    return [{"op": "extra_turn", "player": promise.recipient, "source": "$stack"}, *effects]
+    return effects if promised else effects[:1]

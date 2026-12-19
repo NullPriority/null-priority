@@ -44,6 +44,28 @@ class CommanderCastQuantityModelTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 CharacteristicQuantitySpec.from_dict({**value.to_dict(), **change})
 
+    def test_tax_is_per_oracle_actor_and_origin_and_rejects_corrupt_counts(self):
+        from quorune.commander_cast_counts import command_zone_tax
+
+        state = SimpleNamespace(players={
+            "A": SimpleNamespace(commander_casts={"first": 2, "second": 1}),
+            "B": SimpleNamespace(commander_casts={"first": 3}),
+        })
+        card = SimpleNamespace(oracle_id="first", is_commander=True, zone="command")
+        for actor, identity, amount in (("A", "first", 4), ("A", "second", 2),
+                                        ("B", "first", 6), ("B", "second", 0)):
+            card.oracle_id = identity
+            self.assertEqual(amount, command_zone_tax(state, actor, card))
+        for zone, designated in (("hand", True), ("graveyard", True), ("command", False)):
+            card.zone, card.is_commander = zone, designated
+            self.assertEqual(0, command_zone_tax(state, "A", card))
+        card.is_commander = True
+        for value in (True, -1, 2.5, "1"):
+            state.players["A"].commander_casts["second"] = value
+            with self.assertRaises(ValueError):
+                command_zone_tax(state, "A", card)
+            self.assertEqual(value, state.players["A"].commander_casts["second"])
+
     def test_commander_reader_sums_partners_and_rejects_corrupt_ledger_values(self):
         player = SimpleNamespace(commander_casts={'partner-one': 2, 'partner-two': 1})
         state = SimpleNamespace(players={'A': player, 'B': SimpleNamespace(commander_casts={'other': 7})})

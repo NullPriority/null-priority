@@ -68,11 +68,13 @@ def projected_counter_prevention_host(host: Any, prepared: Sequence[PreparedCoun
         transition, = result.plan.counter_plan.transitions
         card = cards[transition.subject_id]
         counters = dict(card.counters)
+        stamps = dict(card.keyword_counter_timestamps)
         if transition.after:
             counters[transition.counter_name] = transition.after
         else:
             counters.pop(transition.counter_name, None)
-        cards[card.object_id] = replace(card, counters=counters)
+            stamps.pop(transition.counter_name, None)
+        cards[card.object_id] = replace(card, counters=counters, keyword_counter_timestamps=stamps)
     projected.state = replace(host.state, cards=cards)
     return projected
 

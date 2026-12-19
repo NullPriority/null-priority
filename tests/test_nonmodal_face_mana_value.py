@@ -365,6 +365,174 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
                     self.assertEqual(expected, session.state.cards[bear.object_id].counters.get("+1/+1", 0))
                 self.replay(session, load=True)
 
+    def test_room_designations_are_closed_and_ordered(self):
+        from quorune.shared_type_doors import SharedTypeDoors
+
+        faces = ("Left", "Right")
+        for opened in ((), ("Left",), ("Right",), faces):
+            with self.subTest(opened=opened):
+                doors = SharedTypeDoors(faces, opened, printed=False)
+                self.assertEqual(doors, SharedTypeDoors.from_dict(doors.to_dict()))
+                self.assertEqual(tuple(f for f in faces if f not in opened), doors.locked)
+                for face in faces:
+                    if face in opened:
+                        self.assertEqual(doors, doors.lock(face).unlock(face))
+                        with self.assertRaises(ValueError):
+                            doors.unlock(face)
+                    else:
+                        self.assertEqual(doors, doors.unlock(face).lock(face))
+                        with self.assertRaises(ValueError):
+                            doors.lock(face)
+                for bad in (["Right", "Left"], ["Left", "Left"], ["Unknown"]):
+                    with self.assertRaises(ValueError):
+                        SharedTypeDoors.from_dict({**doors.to_dict(), "unlocked": bad})
+                for action in (doors.lock, doors.unlock):
+                    with self.assertRaises(ValueError):
+                        action("Unknown")
+
+    def test_native_door_collection_all_sixteen_transitions(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from quorune.rules.room_unlock import collect_room_unlock_events
+        from quorune.shared_type_doors import SharedTypeDoors
+
+        faces = ("Left", "Right")
+        masks = ((), ("Left",), ("Right",), faces)
+        card = SimpleNamespace(controller="C", ref="R", object_id="room", logical_object_id="room@2")
+        for i, old in enumerate(masks):
+            for j, current in enumerate(masks):
+                with self.subTest(before=i, after=j):
+                    host, batch = Mock(), []
+                    collect_room_unlock_events(
+                        host, card, SharedTypeDoors(faces, old), SharedTypeDoors(faces, current),
+                        actor="D", trigger_batch=batch,
+                    )
+                    expected = [("room.door_unlocked", name) for bit, name in enumerate(faces)
+                                if (j & ~i) & (1 << bit)]
+                    if j == 3 and i != 3:
+                        expected.append(("room.fully_unlocked", None))
+                    calls = host._dispatch_semantic_event.call_args_list
+                    self.assertEqual(expected, [(c.args[0], c.args[1].get("door")) for c in calls])
+                    self.assertEqual(len(expected), host._log.call_count)
+                    for call in calls:
+                        context = call.args[1]
+                        self.assertIs(batch, call.kwargs["trigger_batch"])
+                        self.assertEqual(("D", "C", "room@2"), (
+                            context["actor"], context["controller"], context["logical_object_id"],
+                        ))
+
+    def test_room_paid_offer_rechecks_timing_and_resources(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.room_unlock import build_room_unlock_offers, commit_room_unlock
+
+        session = self.session(20204131)
+        room = self.add(session.engine, "Bottomless Pool // Locker Room", zone="hand")
+        self.prepare(session, mana={"C": 4, "U": 2})
+        self.checkpoint(session)
+        self.cast_room_half(session, room, "Locker Room", reserve={"U": 1})
+        card = session.state.cards[room.object_id]
+        self.assertEqual(("Locker Room",), card.shared_type_doors.unlocked)
+        self.assertEqual(["Locker Room"], [e.details["door"] for e in session.state.events
+                                          if e.code == "room.door_unlocked"])
+        offer = self.room_unlock_offer(session, room, "Bottomless Pool")
+        self.assertEqual("{U}", offer["cost"])
+        state = session.state
+        quoted, = build_room_unlock_offers(session.engine, "A", card)
+        snapshot = (dict(state.players["A"].mana_pool), len(state.events), card.shared_type_doors)
+
+        def reject_quote(**updates):
+            response = {**quoted.to_dict(), "proposal_fingerprint": quoted.fingerprint,
+                        "pay": "auto", **updates}
+            with self.assertRaises(GameRuleError):
+                commit_room_unlock(session.engine, seat="A", response=response)
+            self.assertEqual(snapshot, (dict(state.players["A"].mana_pool), len(state.events),
+                                        card.shared_type_doors))
+
+        reject_quote(room_incarnation=card.logical_object_id + "-previous")
+        reject_quote(proposal_fingerprint="0" * 64)
+        for obj, key, bad in ((state, "active_player", "B"), (state, "priority_player", "B"),
+                              (state, "phase", "combat"), (card, "controller", "B")):
+            with self.subTest(key=key):
+                old = getattr(obj, key)
+                setattr(obj, key, bad)
+                try:
+                    self.assertFalse(build_room_unlock_offers(session.engine, "A", card))
+                    reject_quote()
+                finally:
+                    setattr(obj, key, old)
+        state.stack.append(object())
+        try:
+            self.assertFalse(build_room_unlock_offers(session.engine, "A", card))
+            reject_quote()
+        finally:
+            state.stack.pop()
+        self.assertEqual(1, len(build_room_unlock_offers(session.engine, "A", card)))
+        state.players["A"].mana_pool["U"] = 0
+        self.assertFalse(build_room_unlock_offers(session.engine, "A", card))
+        self.reject(session, offer["id"], pay="auto")
+
+    def test_effect_door_choice_batch_and_stale_rejection(self):
+        from quorune.compiler.room_bindings import room_door_instruction
+        from quorune.rules.room_unlock import commit_room_change, prepare_room_change
+        from quorune.shared_type_doors import DoorInstruction
+
+        session = self.session(20204132)
+        host = session.engine
+        room = self.add(host, "Bottomless Pool // Locker Room", zone="hand")
+        self.prepare(session, mana={"U": 1})
+        self.checkpoint(session)
+        self.cast_room_half(session, room, "Bottomless Pool")
+        card = session.state.cards[room.object_id]
+        batch = []
+        lock = room_door_instruction("Lock a door of target Room.")
+        unlock = room_door_instruction("Unlock a door of target Room.")
+        both = room_door_instruction("Unlock all doors of target Room.")
+        self.assertIs(lock, DoorInstruction.LOCK)
+        self.assertIs(unlock, DoorInstruction.UNLOCK)
+        self.assertIs(both, DoorInstruction.UNLOCK_ALL)
+        self.assertIsNone(room_door_instruction("Unlock a door of target Room. Draw a card."))
+
+        def choose(instruction, face=None):
+            return prepare_room_change(host, card, instruction, actor="B", face=face)
+
+        def commit(change):
+            commit_room_change(host, change, trigger_batch=batch)
+
+        def gains():
+            return [(e.actor, e.details.get("door")) for e in session.state.events
+                    if e.code in ("room.door_unlocked", "room.fully_unlocked")]
+
+        self.assertEqual([("A", "Bottomless Pool")], gains())
+        with self.assertRaises(ValueError):
+            choose(lock, "Locker Room")
+        stale = choose(unlock, "Locker Room")
+        commit(choose(lock, "Bottomless Pool"))
+        self.assertEqual("", host._effective_card_data(card)["name"])
+        self.assertIsNone(choose(lock))
+        previous = len(session.state.events)
+        with self.assertRaises(ValueError):
+            commit(stale)
+        self.assertEqual((), card.shared_type_doors.unlocked)
+        self.assertEqual(previous, len(session.state.events))
+        commit(choose(both))
+        self.assertEqual([("A", "Bottomless Pool"), ("B", "Bottomless Pool"),
+                          ("B", "Locker Room"), ("B", None)], gains())
+        self.assertIsNone(choose(both))
+        self.assertIsNone(choose(unlock))
+        with self.assertRaises(ValueError):
+            choose(unlock, "Locker Room")
+        commit(choose(lock, "Locker Room"))
+        self.assertEqual("Bottomless Pool", host._effective_card_data(card)["name"])
+        single = choose(unlock, "Locker Room")
+        from dataclasses import replace
+        stale_identity = replace(single, logical_object_id=card.logical_object_id + "-old")
+        with self.assertRaises(ValueError):
+            commit(stale_identity)
+        self.assertEqual(("Bottomless Pool",), card.shared_type_doors.unlocked)
+        commit(single)
+        self.assertEqual([("B", "Locker Room"), ("B", None)], gains()[4:])
+        self.assertFalse(any(e.code == "room.unlock_payment" for e in session.state.events))
+
     def test_room_paid_unlock_replays_and_a_blinked_room_reenters_with_both_doors_locked(self):
         session = self.session(20203601)
         room = self.add(session.engine, "Bottomless Pool // Locker Room", zone="hand")
@@ -446,6 +614,49 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         self.assertEqual(("Bottomless Pool", "Locker Room"), session.state.cards[room.object_id].shared_type_doors.unlocked)
         self.replay(session, load=True)
 
+    def test_copied_room_definitions_survive_every_unlock_mask(self):
+        from quorune.rules.room_copy_values import room_copy_characteristics, room_copy_unlock_costs
+        from quorune.shared_type_doors import SHARED_TYPE_COPY_FIELD, SharedTypeDoors
+
+        session = self.session(20203602)
+        room = self.add(session.engine, "Bottomless Pool // Locker Room", zone="hand")
+        self.prepare(session, mana={"C": 6, "U": 4})
+        self.checkpoint(session)
+        self.cast_room_half(session, room, "Bottomless Pool", reserve={"C": 4, "U": 1})
+        source = session.state.cards[room.object_id]
+        values = session.engine._copyable_characteristics(source)
+        snapshot = deepcopy(values)
+        names = ("Bottomless Pool", "Locker Room")
+        definitions = values[SHARED_TYPE_COPY_FIELD]
+        self.assertEqual(names, tuple(face["name"] for face in definitions))
+        costs = room_copy_unlock_costs(values)
+        self.assertEqual(("{U}", "{4}{U}"), tuple(row["mana_cost"] for row in costs))
+        for unlocked, cost, mv in (
+            ((), "", 0), (names[:1], "{U}", 1), (names[1:], "{4}{U}", 5),
+            (names, "{U} // {4}{U}", 6),
+        ):
+            with self.subTest(unlocked=unlocked):
+                view = replace(source, shared_type_doors=SharedTypeDoors(names, unlocked, printed=False),
+                               annotations={"copy_overrides": values})
+                projection = room_copy_characteristics(view, values)
+                self.assertEqual((" // ".join(unlocked), cost, mv),
+                                 tuple(projection[key] for key in ("name", "mana_cost", "mana_value")))
+                self.assertIn("Room", projection["type_line"])
+                self.assertIn("Enchantment", projection["type_line"])
+                self.assertEqual("\n".join(face["characteristics"]["display_text"]
+                                           for face in definitions if face["name"] in unlocked),
+                                 projection["display_text"])
+                self.assertEqual(definitions, projection[SHARED_TYPE_COPY_FIELD])
+                self.assertEqual(costs, room_copy_unlock_costs(projection))
+        self.assertEqual(snapshot, values)
+        for field, invalid in (("name", names[0]), ("type_line", "Artifact")):
+            malformed = deepcopy(values)
+            malformed[SHARED_TYPE_COPY_FIELD][1]["characteristics"][field] = invalid
+            with self.assertRaises(ValueError):
+                room_copy_unlock_costs(malformed)
+            with self.assertRaises(ValueError):
+                room_copy_characteristics(source, malformed)
+
 
     def test_actual_room_spell_copy_enters_with_its_own_paid_door_lifecycle(self):
         session = self.session(20203605)
@@ -473,6 +684,13 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         self.resolve_top(session)
         item = session.state.stack[-1]
         self.assertEqual(("spell_copy", "Bottomless Pool"), (item.kind, item.chosen_face))
+        from quorune.shared_type_doors import SHARED_TYPE_COPY_FIELD
+        spell = session.state.cards[item.card_object_id]
+        recaptured = session.engine._spell_copy_characteristics(spell)
+        self.assertEqual("Bottomless Pool", recaptured["name"])
+        self.assertEqual(("Bottomless Pool", "Locker Room"),
+                         tuple(face["name"] for face in recaptured[SHARED_TYPE_COPY_FIELD]))
+        self.assertIsNone(spell.shared_type_doors)
         self.resolve_top(session)
         token = session.state.cards[item.card_object_id]
         self.assertTrue(token.is_token)
@@ -763,7 +981,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
                 self.test_actual_kessig_transform_keeps_one_mana_value()
 
     def test_copying_original_derived_value_is_detected_by_actual_clone(self):
-        def old_snapshot(card, record, base):
+        def old_snapshot(card, record, base, **_kwargs):
             values = dict(base)
             values.update(deepcopy(dict(card.annotations.get('copy_overrides') or {})))
             return values

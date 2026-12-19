@@ -178,6 +178,65 @@ class CommittedMillAdventuresTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual([altar.ref, dragon.ref, plain.ref], mill.details["objects"])
                 self.replay(game, load=True)
 
+    def test_hidden_adventure_and_reentered_public_object_cannot_resume(self):
+        from quorune.errors import GameRuleError
+        from quorune.milling import MillRequest, mill_cards
+        from quorune.replacement.model import ReplacementClass, ReplacementEffect
+        from quorune.replacement.operations import SetField
+        from quorune.rules.committed_mill_cards import _current_mill_move_cards
+        from quorune.semantic_runtime import zone_replacements
+
+        game = self.session(70117481)
+        engine = game.engine
+        public = self.add(engine, DRAGON, zone="library", ref="public-adventure")
+        secret = self.add(engine, ALTAR, zone="library", ref="hidden-adventure")
+        for card in (public, secret):
+            card.known_to = []
+            card.revealed_to = []
+        self.prepare(game)
+        original = zone_replacements.collect_zone_change_replacement_effects
+        redirect = ReplacementEffect(
+            effect_id="fixture:hidden-mill", source_id="fixture:hidden-mill",
+            event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+            conditions={"origin": {"eq": "library"}, "destination": {"eq": "graveyard"},
+                        "logical_object_id": {"eq": secret.logical_object_id}},
+            operations=(SetField("destination", "hand"),),
+        )
+
+        def collect(host, **kwargs):
+            return (*original(host, **kwargs), redirect)
+
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", collect):
+            result = mill_cards(engine, MillRequest("A", "A", 2, "mixed public and private"))
+        self.assertEqual(("hand", "graveyard"), tuple(row.destination for row in result.cards))
+        event, = (row for row in game.state.events if row.code == "card.mill")
+        self.assertEqual([public.ref], event.details["objects"])
+        move, = MillAdventuresToHand().from_committed_result(engine, result).effects
+        snapshots = move["cards"]
+        self.assertEqual((public.object_id,), tuple(row["object_id"] for row in snapshots))
+        self.assertEqual((public,), _current_mill_move_cards(engine, snapshots, "A"))
+        self.assertEqual((), _current_mill_move_cards(engine, snapshots, "B"))
+        # A damaged index and mismatched receipt cannot substitute a
+        # different physical card even if the logical identifier matches.
+        with patch.object(public, "object_id", secret.object_id):
+            forged = [{**snapshots[0], "logical_object_id": public.logical_object_id}]
+            self.assertEqual((), _current_mill_move_cards(engine, forged, "A"))
+        with patch.object(public, "face_down", True):
+            self.assertEqual((), _current_mill_move_cards(engine, snapshots, "A"))
+            self.assertEqual((), MillAdventuresToHand().from_committed_result(engine, result).effects)
+        for invalid in ([snapshots[0], snapshots[0]], [{**snapshots[0], "zone": "hand"}],
+                        [{**snapshots[0], "ref": public.ref}]):
+            before = authoritative_state_hash(game.state)
+            with self.assertRaises(GameRuleError):
+                _current_mill_move_cards(engine, invalid, "A")
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        engine.move_card(secret.object_id, "graveyard", log=False)
+        engine.move_card(public.object_id, "exile", log=False)
+        engine.move_card(public.object_id, "graveyard", log=False)
+        self.assertNotEqual(snapshots[0]["logical_object_id"], game.state.cards[public.object_id].logical_object_id)
+        self.assertEqual((), _current_mill_move_cards(engine, snapshots, "A"))
+        self.assertEqual((), MillAdventuresToHand().from_committed_result(engine, result).effects)
+
     def test_missing_rule_production_cannot_close_the_printed_spell(self):
         with patch("quorune.compiler.mill_templates.committed_mill_card_template", return_value=None):
             self.assertNotEqual("exact", self.compile_original().status)
@@ -336,6 +395,88 @@ class RequiredCreatureMillAdventureTests(InheritedNativeFixture, unittest.TestCa
         self.assertFalse(game.state.cards[hidden.object_id].tapped)
         self.replay(game, load=True)
 
+    def test_doubled_single_mill_sums_and_moves_each_but_offers_one_controller_pick(self):
+        from quorune.errors import GameRuleError
+        from quorune.milling import MillRequest, mill_cards
+        from quorune.rules.committed_mill_cards import (
+            MillOneCreatureToHand, MillOneLandToHandWithTownLife, public_milled_mana_value,
+        )
+        from quorune.rules.milled_creature_land_to_hand import MillRequiredCreatureToHand, mill_hand_choice
+
+        game = self.session(70117482)
+        engine = game.engine
+        bruvac = self.add(engine, "Bruvac the Grandiloquent", seat="C")
+        self.assert_closed(game, bruvac)
+        first, second, land = self.top_cards(game, (DRAGON, DRAGON, "Plains"))
+        self.prepare(game)
+        request = MillRequest("A", "A", 1, "doubled single mill")
+        initial = authoritative_state_hash(game.state)
+        with patch.object(second, "ref", first.ref):
+            with self.assertRaisesRegex(GameRuleError, "unique top snapshot"):
+                mill_cards(engine, request)
+        self.assertEqual(initial, authoritative_state_hash(game.state))
+        result = mill_cards(engine, request)
+        self.assertEqual((1, 2), (result.requested_count, result.effective_count))
+        self.assertEqual((first.ref, second.ref), result.refs)
+        before = authoritative_state_hash(game.state)
+        # An ambiguous choice key must never silently overwrite a branch.
+        left, right = result.cards
+        duplicate = replace(right, identity=replace(right.identity, ref=left.identity.ref))
+        with self.assertRaises(GameRuleError):
+            replace(result, cards=(left, duplicate))
+        self.assertEqual(12, public_milled_mana_value(engine, result, require_record=True))
+        move, = MillAdventuresToHand().from_committed_result(engine, result).effects
+        self.assertEqual((first.object_id, second.object_id), tuple(row["object_id"] for row in move["cards"]))
+        mandatory, = MillRequiredCreatureToHand().from_committed_result(engine, result).effects
+        spec, candidates = mill_hand_choice(mandatory, actor="A")
+        self.assertEqual((1, 1), (spec.minimum, spec.maximum))
+        self.assertEqual(result.refs, tuple(row.ref for row in candidates))
+        for other in ("B", "C", "D"):
+            with self.assertRaises(ValueError):
+                mill_hand_choice(mandatory, actor=other)
+        optional, = MillOneCreatureToHand().from_committed_result(engine, result).effects
+        branches = optional["then_by_choice"]
+        self.assertEqual({"decline", "card:" + first.ref, "card:" + second.ref}, set(branches))
+        self.assertFalse(branches["decline"])
+        for card in (first, second):
+            branch, = branches["card:" + card.ref]
+            self.assertEqual((card.ref, card.logical_object_id), (branch["card"], branch["expected_object_identity"]))
+        self.assertFalse(MillOneLandToHandWithTownLife().from_committed_result(engine, result).effects)
+        self.assertEqual("library", self.zone(game, land))
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_optional_hand_choices_respect_type_and_recheck_each_incarnation(self):
+        from quorune.milling import MillRequest, mill_cards
+        from quorune.rules.committed_mill_cards import (
+            MILL_TOWN_HAND_MOVE, MillOneCreatureToHand, MillOneLandToHandWithTownLife,
+        )
+
+        game = self.session(70117483)
+        engine = game.engine
+        creature, land = self.top_cards(game, ("Grizzly Bears", "Plains"))
+        self.prepare(game)
+        result = mill_cards(engine, MillRequest("A", "A", 2, "mixed cohort"))
+        combat = MillOneCreatureToHand()
+        town = MillOneLandToHandWithTownLife()
+        for spec, eligible in ((combat, creature), (town, land)):
+            with self.subTest(card=eligible.ref):
+                offer, = spec.from_committed_result(engine, result).effects
+                self.assertEqual("A", offer["player"])
+                key = "card:" + eligible.ref
+                self.assertEqual(("decline", key), tuple(row["id"] for row in offer["options"]))
+                branch, = offer["then_by_choice"][key]
+                self.assertEqual(eligible.ref, branch["card"])
+                self.assertEqual(eligible.logical_object_id, branch["expected_object_identity"])
+                self.assertEqual(eligible.zone_change_counter, branch["expected_zone_change_counter"])
+                self.assertEqual(spec is town, MILL_TOWN_HAND_MOVE in branch)
+        engine.move_card(land.object_id, "hand", log=False)
+        engine.move_card(land.object_id, "graveyard", log=False)
+        self.assertEqual((), town.from_committed_result(engine, result).effects)
+        remaining, = combat.from_committed_result(engine, result).effects
+        self.assertEqual({"decline", "card:" + creature.ref}, set(remaining["then_by_choice"]))
+        engine.move_card(creature.object_id, "exile", log=False)
+        self.assertEqual((), combat.from_committed_result(engine, result).effects)
+
     def test_actual_short_replaced_mill_can_choose_creature_beyond_original_five_from_public_exile(self):
         game = self.session(1509002)
         for ref in tuple(game.state.players["A"].zones["library"]):
@@ -361,6 +502,9 @@ class RequiredCreatureMillAdventureTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(["exile"] * 7, [self.zone(game, card) for card in cards])
         self.select_mill(game, "A", [outside], valid=False)
         self.select_mill(game, "A", [cards[6]], valid=False)
+        self.select_mill(game, "A", [], valid=False)
+        self.select_mill(game, "A", [cards[0], cards[5]], valid=False)
+        self.select_mill(game, "B", [cards[0]], valid=False)
         self.select_mill(game, "A", [cards[5]])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(["exile"] * 5 + ["hand", "exile"], [self.zone(game, card) for card in cards])

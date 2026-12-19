@@ -8,7 +8,6 @@ from typing import Any, Mapping, Protocol
 from .library_partition import (
     LibraryPartitionError,
     OrderedLibraryPartition,
-    commit_ordered_library_partition,
     partition_refs,
 )
 
@@ -138,6 +137,8 @@ def commit_scry_arrangement(
     count = len(arrangement.looked_top_first) if requested_count is None else requested_count
     if type(count) is not int or count <= 0 or count < len(arrangement.looked_top_first):
         raise ScryError("Scry completion requires its positive requested count")
+    if len(arrangement.looked_top_first) != min(count, len(library)):
+        raise ScryError("The looked-at library top changed before Scry completed")
     if not arrangement.looked_top_first:
         if library:
             raise ScryError("Empty Scry arrangement requires an empty library")
@@ -166,8 +167,12 @@ def commit_scry_arrangement(
     bottom_ids = [by_ref[ref] for ref in arrangement.bottom_bottom_first]
     top_ids = [by_ref[ref] for ref in arrangement.top_top_first]
     try:
-        commit_ordered_library_partition(
-            library,
+        from ..zone_transitions import ZoneTransitionOwner
+
+        owner = getattr(host, "partition_owner", None) or ZoneTransitionOwner(host)
+        owner.commit_library_partition(
+            player,
+            chooser=actor,
             top_top_first=top_ids,
             bottom_bottom_first=bottom_ids,
         )

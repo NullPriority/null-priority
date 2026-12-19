@@ -42,11 +42,11 @@ def dispatch_unattachment(host, prepared: PreparedUnattachment | None, *,
                           trigger_batch: list[StackItem] | None = None) -> None:
     if prepared is None:
         return
-    from .trigger_discovery import dispatch_semantic_event
+    from .trigger_processing import dispatch_prior_event
 
     relation = prepared.relation
-    dispatch_semantic_event(
-        host,
+    dispatch_prior_event(
+        host, prepared.trigger_sources,
         UNATTACHMENT_EVENT,
         {
             "card": relation.source.reference,
@@ -56,9 +56,6 @@ def dispatch_unattachment(host, prepared: PreparedUnattachment | None, *,
             "controller": prepared.controller,
             UNATTACHMENT_SNAPSHOT: relation.to_dict(),
         },
-        sources=prepared.trigger_sources.sources,
-        source_zones=prepared.trigger_sources.source_zones,
-        source_characteristics=prepared.trigger_sources.source_characteristics,
         trigger_batch=trigger_batch,
     )
 

@@ -113,8 +113,13 @@ def fixed_public_history_condition(text, *, source_pattern=None):
         return _condition('spell_cast', amount=0, at_most=True)
     if re.fullmatch(r"you (?:didn't|did not) attack(?: with a creature)? this turn", text):
         return _condition('creature_attacked', amount=0, at_most=True)
-    if text=='you descended this turn':
-        return _condition('card_arrived_graveyard', types_any=tuple(sorted(PERMANENT_CARD_TYPES)))
+    descent = re.fullmatch(
+        r'you descended(?: (two|three|four|five|six|seven|eight|nine|ten|[1-9][0-9]?) or more times)? this turn',
+        text,
+    )
+    if descent:
+        return _condition('card_arrived_graveyard', amount=fixed_number(descent[1] or 'one'),
+                          types_any=tuple(sorted(PERMANENT_CARD_TYPES)))
     death=re.fullmatch(rf'(?P<n>{_N})(?P<more> or more)? creatures? died(?P<actor> under your control| under an opponent\'s control)? this turn',text)
     if death:
         amount=fixed_number(death['n'])

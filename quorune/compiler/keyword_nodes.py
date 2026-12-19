@@ -5,7 +5,7 @@ from . import regex_working_set as re
 from typing import Any, Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..bloodthirst import BLOODTHIRST_MECHANIC, BloodthirstSpec
+from ..bloodthirst import BLOODTHIRST_MECHANIC
 from ..cast_timing import PRINTED_FLASH_MECHANIC
 from ..commander_pairing import CommanderPairingKind
 from ..semantic_runtime.cast_costs import (
@@ -100,12 +100,14 @@ from .characteristic_definition_nodes import (
     characteristic_definition_keyword_node,
 )
 from .dependency_gate import (
+    BloodthirstGate,
     DependencyGate,
     explicit_capability_gate,
     explicit_capabilities_gate,
     keyword_dependency_gate,
 )
 from .face_keyword_nodes import face_keyword_node
+from .keyword_templates import modular_sunburst_part
 from .token_production_keyword_nodes import fixed_afterlife_keyword_node, fixed_token_action_keyword_node
 from ..fixed_token_production import AFTERLIFE_MECHANIC_ID
 from .devoid_characteristics import DEVOID_MECHANIC_ID
@@ -284,6 +286,7 @@ def keyword_node_plans(
             for match in re.finditer(r"[^,]+", material_line)
             if (
                 match.group().strip().rstrip(".").casefold() == mechanic
+                or (mechanic == _MODULAR_MECHANIC and modular_sunburst_part(match.group()))
                 or (
                     mechanic in _PARAMETERIZED_SPLIT_MECHANICS
                     and re.fullmatch(
@@ -338,6 +341,43 @@ def keyword_node_plans(
     return tuple(result)
 
 
+def _fortify_node(*, record, node_id, line, material_line, span, mechanics,
+                  capability_registry, capability_profile, residuals):
+    from dataclasses import replace
+    from ..rules.attachment_actions import fixed_fortify_ability_spec, FIXED_SOURCE_ATTACHMENT_CAPABILITY
+    from ..rules.activation.resolution import builtin_activation_resolution
+    from ..semantic_runtime.activated_abilities import activated_ability_catalog_descriptor
+    from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities, parse_compiled_activated_abilities
+
+    spec = fixed_fortify_ability_spec(material_line)
+    parsed = parse_compiled_activated_abilities(card_name=record.name, oracle_text=line, keywords=("Fortify",))
+    if (spec is None or len(parsed) != 1 or not parsed[0].compiled_cost
+            or parsed[0].builtin_semantic_key != spec.semantic_key or parsed[0].cost_text != spec.cost_text):
+        return None
+    ability = replace(parsed[0], ability_id=f"ab{span.line}", line_index=span.line - 1)
+    gate = explicit_capabilities_gate(
+        ("attachment.fortify.fixed_mana", FIXED_SOURCE_ATTACHMENT_CAPABILITY,
+         "target.revalidate_resolution", *activated_ability_cost_capabilities(ability)),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    ids = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Fortify requires its own activation and attachment closure", blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    resolution = builtin_activation_resolution(spec.semantic_key, "$controller")
+    return OracleNode(
+        node_id=node_id, kind="activated_ability", text=line, span=span,
+        active_zone="battlefield", event="activate", lowerable=True, exact=not ids,
+        template_id="fixed-fortify-activation-v1", cost=activated_ability_cost(ability),
+        effects=tuple(resolution.effect_dicts()), target_schema=spec.target_schema,
+        handlers=(activated_ability_catalog_descriptor(ability, requires_complete_card_program=True),),
+        mechanics=mechanics, residual_ids=ids, capability_dependencies=gate.capabilities,
+        capability_closure=gate.closure.reachable if gate.closure is not None else (),
+        capability_profile=gate.closure.profile if gate.closure is not None else None,
+        capability_fingerprint=gate.closure.fingerprint if gate.closure is not None else None,
+    )
+
+
 def closed_special_keyword_node(
     *,
     record: Any,
@@ -365,6 +405,8 @@ def closed_special_keyword_node(
         "capability_profile": capability_profile,
         "residuals": residuals,
     }
+    if mechanics == ("fortify",):
+        return _fortify_node(record=record, **values)
     split_second=split_second_keyword_node(node_id=node_id,line=line,span=span,mechanics=mechanics,capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
     if split_second is not None:return split_second
     from .tribute_nodes import tribute_keyword_node
@@ -649,16 +691,16 @@ def bloodthirst_keyword_node(
     gate: DependencyGate,
     residual_ids: tuple[str, ...],
 ) -> OracleNode | None:
-    """Lower one ordinary fixed CR 702.54a keyword instance."""
+    """Lower one fixed or variable Bloodthirst entry replacement."""
 
     if mechanics != (_BLOODTHIRST_MECHANIC,):
         return None
-    match = re.fullmatch(
-        rf"{re.escape(_BLOODTHIRST_MECHANIC)}\s+(?P<amount>[1-9]\d*)\.?",
-        material_line.strip(),
-        re.IGNORECASE,
-    )
-    if match is None:
+    if (
+        not isinstance(gate, BloodthirstGate)
+        or gate.material_line != material_line
+        or gate.capabilities != gate.spec.capabilities
+        or (gate.closure is not None and gate.closure.requested != gate.capabilities)
+    ):
         return OracleNode(
             node_id=node_id,
             kind="static_ability",
@@ -672,7 +714,7 @@ def bloodthirst_keyword_node(
             residual_ids=residual_ids,
             capability_dependencies=gate.capabilities,
         )
-    spec = BloodthirstSpec(int(match.group("amount")))
+    spec = gate.spec
     return OracleNode(
         node_id=node_id,
         kind="static_ability",
@@ -681,7 +723,7 @@ def bloodthirst_keyword_node(
         active_zone="all",
         event="zone.change",
         lowerable=True,
-        exact=not residual_ids,
+        exact=not residual_ids and not gate.blockers and bool(gate.closure and gate.closure.trusted),
         template_id="bloodthirst-opponent-damage-entry-counter-v1",
         handlers=(spec.handler_descriptor(),),
         runtime_coverage=("conditional_self_entry_counter",),
@@ -1043,7 +1085,7 @@ def modular_keyword_nodes(
     capability_profile: str,
     residuals: list[OracleResidual],
 ) -> tuple[OracleNode, ...]:
-    """Lower one fixed positive ``Modular N`` into both CR 702.43a abilities."""
+    """Lower both Modular abilities, including the Sunburst value in CR 702.44c."""
 
     if mechanics != (_MODULAR_MECHANIC,):
         return ()
@@ -1052,17 +1094,15 @@ def modular_keyword_nodes(
         material_line.strip(),
         re.IGNORECASE,
     )
-    if match is None:
+    sunburst = modular_sunburst_part(material_line)
+    if match is None and not sunburst:
         residual_id = append_residual(
             residuals,
             kind="unsupported_modular_value",
             text=line,
             span=span,
-            reason=(
-                "Modular requires one printed positive integer; "
-                "Modular—Sunburst remains a separate residual"
-            ),
-            blockers=("positive integer Modular value",),
+            reason="Modular requires a positive integer or the Sunburst value",
+            blockers=("supported Modular value",),
         )
         return (
             OracleNode(
@@ -1079,8 +1119,11 @@ def modular_keyword_nodes(
             ),
         )
 
+    required = ("counter.producer.modular", "counter.placement.quantity_replacement")
+    if sunburst:
+        required += ("counter.producer.sunburst", "counter.producer.modular_sunburst")
     gate = explicit_capabilities_gate(
-        ("counter.producer.modular", "counter.placement.quantity_replacement"),
+        required,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
@@ -1098,7 +1141,13 @@ def modular_keyword_nodes(
         if gate.blockers
         else ()
     )
-    spec = ModularSpec(amount=int(match.group("amount")))
+    if sunburst:
+        from ..semantic_runtime.sunburst import SunburstValue
+
+        spec = ModularSpec(amount=SunburstValue())
+    else:
+        assert match is not None
+        spec = ModularSpec(amount=int(match.group("amount")))
     common = {
         "text": line,
         "span": span,
@@ -1123,7 +1172,10 @@ def modular_keyword_nodes(
             kind="static_ability",
             active_zone="all",
             event="zone.change",
-            template_id="modular-fixed-entry-counter-v1",
+            template_id=(
+                "modular-sunburst-entry-counter-v1" if sunburst
+                else "modular-fixed-entry-counter-v1"
+            ),
             handlers=(spec.entry_handler_descriptor(),),
             runtime_coverage=("replacement_aware_self_entry_counter",),
             **common,

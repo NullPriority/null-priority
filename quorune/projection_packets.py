@@ -124,6 +124,16 @@ class ProjectionPacketOwner:
         # view state. Repeat the live capability until it is consumed, and send
         # null explicitly so a client clears a stale decision after a delta.
         payload["decision"] = self._decision(principal)
+        # The active chooser keeps the existing context field. A waiting
+        # pilot receives inspection only, outside the decision capability.
+        if self.state.pending_decision is not None and self.state.pending_decision.kind == "semantic.search":
+            from .selection.targeted_search_round import pending_search_views
+
+            parallel = pending_search_views(self.state, principal)
+            if parallel:
+                payload["parallel_search_views"] = parallel
+            if len(parallel) > 1 and payload["decision"] is not None:
+                payload["decision"]["ctx"]["parallel_search_views"] = parallel
         payload["view_revision"] = snapshot["rev"]
 
         decision = payload["decision"]

@@ -217,7 +217,7 @@ def prepare_single_object_zone_transition(
         )
     selections = canonical_replacement_selections(replacement_selections)
     card = host.state.cards.get(request.object_id)
-    if card is None:
+    if card is None or card.object_id != request.object_id:
         raise SingleObjectZoneTransitionError(
             (
                 "Single-object transition permanent does not exist"
@@ -272,6 +272,7 @@ def validate_single_object_zone_transition_plan(
     card = host.state.cards.get(entry.object_id)
     if (
         card is None
+        or card.object_id != entry.object_id
         or card.zone != entry.origin.value
         or (
             entry.origin is SingleObjectOrigin.BATTLEFIELD
@@ -291,7 +292,9 @@ def commit_prevalidated_single_object_zone_transition(
     host: SingleObjectZoneTransitionHost,
     plan: SingleObjectZoneTransitionPlan,
 ) -> SingleObjectZoneTransitionResult:
-    """Commit a plan already validated by its family-specific public owner."""
+    """Recheck identity at mutation, including callers that only prepared a plan."""
+
+    validate_single_object_zone_transition_plan(host, plan)
 
     entry = plan.entry
     card = host.move_card(

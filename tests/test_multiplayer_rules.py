@@ -133,6 +133,180 @@ class MultiplayerRuleTests(unittest.TestCase):
         self.assertEqual(list("ABCD"), seen)
         self.assertTrue(all(next(card for card in engine.state.cards.values() if card.ref == ref).zone != "battlefield" for ref in refs.values()))
 
+    def test_two_apnap_rounds_commit_before_resampling(self):
+        from common import assert_fixture_replays, make_rules_fixture_session
+        from quorune.record import authoritative_state_hash, checkpoint_envelope
+
+        session = make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=341, players=3)
+        engine = session.engine
+        session.state.active_player = "B"
+        refs = {
+            seat: engine.create_token(seat, name="Bear", quantity=2, characteristics={
+                "type_line": "Creature", "power": "2", "toughness": "2",
+            }) for seat in "ABC"
+        }
+        item = StackItem("apnap-rounds", "S-rounds", "spell", "C", "Two sacrifices",
+                         semantic_key=None, visibility=list("ABC"))
+        session.state.stack.append(item)
+        effect = {"op": "choose_cards_apnap", "players": "all", "zone": "battlefield",
+                  "filter": {"type": "creature"}, "count": 1, "then": "sacrifice"}
+        engine._continue_resolution(stack_ref=item.ref, effects=[dict(effect), dict(effect)],
+                                    destination=None, note="test")
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        for index in range(2):
+            for seat in "BCA":
+                decision = session.state.pending_decision
+                self.assertEqual("choice.apnap", decision.kind)
+                self.assertEqual([seat], list(decision.actors))
+                payload = decision.payload_by_actor[seat]
+                self.assertCountEqual(refs[seat][index:], payload["options"])
+                if seat == "B":
+                    self.assertEqual({}, payload["prior_public_choices"])
+                principal = f"pilot:{seat}"
+                if seat == "A":
+                    before = authoritative_state_hash(session.state)
+                    bad = session.act(principal, {"a": "choose", "cs": [refs["B"][index]]})
+                    self.assertFalse(bad.ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                result = session.act(principal, {"a": "choose", "cs": [refs[seat][index]]})
+                self.assertTrue(result.ok, result.summary)
+                remaining = {card.ref for card in session.state.cards.values() if card.zone == "battlefield"}
+                for pair in refs.values():
+                    self.assertEqual(seat != "A", pair[index] in remaining)
+        assert_fixture_replays(self, session, self.db, "apnap-rounds")
+
+    def test_private_apnap_commit_failure_preserves_round(self):
+        import json
+        from unittest.mock import patch
+        from common import make_rules_fixture_session
+        from quorune.record import authoritative_state_hash
+
+        session = make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=344, players=3)
+        engine = session.engine
+        item = StackItem("private-round", "S-private", "spell", "C", "Discard",
+                         semantic_key="test:apnap", visibility=list("ABC"))
+        session.state.stack.append(item)
+        engine._issue_apnap_choice(
+            effect={"op": "choose_cards_apnap", "players": ["C", "B", "A"], "zone": "hand",
+                    "count": 1, "then": "discard", "hidden": True},
+            continuation={"stack_ref": item.ref, "effects": [], "destination": None, "note": "test"},
+        )
+        choices = []
+        identities = []
+        for seat in "ABC":
+            principal = f"pilot:{seat}"
+            self.assertEqual([principal], list(session.pending_principals()))
+            packet = session.packet(principal, full=True)["decision"]
+            for ref in choices:
+                self.assertNotIn(ref, json.dumps(packet))
+            for other in set("ABC") - {seat}:
+                self.assertIsNone(session.packet(f"pilot:{other}", full=True)["decision"])
+            choices.append(session.state.pending_decision.payload_by_actor[seat]["options"][0])
+            identities.append(next(card.object_id for card in session.state.cards.values() if card.ref == choices[-1]))
+            response = {"a": "choose", "cs": [choices[-1]]}
+            if seat == "C":
+                before = authoritative_state_hash(session.state)
+                with patch.object(type(engine), "_continue_resolution",
+                                  side_effect=GameRuleError("injected commit failure")) as commit:
+                    failed = session.act(principal, response)
+                    commit.assert_called_once()
+                    self.assertFalse(failed.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                self.assertEqual([principal], list(session.pending_principals()))
+            result = session.act(principal, response)
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual(["graveyard"] * 3, [session.state.cards[key].zone for key in identities])
+
+    def test_apnap_round_rejects_skipped_or_repeated_seats(self):
+        from common import make_rules_fixture_session
+
+        session = make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=342, players=3)
+        state = {"player_order": list("ABC"), "selected": {"A": []}, "effect": {"players": "all"}, "resume": {}}
+        self.assertEqual(list("ABC"), session.engine._validate_apnap_round({**state, "queue": ["B", "C"]}))
+        with self.assertRaises(GameRuleError):
+            session.engine._validate_apnap_round({**state, "player_order": ["A", "C"], "queue": ["C"]})
+        legacy = {"selected": {"B": [], "A": []}, "effect": {"players": ["C", "B", "A"]},
+                  "resume": {}, "queue": ["C"]}
+        self.assertEqual(list("ABC"), session.engine._validate_apnap_round(legacy))
+        with self.assertRaises(GameRuleError):
+            session.engine._validate_apnap_round({**legacy, "effect": {"players": ["C", "C", "A"]}})
+        for queue in ([], ["C"], ["A", "B", "C"], ["C", "B"]):
+            with self.subTest(queue=queue), self.assertRaises(GameRuleError):
+                session.engine._validate_apnap_round({**state, "queue": queue})
+
+    def test_apnap_draw_schedule_keeps_exile_atomic(self):
+        from common import make_rules_fixture_session
+        from quorune.record import authoritative_state_hash
+        from quorune.semantic_runtime.targeted_exile_token_intent import OpponentExileDrawIntent
+
+        session = make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=345, players=3)
+        engine = session.engine
+        session.state.active_player = "C"
+        first, duplicate = engine.create_token("A", name="Bear", quantity=2, characteristics={
+            "type_line": "Creature", "power": "2", "toughness": "2",
+        })
+        last = engine.create_token("C", name="Bear", characteristics={
+            "type_line": "Creature", "power": "2", "toughness": "2",
+        })[0]
+
+        def exile(refs):
+            return engine.move_objects_simultaneously_intent(
+                OpponentExileDrawIntent("B", refs, ("battlefield",), "exile", "test"),
+            )
+
+        before = authoritative_state_hash(session.state)
+        with self.assertRaises(GameRuleError):
+            exile((first, duplicate))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        followup = exile((first, last))
+        self.assertEqual(1, len(followup.effects))
+        effect = followup.effects[0]
+        self.assertEqual("draw_each_player", effect["op"])
+        self.assertEqual(("C", "A"), tuple(effect["players"]))
+        self.assertEqual(1, effect["count"])
+        self.assertIs(True, effect["private"])
+        remaining = {card.ref for card in session.state.cards.values() if card.zone == "battlefield"}
+        self.assertEqual({duplicate}, remaining & {first, duplicate, last})
+
+    def test_individual_order_ties_belong_to_resolving_controller(self):
+        from common import make_rules_fixture_session
+        from quorune.semantic_choices.simultaneous_movement import IndividualAction, order_individual_actions
+
+        session = make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=343, players=3)
+        engine = session.engine
+        session.state.active_player = "B"
+        a, b, c = (IndividualAction(seat) for seat in "ABC")
+        first, second = IndividualAction("B", "one"), IndividualAction("B", "two")
+        actions = (a, first, c, b, second)
+        ties = (second, b, first)
+        for invalid in ((a, a), (first, IndividualAction("C", "one")), (IndividualAction("D"),)):
+            with self.assertRaises(GameRuleError):
+                order_individual_actions(engine, invalid)
+        source = StackItem("tie", "S-tie", "spell", "A", "Order", visibility=list("ABC"),
+                           context={"currently_resolving": True})
+        session.state.stack.append(source)
+        for controller in "ABC":
+            source.controller = controller
+            self.assertEqual((b, c, a), order_individual_actions(
+                engine, (a, c, b),
+            ))
+            self.assertEqual((*ties, c, a), order_individual_actions(
+                engine, actions, stack_ref=source.ref, chooser=controller, ordered_ties=ties,
+            ))
+        with self.assertRaises(GameRuleError):
+            order_individual_actions(engine, actions, stack_ref="S-old", chooser="C", ordered_ties=ties)
+        other = IndividualAction("A", "three")
+        with self.assertRaises(GameRuleError):
+            order_individual_actions(engine, (*actions, other), stack_ref=source.ref,
+                                     chooser="C", ordered_ties=(other, a, *ties))
+        self.assertEqual((*ties, c, other, a), order_individual_actions(
+            engine, (*actions, other), stack_ref=source.ref, chooser="C", ordered_ties=(*ties, other, a),
+        ))
+        for chooser, order in (("B", ties), (None, ()), ("C", (b, first)), ("C", (first, first, b))):
+            with self.subTest(chooser=chooser, order=order), self.assertRaises(GameRuleError):
+                order_individual_actions(engine, actions, stack_ref=source.ref,
+                                         chooser=chooser, ordered_ties=order)
+
     def test_multiple_defenders_block_sequentially(self):
         session = make_session(self.db, self.mishra, self.zimone, seed=35)
         keep_all(session)

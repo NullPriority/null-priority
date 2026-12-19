@@ -24,6 +24,23 @@ from .model import (
 _FABRICATE_OPERATION = "".join(("fabri", "cate"))
 
 
+def _can_receive_fabricate_counters(
+    query: SemanticChoiceQuery, ref: str | None, identity: str | None,
+) -> bool:
+    if not ref or not isinstance(identity, str) or not identity.strip():
+        return False
+    source = query.object(ref, zones=("battlefield",))
+    return (source is not None and not getattr(source, "phased_out", False)
+            and source.logical_object_id == identity)
+
+
+def _fabricate_amount(effect):
+    amount = effect.get("amount")
+    if type(amount) is not int or amount < 1:
+        raise SemanticChoiceError("Fabricate lost its printed or granted amount")
+    return amount
+
+
 @dataclass(frozen=True, slots=True)
 class FabricateChoiceHandler:
     operation: str = _FABRICATE_OPERATION
@@ -33,8 +50,10 @@ class FabricateChoiceHandler:
     capability_dependencies: tuple[str, ...] = ()
     continuation_fields: tuple[str, ...] = (
         "amount",
+        "_fabricate_trigger",
         "_choice_actor",
         "_source_ref",
+        "_source_logical_object_id",
         "_legal_values",
         "_stack_label",
     )
@@ -55,13 +74,12 @@ class FabricateChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
-        source = (
-            context.query.object(context.source_ref or "")
-            if context.source_ref
-            else None
-        )
-        legal_values = ("counter", "token") if (
-            source is not None and source.zone == "battlefield"
+        amount = _fabricate_amount(effect)
+        if (getattr(context, "stack_controller", context.actor) != context.actor
+                or effect.get("op", self.operation) != self.operation):
+            raise SemanticChoiceError("Fabricate requires its resolving trigger controller")
+        legal_values = ("counter", "token") if _can_receive_fabricate_counters(
+            context.query, context.source_ref, context.source_logical_object_id,
         ) else ("token",)
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
@@ -94,8 +112,14 @@ class FabricateChoiceHandler:
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
+                    "_fabricate_trigger": (
+                        context.stack_ref, amount, legal_values,
+                        getattr(context, "semantic_program_id", None),
+                        getattr(context, "semantic_program_version", None),
+                    ),
                     "_choice_actor": context.actor,
                     "_source_ref": context.source_ref,
+                    "_source_logical_object_id": context.source_logical_object_id,
                     "_legal_values": legal_values,
                     "_stack_label": context.stack_label,
                 }
@@ -109,19 +133,41 @@ class FabricateChoiceHandler:
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
         effect = continuation.effect
-        choice = str(response.get("choice") or "")
-        legal = {str(value) for value in effect.get("_legal_values", ())}
-        if choice not in legal:
+        frame = continuation.semantic_frame
+        if (continuation.handler_id != self.handler_id or continuation.handler_version != self.schema_version
+                or frame.stack_object != continuation.stack_ref or frame.controller != effect.get("_choice_actor")):
+            raise SemanticChoiceError("Fabricate trigger or controller changed")
+        choice = response.get("choice")
+        amount = _fabricate_amount(effect)
+        values = effect.get("_legal_values")
+        if not isinstance(values, (list, tuple)) or effect.get("op", self.operation) != self.operation:
+            raise SemanticChoiceError("Fabricate lost its original options")
+        legal = tuple(values)
+        # Older replay records have no trigger snapshot. They still undergo
+        # frame, controller, option, amount and live incarnation checks.
+        if "_fabricate_trigger" in effect:
+            saved = effect["_fabricate_trigger"]
+            if (not isinstance(saved, tuple) or len(saved) != 5 or type(saved[1]) is not int
+                    or saved[:3] != (continuation.stack_ref, amount, legal)
+                    or saved[3] is not None and saved[3:] != (
+                        frame.semantic_program_id, frame.semantic_program_version)):
+                raise SemanticChoiceError("Fabricate choice belongs to another trigger")
+        if legal not in (("counter", "token"), ("token",)) or choice not in legal:
             raise SemanticChoiceError(
                 "Choose an authoritative fabricate option"
             )
         actor = str(effect["_choice_actor"])
-        amount = max(0, int(effect.get("amount", 1)))
         label = str(effect["_stack_label"])
+        source_ref = str(effect.get("_source_ref") or "")
+        source = getattr(query, "resolution_source", None)
+        identity = effect.get("_source_logical_object_id")
+        # A departed source still creates Servos, but only for this trigger.
+        if source is not None and (source.stack_ref != continuation.stack_ref
+                                   or source.card_ref != source_ref
+                                   or source.logical_object_id != identity):
+            raise SemanticChoiceError("Fabricate resolution belongs to another trigger")
         if choice == "counter":
-            source_ref = str(effect.get("_source_ref") or "")
-            source = query.object(source_ref, zones=("battlefield",))
-            if source is None:
+            if not _can_receive_fabricate_counters(query, source_ref, identity):
                 raise SemanticChoiceError(
                     "The fabricate source is no longer on the battlefield"
                 )

@@ -11,7 +11,7 @@ from typing import Literal
 from .basic_land_types import BASIC_LAND_MANA
 from .basic_type_setting_model import BASIC_TYPE_SETTING_CAPABILITY
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
-from .util import normalize_card_name, stable_json
+from .util import stable_json
 
 
 
@@ -214,38 +214,115 @@ def implicit_entry_card_name_selection(response, pending, effects):
 
 
 def validate_bound_entry_card_name(name: object) -> str:
-    if type(name) is not str or not name or name != name.strip():
+    if type(name) is not str or not name or name != name.strip() or "//" in name:
         raise ValueError("An entry card name must be a canonical name")
     return name
 
 
-def resolve_entry_card_name(database, submitted: object, *, nonland: bool, land_only: bool = False) -> str:
-    """Validate one public Oracle card or face name, including its own types."""
-    if (type(submitted) is not str or not submitted.strip() or type(nonland) is not bool
-            or type(land_only) is not bool or (nonland and land_only)):
-        raise ValueError("An entry choice requires one card name")
-    normalized = normalize_card_name(submitted)
-    try:
-        record = database.lookup(submitted, fuzzy=False, nameable_only=True)
-    except KeyError as exc:
-        raise ValueError("Choose a name in the Oracle card catalogue") from exc
-    entries = (
-        tuple((face.get("name"), face.get("type_line")) for face in record.faces)
-        if record.faces else ((record.name, record.type_line),)
-    )
-    matching = {
-        (name, type_line) for name, type_line in entries
-        if isinstance(name, str) and normalize_card_name(name) == normalized and isinstance(type_line, str)
-    }
-    if len(matching) != 1:
-        raise ValueError("Choose one printed name from the Oracle card catalogue")
-    (name, type_line), = matching
-    types = type_line.split("—", 1)[0].casefold().split()
-    if nonland and (not types or "land" in types):
-        raise ValueError("This entry choice requires a nonland card name")
-    if land_only and "land" not in types:
-        raise ValueError("This resolving choice requires a land card name")
-    return name
+@dataclass(frozen=True, slots=True)
+class OracleNameChoice:
+    """One independently selectable Oracle face, never the joined display label."""
+
+    name: str
+    type_line: str
+
+    @property
+    def type_words(self) -> frozenset[str]:
+        return frozenset(self.type_line.partition("—")[0].casefold().split())
+
+    @classmethod
+    def lookup(cls, database, submitted: object) -> OracleNameChoice:
+        if type(submitted) is not str or not submitted.strip() or "//" in submitted:
+            raise ValueError("An entry choice requires one card name")
+        try:
+            record = database.lookup(submitted, fuzzy=False, nameable_only=True)
+        except KeyError as exc:
+            raise ValueError("Choose a name in the Oracle card catalogue") from exc
+        from .carddb_characteristics import choose_rules_name
+
+        # Entry and resolving choices share the catalogue's English face identity.
+        selected = choose_rules_name(record, submitted)
+        if selected is None:
+            raise ValueError("Choose one printed name from the Oracle card catalogue")
+        entries = (
+            tuple((face.get("name"), face.get("type_line")) for face in record.faces)
+            if record.faces else ((record.name, record.type_line),)
+        )
+        matching = [
+            cls(name, type_line) for name, type_line in entries
+            if name == selected
+            and isinstance(type_line, str) and type_line.strip() and "//" not in type_line
+        ]
+        if len(matching) != 1:
+            raise ValueError("Choose one printed name from the Oracle card catalogue")
+        return matching[0]
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvingNameRestriction:
+    """Read constraints only from the pending instruction, never the answer."""
+
+    required_types: tuple[str, ...] = ()
+    nonland: bool = False
+
+    @classmethod
+    def from_effect(cls, effect: Mapping) -> ResolvingNameRestriction:
+        from .rules.resolved_land_name import FIELD
+        if effect.get("op") != "choose_card_name":
+            return cls()
+        if FIELD in effect:
+            if type(effect[FIELD]) is not int or effect[FIELD] != 1:
+                raise ValueError("Invalid resolving land name version")
+            if "required_types" in effect or "nonland" in effect:
+                raise ValueError("The original land prompt cannot mix name restrictions")
+            return cls(("land",))
+        raw = effect.get("required_types", ())
+        nonland = effect.get("nonland", False)
+        if type(raw) not in (tuple, list) or ("required_types" in effect and not raw):
+            raise ValueError("Invalid resolving name restrictions")
+        return cls(tuple(raw), nonland)
+
+    def __post_init__(self):
+        from .type_subtype_vocabulary import CARD_SUPERTYPES, CARD_TYPES
+
+        raw, nonland = self.required_types, self.nonland
+        if (type(nonland) is not bool or type(raw) is not tuple
+                or any(type(word) is not str for word in raw)):
+            raise ValueError("Invalid resolving name restrictions")
+        words = tuple(word.casefold() for word in raw)
+        if any(word not in CARD_TYPES and word not in CARD_SUPERTYPES for word in words):
+            raise ValueError("Unknown type or supertype for a resolving name")
+        if len(set(words)) != len(words) or (nonland and "land" in words):
+            raise ValueError("Conflicting resolving name restrictions")
+        object.__setattr__(self, "required_types", words)
+
+    def resolve(self, database, submitted: object) -> str:
+        choice = OracleNameChoice.lookup(database, submitted)
+        types = choice.type_words
+        if self.nonland or self.required_types:
+            from .type_subtype_vocabulary import CARD_SUPERTYPES, CARD_TYPES
+
+            if not types.intersection(CARD_TYPES) or any(
+                word not in CARD_TYPES and word not in CARD_SUPERTYPES for word in types
+            ):
+                raise ValueError("Cannot verify the selected face's type line")
+        if any(word not in types for word in self.required_types):
+            raise ValueError("The selected face lacks a required type or supertype")
+        if self.nonland and (not types or "land" in types):
+            raise ValueError("This entry choice requires a nonland card name")
+        return validate_bound_entry_card_name(choice.name)
+
+def resolve_entry_card_name(
+    database, submitted: object, *, nonland: bool, land_only: bool = False,
+    required_types: tuple[str, ...] = (),
+) -> str:
+    """Apply type and supertype restrictions only to the selected name."""
+    restriction = ResolvingNameRestriction(required_types, nonland)
+    if type(land_only) is not bool or (nonland and land_only):
+        raise ValueError("Invalid Oracle card name restrictions")
+    if land_only and "land" not in restriction.required_types:
+        restriction = ResolvingNameRestriction((*restriction.required_types, "land"))
+    return restriction.resolve(database, submitted)
 
 
 def validate_designation(kind: EntryDesignationKind, value: object) -> str:

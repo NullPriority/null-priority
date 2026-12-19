@@ -289,16 +289,16 @@ class CompactDependencyArtifactTests(unittest.TestCase):
         (self.root / ".gitattributes").write_text(
             "*.json text eol=lf\n*.md text eol=lf\n", encoding="utf-8",
         )
-        self.json_output = self.root / COMPACT_CI_REPORT_PATH
-        self.markdown_output = self.root / COMPACT_CI_REPORT_MARKDOWN_PATH
-        self.json_output.parent.mkdir()
-        for path in (self.json_output, self.markdown_output, self.upstream):
-            path.write_text("{}\n", encoding="utf-8")
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(
             ["git", "-c", "core.safecrlf=false", "add", "."],
             cwd=self.root, check=True,
         )
+        self.json_output = self.root / COMPACT_CI_REPORT_PATH
+        self.markdown_output = self.root / COMPACT_CI_REPORT_MARKDOWN_PATH
+        self.json_output.parent.mkdir()
+        for path in (self.json_output, self.markdown_output, self.upstream):
+            path.write_text("{}\n", encoding="utf-8")
 
         self.report = build_dependency_report(root=self.root)
         self.assertTrue(self.report["closed"])
@@ -391,7 +391,7 @@ class CompactDependencyArtifactTests(unittest.TestCase):
             redirect_stdout(output),
         ):
             self.assertEqual(0, finalizer.main())
-            checks.assert_called_once_with(specs, compact_receipt=expected)
+            checks.assert_called_once_with(specs, compact_receipt=expected, tracked_only=False)
             checks.reset_mock()
             corrupt = self.artifact / COMPACT_CI_REPORT_MARKDOWN_PATH
             corrupt.write_text("Corrupt cached output\n", encoding="utf-8")

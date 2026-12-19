@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Mapping, Protocol, Sequence
 from .zone_trigger_processing import ordered_trigger_source_method
 
 from .abilities import ActivatedAbility
 from .characteristic_read_frames import characteristic_read_frame
 from .errors import GameRuleError
+from .printed_mana_cost_model import records_mana_origins
 from .fixed_mana_results import EXERT_MANA_SOURCE, GAIN_CONTROLLER_LIFE, LOSE_LIFE_ALL, SOURCE_COUNTER_MANA_OPERATIONS
 from .haste import summoning_sickness_prohibits_tap_or_untap_cost
 from .mana import ManaMode, ManaStepInput
 from .mana_ability_runtime import (
     activated_mana_spending_rule,
+    declared_production,
     mana_output_for_ability,
     payable_mana_modes,
     typed_mana_modes_for_abilities,
@@ -59,6 +63,8 @@ class ManaActivationHost(Protocol):
         restriction: str | None = None,
         snow_source: bool = False,
         treasure_source: bool = False,
+        source_ref: str | None = None,
+        producer_identity: tuple[str, str] | None = None,
     ) -> None: ...
 
     def _log(self, *args: Any, **kwargs: Any) -> Any: ...
@@ -108,14 +114,21 @@ def complete_mana_activation(
     source_was_treasure: bool = False,
     source_information=None,
     mana_payment=None,
+    producer_ref: str | None = None,
+    captured_spending_rule: str | None = None,
+    producer_identity: tuple[str, str] | None = None,
     trigger_source: TapManaSource | None = None,
     creature_activation: CreatureAbilityActivation | None = None,
+    previous_activation: tuple[str, int] | None = None,
 ) -> None:
     """Commit one activated mana ability and its reversible UI boundary."""
 
     from .mana_ability_runtime import LAND_MANA_REPLACEMENT_OUTPUT, select_tap_mana_output
     from .rules.exert_mana import apply_mana_exert, is_exert_mana
 
+    from .mana_ability_runtime import require_untargeted_mana
+
+    require_untargeted_mana(ability)
     observed = publish_creature_ability_activation(host, creature_activation)
     if is_exert_mana(ability):
         apply_mana_exert(host, source, actor=seat)
@@ -135,11 +148,16 @@ def complete_mana_activation(
     bundle = select_tap_mana_output(
         host, seat, trigger_source if ability.tap_source else None, base_bundle, selected_output=response.get(LAND_MANA_REPLACEMENT_OUTPUT),
     )
-    restriction = activated_mana_spending_rule(ability, source, seat)
+    restriction = (captured_spending_rule if captured_spending_rule is not None
+                   else activated_mana_spending_rule(ability, source, seat))
     host._add_mana_to_pool(
         seat,
         bundle,
         restriction=restriction,
+        producer_identity=producer_identity,
+        source_ref=producer_ref if producer_ref is not None else (
+            trigger_source.ref if trigger_source is not None else source.ref
+        ),
         snow_source=source_was_snow,
         **({"treasure_source": True} if source_was_treasure else {}),
     )
@@ -162,10 +180,10 @@ def complete_mana_activation(
         changed_objects=[source.object_id, *paid_objects],
         changed_players=[seat],
     )
-    selection = response.get(TRIGGERED_MANA_OPTION_FIELD)
-    triggered = commit_triggered_mana(host, seat, trigger_source, bundle,
-        **({"selection": selection} if selection is not None else {}))
-    queue_mana_tap_triggers(host, seat, trigger_source if ability.tap_source else None, bundle)
+    triggered = _observe_resolved_production(
+        host, seat, trigger_source, bundle, response.get(TRIGGERED_MANA_OPTION_FIELD),
+        captured=producer_identity, base_bundle=base_bundle,
+    )
     reversible = bool(
         not host.state.pending_trigger_batches
         and not observed
@@ -210,6 +228,7 @@ def complete_mana_activation(
                 phase=host.state.phase,
                 step=host.state.step,
                 priority_epoch=host.state.priority_epoch,
+                previous_activation=previous_activation,
             ),
         )
     else:
@@ -274,15 +293,17 @@ def _mana_plan_modes(
     card: Any,
 ) -> tuple[ManaMode, ...]:
     record = host.card_record(card)
+    # Filter before output deduplication, so another ability with the
+    # same output remains usable while the first is paying its costs.
+    mana_abilities = available_mana_abilities(host, card, mana_plan_abilities(host, seat, card))
     if not record:
-        abilities = mana_plan_abilities(host, seat, card)
+        abilities = mana_abilities
         modes = payable_mana_modes(typed_mana_modes_for_abilities(host, seat, card,
             tuple(ability for ability in abilities
                 if host._activation_condition_status(seat, ability, card)[0] == 'payable')))
         if not modes:
             raise GameRuleError(f"{card.ref} has no compiled mana mode")
         return modes
-    mana_abilities = mana_plan_abilities(host,seat,card)
     if any(ability.activation_limit is not None for ability in mana_abilities):
         raise GameRuleError(
             f"{card.ref} has a usage-limited mana ability; activate it explicitly"
@@ -312,11 +333,13 @@ def _selected_plan_mode(
     requested_restriction: str | None = None,
     payment_window: bool = False,
 ) -> tuple[ManaMode, str | None]:
+    from .mana_ability_runtime import declared_production
+
     price_key = input_payment.key if input_payment else None
     matching = [
         value for value in modes
         if value.tap_source == tap_source and value.artifact_hand_mana == artifact_ability_id
-        and (artifact_ability_id is not None or value.double_unspent or normalize_mana_bundle(value.bundle) == bundle)
+        and (artifact_ability_id is not None or value.double_unspent or declared_production(value.bundle) == bundle)
         and (value.price.key if value.price else None) == price_key
     ]
     has_rider = any(is_source_bound_cast_mana(value.restriction) for value in matching)
@@ -408,6 +431,8 @@ def _commit_plan_mode(
     artifact_selection=None,
 ) -> None:
     creature_activation = capture_creature_ability_activation(host, seat, card)
+    producer_ref = card.ref
+    producer_identity = (card.object_id, card.logical_object_id)
     trigger_source = ability_mana_source(host, card, tap_source=mode.tap_source)
     from .mana_source_counter_payment_model import exact_mana_cost_order
     cost_operations = {"sacrifice_source", "exile_hand_source", "remove_source_counters", EXERT_MANA_SOURCE}
@@ -450,11 +475,14 @@ def _commit_plan_mode(
         bundle = commit_artifact_hand_mana_reveal(host, artifact_selection, card.ref)
     from .mana_ability_runtime import select_tap_mana_output
 
-    bundle = select_tap_mana_output(host, seat, trigger_source if mode.tap_source else None, bundle, planned=True)
+    base_bundle = bundle
+    bundle = select_tap_mana_output(host, seat, trigger_source if mode.tap_source else None, base_bundle, planned=True)
     host._add_mana_to_pool(
         seat,
         bundle,
         restriction=restriction,
+        producer_identity=producer_identity,
+        source_ref=producer_ref,
         snow_source=snow_source,
         **({"treasure_source": True} if treasure_source else {}),
     )
@@ -466,6 +494,11 @@ def _commit_plan_mode(
         payment_id=payment_id,
         replacement_selections_by_event=replacement_selections_by_event,
     )
+    # Automatic plans bypass ordinary activation payments. A sacrificed
+    # producer must never mark the new object that replaces it.
+    from .activation_usage import record_permanent_activation
+
+    record_permanent_activation(card, producer_identity[1], host.state.turn_sequence)
     public_bundle = {key: value for key, value in bundle.items() if value}
     host._log(
         seat,
@@ -476,9 +509,115 @@ def _commit_plan_mode(
         changed_objects=[card.object_id],
         changed_players=[seat],
     )
-    commit_triggered_mana(host, seat, trigger_source, bundle,
-        **({"selection": triggered_mana_option} if triggered_mana_option is not None else {}))
-    queue_mana_tap_triggers(host, seat, trigger_source if mode.tap_source else None, bundle)
+    _observe_resolved_production(host, seat, trigger_source, bundle, triggered_mana_option,
+                                 captured=producer_identity, base_bundle=base_bundle)
+
+
+def _observe_resolved_production(
+    host: ManaActivationHost, activator: str, source: TapManaSource | None,
+    final_bundle: Mapping[str, int], selection: str | None, *, captured=None, base_bundle=None,
+) -> bool:
+    """Manual and planned taps observe the same post-replacement production."""
+    triggered = commit_triggered_mana(
+        host, activator, source, final_bundle, captured=captured,
+        **({"selection": selection, "base_bundle": base_bundle} if selection is not None else {}),
+    )
+    # Ordinary tap observers can apply even if no mana was produced.
+    queue_mana_tap_triggers(host, activator, source, final_bundle)
+    return triggered
+
+
+_pending_abilities = ContextVar("pending_mana_abilities", default=frozenset())
+_mana_request = ContextVar("mana_payment_request", default=None)
+
+
+def _ability_key(host, source, ability_id):
+    return id(host), source.object_id, getattr(source, "logical_object_id", None), ability_id
+
+
+def available_mana_abilities(host, source, abilities):
+    """Keep discovery and commit on the same per-incarnation exclusion."""
+    pending = _pending_abilities.get()
+    if not pending:
+        return tuple(abilities)
+    return tuple(ability for ability in abilities
+                 if _ability_key(host, source, ability.ability_id) not in pending)
+
+
+@contextmanager
+def pending_mana_ability(host, source, ability_id):
+    """CR 605.3c. A blink creates a different ability. A retry starts clean."""
+    key = _ability_key(host, source, ability_id)
+    pending = _pending_abilities.get()
+    if key in pending:
+        raise GameRuleError("This mana ability is already being activated")
+    token = _pending_abilities.set(pending | {key})
+    try:
+        yield
+    finally:
+        _pending_abilities.reset(token)
+
+
+@contextmanager
+def requested_mana_step(host, actor, payment_id, activation):
+    """Bind the exact step chosen by a live contribution or Assist frame."""
+    from .replacement.immutable import FrozenMap
+
+    if type(payment_id) is not str or not payment_id.strip() or not isinstance(activation, Mapping):
+        raise GameRuleError("A mana request requires a payment identity and activation")
+    token = _mana_request.set((host, actor, payment_id, FrozenMap(activation)))
+    try:
+        yield
+    finally:
+        _mana_request.reset(token)
+
+
+def _consume_mana_request(host, actor, payment_id, activations, payment_window):
+    from .replacement.immutable import FrozenMap, immutable_fingerprint
+
+    request = _mana_request.get()
+    if request is None:
+        if payment_window or (isinstance(payment_id, str) and (
+                payment_id.startswith("contribution:") or ":assist:" in payment_id)):
+            raise GameRuleError("Mana payment has no active request")
+        from .cost_payments import consume_cost_request
+
+        consume_cost_request(host, actor, payment_id, activations)
+        return
+    owner, payer, identity, step = request
+    if (owner is not host or actor != payer or payment_id != identity
+            or len(activations) != 1 or not isinstance(activations[0], Mapping)
+            or immutable_fingerprint(FrozenMap(activations[0])) != immutable_fingerprint(step)
+            or payment_window != identity.startswith("contribution:")):
+        raise GameRuleError("Mana activation does not match its payment request")
+    _mana_request.set(None)
+
+
+def _validated_plan_inputs(activations: Sequence[Mapping[str, Any]]):
+    """Validate the entire declaration before inspecting any source."""
+    inputs = []
+    for step in activations:
+        if (not isinstance(step, Mapping) or type(step.get("source")) is not str
+                or not step["source"].strip()
+                or type(step.get("tap_source", True)) is not bool
+                or type(step.get("allow_conditional", False)) is not bool):
+            raise GameRuleError("Invalid mana plan source or activation flags")
+        if "bundle" in step:
+            declared_production(step["bundle"])
+        try:
+            inputs.append(ManaStepInput.from_dict(step["input"]) if "input" in step else None)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+        if TRIGGERED_MANA_OPTION_FIELD in step:
+            from .triggered_mana import decode_triggered_mana_selection
+
+            if step[TRIGGERED_MANA_OPTION_FIELD] is not None:
+                decode_triggered_mana_selection(step[TRIGGERED_MANA_OPTION_FIELD])
+    return inputs
+
+
+def validate_mana_plan_steps(activations: Sequence[Mapping[str, Any]]) -> None:
+    _validated_plan_inputs(activations)
 
 
 @ordered_trigger_source_method
@@ -495,17 +634,21 @@ def complete_mana_plan_activations(
 ) -> None:
     """Validate and commit an authoritative derived mana-payment plan."""
 
-    for activation in activations:
+    activations = tuple(activations)
+    inputs = _validated_plan_inputs(activations)
+    _consume_mana_request(host, seat, payment_id, activations, payment_window)
+    for activation, input_payment in zip(activations, inputs, strict=True):
         with characteristic_read_frame(host):
             tap_source=activation.get('tap_source',True)
-            if type(tap_source) is not bool:
-                raise GameRuleError('A mana plan tap cost must be Boolean')
             card = host._resolve_object(
                 seat,
                 str(activation["source"]),
                 zones={"battlefield"} if tap_source else {"battlefield", "hand"},
                 controlled_only=True,
             )
+            if ("source_ref" in activation and activation["source_ref"] != card.ref
+                    and records_mana_origins(host.state)):
+                raise GameRuleError("The mana plan source has changed since selection")
             if card.zone == "hand" and activation["source"] != card.ref:
                 raise GameRuleError("Hand mana steps require the exact source reference")
             if card.tapped and tap_source:
@@ -528,8 +671,8 @@ def complete_mana_plan_activations(
             from .rules.hand_artifact_mana import prepare_artifact_hand_mana_step
 
             artifact_ability_id, artifact_selection = prepare_artifact_hand_mana_step(host, seat, card, activation)
-            bundle = normalize_mana_bundle(
-                {"C": artifact_selection.colorless} if artifact_selection is not None else activation.get("bundle")
+            bundle = declared_production(
+                {"C": artifact_selection.colorless} if artifact_selection is not None else activation.get("bundle", {})
             )
             from .rules.storage_mana import payable_modes as storage_modes
             withdrawals = () if tap_source else storage_modes(host, seat, card, bundle)
@@ -538,10 +681,6 @@ def complete_mana_plan_activations(
                 from .mana import mana_modes_preserving_source
 
                 modes = mana_modes_preserving_source(modes)
-            try:
-                input_payment = ManaStepInput.from_dict(activation["input"]) if "input" in activation else None
-            except ValueError as exc:
-                raise GameRuleError(str(exc)) from exc
             mode, restriction = _selected_plan_mode(
                 host,
                 seat,
@@ -557,24 +696,29 @@ def complete_mana_plan_activations(
                 payment_window=payment_window,
             )
             chosen_subtype_mana = _capture_plan_chosen_subtype(host, seat, card, mode)
-        _commit_plan_input(host, seat, mode, input_payment)
-        if mode.double_unspent and bundle != normalize_mana_bundle(host.state.players[seat].mana_pool):
-            raise GameRuleError("Mana doubling plan no longer matches the paid unspent pool")
-        _commit_plan_mode(
-            host,
-            seat,
-            card,
-            mode,
-            bundle,
-            restriction,
-            "snow" in supertypes,
-            treasure_source=card.zone == "battlefield" and is_treasure_mana_source(host.state, card_types, subtypes),
-            payment_id=payment_id,
-            replacement_selections_by_event=replacement_selections_by_event,
-            chosen_subtype_mana=chosen_subtype_mana,
-            triggered_mana_option=activation.get(TRIGGERED_MANA_OPTION_FIELD),
-            artifact_selection=artifact_selection,
-        )
+        with pending_mana_ability(host, card, mode.activation_ability_id):
+            # Reject stale journals before paying even a zero-input tap or exile cost.
+            from .mana_provenance import mana_origin_lots
+
+            mana_origin_lots(host.state.players[seat])
+            _commit_plan_input(host, seat, mode, input_payment)
+            if mode.double_unspent and bundle != normalize_mana_bundle(host.state.players[seat].mana_pool):
+                raise GameRuleError("Mana doubling plan no longer matches the paid unspent pool")
+            _commit_plan_mode(
+                host,
+                seat,
+                card,
+                mode,
+                bundle,
+                restriction,
+                "snow" in supertypes,
+                treasure_source=card.zone == "battlefield" and is_treasure_mana_source(host.state, card_types, subtypes),
+                payment_id=payment_id,
+                replacement_selections_by_event=replacement_selections_by_event,
+                chosen_subtype_mana=chosen_subtype_mana,
+                triggered_mana_option=activation.get(TRIGGERED_MANA_OPTION_FIELD),
+                artifact_selection=artifact_selection,
+            )
 
 
 __all__ = [

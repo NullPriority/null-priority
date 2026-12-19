@@ -218,6 +218,9 @@ VALID_EFFECT_OPERATIONS = {
 
 
 def _is_supported_effect_operation(operation: str, *, program: SemanticProgram) -> bool:
+    if operation in {"store_dice", "reroll_stored_dice"}:
+        from .rules.stored_dice import valid_linked_descriptor
+        return valid_linked_descriptor(program, operation)
     if operation in VALID_EFFECT_OPERATIONS:
         return True
     from .semantic_runtime import default_semantic_handler_registry
@@ -228,6 +231,10 @@ def _is_supported_effect_operation(operation: str, *, program: SemanticProgram) 
         or operation in default_semantic_choice_registry().operations
     ):
         return True
+    from .compiler.attraction_templates import ATTRACTION_OPERATION, provisional_attraction_program
+    if operation == ATTRACTION_OPERATION:
+        return provisional_attraction_program(program)
+
     from .rules.legendary_hand_reveal import supports_legendary_hand_reveal_operation
     from .rules.linked_death_token_copy import supports_linked_death_token_copy_operation
     from .rules import contract_aura_token, player_turn_life_repeat, postcombat_damage_life_draw, sorcerer_class_cast_damage

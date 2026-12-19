@@ -106,10 +106,14 @@ class LinkedGraveyardEntryOperation:
         return tuple(card for card in self.candidates if card.object_id in allowed)
 
     def select(self, event, refs) -> LinkedGraveyardEntrySelection:
-        if not isinstance(refs, (list, tuple)):
-            raise ValueError("Choose a subset of the offered graveyard creature cards")
-        legal = {card.ref: card for card in self.eligible_cards(event)}
-        if any(type(ref) is not str or ref not in legal for ref in refs):
+        return self._select_refs(self.eligible_cards(event), refs)
+
+    def _select_refs(self, candidates, refs) -> LinkedGraveyardEntrySelection:
+        from ..replacement.operations import entry_object_references
+
+        refs = entry_object_references(refs)
+        legal = {card.ref: card for card in candidates}
+        if any(ref not in legal for ref in refs):
             raise ValueError("Choose only offered graveyard creature cards")
         return LinkedGraveyardEntrySelection(
             self.component_id, self.controller, min(self.maximum, len(legal)),
@@ -171,7 +175,11 @@ class PreparedLinkedGraveyardEntry:
 
     @property
     def counters(self) -> int:
-        return 3 * len(self.actual_exiled)
+        return _entry_counters(self.selection, self.actual_exiled)
+
+
+def _entry_counters(selection, actual_exiled) -> int:
+    return 3 * len(actual_exiled) if selection.version == 1 else 0
 
 
 def prepare_linked_graveyard_entry(host, selection, *, replacement_selections=()):
@@ -200,40 +208,59 @@ def apply_linked_graveyard_entry_selection(event, payload, scope, operation, obj
             or payload.get("destination_controller") != operation.controller):
         raise ValueError("Linked graveyard choices require the affected battlefield entry")
     selection = operation.select(event, objects)
-    existing = tuple(payload.get(LINKED_GRAVEYARD_CHOICES_FIELD, ()))
-    if any(row["component_id"] == selection.component_id for row in existing):
-        raise ValueError("The linked entry choice is already reserved")
-    payload[LINKED_GRAVEYARD_CHOICES_FIELD] = [*existing, selection.to_dict()]
-    return scope.reserve_zone_changes(card.object_id for card in selection.cards)
+    existing = _linked_choices(payload)
+    _linked_results(payload, existing)
+    choices = _validate_choices((*existing, selection))
+    reserved = scope.reserve_zone_changes(card.object_id for card in selection.cards)
+    payload[LINKED_GRAVEYARD_CHOICES_FIELD] = [choice.to_dict() for choice in choices]
+    return reserved
 
 
 def linked_graveyard_entry_choices(event):
-    return tuple(LinkedGraveyardEntrySelection.from_dict(row)
-                 for row in event.payload.get(LINKED_GRAVEYARD_CHOICES_FIELD, ()))
+    return _linked_choices(event.payload)
+
+
+def _linked_choices(payload):
+    rows = payload.get(LINKED_GRAVEYARD_CHOICES_FIELD, ())
+    if not isinstance(rows, (tuple, list)):
+        raise ValueError("Linked entry choices require a sequence")
+    return _validate_choices(tuple(LinkedGraveyardEntrySelection.from_dict(row) for row in rows))
+
+
+def _validate_choices(choices):
+    # A resumed payload must preserve both reservations made at selection:
+    # each component chooses once and only one component moves any card.
+    if len({choice.component_id for choice in choices}) != len(choices):
+        raise ValueError("Duplicate linked entry component")
+    selected = tuple(card for choice in choices for card in choice.cards)
+    if not _distinct_graveyard_cards(selected, None):
+        raise ValueError("Linked entry components cannot share a graveyard card")
+    return choices
 
 
 def unprepared_linked_graveyard_entry_choices(event):
-    resolved = {row["component_id"] for row in event.payload.get(LINKED_GRAVEYARD_RESULTS_FIELD, ())}
-    return tuple(choice for choice in linked_graveyard_entry_choices(event) if choice.component_id not in resolved)
+    choices = linked_graveyard_entry_choices(event)
+    resolved = {row.selection.component_id for row in _linked_results(event.payload, choices)}
+    return tuple(choice for choice in choices if choice.component_id not in resolved)
 
 
 def validate_linked_graveyard_resume(host, batch, effects, selection, *, error_type):
     try:
-        if isinstance(selection, Mapping) and selection.get("objects"):
+        if isinstance(selection, Mapping) and "objects" in selection:
+            if "effect_id" not in selection:
+                raise ValueError("A replacement object choice requires its effect")
             effect = next((effect for effect in effects if effect.effect_id == selection["effect_id"]), None)
             for operation in effect.operations if effect is not None else ():
                 if not isinstance(operation, LinkedGraveyardEntryOperation):
                     continue
-                offered = {card.ref: card for card in operation.candidates}
-                refs = selection["objects"]
-                if any(ref not in offered for ref in refs):
-                    raise ValueError("A linked graveyard choice was never offered")
-                current_linked_graveyard_selection(host, LinkedGraveyardEntrySelection(
-                    operation.component_id, operation.controller, operation.maximum,
-                    tuple(offered[ref] for ref in refs), operation.version,
-                ))
+                # Resume checks the original offer. Application additionally
+                # filters out other entrants' reserved movements.
+                captured = operation._select_refs(operation.candidates, selection["objects"])
+                current_linked_graveyard_selection(host, captured)
         for event in batch.events:
-            for captured in linked_graveyard_entry_choices(event):
+            choices = linked_graveyard_entry_choices(event)
+            _linked_results(event.payload, choices)
+            for captured in choices:
                 current_linked_graveyard_selection(host, captured)
     except (ValueError, GameRuleError) as exc:
         raise error_type(str(exc)) from exc
@@ -247,10 +274,11 @@ def materialize_linked_graveyard_entry(event, prepared):
     if (selected not in unprepared_linked_graveyard_entry_choices(event)
             or selected.controller != event.payload.get("destination_controller")):
         raise ValueError("The prepared exiles must be from this entry's accepted graveyard choice")
+    receipt = LinkedGraveyardEntryReceipt(selected, prepared.actual_exiled)
+    receipt.require_destinations(_movement_destinations(prepared.exiles))
     payload = thaw_value(event.payload)
     rows = list(payload.get(LINKED_GRAVEYARD_RESULTS_FIELD, ()))
-    rows.append({"component_id": selected.component_id,
-                 "actual_exiled": [identity.to_dict() for identity in prepared.actual_exiled]})
+    rows.append(receipt.to_dict())
     payload[LINKED_GRAVEYARD_RESULTS_FIELD] = rows
     return replace(event, payload=payload)
 
@@ -260,37 +288,104 @@ def linked_graveyard_entry_counters(event):
 
     if event.payload.get("destination") != "battlefield":
         return ()
-    counter_choices = {value.component_id for value in linked_graveyard_entry_choices(event) if value.version == 1}
     return tuple(
-        CreateAffectedObjectCounter("+1/+1", 3 * len(row["actual_exiled"]),
-                                    event.payload["destination_controller"], row["component_id"])
-        for row in event.payload.get(LINKED_GRAVEYARD_RESULTS_FIELD, ())
-        if row["actual_exiled"] and row["component_id"] in counter_choices
+        CreateAffectedObjectCounter("+1/+1", amount,
+                                    event.payload["destination_controller"], row.selection.component_id)
+        for row in _linked_results(event.payload, linked_graveyard_entry_choices(event))
+        if (amount := _entry_counters(row.selection, row.actual_exiled))
     )
 
 
-def linked_graveyard_entry_actual_exiles(event, exiles, *, version=None):
-    """Match the saved committed destinations to the approved entry choice."""
-    choices = {choice.component_id: choice for choice in linked_graveyard_entry_choices(event)}
-    if not choices:
-        return ()
-    expected = {plan.object_id for plan in exiles if plan.destination == "exile"}
-    identities = []
+@dataclass(frozen=True, slots=True)
+class LinkedGraveyardEntryReceipt:
+    """One component's direct post-move identities, before live-zone revalidation."""
+
+    selection: LinkedGraveyardEntrySelection
+    actual_exiled: tuple[ExiledObjectIdentity, ...]
+
+    def __post_init__(self):
+        if not isinstance(self.selection, LinkedGraveyardEntrySelection) or type(self.actual_exiled) is not tuple:
+            raise ValueError("Linked entry receipts require a typed selection and immutable exiles")
+        selected = {card.object_id: card for card in self.selection.cards}
+        seen = set()
+        for identity in self.actual_exiled:
+            if (not isinstance(identity, ExiledObjectIdentity) or identity.object_id in seen
+                    or identity.object_id not in selected
+                    or identity != _direct_exile(selected[identity.object_id])):
+                raise ValueError("Linked entry results must use the selected actual exiles")
+            seen.add(identity.object_id)
+
+    def to_dict(self):
+        return {"component_id": self.selection.component_id,
+                "actual_exiled": [identity.to_dict() for identity in self.actual_exiled]}
+
+    def require_destinations(self, destinations: Mapping[str, str]) -> None:
+        selected = {card.object_id for card in self.selection.cards}
+        if not selected.issubset(destinations):
+            raise ValueError("A linked entry is missing a movement plan")
+        expected = {object_id for object_id in selected if destinations[object_id] == "exile"}
+        if {card.object_id for card in self.actual_exiled} != expected:
+            raise ValueError("Linked entry results must use the selected actual exiles")
+
+
+def _movement_destinations(exiles) -> dict[str, str]:
+    # An absent plan isn't a redirection. The parent can also contain plans
+    # for unrelated graveyard-copy effects, so match by object, not index.
+    destinations = {}
+    for plan in exiles:
+        if plan.object_id in destinations:
+            raise ValueError("A linked entry cannot repeat a movement plan")
+        destinations[plan.object_id] = plan.destination
+    return destinations
+
+
+def _direct_exile(card: GraveyardCopyCard) -> ExiledObjectIdentity:
+    # The preview advances CardInstance.zone_change_counter once. A later
+    # re-exile of this same physical card is not the recorded movement.
+    object_id, separator, counter = card.incarnation.rpartition("@")
+    if (not separator or object_id != card.object_id or not counter.isascii()
+            or not counter.isdecimal() or str(int(counter)) != counter):
+        raise ValueError("Linked entry requires a graveyard object incarnation")
+    return ExiledObjectIdentity(object_id, card.ref, f"{object_id}@{int(counter) + 1}")
+
+
+def _linked_results(payload, selections) -> tuple[LinkedGraveyardEntryReceipt, ...]:
+    """Decode even partial resumptions before consuming or counting any row."""
+    choices = {choice.component_id: choice for choice in selections}
+    results = payload.get(LINKED_GRAVEYARD_RESULTS_FIELD, ())
+    if not isinstance(results, (list, tuple)):
+        raise ValueError("Linked entry results require a sequence")
+    receipts = []
     seen = set()
-    for row in event.payload.get(LINKED_GRAVEYARD_RESULTS_FIELD, ()):
-        if (set(row) != {"component_id", "actual_exiled"} or row["component_id"] not in choices
+    for row in results:
+        if (not isinstance(row, Mapping) or set(row) != {"component_id", "actual_exiled"}
+                or not _identity_text(row["component_id"]) or row["component_id"] not in choices
                 or row["component_id"] in seen or not isinstance(row["actual_exiled"], (tuple, list))):
             raise ValueError("A linked entry result requires its distinct captured component")
-        selected = {card.object_id for card in choices[row["component_id"]].cards}
+        choice = choices[row["component_id"]]
         actual = tuple(ExiledObjectIdentity.from_dict(identity) for identity in row["actual_exiled"])
-        if {card.object_id for card in actual} != expected.intersection(selected) or len(set(actual)) != len(actual):
-            raise ValueError("Linked entry results must use the selected actual exiles")
         seen.add(row["component_id"])
-        if version is None or choices[row["component_id"]].version == version:
-            identities.extend(actual)
-    if seen != choices.keys():
+        receipts.append(LinkedGraveyardEntryReceipt(choice, actual))
+    return tuple(receipts)
+
+
+def linked_graveyard_entry_receipts(event, exiles) -> tuple[LinkedGraveyardEntryReceipt, ...]:
+    """Require every selected component and only its actual exile destinations."""
+    choices = linked_graveyard_entry_choices(event)
+    receipts = _linked_results(event.payload, choices)
+    if len(receipts) != len(choices):
         raise ValueError("A linked entry is missing its actual exile result")
-    return tuple(identities)
+    if receipts:
+        destinations = _movement_destinations(exiles)
+        for receipt in receipts:
+            receipt.require_destinations(destinations)
+    return receipts
+
+
+def linked_graveyard_entry_actual_exiles(event, exiles, *, version=None):
+    return tuple(identity for receipt in linked_graveyard_entry_receipts(event, exiles)
+                 if version is None or receipt.selection.version == version
+                 for identity in receipt.actual_exiled)
 
 
 LINKED_GRAVEYARD_ENTRY_SOURCE_FIELD = "linked_graveyard_entry_source"

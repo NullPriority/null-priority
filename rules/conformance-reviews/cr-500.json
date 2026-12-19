@@ -130,7 +130,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.turn_step_owner.TurnStepOwner.enter_step", "quorune.impulse_access.expire_next_end_step_play_permissions"],
       "executable_test_ids": [],
       "required_scenarios": [
         "positive",
@@ -143,9 +143,7 @@
         "generic_until_step_or_phase_duration_not_implemented",
         "duration_expiry_trigger_and_state_action_integration_incomplete"
       ],
-      "notes": [
-        "The state model has no generic duration object for effects lasting until an arbitrary step or phase begins. Exact-list annotations do not establish this universal boundary."
-      ]
+      "notes": ["The state model has no generic duration object for effects lasting until an arbitrary step or phase begins. Exact-list annotations do not establish this universal boundary.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "500.5",
@@ -236,7 +234,7 @@
       "implementation_components": [
         "CommanderEngine._enter_step",
         "CommanderEngine._dispatch_semantic_event",
-        "CommanderEngine._enqueue_semantic_trigger_batch"
+        "quorune.trigger_processing.enqueue_trigger_batch"
       ],
       "executable_test_ids": [
         "tests.test_upkeep_step_rules.UpkeepStepRuleTests.test_untap_and_upkeep_triggers_share_one_apnap_order_batch_and_replay",
@@ -300,25 +298,20 @@
       "rule_id": "500.8",
       "rule_text_sha256": "22e614da8b0ce688b41b2a43c0407a2b8f32e74c5bee003730baf1fccb42cde8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": ["quorune.turn_step_owner.TurnStepOwner.schedule_additional_beginning", "quorune.turn_step_owner.TurnStepOwner.schedule_fixed_combats_after_main", "quorune.turn_step_owner.TurnStepOwner.schedule_main_phase_combat", "quorune.turn_step_owner.TurnStepOwner._advance_main_phase_combat_schedule", "quorune.turn_step_owner.TurnStepOwner._next_main_phase_insertion", "quorune.turn_step_owner.TurnStepOwner._next_start_or_end_index", "rust/game-api/src/turn_schedule.rs"],
+      "executable_test_ids": ["tests.test_damage_triggered_extra_combat.MainPhaseCombatNativeTests.test_actual_postcombat_orders_current_boundary_phases_by_creation", "tests.test_additional_beginning_phases.AdditionalBeginningPhasesTests.test_actual_sphinx_adds_a_beginning_only_to_its_controllers_turn", "tests.test_additional_beginning_phases.AdditionalBeginningPhasesTests.test_multiple_actual_beginning_sequences_use_the_current_turn_and_end_after_the_draw", "tests.test_additional_combat_and_main.AdditionalCombatAndMainTests.test_actual_inserted_main_supports_another_sorcery_and_only_second_main_triggers", "tests.test_damage_triggered_extra_combat.MainPhaseCombatNativeTests.test_actual_seize_hand_and_flashback_insert_two_pairs_and_replay"],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "extra_phase_schedule_not_implemented",
-        "same_point_phase_lifo_not_implemented"
-      ],
-      "notes": [
-        "The fixed turn table cannot insert an additional phase. Sphinx of the Second Sun remains an unsupported witness."
-      ]
+      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "blockers": [],
+      "notes": ["Multiple grants at the same boundary resolve in reverse creation order. The current turn, inserted main and subsequent phase order survive replay. An opposing turn does not receive the grant."]
     },
     {
       "rule_id": "500.9",
@@ -327,7 +320,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.turn_step_owner.TurnStepOwner.schedule_additional_end_step", "quorune.turn_step_owner.TurnStepOwner._next_start_or_end_index"],
       "executable_test_ids": [],
       "required_scenarios": [
         "positive",
@@ -340,9 +333,7 @@
         "extra_step_before_after_schedule_not_implemented",
         "same_point_step_lifo_not_implemented"
       ],
-      "notes": [
-        "The state model does not represent step insertion before or after an existing step."
-      ]
+      "notes": ["The state model does not represent step insertion before or after an existing step.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "500.10",

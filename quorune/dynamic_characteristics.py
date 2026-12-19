@@ -15,7 +15,7 @@ from .characteristic_fragments import (
 )
 from .continuous_effects import Layer
 from .characteristic_read_frames import memoized_characteristic_read, read_object_query_characteristics
-from .object_query import object_matches_query, object_query_result
+from .object_query import ObjectDescription, object_matches_query, object_query_result, contextual_you
 from .public_quantity_reductions import reduce_public_quantity
 from .counter_snapshot import permanent_counter_total
 from .util import unique_preserving_order
@@ -61,7 +61,7 @@ def _combat_land_count_seat(
         return host._defending_player_for_attacker(source_id, target)
     if scope is CharacteristicQuantityScope.ATTACKING_DEFENDER_ZONE:
         return None
-    return source.controller if source.zone in {"battlefield", "stack"} else source.owner
+    return contextual_you(source)
 
 
 def _controlled_creature_attachment_ids(
@@ -101,7 +101,7 @@ def _attachment_quantity_object_ids(host, source, scope, *, enforce_applicabilit
         return tuple(source.attachments)
     if scope is CharacteristicQuantityScope.EQUIPMENT_ON_CONTROLLED_CREATURES:
         return _controlled_creature_attachment_ids(
-            host, source.controller, enforce_applicability=enforce_applicability,
+            host, contextual_you(source), enforce_applicability=enforce_applicability,
         )
     from .attachments import attached_object_identity
 
@@ -139,7 +139,7 @@ def query_characteristic_count(
             return len(host.state.players[linked_seat].zones["hand"]) + quantity.offset
     if quantity.schema_version == 8:
         from .commander_cast_counts import controller_commander_cast_count
-        return controller_commander_cast_count(host.state, source.controller)
+        return controller_commander_cast_count(host.state, contextual_you(source))
     if quantity.scope is CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT:
         from .rules.live_modifier_quantities import defining_experience_quantity
 
@@ -157,10 +157,10 @@ def query_characteristic_count(
                    _enforce_static_component_applicability=_enforce_static_component_applicability,_maximum_layer=_maximum_layer)
                    for term in quantity.terms) * quantity.multiplier + quantity.offset
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_OPPONENT_COUNT:
-        return current_opponent_count(host.state,source.controller) * quantity.multiplier + quantity.offset
+        return current_opponent_count(host.state,contextual_you(source)) * quantity.multiplier + quantity.offset
     if quantity.reduction is CharacteristicQuantityReduction.DEVOTION:
         from .devotion import current_devotion
-        return current_devotion(host,source.controller,quantity.mana_colors,
+        return current_devotion(host,contextual_you(source),quantity.mana_colors,
             include_modifiers=_enforce_static_component_applicability,
             _enforce_static_component_applicability=_enforce_static_component_applicability) * quantity.multiplier + quantity.offset
     if quantity.scope is CharacteristicQuantityScope.SOURCE_COUNTER:
@@ -176,7 +176,7 @@ def query_characteristic_count(
 
     assert quantity.query is not None
     zone = quantity.query.zones[0]
-    controller = source.controller
+    controller = contextual_you(source)
     if linked_seat is not None:
         object_ids = tuple(host.state.players[linked_seat].zones[zone])
         _maximum_layer = Layer.COLOR
@@ -270,6 +270,7 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
                 if (card := host.state.cards.get(object_id)) is not None
             )
             return len(query_objects(rows, quantity.query))
+    description = ObjectDescription.for_effect(quantity.query)
     matched = []
     for object_id in object_ids:
         if object_id not in host.state.cards:
@@ -277,6 +278,8 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
                 raise ValueError("A public collection member is unavailable")
             continue
         candidate = host.state.cards[object_id]
+        if candidate.zone != zone or zone not in description.query.zones:
+            continue
         if (quantity.schema_version in {2, 6, 7} or quantity.query.state_predicate is not None) and candidate.phased_out:
             continue
         if quantity.schema_version in {2, 7} and zone == "graveyard" and quantity.query.token is False and candidate.object_kind != "card":
@@ -315,7 +318,7 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
             **_quantity_attachment_state(host, candidate, quantity,
                 enforce_applicability=enforce_applicability),
         )
-        if not object_matches_query(row, quantity.query):
+        if not object_matches_query(row, description):
             continue
         if quantity.literal_name is not None or quantity.reduction is CharacteristicQuantityReduction.DISTINCT_PUBLIC_NAMES:
             effective = _name_quantity_values(host, candidate, effective, quantity.literal_name, zone)
@@ -330,13 +333,13 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
 
 
 def _name_quantity_values(host, candidate, effective, literal_name, zone):
-    from .carddb_characteristics import public_object_rules_names
+    from .carddb_characteristics import public_object_rules_names, same_rules_name
 
     record = host.card_record(candidate) if zone == "graveyard" else None
     names = public_object_rules_names(candidate, effective, record)
     if literal_name is None:
         return {**effective, "current_rules_names": names}
-    return effective if literal_name in names else None
+    return effective if same_rules_name(names, (literal_name,)) else None
 
 
 def _quantity_attachment_state(host, candidate, quantity, *, enforce_applicability):

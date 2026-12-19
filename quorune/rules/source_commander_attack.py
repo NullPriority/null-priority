@@ -67,7 +67,9 @@ def controlled_commander_attacks_alone(host, source, condition, context):
             or member.reference != context.get("card") or member.reference != attacker.ref
             or attacker.controller != event.active_player):
         raise ValueError("The sealed solo attacker no longer identifies its actual controlled object")
-    return attacker.object_id == source.object_id or attacker.is_commander
+    return attacker.object_id == source.object_id or any(
+        card is attacker for card in current_commander_objects(host.state, None, controller=event.active_player)
+    )
 
 
 def source_commander_attack_condition():
@@ -126,7 +128,9 @@ def source_commander_attack_holds(host, source, condition, context):
     first = members[event.assignments[0].attacker_object_id]
     if context.get("card") != first.reference:
         return False
-    commanders = {card.object_id for card in current_commander_objects(host.state, event.active_player)}
+    commanders = {card.object_id for card in current_commander_objects(
+        host.state, event.active_player, controller=event.active_player,
+    )}
     qualifies = False
     for assignment in event.assignments:
         participant = members[assignment.attacker_object_id]

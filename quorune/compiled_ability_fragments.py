@@ -17,9 +17,9 @@ from .ability_fragments import (
 )
 from .enchant_spec import (
     EnchantSpec,
-    LinkedGraveyardCreatureEnchantSpec,
     SimpleEnchantSpec,
-    TypedEnchantSpec,
+    LinkedGraveyardCreatureEnchantSpec,
+    intersect_enchant_specs,
 )
 from .card_programs.admission import program_has_complete_card_program_admission
 from .characteristic_read_frames import _ORACLE_SCOPE_READERS, read_oracle_program_candidates
@@ -231,9 +231,9 @@ def _collect_static_fragments(
             program.active_zone == "battlefield"
             and program.event == "characteristics.evaluate"
             and program.ability_id.startswith("static:")
-        ):
-            fragments.append(StaticComponentSpec(program.key))
-        if CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage:
+        ) or CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage:
+            # Both predicates identify the same printed component. Preserve
+            # separate programs and separately timestamped granted instances.
             fragments.append(StaticComponentSpec(program.key))
         handlers = tuple(d for d in program.handlers
                          if d.get("handler_id") != OFF_BATTLEFIELD_SELF_CREATURE_HANDLER
@@ -289,23 +289,9 @@ def compiled_enchant_spec(
                 return linked_specs[0]
             if linked_specs:
                 return None
-    specs: tuple[EnchantSpec, ...] = tuple(
-        fragment
-        for fragment in fragments
-        if isinstance(
-            fragment,
-            (
-                SimpleEnchantSpec,
-                TypedEnchantSpec,
-                LinkedGraveyardCreatureEnchantSpec,
-            ),
-        )
-    )
-    if len(specs) == 1:
-        return specs[0]
-    if specs:
-        return None
-    return None
+    from .ability_fragments import enchant_specs
+
+    return intersect_enchant_specs(enchant_specs(fragments))
 
 
 def compiled_ability_fragment_dicts(

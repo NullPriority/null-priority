@@ -4,12 +4,8 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from ..errors import GameRuleError
-from ..library_search_control import CONTROL_FIELD, RESULT_CHOICE
+from ..library_search_control import CONTROL_FIELD, FIND_FIELD, RESULT_CHOICE, completed_search_election_control
 from ..rules.library_search_rules import controlled_own_library_search
-
-
-_FIND_FIELD = "found_search_election"
-_SEARCH_KINDS = frozenset({"semantic.search", "search.fetch", "semantic.choice"})
 
 
 def search_control_payload(host, item, searcher, zones, *, library_owner=None):
@@ -43,6 +39,7 @@ def _offer(host, control, state):
             kind=state["kind"], decision_id=state["decision_id"], actors=[seat],
             created_revision=state["revision"],
             continuation=deepcopy(state["search"]), responses={seat: deepcopy(state["response"])},
+            payload_by_actor=deepcopy(state["payload_by_actor"]),
             controlled_find_choices=tuple(choices),
         )
         if resumed.kind == "search.fetch":
@@ -52,28 +49,19 @@ def _offer(host, control, state):
         else:
             host._complete_registered_semantic_choice(resumed)
         return
-    offered_refs = [source.ref for source in control.replacements]
     host.permissions.issue(
         kind=RESULT_CHOICE, role="pilot", actors=[seat], allowed_actions=["choose"],
-        payload_by_actor={seat: {
-            "prompt": "Choose which effect exiles this card and grants permission to play it.",
-            "found_card": refs[len(choices)],
-            "options": [{"id": ref, "label": f"Exile with {ref}"} for ref in offered_refs],
-        }},
-        continuation={CONTROL_FIELD: control.to_dict(), _FIND_FIELD: state},
+        payload_by_actor={seat: control.election_payload(refs[len(choices)])},
+        continuation={CONTROL_FIELD: control.to_dict(), FIND_FIELD: state},
     )
 
 
 def complete_controlled_search_election(host, decision):
-    from ..library_search_control import pending_library_search_control
-
     actor, = decision.actors
-    control = pending_library_search_control(host.state, decision, actor)
-    state = decision.continuation.get(_FIND_FIELD)
-    if (control is None or not isinstance(state, dict)
-            or set(state) != {"kind", "decision_id", "revision", "search", "response", "find_refs", "choices"}
-            or state["kind"] not in _SEARCH_KINDS):
+    control = completed_search_election_control(host.state, decision, actor)
+    if control is None:
         raise GameRuleError("A found card election requires its retained search occurrence")
+    state = decision.continuation[FIND_FIELD]
     source_ref = decision.responses[actor].get("choice")
     if type(source_ref) is not str or source_ref not in {source.ref for source in control.replacements}:
         raise GameRuleError("Select one of the offered find replacement effects")
@@ -92,6 +80,7 @@ def controlled_find_recipients(host, decision, *, item, actor, zones, refs, libr
             _offer(host, control, {
                 "kind": decision.kind, "decision_id": decision.decision_id, "revision": decision.created_revision,
                 "search": deepcopy(decision.continuation), "response": deepcopy(decision.responses[actor]),
+                "payload_by_actor": deepcopy(decision.payload_by_actor),
                 "find_refs": list(refs), "choices": [],
             })
             return None

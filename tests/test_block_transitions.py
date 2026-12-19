@@ -488,6 +488,7 @@ class BlockTransitionCommitAndResolutionTests(unittest.TestCase):
             state=SimpleNamespace(
                 cards={card.object_id: card},
                 continuous_effects=[],
+                timestamp_sequence=0,
             ),
             _refs=iter(("CE1",)),
             _timestamps=iter((1,)),
@@ -531,6 +532,7 @@ class BlockTransitionCommitAndResolutionTests(unittest.TestCase):
             state=SimpleNamespace(
                 cards={card.object_id: card},
                 continuous_effects=[],
+                timestamp_sequence=16,
             ),
             _refs=iter(("CE1",)),
             _timestamps=iter((17,)),
@@ -584,6 +586,7 @@ class BlockTransitionCommitAndResolutionTests(unittest.TestCase):
             state=SimpleNamespace(
                 cards={affected.object_id: affected},
                 continuous_effects=[],
+                timestamp_sequence=18,
             ),
             _refs=iter(("CE1",)),
             _timestamps=iter((19,)),
@@ -637,6 +640,39 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.add(session.engine, 'Generic Bound Plains', seat='C', ref=f'control-plains-{i}')
         self.add(session.engine, 'Mountain', seat='C')
         return theft
+
+    def test_one_declared_wall_two_pairs_one_blocks_trigger_and_private_replay(self):
+        import json
+        from unittest.mock import patch
+
+        from quorune.combat_relationship_state import CombatCounts
+
+        session = self.session(50977609)
+        strain = self.add(session.engine, "Battle Strain")
+        wall = self.add(session.engine, "Wall of Glare", seat="B")
+        private = self.add(session.engine, "Healing Salve", seat="D", zone="hand", ref="private-wall-response")
+        attackers = [self.add(session.engine, "Grizzly Bears", ref=f"wall-pair-{i}") for i in range(2)]
+        for card in attackers:
+            card.acquired_control_turn_count = -1
+        self.prepare(session)
+        self.checkpoint(session)
+        with patch.object(session.engine, "_dispatch_semantic_event",
+                          wraps=session.engine._dispatch_semantic_event) as dispatch:
+            self.declare_wall_blocks(session, wall, attackers)
+        pairs = [(call.args[1]["card"], call.args[1]["blocked_attacker"])
+                 for call in dispatch.call_args_list if call.args[0] == "creature.blocks"]
+        self.assertCountEqual([(wall.ref, attacker.ref) for attacker in attackers], pairs)
+        self.assertEqual(1, self.trigger_count(session, strain))
+        self.assertEqual(1, CombatCounts.live(session.state.combat).blockers)
+        before = authoritative_state_hash(session.state)
+        for _ in range(2):
+            session = self.replay(session, load=True)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            self.assertEqual(1, self.trigger_count(session, strain))
+            self.assertIn(private.ref, json.dumps(session.packet("pilot:D", full=True)))
+            for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+                self.assertNotIn(private.ref, json.dumps(session.packet(principal, full=True)))
+
 
     def test_blocking_results_trigger_once_per_creature_and_use_current_controller(self):
         session = self.session(50977601)

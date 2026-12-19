@@ -66,7 +66,7 @@ Card coverage concerns executable behavior. Commander legality and deck
 admission also apply their separate setup, profile, and deck rules.
 
 [Compiler README](quorune/compiler/README.md) · [CardProgram details](docs/architecture/card-programs.md) ·
-[Current coverage](docs/COMPILER_COVERAGE_STATUS.md)
+[Current coverage](docs/development/ci-pipeline.md#generated-reports)
 
 ## Loops and priority
 
@@ -80,5 +80,5 @@ reopens ordinary play. See the [repeat and replay contract](docs/architecture/re
 Start with [the walkthrough](docs/extension/card-implementation.md). It covers
 inspecting a pinned card, reusing or extending a semantic mechanic, proving
 native behavior, and checking strict deck admission. Use the
-[architecture audit](docs/ARCHITECTURE_DEBT_STATUS.md) to find the current owner
+[architecture audit](docs/development/ci-pipeline.md#generated-reports) to find the current owner
 before adding another runtime path.

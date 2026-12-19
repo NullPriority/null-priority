@@ -88,6 +88,23 @@ def parse_enchant_line(line: str) -> EnchantSpec | None:
     return parse_typed_enchant_line(line)
 
 
+def parse_enchant_lines(
+    lines: list[str], mechanics: tuple[str, ...] | None = None,
+) -> EnchantSpec | None:
+    """Every line must be a supported restriction, including repeated ones."""
+    from ..enchant_spec import intersect_enchant_specs
+
+    if mechanics is not None and mechanics not in (("enchant",), ("enchant",) * len(lines)):
+        return None
+    specs = []
+    for line in lines:
+        parsed = parse_enchant_line(line)
+        if parsed is None:
+            return None
+        specs.append(parsed)
+    return intersect_enchant_specs(tuple(specs))
+
+
 def simple_enchant_spec_from_oracle(
     oracle_text: str,
 ) -> SimpleEnchantSpec | None:
@@ -107,9 +124,7 @@ def enchant_spec_from_oracle(oracle_text: str) -> EnchantSpec | None:
         for line in str(oracle_text).splitlines()
         if line.strip().casefold().startswith("enchant ")
     ]
-    if len(lines) != 1:
-        return None
-    return parse_enchant_line(lines[0])
+    return parse_enchant_lines(lines)
 
 
 __all__ = [
@@ -118,6 +133,7 @@ __all__ = [
     "is_enchant_keyword_line",
     "is_aura_type_line",
     "parse_enchant_line",
+    "parse_enchant_lines",
     "parse_simple_enchant_line",
     "simple_enchant_spec_from_oracle",
 ]

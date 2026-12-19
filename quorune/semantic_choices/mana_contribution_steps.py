@@ -12,7 +12,7 @@ from ..artifact_hand_mana_model import (
 )
 from ..cost_payments import ExactManaReplacementReplay, mana_step_replacement_event_id
 from ..errors import GameRuleError
-from ..mana_activation import complete_mana_plan_activations
+from ..mana_activation import complete_mana_plan_activations, requested_mana_step
 from ..mana_mode_effects import mana_sacrifice_payment_event_id
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..replacement.ordering import ReplacementChoiceRequired, replacement_choice_payload
@@ -59,7 +59,7 @@ def _with_artifact_selection(activation, response):
 def _apply_mana(host, actor, activation, payment_id, selections):
     sacrifice = mana_sacrifice_payment_event_id(payment_id, activation["source"])
     replay = ExactManaReplacementReplay(selections, payment_id, extra_event_ids={sacrifice})
-    with host.transaction():
+    with host.transaction(), requested_mana_step(host, actor, payment_id, activation):
         complete_mana_plan_activations(
             host, actor, [activation], payment_id=payment_id,
             replacement_selections_by_event=replay, payment_window=True,
@@ -67,13 +67,19 @@ def _apply_mana(host, actor, activation, payment_id, selections):
         replay.validate()
 
 
+def _payer_units(host, actor):
+    from ..rules.mana_pool_payment import payable_mana_pool_rows
+
+    return payable_mana_pool_rows(host.state.players[actor], host._mana_restriction_allows, None)
+
+
 def _issue_mana_replacement(host, continuation, required, *, actor, activation, payment_id, selections):
     event_id = mana_step_replacement_event_id(required, actor, activation["source"], payment_id)
     chooser = required.pending.choice.chooser
     payload = replacement_choice_payload(required.pending, required.effects)
     effect = FrozenMap({**dict(continuation.effect), MANA_PENDING: {
-        "activation": activation, "payment_id": payment_id,
-        "selections": selections, "event_id": event_id,
+        "activation": activation, "payment_id": payment_id, "payer": actor,
+        "selections": selections, "event_id": event_id, "units": _payer_units(host, actor),
     }})
     issue_semantic_choice(host, replace(continuation, effect=effect), chooser, payload)
 
@@ -98,14 +104,20 @@ def _complete_mana_replacement(host, decision, item, continuation, actor, pendin
     from ..replacement_decisions import _replacement_selection
 
     if (not isinstance(pending, Mapping)
-            or set(pending) != {"activation", "payment_id", "selections", "event_id"}
+            or set(pending) != {"activation", "payment_id", "selections", "event_id", "payer", "units"}
+            or pending["payer"] != actor
             or not isinstance(pending["activation"], Mapping) or not isinstance(pending["selections"], Mapping)
             or type(pending["payment_id"]) is not str or type(pending["event_id"]) is not str
             or set(response) - CHOICE_METADATA - {
                 "replacement", "replacement_event", "replacement_objects", "prevention_allocation",
             }):
         raise GameRuleError("Mana contribution replacement fields are malformed")
+    if thaw_value(pending["units"]) != _payer_units(host, actor):
+        raise GameRuleError("Mana contribution pool changed during replacement")
     activation, payment_id = thaw_value(pending["activation"]), pending["payment_id"]
+    prefix = f"contribution:{continuation.stack_ref}:"
+    if not payment_id.startswith(prefix) or not payment_id[len(prefix):]:
+        raise GameRuleError("Mana replacement belongs to another contribution")
     selections = thaw_value(pending["selections"])
     try:
         with host.transaction():
@@ -117,6 +129,9 @@ def _complete_mana_replacement(host, decision, item, continuation, actor, pendin
             raise GameRuleError("Mana contribution replacement authority changed")
         selection = _replacement_selection(response, required.pending, error_type=GameRuleError)
         selections[event_id] = [*selections.get(event_id, ()), selection]
+    from ..stack_resolution import live_resolution_item
+
+    item = live_resolution_item(host, continuation.stack_ref)
     _resume_mana(host, item, continuation, actor, activation, payment_id, selections)
 
 
@@ -130,11 +145,17 @@ def complete_contribution_mana_choice(host, decision, item, continuation, respon
         maximum = require_payable_quote(effect)
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
+    if continuation.stack_ref != item.ref:
+        raise GameRuleError("Mana contribution belongs to another stack item")
+    if maximum != sum(host._spendable_mana_pool(actor, None).values()):
+        raise GameRuleError("The contribution payer or mana quote changed")
     if MANA_PENDING in effect:
         _complete_mana_replacement(host, decision, item, continuation, actor, effect[MANA_PENDING], response)
         return True
-    if decision.actors != [actor] or maximum != sum(host._spendable_mana_pool(actor, None).values()):
+    if decision.actors != [actor]:
         raise GameRuleError("The contribution payer or mana quote changed")
+    if thaw_value(decision.payload_by_actor[actor]["mana_pool_rows"]) != _payer_units(host, actor):
+        raise GameRuleError("Mana contribution pool changed after the offer")
     if MANA_SELECTOR not in response:
         return False
     activation = _selected_mana_activation(host, decision, actor, response)

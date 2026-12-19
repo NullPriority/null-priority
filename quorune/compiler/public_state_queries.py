@@ -13,9 +13,9 @@ from ..continuous_conditions import (
     FixedPublicStateConditionSpec,
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
-from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+from ..rules.general_object_qualities import outlaw_permanent_query
 from ..rules.source_references import SourceReferenceSpec
 from .boolean_public_conditions import compose_public_conditions,public_condition_parts_result
 from .creature_subtypes import (
@@ -228,21 +228,15 @@ def _public_query_qualifiers(
     total_counter = re.fullmatch(r'(?P<body>.+?) with (?:a|one or more) counters? on (?:it|them)', text, re.I)
     if total_counter is not None:
         text = total_counter['body']
-    ability_qualifier = re.fullmatch(
-        r"(?P<body>.+?) (?P<relation>with|without) (?P<ability>[A-Za-z][A-Za-z ]+)",
-        text,
-        re.IGNORECASE,
-    )
+    from .keyword_templates import keyword_query_qualifier
+    try:
+        ability_qualifier = keyword_query_qualifier(text)
+    except ValueError:
+        return None
     keyword_fields: dict[str, tuple[str, ...]] = {}
     if ability_qualifier is not None:
-        candidate = " ".join(
-            ability_qualifier.group("ability").casefold().split()
-        )
-        if candidate.title() not in FIXED_CHARACTERISTIC_KEYWORDS:
-            return None
-        field = "keywords_none" if ability_qualifier["relation"].casefold() == "without" else "keywords_all"
+        text, field, candidate = ability_qualifier
         keyword_fields[field] = (candidate,)
-        text = ability_qualifier.group("body")
 
     state_fields: dict[str, Any] = {'minimum_total_counter_count': 1} if total_counter is not None else {}
     state_match = re.fullmatch(
@@ -393,16 +387,12 @@ def _public_query_primary_fields(text: str) -> dict[str, Any] | None:
         fields.update(types_all=("artifact", "creature"))
     elif normalized == "enchantment creatures":
         fields.update(types_all=("creature", "enchantment"))
-    elif normalized == "outlaws":
+    elif normalized in {"outlaw", "outlaws", "outlaw creature", "outlaw creatures"}:
+        outlaw = outlaw_permanent_query(
+            creature_only=normalized in {"outlaw creature", "outlaw creatures"},
+        )
         fields.update(
-            types_all=("creature",),
-            subtypes_any=(
-                "assassin",
-                "mercenary",
-                "pirate",
-                "rogue",
-                "warlock",
-            ),
+            zones=outlaw.zones, types_all=outlaw.types_all, subtypes_any=outlaw.subtypes_any,
         )
     elif normalized in {"attraction", "attractions"}:
         fields.update(

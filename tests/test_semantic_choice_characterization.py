@@ -388,6 +388,34 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         )
         self.assertEqual("Sol Ring", event.details["card_name"])
 
+    def test_ordinary_creature_type_rejects_unknown_and_ambiguous_choices_without_mutation(self):
+        from quorune.creature_subtypes import CREATURE_SUBTYPES
+
+        session = self._session(68031)
+        self._begin_choice(session, {"op": "choose_creature_type", "player": "A"})
+        payload = session.state.pending_decision.payload_by_actor["A"]
+        self.assertEqual(sorted(value.title() for value in CREATURE_SUBTYPES),
+                         payload["legal_actions"][0]["choice_schema"]["legal_values"])
+        before = session.state.to_dict()
+        self.assertFalse(session.act("pilot:B", {"action_id": "choose", "choice": "Elf"}).ok)
+        self.assertEqual(before, session.state.to_dict())
+        for response in ({"creature_type": "Made-Up"}, {"choice": "Time"},
+                         {"creature_type": "Elf", "choice": "Goblin"},
+                         {"creature_type": "Jem\ufffdHadar"}):
+            with self.subTest(response=response):
+                result = session.act("pilot:A", {"action_id": "choose", **response})
+                self.assertFalse(result.ok)
+                self.assertEqual(before, session.state.to_dict())
+        result = session.act("pilot:A", {"action_id": "choose", "choice": "Jem’Hadar"})
+        self.assertTrue(result.ok, result.summary)
+        chosen, = [e for e in session.state.events if e.code == "creature_type.chosen"]
+        self.assertEqual("Jem'Hadar", chosen.details["creature_type"])
+        with tempfile.TemporaryDirectory() as temporary:
+            record = Path(temporary) / "creature-type"
+            session.save(record)
+            replay = replay_record(record, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+
     def test_creature_type_choice_survives_checkpoint_restart(self):
         session = self._session(68003)
         card, _item = self._begin_choice(

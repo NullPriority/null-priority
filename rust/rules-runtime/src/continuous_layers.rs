@@ -877,12 +877,11 @@ fn evaluate_mask(
                         let target = words.first()?;
                         let folded = target.to_ascii_lowercase();
                         abilities.retain(|term| !removes(term, target, vocab));
+                        let is_landwalk = vocab.landwalk.contains(&folded);
                         if *op == PROHIBIT_ABILITY {
                             prohibited.insert(folded);
-                            false
-                        } else {
-                            vocab.landwalk.contains(&folded)
                         }
+                        is_landwalk
                     };
                     if landwalk
                         && abilities.len() < previous
@@ -956,6 +955,19 @@ fn evaluate_mask(
                     let field = usize::from(*field);
                     let set = categories.get_mut(field)?;
                     match *op {
+                        // CR 205.3d. Check each new term against the types at
+                        // this operation, including earlier operations in this layer.
+                        SET_TYPES | ADD_TYPES if field == 1 => {
+                            if *op == SET_TYPES {
+                                set.clear();
+                            }
+                            set.extend(
+                                words
+                                    .iter()
+                                    .filter(|term| correlated(term, &row.1, vocab))
+                                    .cloned(),
+                            );
+                        }
                         SET_TYPES | SET_COLORS => {
                             set.retain(|word| {
                                 *op == SET_TYPES
@@ -967,7 +979,7 @@ fn evaluate_mask(
                         }
                         ADD_TYPES | ADD_COLORS => set.extend(words.iter().cloned()),
                         CLEAR_COLORS => set.clear(),
-                        REMOVE_TYPES if field == 1 => {
+                        REMOVE_TYPES if field == 0 || field == 1 => {
                             set.retain(|term| {
                                 !words.iter().any(|value| term.eq_ignore_ascii_case(value))
                             });
@@ -977,7 +989,7 @@ fn evaluate_mask(
                     match field {
                         0 => {
                             row.1 = lower(set);
-                            if *op == SET_TYPES {
+                            if matches!(*op, SET_TYPES | REMOVE_TYPES) {
                                 categories[1].retain(|term| correlated(term, &row.1, vocab));
                                 row.2 = lower(&categories[1]);
                             }

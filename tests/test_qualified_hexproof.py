@@ -160,6 +160,39 @@ class QualifiedHexproofTests(unittest.TestCase):
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield',session.state.cards[source.object_id].zone);self.assertEqual(43,session.state.players['A'].life);self.replay(session)
 
+    def test_breaker_blocks_blue_bounce_and_allows_colorless_tap_after_replay(self):
+        game = self.session(750142)
+        target = self.add(game.engine, "Breaker of Creation")
+        blue = self.add(game.engine, "Boomerang", seat="B", zone="hand")
+        icy = self.add(game.engine, "Icy Manipulator", seat="B")
+        hidden = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
+        self.prepare(game, actor="B", active="B", mana={"U": 2, "C": 1})
+        self.checkpoint(game)
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        bounce = next(row for row in actions if row["id"] == "cast:" + blue.ref)
+        self.assertIn(icy.ref, bounce["target_schema"]["legal_refs"])
+        self.assertNotIn(target.ref, bounce["target_schema"]["legal_refs"])
+        tap = next(row for row in actions if row["id"].startswith("activate:" + icy.ref + ":"))
+        self.assertIn(target.ref, tap["target_schema"]["legal_refs"])
+        before = authoritative_state_hash(game.state)
+        for pilot, action in (("pilot:B", bounce), ("pilot:D", tap)):
+            rejected = game.act(pilot, {
+                "action_id": action["id"], "targets": [target.ref], "pay": "auto",
+            })
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+        accepted = game.act("pilot:B", {
+            "action_id": tap["id"], "targets": [target.ref], "pay": "auto",
+        })
+        self.assertTrue(accepted.ok, accepted.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[target.object_id]
+        self.assertEqual(current.zone, "battlefield")
+        self.assertTrue(current.tapped)
+        self.private_replay(game, hidden)
+
     def test_actual_breaker_annihilator_and_colored_blocker_still_follow_combat_rules(self):
         session=self.session(750141);source=self.add(session.engine,'Breaker of Creation');source.acquired_control_turn_count=-1
         bear=self.add(session.engine,'Grizzly Bears',seat='B')
@@ -177,6 +210,7 @@ class QualifiedHexproofTests(unittest.TestCase):
         target = self.add(game.engine, "Nevinyrral, Urborg Tyrant", ref="protected-zombie")
         icy = self.add(game.engine, "Icy Manipulator", seat="B")
         walker = self.add(game.engine, "Generic Qualified Hexproof Planeswalker", seat="B")
+        walker.counters["loyalty"] = 3
         self.assertTrue(self.binding(game, target)["strict_capability_ready"])
         self.prepare(game, actor="B", active="B", mana={"C": 1})
         self.checkpoint(game)
@@ -200,6 +234,7 @@ class QualifiedHexproofTests(unittest.TestCase):
     def test_actual_planeswalker_ability_is_blocked_but_colorless_artifact_ability_is_allowed(self):
         session=self.session(750150);target=self.add(session.engine,'Eradicator Valkyrie')
         walker=self.add(session.engine,'Generic Qualified Hexproof Planeswalker',seat='B')
+        walker.counters["loyalty"] = 3
         icy=self.add(session.engine,'Icy Manipulator',seat='B')
         self.prepare(session,actor='B',active='B',mana={'C':1});self.checkpoint(session)
         self.assertTrue(self.binding(session,walker)['strict_capability_ready'])

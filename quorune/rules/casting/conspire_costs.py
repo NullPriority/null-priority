@@ -6,17 +6,20 @@ from copy import deepcopy
 import hashlib
 from itertools import combinations
 from ...card_programs.admission import program_has_complete_card_program_admission
-from ...conspire_model import CONSPIRE_HANDLER, CONSPIRE_FIELD, validate_conspire_fact
+from ...conspire_model import (
+    CONSPIRE_HANDLER, CONSPIRE_FIELD, FixedConspireSpec, bind_conspire_payments, ConspireLedger,
+)
 from ...object_predicate import ObjectQuerySpec
 from ...semantic_runtime.cast_costs import default_cast_cost_component_registry
 from ...util import stable_json
 from ..activation_costs import FixedTapActivationCost, fixed_tap_cost_candidates
 
 
-def compiled_conspire_spec(host, card):
+def compiled_conspire_spec(host, card) -> tuple[FixedConspireSpec, ...]:
+    """Return the complete ordered declaration tuple for this source."""
     record = host.card_record(card)
     if record is None or record.layout != 'normal' or record.faces or card.annotations.get('copy_overrides') is not None:
-        return None
+        return ()
     registry = default_cast_cost_component_registry()
     found = []
     for program in host.semantics.runtime_handler_programs_for_oracle(record.oracle_id, active_zone='all', event='cast.cost'):
@@ -26,7 +29,14 @@ def compiled_conspire_spec(host, card):
         for descriptor in program.handlers:
             if descriptor.get('handler_id') == CONSPIRE_HANDLER:
                 found.extend(registry.lower(descriptor, None))
-    return found[0] if len(found) == 1 else None
+    if len({spec.instance_id for spec in found}) != len(found):
+        raise ValueError('Duplicate Conspire declaration')
+    # The registry may enumerate independent programs in semantic key order.
+    def declaration_order(spec):
+        prefix, _, line = spec.instance_id.rpartition(':')
+        return prefix, len(line) if line.isdecimal() else 0, spec.instance_id
+
+    return tuple(sorted(found, key=declaration_order))
 
 
 def conspire_candidates(host, seat, card):
@@ -42,46 +52,60 @@ def conspire_candidates(host, seat, card):
 
 
 def expand_conspire_options(host, seat, card, options, *, suppress_source_costs, mechanics, mandatory):
-    spec = None if suppress_source_costs else compiled_conspire_spec(host, card)
-    if spec is None:
+    specs = () if suppress_source_costs else compiled_conspire_spec(host, card)
+    if not specs:
         return options
     if mandatory or any(str(row.get('kind') or '').casefold() != 'affinity' for row in mechanics):
         return []
+    return _expand_payments(specs, conspire_candidates(host, seat, card), options)
+
+
+def _expand_payments(specs: tuple[FixedConspireSpec, ...], candidates, options):
+    """Enumerate subsets in declaration order, retaining all unpaid bases."""
     result = list(options)
-    candidates = conspire_candidates(host, seat, card)
-    for pair in combinations(candidates, 2):
-        fact = spec.payment_fact([{'ref': current.ref, 'logical_object_id': current.logical_object_id} for current in pair])
-        suffix = '+conspire:' + spec.instance_id + ':' + hashlib.sha256(stable_json(fact).encode('utf-8')).hexdigest()
-        for option in options:
-            paid = deepcopy(option)
-            paid['id'] += suffix
-            paid['label'] = str(option.get('label') or 'Cast') + ' with Conspire (' + ', '.join(c.printed_name + ' [' + c.ref + ']' for c in pair) + ')'
-            paid[CONSPIRE_FIELD] = fact
-            result.append(paid)
+    for spec in specs:
+        # Snapshot prior subsets so this instance can be paid at most once.
+        prior = []
+        for option in result:
+            ledger = ConspireLedger.from_wire(option[CONSPIRE_FIELD]) if CONSPIRE_FIELD in option else ConspireLedger()
+            if len(candidates) - len(ledger.refs) >= 2:
+                prior.append((option, ledger))
+        for pair in combinations(candidates, 2):
+            fact = spec.payment_fact([{'ref': c.ref, 'logical_object_id': c.logical_object_id} for c in pair])
+            suffix = '+conspire:' + spec.instance_id + ':' + hashlib.sha256(stable_json(fact).encode('utf-8')).hexdigest()
+            for option, ledger in prior:
+                updated = ledger.extend(fact)
+                if updated is None:
+                    continue
+                paid = deepcopy(option)
+                paid['id'] += suffix
+                label = 'Conspire' if len(specs) == 1 else f'Conspire ({spec.instance_id})'
+                paid['label'] = str(option.get('label') or 'Cast') + ' with ' + label + ' (' + ', '.join(
+                    c.printed_name + ' [' + c.ref + ']' for c in pair) + ')'
+                paid[CONSPIRE_FIELD] = updated.to_wire()
+                result.append(paid)
     return result
 
 
 def conspire_tap_cards(host, seat, card, option):
-    raw = option.get(CONSPIRE_FIELD)
-    if raw is None:
+    if CONSPIRE_FIELD not in option:
         return ()
-    fact = validate_conspire_fact(raw)
-    spec = compiled_conspire_spec(host, card)
-    if spec is None or spec.instance_id != fact['instance_id']:
-        raise ValueError('Conspire source contract changed')
+    payments = bind_conspire_payments(compiled_conspire_spec(host, card), option[CONSPIRE_FIELD])
     candidates = {candidate.ref: candidate for candidate in conspire_candidates(host, seat, card)}
     result = []
-    for row in fact['objects']:
-        candidate = candidates.get(row['ref'])
-        if candidate is None or candidate.logical_object_id != row['logical_object_id']:
-            raise ValueError('A chosen Conspire creature is no longer available')
-        result.append(candidate)
+    for _, fact in payments:
+        for row in fact['objects']:
+            candidate = candidates.get(row['ref'])
+            if candidate is None or candidate.logical_object_id != row['logical_object_id']:
+                raise ValueError('A chosen Conspire creature is no longer available')
+            result.append(candidate)
     return tuple(result)
 
 
 def conspire_cast_context(option):
-    raw = option.get(CONSPIRE_FIELD)
-    return {CONSPIRE_FIELD: validate_conspire_fact(raw)} if raw is not None else {}
+    if CONSPIRE_FIELD not in option:
+        return {}
+    return {CONSPIRE_FIELD: ConspireLedger.from_wire(option[CONSPIRE_FIELD]).to_wire()}
 
 
 def conspire_payment_cards(host, seat, card, option, selected):

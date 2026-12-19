@@ -39,6 +39,18 @@ _REQUIRED_STACK_ITEM_FIELDS = frozenset(
 )
 
 
+def trigger_target_selection_pending(context, *, targets=(), error_type=TriggerBatchError) -> bool:
+    if not isinstance(context, Mapping):
+        raise error_type("trigger context must be a mapping")
+    if not isinstance(targets, (list, tuple)) or any(
+            type(ref) is not str or not ref.strip() for ref in targets):
+        raise error_type("trigger targets must be an array of nonempty references")
+    value = context.get("trigger_target_selection_pending", False)
+    if type(value) is not bool:
+        raise error_type("trigger target-selection marker must be a boolean")
+    return value
+
+
 def _exact_mapping(value: Any, *, field: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise TriggerBatchError(f"{field} must be a mapping")
@@ -101,7 +113,9 @@ class TriggerOccurrence(Mapping[str, Any]):
             )
         for field in _REQUIRED_STACK_ITEM_FIELDS:
             _exact_string(data[field], field=f"trigger_item.{field}")
-        if "triggered" not in data["kind"].casefold():
+        if not data["controller"].strip() or data["controller"] != data["controller"].strip():
+            raise TriggerBatchError("Pending trigger requires a controller")
+        if data["kind"] not in ("triggered_ability", "granted_triggered_ability", "triggered_ability_copy"):
             raise TriggerBatchError(
                 "Pending trigger items must be triggered abilities"
             )
@@ -144,13 +158,7 @@ class TriggerOccurrence(Mapping[str, Any]):
             value = context.get(field)
             if value is not None:
                 _exact_string(value, field=f"trigger_item.context.{field}")
-        target_pending = context.get(
-            "trigger_target_selection_pending", False
-        )
-        if type(target_pending) is not bool:
-            raise TriggerBatchError(
-                "trigger target-selection marker must be a boolean"
-            )
+        trigger_target_selection_pending(context, targets=data.get("targets", ()))
         for field in ("intervening_condition", "additional_trigger_source"):
             value = context.get(field, FrozenMap())
             if not isinstance(value, FrozenMap):
@@ -221,14 +229,7 @@ class TriggerOccurrence(Mapping[str, Any]):
 
     @property
     def target_selection_required(self) -> bool:
-        value = self.event_facts.get(
-            "trigger_target_selection_pending", False
-        )
-        if type(value) is not bool:
-            raise TriggerBatchError(
-                "trigger target-selection marker must be a boolean"
-            )
-        return value
+        return trigger_target_selection_pending(self.event_facts)
 
     @property
     def copy_provenance(self) -> FrozenMap:
@@ -571,9 +572,10 @@ def group_pending_trigger_items(
             "Trigger controllers are absent from APNAP order: "
             + ", ".join(sorted(inactive))
         )
+    from .object_query import contextual_you
     groups = {}
     for item in normalized:
-        groups.setdefault((_placement_stage(item), item.controller), []).append(item)
+        groups.setdefault((_placement_stage(item), contextual_you(item)), []).append(item)
     return tuple(
         TriggerControllerGroup(controller=controller, items=tuple(groups[stage, controller]))
         for stage in (False, True) for controller in order if (stage, controller) in groups
@@ -632,7 +634,16 @@ def begin_pending_trigger_placement(
     apnap_order: Sequence[str],
 ) -> PendingTriggerBatch | None:
     if batch.placement_started:
-        return batch
+        # CR 800.4d still applies after an earlier group placed its triggers.
+        # Preserve locked APNAP order and placement stages on resumption.
+        active = frozenset(_string_tuple(apnap_order, field="apnap_order"))
+        remaining = tuple(group for group in batch.groups if group.controller in active)
+        if not remaining:
+            return None
+        if len(remaining) == len(batch.groups):
+            return batch
+        return replace(batch, groups=remaining,
+                       apnap_order=tuple(seat for seat in batch.apnap_order if seat in active))
     groups = group_pending_trigger_items(
         batch.items,
         apnap_order=apnap_order,

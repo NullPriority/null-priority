@@ -22,14 +22,41 @@ pub enum PriorityFollowup {
 #[derive(Debug, PartialEq, Eq)]
 pub struct PriorityPassEvent {
     pub seat: String,
+    /// WUBRGC counts only. Never capture source objects or payment restrictions.
+    pub mana: [u64; 6],
 }
 
 impl PriorityPassEvent {
     pub const CODE: &str = "priority.pass";
     pub const IMPORTANCE: u8 = 0;
 
+    fn snapshot(actor: &str, automatic: bool, mana: [u64; 6]) -> Option<Self> {
+        (!automatic || mana != [0; 6]).then(|| Self {
+            seat: actor.to_owned(),
+            mana,
+        })
+    }
+
+    pub fn importance(&self) -> u8 {
+        if self.mana == [0; 6] {
+            Self::IMPORTANCE
+        } else {
+            1
+        }
+    }
+
     pub fn summary(&self) -> String {
-        format!("{} passed priority.", self.seat)
+        let mut summary = format!("{} passed priority.", self.seat);
+        if self.mana != [0; 6] {
+            let amounts = crate::mana_search::COLORS
+                .into_iter()
+                .zip(self.mana)
+                .filter(|(_, count)| *count > 0)
+                .map(|(symbol, count)| format!("{count} {symbol}"))
+                .collect::<Vec<_>>();
+            summary.push_str(&format!(" Unspent mana: {}.", amounts.join(", ")));
+        }
+        summary
     }
 }
 
@@ -68,6 +95,26 @@ impl PriorityRound {
         stack_waiting: bool,
         automatic: bool,
     ) -> Result<PriorityTransition, PriorityPassError> {
+        self.pass_with_mana(
+            actor,
+            turn_order,
+            active_seats,
+            stack_waiting,
+            automatic,
+            [0; 6],
+        )
+    }
+
+    /// As for pass, with the actor's public pool at the time of commitment.
+    pub fn pass_with_mana(
+        &mut self,
+        actor: &str,
+        turn_order: &[String],
+        active_seats: &[String],
+        stack_waiting: bool,
+        automatic: bool,
+        mana: [u64; 6],
+    ) -> Result<PriorityTransition, PriorityPassError> {
         if self.seat() != Some(actor) {
             return Err(PriorityPassError::SeatDoesNotHavePriority);
         }
@@ -103,9 +150,7 @@ impl PriorityRound {
                 self.seat = None;
             }
         }
-        let event = (!automatic).then(|| PriorityPassEvent {
-            seat: actor.to_owned(),
-        });
+        let event = PriorityPassEvent::snapshot(actor, automatic, mana);
         Ok(PriorityTransition { followup, event })
     }
 }
@@ -184,13 +229,22 @@ pub mod python {
         }
         let passes = plan.getattr(intern!(py, "passes"))?;
         let passes = PyList::new(py, passes.try_iter()?.collect::<PyResult<Vec<_>>>()?)?;
+        let pool = state
+            .getattr(intern!(py, "players"))?
+            .get_item(&seat)?
+            .getattr(intern!(py, "mana_pool"))?;
+        let mut mana = [0_u64; 6];
+        for (count, symbol) in mana.iter_mut().zip(crate::mana_search::COLORS) {
+            *count = pool
+                .call_method1(intern!(py, "get"), (symbol, 0))?
+                .extract()?;
+        }
+        let actor = seat.extract::<String>()?;
+        let event = PriorityPassEvent::snapshot(&actor, automatic.is_truthy()?, mana);
         state.setattr(passes_name, passes)?;
-        if !automatic.is_truthy()? {
-            let event = PriorityPassEvent {
-                seat: seat.str()?.to_cow()?.into_owned(),
-            };
+        if let Some(event) = event {
             let options = PyDict::new(py);
-            options.set_item("importance", PriorityPassEvent::IMPORTANCE)?;
+            options.set_item("importance", event.importance())?;
             host.call_method(
                 intern!(py, "_log"),
                 (&seat, PriorityPassEvent::CODE, event.summary()),
@@ -234,6 +288,36 @@ fn next_active_after<'a>(
 #[cfg(test)]
 mod tests {
     use super::activation_end_combat_step_permitted;
+
+    #[test]
+    fn public_pool_survives_automatic_pass_and_skips_departed_seat() {
+        use super::{PriorityFollowup, PriorityPassError, PriorityRound};
+        let order = ["A", "B", "C"].map(String::from);
+        let active = ["A", "C"].map(String::from);
+        let mut round = PriorityRound::new(Some("A".into()), vec![]);
+        let pool = [0, 1, 0, 0, 2, 0];
+        let before = round.clone();
+        assert_eq!(
+            round.pass_with_mana("C", &order, &active, false, true, pool),
+            Err(PriorityPassError::SeatDoesNotHavePriority)
+        );
+        assert_eq!(before, round);
+        let pass = round
+            .pass_with_mana("A", &order, &active, false, true, pool)
+            .unwrap();
+        assert_eq!(pass.followup, PriorityFollowup::GivePriority("C".into()));
+        let event = pass.event.unwrap();
+        assert_eq!(
+            event.summary(),
+            "A passed priority. Unspent mana: 1 U, 2 G."
+        );
+        assert_eq!(event.importance(), 1);
+        let last = round
+            .pass_with_mana("C", &order, &active, false, true, [0; 6])
+            .unwrap();
+        assert_eq!(last.followup, PriorityFollowup::AdvanceStep);
+        assert!(last.event.is_none());
+    }
 
     #[test]
     fn activation_window_accepts_only_the_current_end_combat_step() {

@@ -157,6 +157,7 @@ class CombatDamageRuleTests(unittest.TestCase):
                     "target": walker.ref,
                     "kind": "planeswalker",
                     "defending_player": "B",
+                    "logical_object_id": walker.logical_object_id,
                 }
             },
             defending_players=["B"],
@@ -197,6 +198,7 @@ class CombatDamageRuleTests(unittest.TestCase):
                     "target": walker.ref,
                     "kind": "planeswalker",
                     "defending_player": "B",
+                    "logical_object_id": walker.logical_object_id,
                 }
             },
             defending_players=["B"],
@@ -232,6 +234,7 @@ class CombatDamageRuleTests(unittest.TestCase):
                     "target": battle.ref,
                     "kind": "battle",
                     "defending_player": "B",
+                    "logical_object_id": battle.logical_object_id,
                 }
             },
             defending_players=["B"],

@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 110 — Permanent identity and entry control",
+  "cases": [
+    {
+      "rule_id": "110",
+      "rule_text_sha256": "af062f555431e4d98bea8e8f59dd8a642389fbe3318d82f686e46f0db6f9a030",
+      "classification": "definition_only", "status": "definition_only", "assertion_kind": "static_traceability", "reviewed": true,
+      "implementation_components": ["quorune.zone_transitions.ZoneTransitionOwner.move_card", "quorune.zone_transition_model.entry_controller"],
+      "executable_test_ids": ["tests.test_cr110_grounding.PermanentGroundingTests.test_permanent_heading_and_entry_parentage"],
+      "required_scenarios": [], "covered_scenarios": [], "blockers": [],
+      "notes": ["Section heading only. The pinned hierarchy distinguishes control on entry from control of a spell. Each descendant needs separate evidence."]
+    },
+    {
+      "rule_id": "110.1",
+      "rule_text_sha256": "45855a4a6fe23dbb5c4a1549c3f9f19563dec5b3a06c4abe2324069ae84c8c3c",
+      "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
+      "implementation_components": ["quorune.zone_transitions.ZoneTransitionOwner.move_card", "quorune.token_creation.create_tokens", "quorune.state_based_actions.evaluate_state_based_actions"],
+      "executable_test_ids": ["tests.test_permanent_entry_defaults.PermanentEntryTests.test_actor_default_and_explicit_override_survive_departure_checks", "tests.test_land_entry_putting_player.LandEntryPuttingPlayerTests.test_actual_awaken_the_woods_records_the_land_token_creator", "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_nonbattlefield_tokens_cease_from_the_shared_snapshot", "tests.test_land_entry_putting_player.LandEntryPuttingPlayerTests.test_actual_flicker_of_fate_binds_the_caster_when_the_land_returns_to_its_owner"],
+      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"], "blockers": [],
+      "notes": ["Check battlefield membership and object turnover on departure and return. Token entries have independent identities and cleanup distinguishes their zones."]
+    },
+    {
+      "rule_id": "110.2",
+      "rule_text_sha256": "594b044a02873fda1f46a3648753d1a766c13b191fc0b3b340b0137aec8029af",
+      "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
+      "implementation_components": ["quorune.zone_transition_model.entry_controller", "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously", "quorune.token_creation.create_tokens"],
+      "executable_test_ids": ["tests.test_permanent_entry_defaults.PermanentEntryTests.test_actor_default_and_explicit_override_survive_departure_checks", "tests.test_batch_entry_control.BatchEntryControlTests.test_batch_control_and_transaction_rollback", "tests.test_fixed_token_creation_effects.FixedTokenCreatorRuntimeTests.test_original_wanted_scoundrels_recipient_chooses_replacement_and_owns_tokens"],
+      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
+      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"], "blockers": [],
+      "notes": ["A borrowed card keeps its owner through control assignment and departure. The token recipient owns and controls the created objects after a private replacement decision. Token creation details remain separately scoped under 111.2."]
+    },
+    {
+      "rule_id": "110.2a",
+      "rule_text_sha256": "24c7fca628937b9410c00c816733f9a2486ebd138a06cf9272d37aa5912677c0",
+      "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
+      "implementation_components": ["quorune.zone_transition_model.entry_controller", "quorune.zone_transitions.ZoneTransitionOwner.move_card", "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"],
+      "executable_test_ids": ["tests.test_permanent_entry_defaults.PermanentEntryTests.test_actor_default_and_explicit_override_survive_departure_checks", "tests.test_permanent_entry_defaults.PermanentEntryTests.test_previous_single_entry_outcomes", "tests.test_permanent_entry_defaults.PermanentEntryTests.test_mixed_batch_preserves_explicit_owner_and_other_destinations", "tests.test_batch_entry_control.BatchEntryControlTests.test_batch_control_and_transaction_rollback", "tests.test_land_entry_putting_player.LandEntryPuttingPlayerTests.test_actual_flicker_of_fate_binds_the_caster_when_the_land_returns_to_its_owner"],
+      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"], "blockers": [],
+      "notes": ["Both movement paths apply the version 2 actor default after explicit control instructions. Legacy versions retain earlier results. Mixed destinations, rollback and a real owner-directed return check independent boundaries."]
+    }
+  ]
+}

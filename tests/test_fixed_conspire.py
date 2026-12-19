@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Pinned CR 702.78: two distinct eligible tap costs and one copy trigger."""
+"""Pinned CR 702.78: disjoint tap pairs and one copy trigger per paid instance."""
 
 import json
 from copy import deepcopy
@@ -73,7 +73,7 @@ class FixedConspireModelCompilerTests(unittest.TestCase):
         for field, value in [('schema_version', True), ('requires_complete_card_program', False), ('extra', 1)]:
             with self.assertRaises(SemanticNodeError):
                 handler.validate({**node.handlers[0], field: value})
-        for keyword in ('Conspire {2}', 'Conspire\nConspire', 'Convoke\nConspire', 'Replicate {G}\nConspire'):
+        for keyword in ('Conspire {2}', 'Conspire\nConspire {2}', 'Convoke\nConspire', 'Replicate {G}\nConspire'):
             self.assertNotEqual('exact', self.compile(self.record(keyword=keyword)).status)
         for change in ({'type_line': 'Creature — Wizard', 'power': '2', 'toughness': '2'},
                 {'mana_cost': '{X}{G}'}, {'oracle_text': 'Invent an unrepresented sibling.\nConspire'}):
@@ -83,6 +83,151 @@ class FixedConspireModelCompilerTests(unittest.TestCase):
             changed = deepcopy(registry)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['Conspire owner withdrawn'])
             self.assertNotEqual('exact', self.compile(registry=CapabilityRegistry(changed)).status)
+
+    def test_printed_conspire_instances_preserve_distinct_lines_and_admission_boundary(self):
+        record = self.record(keyword='Conspire\nConspire')
+        registry = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        conspire = next(row for row in registry['capabilities'] if row['id'] == CONSPIRE_CAPABILITY)
+        conspire['version'] = 1
+        self.assertNotEqual('exact', self.compile(record, registry=CapabilityRegistry(registry)).status)
+        ir = self.compile(record)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        nodes = [node for node in ir.faces[0].nodes if node.text == 'Conspire']
+        self.assertEqual([2, 3], [node.span.line for node in nodes])
+        self.assertEqual(['front:conspire:line:2', 'front:conspire:line:3'],
+            [node.handlers[0]['conspire']['instance_id'] for node in nodes])
+        for keyword in ('Conspire, conspire', 'Conspire\nConspire {1}', 'Conspire\nConvoke\nConspire'):
+            self.assertNotEqual('exact', self.compile(self.record(keyword=keyword)).status)
+
+    def test_payment_context_preserves_singletons_and_isolates_replay_payloads(self):
+        from quorune.conspire_model import CONSPIRE_FIELD
+        from quorune.rules.casting.conspire_costs import conspire_cast_context
+        pairs = [FixedConspireSpec(f'front:conspire:line:{line}').payment_fact([
+            {'ref': f'R{line}{n}', 'logical_object_id': f'object:{line}{n}@0'} for n in range(2)])
+            for line in (2, 3)]
+        self.assertEqual({}, conspire_cast_context({}))
+        for raw in (pairs[0], pairs[1], pairs):
+            option = {CONSPIRE_FIELD: deepcopy(raw)}
+            context = conspire_cast_context(option)
+            self.assertEqual({CONSPIRE_FIELD: raw}, context)
+            first = option[CONSPIRE_FIELD][0] if isinstance(raw, list) else option[CONSPIRE_FIELD]
+            first['objects'][0]['ref'] = 'spoof'
+            self.assertEqual(raw, context[CONSPIRE_FIELD])
+        for bad in (None, [], [pairs[0]], [pairs[1], pairs[1]]):
+            with self.assertRaises(ValueError):
+                conspire_cast_context({CONSPIRE_FIELD: bad})
+
+    def test_three_declarations_enumerate_all_independent_disjoint_pairs(self):
+        from types import SimpleNamespace
+        from quorune.conspire_model import CONSPIRE_FIELD, ConspireLedger
+        from quorune.rules.casting.conspire_costs import _expand_payments
+
+        specs = tuple(FixedConspireSpec(f'front:conspire:line:{n}') for n in (2, 3, 4))
+        candidates = tuple(SimpleNamespace(ref=f'R{i}', logical_object_id=f'object:{i}@0',
+            printed_name='Creature') for i in range(6))
+        bases = [{'id': 'base', 'label': 'Ordinary'}]
+        options = _expand_payments(specs, candidates, bases)
+        self.assertEqual(bases, [{'id': 'base', 'label': 'Ordinary'}])
+        self.assertEqual(bases[0], options[0])
+        self.assertEqual(options, _expand_payments(specs, candidates, bases))
+        self.assertEqual(len(options), len({o['id'] for o in options}))
+        counts = [1, 0, 0, 0]
+        combinations = set()
+        for option in options[1:]:
+            facts = ConspireLedger.from_wire(option[CONSPIRE_FIELD]).facts
+            counts[len(facts)] += 1
+            ids = [fact['instance_id'] for fact in facts]
+            self.assertEqual([spec.instance_id for spec in specs if spec.instance_id in ids], ids)
+            pairs = tuple(tuple(obj['ref'] for obj in fact['objects']) for fact in facts)
+            self.assertEqual(2 * len(ids), len({ref for pair in pairs for ref in pair}))
+            self.assertTrue(all(left < right for left, right in pairs))
+            combinations.add(tuple(zip(ids, pairs, strict=True)))
+        # There are 15 first pairs, 6 remaining pairs, and 1 last pair.
+        self.assertEqual([1, 3 * 15, 3 * 15 * 6, 15 * 6], counts)
+        self.assertEqual(len(options) - 1, len(combinations))
+
+    def test_multiple_payments_reject_shared_creatures_and_duplicate_instances(self):
+        from quorune.conspire_model import bind_conspire_payments
+        specs = tuple(FixedConspireSpec(f'front:conspire:line:{i}') for i in (2, 3))
+        rows = [{'ref': f'R{i}', 'logical_object_id': f'object:{i}@0'} for i in range(4)]
+        first = specs[0].payment_fact(rows[:2])
+        second = specs[1].payment_fact(rows[2:])
+        self.assertEqual(((specs[0], first), (specs[1], second)), bind_conspire_payments(specs, [first, second]))
+        for duplicate in (rows[0], {**rows[2], 'ref': rows[0]['ref']},
+                {**rows[2], 'logical_object_id': rows[0]['logical_object_id']}):
+            with self.assertRaises(ValueError):
+                bind_conspire_payments(specs, [first, specs[1].payment_fact([duplicate, rows[3]])])
+        for bad in ([], [first], [second, first], [first, specs[0].payment_fact(rows[2:])],
+                [first, {**second, 'instance_id': 'unprinted'}]):
+            with self.assertRaises(ValueError):
+                bind_conspire_payments(specs, bad)
+
+    def test_conspire_ledger_keeps_disjointness_after_wire_mutation(self):
+        from quorune.conspire_model import ConspireLedger
+
+        rows = [{'ref': f'R{i}', 'logical_object_id': f'C{i}@0'} for i in range(4)]
+        first, second = (FixedConspireSpec(f'front:conspire:line:{i}') for i in (2, 3))
+        supplied = first.payment_fact(rows[:2])
+        expected = deepcopy(supplied)
+        ledger = ConspireLedger().extend(supplied)
+        self.assertIsNotNone(ledger)
+        for alias in (supplied, ledger.to_wire(), ledger.facts[0]):
+            alias['instance_id'] = second.instance_id
+            alias['objects'][0].update(rows[2])
+        self.assertEqual(expected, ledger.to_wire())
+        self.assertIsNone(ledger.extend(second.payment_fact([rows[0], rows[3]])))
+        with self.assertRaises(ValueError):
+            ledger.extend({**expected, 'instance_id': second.instance_id, 'objects': [rows[2]] * 2})
+        with self.assertRaises(ValueError):
+            ledger.extend(first.payment_fact(rows[2:]))
+        both = ledger.extend(second.payment_fact(rows[2:]))
+        self.assertIsNotNone(both)
+        both.to_wire()[1]['objects'].clear()
+        self.assertEqual([expected, second.payment_fact(rows[2:])], both.to_wire())
+        self.assertEqual(expected, ledger.to_wire())
+
+    def test_conspire_committed_subset_drives_only_matching_copy_templates(self):
+        """Exercise the trigger consumer independently of production compiler admission."""
+        from types import SimpleNamespace
+        from quorune.conspire import conspire_trigger_items, validated_conspire_trigger
+        from quorune.conspire_model import CONSPIRE_FIELD
+        from quorune.errors import StateInvariantError
+        from quorune.model import StackItem
+        from quorune.rules.casting.conspire_costs import conspire_cast_context
+
+        specs = tuple(FixedConspireSpec(f'front:conspire:line:{i}') for i in (2, 3))
+        rows = [{'ref': f'R{i}', 'logical_object_id': f'C{i}@0'} for i in range(4)]
+        first, second = (spec.payment_fact(rows[i:i+2]) for spec, i in zip(specs, (0, 2), strict=True))
+        card = SimpleNamespace(object_id='original')
+        host = SimpleNamespace(seats=('A', 'B', 'C', 'D'), _next_ref=mock.Mock(),
+            _stable_runtime_id=lambda kind, ref: kind + ref, _stack_target_schema=lambda spell, program: {})
+        spell = StackItem(stack_id='stackS1', ref='S1', kind='spell', controller='A',
+            label='Witness', card_object_id=card.object_id, targets=['B'])
+        with mock.patch('quorune.conspire.compiled_conspire_spec', return_value=specs):
+            for raw, expected in ((None, []), (second, [second]), (first, [first]),
+                                  ([first, second], [first, second])):
+                with self.subTest(raw=raw):
+                    host._next_ref.reset_mock()
+                    host._next_ref.side_effect = ('S2', 'S3')
+                    option = {} if raw is None else {CONSPIRE_FIELD: raw}
+                    spell.context = json.loads(json.dumps(conspire_cast_context(option)))
+                    items = conspire_trigger_items(host, spell=spell, card=card, program=None)
+                    self.assertEqual(len(expected), host._next_ref.call_count)
+                    self.assertEqual(expected, [item.context[CONSPIRE_FIELD] for item in items])
+                    spell.context.clear()
+                    for item, paid in zip(items, expected, strict=True):
+                        self.assertEqual(paid['instance_id'], item.context['conspire_spec']['instance_id'])
+                        count, template = validated_conspire_trigger(item)
+                        self.assertEqual((1, 'S1', ['B']), (count, template['source_spell_ref'], template['targets']))
+                        template['targets'].append('D')
+                        self.assertEqual(['B'], validated_conspire_trigger(item)[1]['targets'])
+            for invalid in ([second, first], [first, second | {'objects': first['objects']}],
+                            [first, second | {'instance_id': 'foreign'}]):
+                host._next_ref.reset_mock()
+                spell.context = {CONSPIRE_FIELD: invalid}
+                with self.assertRaises(StateInvariantError):
+                    conspire_trigger_items(host, spell=spell, card=card, program=None)
+                host._next_ref.assert_not_called()
 
     def test_conspire_producer_omission_fails_the_independent_positive_contract(self):
         with mock.patch('quorune.compiler.conspire_nodes.printed_conspire_spec', return_value=None):
@@ -106,7 +251,18 @@ class FixedConspireRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'conspire.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
+        witness = Path(cls.temp.name) / 'multiple-conspire.json'
+        row = next(card for card in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']
+            if card['name'] == 'Gleeful Sabotage')
+        row.update(name='Double Conspire Witness', oracle_id='fixture:double-conspire',
+            oracle_text='Destroy target artifact or enchantment.\nConspire\nConspire')
+        dual = next(card for card in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']
+            if card['name'] == 'Burn Trail')
+        dual.update(name='Chromatic Trail', oracle_id='fixture:chromatic-trail',
+            mana_cost='{2}{U}{R}', colors=['U', 'R'], color_identity=['U', 'R'],
+            oracle_text='Chromatic Trail deals 3 damage to any target.\nConspire')
+        witness.write_text(json.dumps({'schema_version': 1, 'cards': [row, dual]}), encoding='utf-8')
+        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE, witness], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Conspire witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
@@ -139,6 +295,158 @@ class FixedConspireRuntimeTests(unittest.TestCase):
     def choose_copy(self, session, targets):
         result = session.act('pilot:A', {'action_id': 'choose', 'copy_targets': [list(targets)]})
         self.assertTrue(result.ok, result.summary)
+
+    @staticmethod
+    def pair_suffix(instance, pair):
+        import hashlib
+        from quorune.util import stable_json
+
+        fact = {'schema_version': 1, 'instance_id': instance,
+            'objects': [{'ref': c.ref, 'logical_object_id': c.logical_object_id} for c in pair]}
+        return '+conspire:' + instance + ':' + hashlib.sha256(stable_json(fact).encode()).hexdigest()
+
+    def test_red_blue_pair_retargets_without_reusing_a_creature(self):
+        session = self.session(70278110)
+        source = self.add(session.engine, 'Chromatic Trail', zone='hand', ref='dual-source')
+        red = self.add(session.engine, 'Raging Goblin', ref='dual-red')
+        blue = self.add(session.engine, 'Merfolk of the Pearl Trident', ref='dual-blue')
+        hidden = {seat: self.add(session.engine, 'Generic Bound Growth', zone='hand',
+            seat=seat, ref=f'secret-growth-{seat}') for seat in 'ABCD'}
+        self.assert_closed(session, source)
+        self.prepare(session, mana={'C': 2, 'R': 1, 'U': 1})
+        self.checkpoint(session)
+        life = {seat: session.state.players[seat].life for seat in 'ABCD'}
+        action, option = self.conspire_option(session, source)
+        self.assertEqual({'U', 'R'}, set(session.engine._effective_card_data(source)['colors']))
+        from quorune.conspire_model import CONSPIRE_FIELD
+        from quorune.rules.casting.conspire_costs import conspire_payment_cards, conspire_tap_cards
+        spec = FixedConspireSpec('front:conspire:line:2')
+        fact = spec.payment_fact([{'ref': c.ref, 'logical_object_id': c.logical_object_id} for c in (blue, red)])
+        chosen = {CONSPIRE_FIELD: fact}
+        self.assertEqual((blue.ref, red.ref), tuple(c.ref for c in conspire_tap_cards(
+            session.engine, 'A', source, chosen)))
+        self.assertIsNone(conspire_payment_cards(session.engine, 'A', source, chosen, [red]))
+        for malformed in (
+            {**fact, 'instance_id': 'front:conspire:line:3'},
+            {**fact, 'objects': [fact['objects'][1]] * 2},
+            {**fact, 'objects': [fact['objects'][0], {**fact['objects'][1], 'logical_object_id': 'stale'}]},
+        ):
+            with self.assertRaises(ValueError):
+                conspire_tap_cards(session.engine, 'A', source, {CONSPIRE_FIELD: malformed})
+        # Forge the exact ID that a pair generator allowing replacement would produce.
+        base = option.split('+conspire:')[0]
+        self.assertEqual(option, base + self.pair_suffix('front:conspire:line:2', (blue, red)))
+        invalid = base + self.pair_suffix('front:conspire:line:2', (red, red))
+        self.reject(session, action, cost_option=invalid, targets=['B'], pay='auto')
+        self.assertFalse(any(session.state.cards[c.object_id].tapped for c in (red, blue)))
+        self.cast_conspired(session, source, ['B'])
+        self.assertTrue(all(session.state.cards[c.object_id].tapped for c in (red, blue)))
+        self.assertEqual('semantic.storm', self.resolve(session).kind)
+        self.reject(session, 'choose', 'D', copy_targets=[['C']])
+
+        def projections(game):
+            views = {}
+            for viewer in 'ABCD':
+                packet = json.dumps(game.packet('pilot:' + viewer, full=True), sort_keys=True)
+                views[viewer] = tuple(card.ref in packet for card in hidden.values())
+                self.assertEqual(tuple(viewer == owner for owner in hidden), views[viewer])
+            return views
+
+        before = projections(session)
+        session = self.replay(session, load=True)
+        self.assertEqual(before, projections(session))
+        self.choose_copy(session, ['C'])
+        self.assertEqual(1, sum(item.kind == 'spell_copy' for item in session.state.stack))
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual([0, 3, 3, 0], [life[s] - session.state.players[s].life for s in 'ABCD'])
+        self.assertEqual(1, len(session.engine._current_turn_history('spell_cast')))
+        self.replay(session)
+
+    def test_separate_conspire_payments_and_independent_triggers(self):
+        from quorune.conspire_model import CONSPIRE_FIELD, CONSPIRE_SEMANTIC_KEY, ConspireLedger
+
+        instances = ('front:conspire:line:2', 'front:conspire:line:3')
+        for index, expected in enumerate(((), instances[:1], instances[1:], instances)):
+            with self.subTest(expected=expected):
+                session = self.session(70278100 + index)
+                engine = session.engine
+                source = self.add(engine, 'Double Conspire Witness', zone='hand', ref='double-source')
+                elves = [self.add(engine, 'Llanowar Elves', ref=f'double-elf-{i}') for i in range(4)]
+                targets = [self.add(engine, 'Sphere of Resistance', seat=seat, ref=f'double-target-{seat}')
+                    for seat in 'BCD']
+                hidden = {seat: self.add(engine, 'Generic Bound Growth', zone='hand',
+                    seat=seat, ref=f'private-double-{seat}') for seat in 'ABCD'}
+                self.assert_closed(session, source)
+                self.prepare(session, mana={'C': 4, 'G': 1})
+                self.checkpoint(session)
+                offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+                    if row['id'] == 'cast:' + source.ref)
+                ids = [row['id'] for row in offered['cost_options']]
+                # Six ways to pay either individual instance, six complementary ordered pairs.
+                self.assertEqual([1, 12, 6], [sum(key.count('+conspire:') == n for key in ids) for n in range(3)])
+                self.assertEqual(len(ids), len(set(ids)))
+                option = next(key for key in ids if tuple(instance for instance in instances
+                    if '+conspire:' + instance + ':' in key) == expected)
+                if expected == instances:
+                    # Each single-instance suffix is valid in isolation, but the same pair cannot pay twice.
+                    base = option.split('+conspire:')[0]
+                    first, second = [self.pair_suffix(instance, elves[:2]) for instance in instances]
+                    self.assertIn(base + first, ids)
+                    self.assertIn(base + second, ids)
+                    invalid = base + first + second
+                    self.assertNotIn(invalid, ids)
+                    self.reject(session, offered['id'], cost_option=invalid, targets=[targets[0].ref], pay='auto')
+                result = session.act('pilot:A', {'action_id': offered['id'], 'cost_option': option,
+                    'targets': [targets[0].ref], 'pay': 'auto'})
+                self.assertTrue(result.ok, result.summary)
+                decision = session.state.pending_decision
+                if decision and decision.kind == 'trigger.order':
+                    rows = session.packet('pilot:A', full=True)['decision']['ctx']['triggers']
+                    result = session.act('pilot:A', {'action_id': 'order', 'triggers': [r['id'] for r in rows]})
+                    self.assertTrue(result.ok, result.summary)
+                spell = next(item for item in session.state.stack if item.kind == 'spell')
+                facts = ConspireLedger.from_wire(spell.context[CONSPIRE_FIELD]).facts if expected else ()
+                if not expected:
+                    self.assertNotIn(CONSPIRE_FIELD, spell.context)
+                self.assertEqual(expected, tuple(fact['instance_id'] for fact in facts))
+                tapped = {elf.ref for elf in elves if session.state.cards[elf.object_id].tapped}
+                self.assertEqual(2 * len(expected), len(tapped))
+                self.assertEqual(tapped, {obj['ref'] for fact in facts for obj in fact['objects']})
+                triggers = [item for item in session.state.stack if item.semantic_key == CONSPIRE_SEMANTIC_KEY]
+                self.assertCountEqual(list(facts), [item.context[CONSPIRE_FIELD] for item in triggers])
+                self.assertEqual(len(expected), len({item.ref for item in triggers}))
+                if expected == instances:
+                    from quorune.conspire import validated_conspire_trigger
+                    from quorune.errors import StateInvariantError
+                    for item, sibling in (triggers, triggers[::-1]):
+                        changed = deepcopy(item)
+                        changed.context[CONSPIRE_FIELD] = sibling.context[CONSPIRE_FIELD]
+                        with self.assertRaises(StateInvariantError):
+                            validated_conspire_trigger(changed)
+                        count, template = validated_conspire_trigger(item)
+                        self.assertEqual(1, count)
+                        self.assertEqual(spell.ref, template['source_spell_ref'])
+                def visible_hands(game):
+                    views = {}
+                    for viewer in 'ABCD':
+                        packet = json.dumps(game.packet('pilot:' + viewer, full=True), sort_keys=True)
+                        views[viewer] = [seat for seat, secret in hidden.items() if secret.ref in packet]
+                        self.assertEqual([viewer], views[viewer])
+                    return views
+
+                before = visible_hands(session)
+                session = self.replay(session, load=True)
+                self.assertEqual(before, visible_hands(session))
+                for i in range(len(expected)):
+                    self.assertEqual('semantic.storm', self.resolve(session).kind)
+                    self.reject(session, 'choose', 'D', copy_targets=[[targets[i + 1].ref]])
+                    self.assertEqual(before, visible_hands(session))
+                    self.choose_copy(session, [targets[i + 1].ref])
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(['graveyard'] * (1 + len(expected)) + ['battlefield'] * (2 - len(expected)),
+                    [session.state.cards[target.object_id].zone for target in targets])
+                self.assertEqual(1, len(session.engine._current_turn_history('spell_cast')))
+                self.replay(session)
 
     def test_actual_sabotage_taps_newly_cast_creatures_and_retargets_one_copy(self):
         session = self.session(70278001)
@@ -392,4 +700,4 @@ class FixedConspireRuntimeTests(unittest.TestCase):
         self.assertTrue(calls)
         self.assertFalse(result.errors)
         self.assertEqual(1, len(result.failures))
-        self.assertIn('self.assertTrue(all(session.state.cards[c.object_id].tapped', result.failures[0][1])
+        self.assertIn('Tap occurrence requires a current committed permanent', result.failures[0][1])

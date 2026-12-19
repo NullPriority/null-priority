@@ -49,7 +49,7 @@ from ..semantic_runtime import (
 from ..replacement_effects import ReplacementChoiceRequired
 from ..selection.copy_targets import (
     copy_target_public_schema, materialize_optional_stack_target_change,
-    materialize_single_stack_target_change, prepare_copy_targets,
+    materialize_single_stack_target_change, prepare_copy_targets, stack_target_slots,
 )
 from ..stack_target_change_model import is_mandatory_single_stack_target_change, is_optional_stack_target_change
 from ..targets import TargetGroup, available_modes, target_plan
@@ -80,6 +80,15 @@ from .targeted_exile_land_entry import exile_land_entry_life_facts
 
 
 _LIBRARY_CHOICE_FIELDS = ("type_line", "colors", "keywords", "mana_value", "power", "toughness")
+
+
+def _require_round_responder(handler, continuation, decision):
+    if getattr(handler, "requires_round_responder", False) is not True:
+        return
+    player = continuation.effect.get("player")
+    if (type(player) is not str or tuple(decision.actors) != (player,)
+            or tuple(decision.responses) != (player,)):
+        raise GameRuleError("Only the current round participant may answer")
 
 
 class SemanticChoiceCoordinationMixin:
@@ -141,9 +150,8 @@ class SemanticChoiceCoordinationMixin:
         inspected_opponents = opposing_hand_inspection_owners(self, stack_item, actor, choice_effect)
         from ..rules.private_opponent_top_exile import has_private_top_exile_designation, private_top_exile_viewer
 
-        from ..rules.library_selection_capability_shapes import (
-            PINNED_DOUBLE_FACED_CARD_LAYOUTS, is_private_land_or_double_faced_selection,
-        )
+        from ..rules.composition_faces import has_full_printed_sides
+        from ..rules.library_selection_capability_shapes import is_private_land_or_double_faced_selection
         from ..characteristic_evaluation_host import read_library_choice_facts
 
         layout_candidates = (
@@ -152,7 +160,23 @@ class SemanticChoiceCoordinationMixin:
         )
         rows: list[ChoiceObjectView] = []
         public_hands = public_hand_owners(self)
+        damage_sources = None
+        if choice_effect.get("op") == "choose_damage_source":
+            from ..damage_prevention_creation import DamageSourceReferences
+
+            damage_sources = DamageSourceReferences.collect(self.state)
         for card in self.state.cards.values():
+            # Apply the same provenance boundary as source pinning before
+            # reading characteristics, including the chooser's own library.
+            if damage_sources is not None:
+                if card.zone == "stack":
+                    refs = [ref for oid, ref in damage_sources.spells if oid == card.object_id]
+                    if len(refs) > 1:
+                        raise SemanticChoiceError("Ambiguous stack damage source")
+                    if not refs or not damage_sources.permits(card, refs[0]):
+                        continue
+                elif not damage_sources.permits(card, card.ref):
+                    continue
             known_hand = card.owner in self.active_seats and hand_card_is_known_to(self, card, actor, public_owners=public_hands)
             inspected_hidden_card = (
                 card.zone == "hand" and (card.owner == inspected_hand_owner or card.owner in inspected_opponents)
@@ -162,6 +186,8 @@ class SemanticChoiceCoordinationMixin:
                 and card.owner != actor
                 and not inspected_hidden_card
                 and not known_hand
+                # permits above requires public knowledge and a live source reference.
+                and not (card.zone == 'library' and damage_sources is not None)
                 and not (card.zone == 'library' and card.ref in scan_refs)
                 and not (card.zone == 'library' and card.ref in inspected_library_refs)
             ):
@@ -213,9 +239,11 @@ class SemanticChoiceCoordinationMixin:
             )
             if card.object_id in layout_candidates and row.physical_card:
                 record = self.card_record(card)
-                if record is not None and record.layout in PINNED_DOUBLE_FACED_CARD_LAYOUTS:
+                if has_full_printed_sides(record):
                     row = replace(row, double_faced_card=True)
-            if private_exile_mask:
+            if private_exile_mask or (
+                card.face_down and choice_effect.get("op") == "choose_damage_source"
+            ):
                 row = replace(row, printed_name="?")
             if card.zone == "stack":
                 item = next(
@@ -241,7 +269,15 @@ class SemanticChoiceCoordinationMixin:
 
         source=resolve_event_spell_copy_source(self,effect or {})
         if source is None and RESOLVING_COPY_FIELD in (effect or {}):
-            item = next((value for value in self.state.stack if value.ref == effect.get("stack")), None)
+            from ..stack_resolution import live_resolution_item
+            from ..errors import StateInvariantError
+
+            try:
+                item = live_resolution_item(self, effect.get("stack"))
+            except StateInvariantError as exc:
+                raise SemanticChoiceError("The optional copy requires the current trusted resolving spell") from exc
+            if item.kind not in {"spell", "spell_copy"}:
+                raise SemanticChoiceError("The optional copy requires a spell")
             program = self.semantics.get(item.semantic_key) if item is not None else None
             origin = (is_closed_targeted_return_copy_program if effect[RESOLVING_COPY_FIELD] == RETURN_COPY_VERSION
                       else is_closed_targeted_discard_copy_program)
@@ -290,57 +326,17 @@ class SemanticChoiceCoordinationMixin:
         delayed trigger refers to their physical object.
         """
 
-        by_id = {row.object_id: row for row in object_rows}
-        by_ref = {row.ref: row for row in object_rows}
-        refs = {
-            row.ref
-            for row in object_rows
+        from ..damage_prevention_creation import DamageSourceReferences
+
+        references = DamageSourceReferences.collect(self.state)
+        return tuple(sorted(
+            row.ref for row in object_rows
             if row.known_to_actor
-            and row.zone in {"battlefield", "command", "stack"}
-            and not self.state.cards[row.object_id].face_down
-        }
-
-        def add_object_id(object_id: str | None) -> None:
-            row = by_id.get(str(object_id or ""))
-            if (
-                row is not None
-                and row.known_to_actor
-                and not self.state.cards[row.object_id].face_down
-            ):
-                refs.add(row.ref)
-
-        def add_ref(ref: Any) -> None:
-            row = by_ref.get(str(ref or ""))
-            if (
-                row is not None
-                and row.known_to_actor
-                and not self.state.cards[row.object_id].face_down
-            ):
-                refs.add(row.ref)
-
-        for item in self.state.stack:
-            add_object_id(item.card_object_id)
-            add_object_id(item.source_object_id)
-            for object_id in item.referred_object_ids:
-                add_object_id(object_id)
-            for target in item.targets:
-                if isinstance(target, str):
-                    add_ref(target)
-        for trigger in self.state.delayed_triggers:
-            if trigger.active:
-                add_object_id(trigger.source_object_id)
-                for object_id in trigger.referred_object_ids:
-                    add_object_id(object_id)
-        for shield in self.state.damage_prevention_shields:
-            add_object_id(shield.subject.object_id)
-            if shield.chosen_source is not None:
-                add_object_id(shield.chosen_source.object_id)
-        for redirection in self.state.damage_redirections:
-            add_object_id(redirection.subject.object_id)
-            add_object_id(redirection.destination.object_id)
-            if redirection.chosen_source is not None:
-                add_object_id(redirection.chosen_source.object_id)
-        return tuple(sorted(refs))
+            and (card := self.state.cards.get(row.object_id)) is not None
+            and row.logical_object_id == card.logical_object_id
+            and row.zone == card.zone
+            and references.permits(card, row.ref)
+        ))
 
     def _semantic_choice_candidates(
         self,
@@ -452,7 +448,9 @@ class SemanticChoiceCoordinationMixin:
         group = TargetGroup.from_mapping(selector, default_id="choice")
         return tuple(
             str(row["ref"])
-            for row in self._target_candidate_rows(actor, group)
+            for row in self._target_candidate_rows(
+                actor, group, choice_controller=stack_item.controller if stack_item is not None else actor,
+            )
             if self._target_row_matches(
                 actor,
                 group,
@@ -525,13 +523,15 @@ class SemanticChoiceCoordinationMixin:
             target_item.context.get(TARGETING_SOURCE_CONTEXT, {}).get('object_ref') if bound_source is not None
             else self._stack_source_ref(target_item))
         if operation == "copy_stack_item":
+            # Recover masked slots in announcement order for both offer and reply.
+            raw_schema, _, announced = stack_target_slots(target_item, raw_schema)
             acting_copy_source = (
                 TargetingSource.from_characteristics('spell', bound_source.characteristics, controller=validation_actor)
                 if bound_spell else stack_copy_targeting_source(self, target_item, controller=validation_actor)
             )
             public_schema = copy_target_public_schema(
                 self, validation_actor, raw_schema, target_item.modes,
-                list(target_item.targets), dict(target_item.context.get("target_groups") or {}),
+                list(announced), dict(target_item.context.get("target_groups") or {}),
                 copy_source_ref, acting_source=acting_copy_source,
                 original_snapshots=target_item.context.get("target_snapshots"),
             )
@@ -574,7 +574,7 @@ class SemanticChoiceCoordinationMixin:
             assignment = prepare_copy_targets(
                 self, actor=validation_actor, schema=raw_schema,
                 modes=target_item.modes, source_ref=copy_source_ref,
-                original_targets=list(target_item.targets),
+                original_targets=list(announced),
                 original_groups=dict(target_item.context.get("target_groups") or {}),
                 original_snapshots=dict(target_item.context.get("target_snapshots") or {}),
                 submitted=submitted, acting_source=acting_copy_source,
@@ -605,40 +605,40 @@ class SemanticChoiceCoordinationMixin:
         effect: Mapping[str, Any] | None = None,
     ) -> dict[str, str]:
         from ..reveal_until_library_selection_model import CHOSEN_NAME_REVEAL_VERSION, REVEAL_UNTIL_OPERATION
-        from ..rules.resolved_land_name import FIELD as RESOLVING_LAND_NAME
+        from ..entry_designations import ResolvingNameRestriction
 
-        land_only = (effect or {}).get("op") == "choose_card_name" and RESOLVING_LAND_NAME in (effect or {})
-        exact_name = land_only or (
+        try:
+            restriction = ResolvingNameRestriction.from_effect(effect or {})
+        except ValueError:
+            return {}
+        exact_name = bool(restriction.required_types) or restriction.nonland or (
             (effect or {}).get('op') == REVEAL_UNTIL_OPERATION
             and (effect or {}).get('schema_version') == CHOSEN_NAME_REVEAL_VERSION
         )
-        canonical: dict[str, str] = {}
-        submitted = {
-            str(value).strip()
-            for key, value in (response or {}).items()
-            if key == "card_name" and str(value).strip()
-        }
-        for value in submitted:
-            if exact_name:
-                from ..entry_designations import resolve_entry_card_name
+        from ..cast_face_offers import CURRENT_CAST_FACE_OFFERS_VERSION
 
-                try:
-                    canonical[value.casefold()] = resolve_entry_card_name(self.card_db, value, nonland=False, land_only=land_only)
-                except ValueError:
-                    pass
-                continue
+        raw = (response or {}).get("card_name")
+        if type(raw) is not str or not (value := raw.strip()):
+            return {}
+        version = getattr(getattr(self, "state", None), "cast_face_offers_version", None)
+        if exact_name or version == CURRENT_CAST_FACE_OFFERS_VERSION:
+            try:
+                name = restriction.resolve(self.card_db, value)
+            except ValueError:
+                return {}
+        else:
+            # Historical records stored a combined display label except for preparations.
             from ..runtime_alias import lookup_runtime_alias
             from ..preparation import canonical_preparation_name
 
             record = lookup_runtime_alias(self.card_db, value)
             if record is None:
-                continue
+                return {}
             try:
-                if (name := canonical_preparation_name(record, value)) is not None:
-                    canonical[value.casefold()] = name
+                name = canonical_preparation_name(record, value)
             except KeyError:
-                continue
-        return canonical
+                return {}
+        return {value.casefold(): name} if name is not None else {}
 
     def _semantic_choice_affordable_costs(
         self,
@@ -720,11 +720,9 @@ class SemanticChoiceCoordinationMixin:
                 None,
             )
             if source is not None:
-                age = int(source.counters.get("age", 0))
-                cost_value = {
-                    key: int(value) * age
-                    for key, value in per_counter.items()
-                }
+                from .cumulative_effect_cost_upkeep import resolved_mana_price
+
+                cost_value, _age = resolved_mana_price(source, per_counter)
         if cost_value is None:
             return frozenset()
         requirements = self._mana_vector(cost_value)
@@ -747,12 +745,22 @@ class SemanticChoiceCoordinationMixin:
         from ..resolving_cast_budget_model import OPERATION as BUDGETED_RESOLVING_CAST
         from ..rules.named_card_copy import cast_options as named_copy_cast_options, uses_named_copy
         from ..rules.sphinx_attack_mill_cast import OFFER as SPHINX_MILL_OFFER, cast_options as sphinx_cast_options
-        if effect.get('op')==SPHINX_MILL_OFFER:
-            return sphinx_cast_options(self,item=stack_item,actor=actor,effect=effect)
-
         from ..rules.first_cast_reveal import OPERATION as FIRST_REVEAL, options as first_reveal_options
         from ..rules.ultimatum_search import OPERATION as ULTIMATUM_SEARCH, options as ultimatum_options
 
+        if (effect.get("op") in (BUDGETED_RESOLVING_CAST, SPHINX_MILL_OFFER)
+                or (effect.get("op") == FIRST_REVEAL and "revealed" in effect)
+                or (uses_named_copy(effect) and effect.get("stage") == "offer")
+                or (effect.get("op") == ULTIMATUM_SEARCH and effect.get("stage") == "cast")):
+            from ..stack_resolution import require_live_resolution_item
+            from ..errors import StateInvariantError
+
+            try:
+                require_live_resolution_item(self, stack_item)
+            except StateInvariantError as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+        if effect.get("op") == SPHINX_MILL_OFFER:
+            return sphinx_cast_options(self, item=stack_item, actor=actor, effect=effect)
         if effect.get("op") == FIRST_REVEAL and "revealed" in effect:
             return first_reveal_options(self, item=stack_item, actor=actor, effect=effect)
         if effect.get("op") == ULTIMATUM_SEARCH and effect.get("stage") == "cast":
@@ -1061,7 +1069,7 @@ class SemanticChoiceCoordinationMixin:
                 actor, choice_effect, response, stack_item=stack_item,
             )
         )
-        from ..rules.attacking_card_entry import attacking_card_entry_choice_facts
+        from ..rules.attacking_card_entry import attacking_card_entry_choice_facts, attacking_choice_candidates
         from .one_revealed_card_placement import revealed_card_entry_choice_facts
         from .exile_until_same_name import materialize_exile_offer_names
         from .chosen_name_reveal import materialize_resolving_library_names
@@ -1074,8 +1082,14 @@ class SemanticChoiceCoordinationMixin:
         from ..semantic_runtime.entry_admission import prohibited_revealed_library_entry_refs
         search_permissions, search_refs = self._semantic_choice_library_search_facts(actor, choice_effect)
         from ..rules.time_travel import time_subjects
+        from ..rules.influence_snapshot import influence_snapshot
+        from ..team import TeamLedger
+
         return SnapshotSemanticChoiceQuery(
             time_travel_subjects=time_subjects(self, actor) if choice_effect.get("op") == "time_travel" else (),
+            influence_snapshot=influence_snapshot(self.state),
+            team_groups=TeamLedger.read(self.state).opposition_groups(tuple(self.seats)),
+            target_chooser=actor,
             manifest_dread_entry_prohibited=manifest_dread_entry_is_prohibited(self, actor, choice_effect),
             prohibited_library_entry_refs=(
                 prohibited_revealed_library_entry_refs(self, actor, choice_effect)
@@ -1145,8 +1159,10 @@ class SemanticChoiceCoordinationMixin:
                 if optional_choice_uses_draw_permission(choice_effect)
                 else {}
             ),
-            materialized_choice_candidates=self._semantic_choice_candidates(
-                actor, choice_effect, source_ref, stack_item=stack_item,
+            materialized_choice_candidates=(
+                attacking_choice_candidates(self, actor, choice_effect, object_rows)
+                if "attacking_card_entry" in choice_effect else
+                self._semantic_choice_candidates(actor, choice_effect, source_ref, stack_item=stack_item)
             ),
             materialized_damage_source_candidates=(
                 self._semantic_choice_damage_source_candidates(actor, object_rows)
@@ -1270,25 +1286,39 @@ class SemanticChoiceCoordinationMixin:
         note: str,
         instruction_pointer: int,
     ) -> None:
+        from ..stack_resolution import require_live_resolution_item
+        from ..errors import StateInvariantError
+
+        try:
+            require_live_resolution_item(self, item)
+        except StateInvariantError as exc:
+            raise GameRuleError(str(exc)) from exc
         registry = default_semantic_choice_registry()
         effect, payer = self._bind_registered_semantic_choice(item, effect)
         handler = registry.handler_for_operation(str(effect.get("op") or ""))
         seat = payer or (item.controller if uses_private_opponent_library_cast_selection(effect)
                          else str(effect.get("player") or item.controller))
         try:
-            from ..rules.linked_death_token_copy import LinkedDeathCopy
+            from ..rules.opponent_event_mana_payment import departed_payment_effects
             from .model import AutoContinue, SemanticChoicePreparation
 
+            unpaid = departed_payment_effects(self, effect)
+            from ..rules.linked_death_token_copy import LinkedDeathCopy
             if (effect.get("op") == "offer_optional_effect"
                     and LinkedDeathCopy.unavailable_optional_copy(self, item, effect)):
                 preparation = SemanticChoicePreparation(
                     request=None, continuation_effect=FrozenMap(effect),
                     auto_continue=AutoContinue("No card from this death remains in its graveyard"),
                 )
-            else:
+            elif unpaid is None:
                 preparation = handler.prepare(
                     effect,
                     self._semantic_choice_context(item, seat, effect),
+                )
+            else:
+                preparation = SemanticChoicePreparation(
+                    request=None, continuation_effect=effect,
+                    auto_continue=AutoContinue("Event payer left the game", prepend_effects=unpaid),
                 )
         except ReplacementChoiceRequired as required:
             from ..replacement_decisions import issue_replacement_order_choice
@@ -1397,26 +1427,20 @@ class SemanticChoiceCoordinationMixin:
             )
         except SemanticChoiceError as exc:
             raise GameRuleError(str(exc)) from exc
-        item = next(
-            (
-                candidate
-                for candidate in self.state.stack
-                if candidate.ref == continuation.stack_ref
-            ),
-            None,
-        )
-        if item is None:
-            raise GameRuleError(
-                "The semantic choice's stack object no longer exists"
-            )
-        self._validate_semantic_frame(
-            continuation.semantic_frame.to_dict(),
-            item,
-        )
+        from .completed_choice import choice_parent
+
+        try:
+            item = choice_parent(self, continuation)
+        except SemanticChoiceError as exc:
+            raise GameRuleError(str(exc)) from exc
+        _require_round_responder(handler, continuation, decision)
         seat, response = completion_actor_and_response(decision, item.controller)
         if complete_contribution_mana_choice(self, decision, item, continuation, response):
             return
-        if response.get("action") == "concede":
+        from ..rules.opponent_event_mana_payment import uses_opponent_event_mana_payment
+
+        conceding = response.get("action") == "concede"
+        if conceding and not uses_opponent_event_mana_payment(continuation.effect):
             from .public_library_pile_departure import concede_during_pile_choice
             from .fame_fortune import FameFortuneChoiceHandler, concede_during_fame_fortune
 
@@ -1451,12 +1475,40 @@ class SemanticChoiceCoordinationMixin:
             bind_entry_exempt_draw_discard(self, item, continuation.effect, resuming_actor=seat)
             def query_for(answer):
                 source = self.state.cards.get(item.source_object_id or item.card_object_id or "")
-                return self._semantic_choice_query(
+                query = self._semantic_choice_query(
                     seat, response=answer, effect=continuation.effect, stack_item=item,
                     source_ref=source.ref if source is not None else None,
                 )
 
-            completion = handler.complete(continuation, response, query_for(response))
+                if (query.influence_snapshot is not None and continuation.effect.get("op") == "choose_objects"
+                        and "_legal_refs" in continuation.effect and "selector" in continuation.effect
+                        and answer is not None):
+                    picks = answer.get("objects", answer.get("cards", ()))
+                    if (not isinstance(picks, (list, tuple))
+                            or any(ref not in query.choice_candidate_refs() for ref in picks)):
+                        raise SemanticChoiceError("Unavailable object choice")
+                return query
+
+            from ..rules.opponent_event_mana_payment import departed_payment_effects
+            from .model import SemanticChoiceCompletion
+
+            if conceding:
+                # The native binding above checked the sealed payer and price.
+                from ..turn_priority_owner import commit_confirmed_concession
+
+                commit_confirmed_concession(self, seat, response)
+                if self.state.game_over or item.controller not in self.active_seats:
+                    return
+                if not any(parent.ref == item.ref for parent in self.state.stack):
+                    return
+            unpaid = departed_payment_effects(self, continuation.effect)
+            if conceding and unpaid is None:
+                raise GameRuleError("Concession did not remove the bound payer")
+            if unpaid is None:
+                completion = handler.complete(continuation, response, query_for(response))
+            else:
+                response = {}
+                completion = SemanticChoiceCompletion(prepend_effects=unpaid)
             if is_registered_library_search(continuation.effect):
                 ref = response.get("card")
                 control_result = resolve_controlled_finds(
@@ -1470,15 +1522,16 @@ class SemanticChoiceCoordinationMixin:
                     completion = handler.complete(continuation, response, query_for(response))
         except SemanticChoiceError as exc:
             raise GameRuleError(str(exc)) from exc
-        if continuation.effect.get('op') == 'offer_optional_effect' and completion.prepend_effects:
-            from ..rules.trigger_limits import commit_optional_result_usage
+        from ..rules.trigger_limits import OptionalActionObservation
 
-            try:
-                commit_optional_result_usage(self, item, seat)
-            except (ValueError, TypeError) as exc:
-                raise GameRuleError(str(exc)) from exc
         try:
-            continue_semantic_completion(
+            observation = OptionalActionObservation.begin(
+                self, item, seat, continuation.effect, completion.prepend_effects,
+            )
+        except (ValueError, TypeError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        try:
+            completed = continue_semantic_completion(
                 self,
                 item=item,
                 continuation=continuation,
@@ -1488,6 +1541,12 @@ class SemanticChoiceCoordinationMixin:
             )
         except SemanticChoiceError as exc:
             raise GameRuleError(str(exc)) from exc
+
+        if observation is not None and completed:
+            try:
+                observation.finish(self, item, seat)
+            except (ValueError, TypeError) as exc:
+                raise GameRuleError(str(exc)) from exc
 
     def _begin_semantic_choice(
         self,

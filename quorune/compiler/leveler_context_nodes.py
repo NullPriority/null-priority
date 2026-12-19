@@ -16,6 +16,7 @@ from ..counter_keyword_abilities import compile_fixed_counter_keyword_ability
 from ..leveler_bands import (
     LEVELER_BANDS_CAPABILITY_ID,
     LEVELER_MECHANIC_ID,
+    LevelerBandError,
     LevelerBandSpec,
     LevelerBandsSpec,
     leveler_bands_handler_descriptor,
@@ -97,20 +98,22 @@ def parse_leveler_context(
 
     if layout != "leveler" or "creature" not in type_line.casefold():
         return None
-    if not material_rows or compile_fixed_counter_keyword_ability(
-        material_line=material_rows[0][1],
-        oracle_line=material_rows[0][0],
-        line_index=0,
-        mechanic="level up",
-        printed_power=None,
-    ) is None:
-        return None
     headers = tuple(
         (index, _LEVEL_RANGE.fullmatch(material_line))
         for index, (_line, material_line, _span) in enumerate(material_rows)
         if _LEVEL_RANGE.fullmatch(material_line) is not None
     )
-    if len(headers) != 2 or headers[0][0] != 1:
+    if len(headers) != 2:
+        return None
+    # Level up and other abilities before the first symbol compile normally.
+    prefix = material_rows[:headers[0][0]]
+    if not any(
+        compile_fixed_counter_keyword_ability(
+            material_line=material, oracle_line=oracle, line_index=index,
+            mechanic="level up", printed_power=None,
+        ) is not None
+        for index, (oracle, material, _span) in enumerate(prefix)
+    ):
         return None
     parsed: list[ParsedLevelerBand] = []
     for position, (header_row, match) in enumerate(headers):
@@ -152,11 +155,12 @@ def parse_leveler_context(
             )
         )
     lower, upper = parsed
-    if (
-        lower.maximum_level is None
-        or upper.maximum_level is not None
-        or upper.minimum_level != lower.maximum_level + 1
-    ):
+    try:
+        LevelerBandsSpec.validate_ranges(
+            lower.minimum_level, lower.maximum_level,
+            upper.minimum_level, upper.maximum_level,
+        )
+    except LevelerBandError:
         return None
     return ParsedLevelerContext((lower, upper))
 
@@ -422,10 +426,19 @@ def apply_leveler_context(
     annotated: list[OracleNode] = []
     band_keys: list[list[str]] = [[], []]
     band_keywords: list[list[str]] = [[], []]
+    # Leave unsupported row keywords suppressed. Only independently compiled
+    # abilities above the first symbol can keep a printed keyword unconditional.
+    first_symbol_line = material_rows[context.bands[0].header_row][2].line
+    independent = {
+        keyword.casefold()
+        for node in nodes
+        if node.exact and node.span.line < first_symbol_line
+        for keyword in _keyword_members(node, printed_keywords=printed_keywords)
+    }
     scoped_keywords = [
         keyword
         for keyword in printed_keywords
-        if keyword.casefold() != "level up"
+        if keyword.casefold() != "level up" and keyword.casefold() not in independent
     ]
     for node in nodes:
         band_index = next(

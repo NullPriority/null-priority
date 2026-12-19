@@ -93,7 +93,9 @@ def _apply_creature_power_damage(
         from ..replacement.immutable import FrozenMap
         from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
-        amount = sum(row.amount for row in excess if row.logical_object_id == target_identity)
+        from ..excess_damage import excess_for_incarnation
+
+        amount = excess_for_incarnation(excess, target_identity)
         return CommittedQuantityFollowup((FrozenMap({
             "op": "mana", "player": actor, "color": "R", "amount": amount,
         }),) if amount else ())
@@ -191,7 +193,7 @@ def _apply_damage(
 
         return apply_turn_match_outcome_protection(host, actor, effect)
     from ..rules.excess_damage_treasure import (
-        committed_creature_lethal_threshold,
+        require_excess_creature,
     )
     from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
@@ -267,27 +269,28 @@ def _apply_damage(
             unpreventable=protected_amount or bool(effect.get("unpreventable", False)),
             source_override=pinned_source,
         )
-        lethal_threshold = committed_creature_lethal_threshold(host, proposal) if recipe is not None else None
+        if recipe is not None:
+            require_excess_creature(host, proposal)
         result = resolve_damage_batch(
             host,
             (proposal,),
             replacement_selections=tuple(
                 effect.get("_replacement_selections") or ()
             ),
-            collect_excess=grant_trample or permanent_excess_treasures or excess_life,
+            collect_excess=grant_trample or permanent_excess_treasures or excess_life or recipe is not None,
         )
     except DamageError as exc:
         raise GameRuleError(str(exc)) from exc
     return _commit_damage_followups(
         host=host, scope=scope, proposal=proposal, result=result, actor=actor, reason=reason,
-        grant_dinosaur_power=grant_dinosaur_power, recipe=recipe, lethal_threshold=lethal_threshold,
+        grant_dinosaur_power=grant_dinosaur_power, recipe=recipe,
         prohibition_source=prohibition_source, permanent_excess_treasures=permanent_excess_treasures,
         grant_trample=grant_trample, gain_life=gain_life, excess_life=excess_life,
     )
 
 
 def _commit_damage_followups(*, host, scope, proposal, result, actor, reason, grant_dinosaur_power, recipe,
-        lethal_threshold, prohibition_source, permanent_excess_treasures, grant_trample, gain_life, excess_life=False):
+        prohibition_source, permanent_excess_treasures, grant_trample, gain_life, excess_life=False):
     from ..rules.referenced_damage_shapes import entry_dinosaur_damage_followup
     from ..excess_damage import excess_trample_followup, permanent_excess_treasure_followup
     from ..rules.excess_damage_treasure import excess_treasure_after_damage
@@ -301,7 +304,7 @@ def _commit_damage_followups(*, host, scope, proposal, result, actor, reason, gr
     if grant_dinosaur_power:
         return entry_dinosaur_damage_followup(result.events)
     if recipe is not None:
-        return excess_treasure_after_damage(recipe, proposal, result, lethal_threshold=lethal_threshold)
+        return excess_treasure_after_damage(recipe, proposal, result)
     if prohibition_source is not None:
         commit_dealt_damage_life_gain_prohibition(host, actor, source=prohibition_source, events=result.events)
     if excess_life:
@@ -788,6 +791,18 @@ def _apply_extra_turn(
             return None
         return host.schedule_extra_turn(actor, source=effect["source"]).turn_id
     if EXTRA_TURN_END_STEP_LOSS_FIELD not in effect:
+        if "after_turn_id" in effect:
+            if (effect.get("op") != "extra_turn" or operation != "extra_turn"
+                    or set(effect) - {"op", "player", "source", "reason", "after_turn_id"}
+                    or type(effect["after_turn_id"]) is not str
+                    or any(type(effect[k]) is not str or not effect[k]
+                           for k in ("source", "player", "reason") if k in effect)):
+                raise GameRuleError("Expected a named extra turn anchor")
+            entry, = host.schedule_extra_turns(
+                (effect.get("player", actor),), source=effect.get("source", reason),
+                after_turn_id=effect["after_turn_id"],
+            )
+            return entry.turn_id
         return host.schedule_extra_turn(str(effect.get("player") or actor), source=str(effect.get("source") or reason)).turn_id
     try:
         source = validate_extra_turn_end_step_loss_effect(effect, materialized=True)
@@ -842,7 +857,11 @@ def _apply_control_next_turn(
         raise GameRuleError(
             "Turn-control effect requires an active player"
         )
-    stats = host.state.players[target].stats
+    # Keep the designated player for effect results, but consume all
+    # competing grants in resolution order at the shared turn boundary.
+    from ..rules.team_combat import TeamCombat
+    anchor = TeamCombat.turn_members(host.state, target)[0]
+    stats = host.state.players[anchor].stats
     try:
         pending = pending_grants_with_control(stats, TurnControlGrant(actor, effect["source"] if compensated else None))
     except ValueError as exc:
@@ -951,6 +970,50 @@ def _apply_protection_from_everything_until_next_turn(
 
 
 
+def _apply_heal(host, effect, *, actor, operation, reason):
+    from ..damage_results import DamageResultError, HealIntent, heal_permanent
+
+    if (operation != "heal" or effect.get("op") != operation
+            or set(effect) - {"_runtime_source"} != {"op", "target", "passive"}
+            or type(effect["passive"]) is not bool
+            or type(effect["target"]) is not str or not effect["target"]
+            or actor not in host.active_seats):
+        raise GameRuleError("Expected one bound healing instruction")
+    card = host._resolve_object(actor, effect["target"], zones={"battlefield"})
+    intent = HealIntent(card.object_id, card.logical_object_id, None if effect["passive"] else actor)
+    try:
+        with host.transaction():
+            return heal_permanent(host, intent)
+    except DamageResultError as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
+def _apply_time_travel(host, effect, *, actor, operation, reason):
+    from ..semantic_choices.time_travel import SemanticChoiceError, TimeTravelChoice
+
+    selections = effect.get("_replacement_selections", ())
+    if (not isinstance(selections, (list, tuple)) or operation != "time_travel" or effect.get("op") != operation
+            or set(effect) - {"_replacement_selections"} != {"op", "player", "revision", "event_sequence", "decisions"}
+            or any(type(effect[k]) is not int or effect[k] != getattr(host.state, k)
+                   for k in ("revision", "event_sequence"))):
+        raise GameRuleError("Expected a current time travel decision")
+    try:
+        choice = TimeTravelChoice.prepare(
+            host, actor, {"op": operation, "player": effect["player"]}, source_ref=None,
+        )
+        choice.commit(host, actor, effect["decisions"], selections=tuple(selections))
+    except (SemanticChoiceError, CounterPlacementError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
+def _apply_end_combat(host: Any, effect: Mapping[str, Any], *, actor: str,
+                      operation: str, reason: str) -> None:
+    effect = {k: v for k, v in effect.items() if k != "_runtime_source"}
+    if operation != "end_combat" or effect != {"op": "end_combat"}:
+        raise GameRuleError("Expected a standalone combat ending")
+    host.turn_steps.end_combat_now(actor=actor, reason=reason)
+
+
 def _apply_end_turn(
     host: Any,
     effect: Mapping[str, Any],
@@ -961,12 +1024,23 @@ def _apply_end_turn(
 ) -> Any:
     from ..compiler.extra_turn_templates import END_TURN_VERSION_FIELD
 
-    if effect.get(END_TURN_VERSION_FIELD) == 2:
-        host.turn_steps.end_turn_now(actor=actor, reason=reason, check_state_actions=True, combat_only=True)
-    elif END_TURN_VERSION_FIELD in effect:
-        host.turn_steps.end_turn_now(actor=actor, reason=reason, check_state_actions=True)
-    else:
+    effect = {k: v for k, v in effect.items() if k != "_runtime_source"}
+    if operation != "end_turn" or effect.get("op") != "end_turn":
+        raise GameRuleError("Expected an end-turn operation")
+    if END_TURN_VERSION_FIELD in effect:
+        from ..rules.extra_turn_shapes import validate_versioned_end_turn
+        try:
+            validate_versioned_end_turn(effect)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+        if effect[END_TURN_VERSION_FIELD] == 2:
+            host.turn_steps.end_combat_now(actor=actor, reason=reason)
+        else:
+            host.turn_steps.end_turn_now(actor=actor, reason=reason, check_state_actions=True)
+    elif set(effect) == {"op"}:
         host._end_turn_now(actor=actor, reason=reason)
+    else:
+        raise GameRuleError("Invalid legacy turn-ending instruction")
     return None
 
 
@@ -1120,27 +1194,27 @@ def _apply_return_transformed(
     operation: str,
     reason: str,
 ) -> Any:
-    op = operation
+    from ..linked_exile_return import transformed_return_face
+    from ..permanent_transform import _physical_record
+
     source = host._resolve_object(
         actor,
         str(effect.get("card") or effect.get("source") or ""),
         zones={"exile"},
     )
-    record = host.card_record(source)
-    if record is None or len(record.faces) < 2:
-        raise GameRuleError(
-            "Return transformed requires a transforming card"
-        )
-    host.move_card(
+    face = transformed_return_face(_physical_record(host, source), origin=source.zone)
+    if face is None:
+        return ""
+    moved = host.move_card(
         source.object_id,
         "battlefield",
         controller=source.owner,
         putting_player=actor,
-        enter_face=str(record.faces[1].get("name") or ""),
+        enter_face=face,
         reason=reason,
         semantic_events=True,
     )
-    return source.ref
+    return moved.ref if moved.zone == "battlefield" else ""
 
 
 
@@ -1230,6 +1304,9 @@ HANDLERS = {
     'damage_each_opponent': _apply_damage_each_opponent,
     'destroy_selected_and_reward_source': _apply_destroy_selected_and_reward_source,
     'end_turn': _apply_end_turn,
+    'heal': _apply_heal,
+    'time_travel': _apply_time_travel,
+    'end_combat': _apply_end_combat,
     'energy': _apply_energy,
     'extra_turn': _apply_extra_turn,
     'grant_ability_marker': _apply_grant_ability_marker,

@@ -1,8 +1,8 @@
 //! Generated from the pinned step-mana rules and descriptors.
-//! quorune/mana_provenance.py SHA-256 f5cef9e5cbb59b4bed67173f3cb7ce6538341f59e263f768573f65c21067cc39.
+//! quorune/mana_provenance.py SHA-256 18e1b786b2dfa632ba7c86b4b42b8ba0e86a796799c4fac59389a8afd2b2cf46.
 //! quorune/mana_undo.py SHA-256 43df92ec9eeff65cc7f61e5f9d82a74808163e9b526afc70d9458e6ff47d8d1e.
-//! quorune/mana_spend_rules.py SHA-256 61146fac85a11bfc52c171ddfd48323363c32c95dc12ab8304bf9e5912f36316.
-//! quorune/creature_subtypes.py SHA-256 53795ec31c678cd48fa270ecce8404b643afeac48d5e4b290f58258819a4faf4.
+//! quorune/mana_spend_rules.py SHA-256 6c148b409fc738cbf069a9a052f50b30c09325b73e80ff7a41eb28522cebae41.
+//! quorune/creature_subtypes.py SHA-256 c0df7a5132a0c2037903c3482265d18aa5890a79b566c6a7a129dde3501e6763.
 
 pub(super) const PROVENANCE_KEY: &str = "mana_provenance_v1";
 pub(super) const RESTRICTED_KEY: &str = "restricted_mana";
@@ -22,11 +22,14 @@ pub(super) const BOUND_RULES: &[&str] = &[
 ];
 pub(super) const UNBOUND_RULES: &[&str] = &[
     "cast_from_exile",
+    "creature_entry_counter",
     "creature_haste",
     "creature_spell_or_battlefield_ability",
     "creature_temporary_haste",
+    "dragon_cast_life_gain",
     "dragon_creature_temporary_haste",
     "instant_or_sorcery_uncounterable",
+    "multicolored_spell",
     "noncast_payment",
 ];
 pub(super) const CREATURE_SUBTYPES: &[&str] = &[

@@ -7,8 +7,9 @@ import re
 from typing import Any, Mapping
 
 from .abilities import ActivatedAbility
-from .replacement.immutable import FrozenMap
-from .util import mana_cost_to_vector
+from .ability_line_normalization import strip_inline_reminder_and_granted_text
+from .replacement.immutable import FrozenMap, thaw_value
+from .util import mana_cost_to_vector, stable_json
 
 
 TRANSMUTE_CAPABILITY = 'activation.transmute.hand'
@@ -31,15 +32,49 @@ def fixed_transmute_ability(*, material_line: str, oracle_line: str, line_index:
         zones=('hand',), mana=FrozenMap(mana), discard_source=True, sorcery_speed=True)
 
 
+def _transmute_selector() -> dict[str, Any]:
+    return {'mana_value': {'equal': TRANSMUTE_VALUE}}
+
+
 def transmute_search_effect() -> dict[str, Any]:
-    return {'op': 'search', 'zone': 'library', 'selector': {'mana_value': {'equal': TRANSMUTE_VALUE}},
+    return {'op': 'search', 'zone': 'library', 'selector': _transmute_selector(),
         'count': {'minimum': 1, 'maximum': 1}, 'destination': 'hand', 'reveal': True, 'shuffle_after': True}
+
+
+def _matches_transmute_search(effect: object) -> bool:
+    # Mapping equality alone admits True or 1.0 as the count and 1 as reveal.
+    if not isinstance(effect, Mapping) or effect != transmute_search_effect():
+        return False
+    return (
+        effect['reveal'] is True
+        and effect['shuffle_after'] is True
+        and all(type(effect['count'][key]) is int for key in ('minimum', 'maximum'))
+    )
+
+
+def _matches_transmute_price(cost: object, expected: ActivatedAbility | None = None) -> bool:
+    from .compiler.activated_costs import activated_ability_cost
+
+    if not isinstance(cost, Mapping):
+        return False
+    if expected is None:
+        # Shape checks have only a price. Program closure also binds the
+        # price to the actual printed line and its descriptor below.
+        if type(cost.get('text')) is not str:
+            return False
+        line = 'Transmute ' + cost['text']
+        expected = fixed_transmute_ability(material_line=line, oracle_line=line, line_index=0)
+        if expected is None:
+            return False
+    return stable_json(thaw_value(cost)) == stable_json(activated_ability_cost(expected))
 
 
 def transmute_node_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None) -> tuple[str, ...]:
     if set(mechanic_ids) != {'transmute'} or target_schema is not None or len(effects) != 1:
         return ()
-    if effects[0] != transmute_search_effect():
+    if not _matches_transmute_search(effects[0]):
+        return ()
+    if cost_schema is not None and not _matches_transmute_price(cost_schema):
         return ()
     return (TRANSMUTE_CAPABILITY,)
 
@@ -51,25 +86,56 @@ def is_closed_transmute_program(program: Any) -> bool:
     mechanics = set(program.coverage) - {'generated_oracle_ir', 'runtime_static_handler'}
     if not transmute_node_capabilities(effects=program.effects, target_schema=program.target_schema, mechanic_ids=mechanics):
         return False
-    if len(program.handlers) != 1 or program.handlers[0].get('requires_complete_card_program') is not True:
+    if (len(program.handlers) != 1 or not isinstance(program.handlers[0], Mapping)
+            or type(program.handlers[0].get('schema_version')) is not int
+            or program.handlers[0].get('requires_complete_card_program') is not True):
         return False
-    abilities = activated_abilities_from_descriptors(program.handlers)
+    try:
+        abilities = activated_abilities_from_descriptors(program.handlers)
+    except ValueError:
+        return False
     if len(abilities) != 1:
         return False
     ability = abilities[0]
-    return bool(ability.zones == ('hand',) and ability.discard_source and ability.sorcery_speed
-        and not (ability.tap_source or ability.untap_source or ability.sacrifice_source or ability.exile_source
-            or ability.mana_ability or ability.complex_symbols or ability.uncompiled_costs or ability.choices
-            or ability.life_payment or ability.energy_payment or ability.random_discard_payment or ability.loyalty_delta))
+    # CR 702.53b. The catalog carries the printed ability in every zone.
+    # Validate the whole descriptor, including the price, independently of
+    # the source's current zone or available actions.
+    expected = fixed_transmute_ability(
+        material_line=strip_inline_reminder_and_granted_text(ability.oracle_line),
+        oracle_line=ability.oracle_line,
+        line_index=ability.line_index,
+    )
+    return (
+        expected is not None
+        and ability == expected
+        and _matches_transmute_price(getattr(program, 'cost_schema', None), expected)
+    )
+
+
+def _valid_mana_value(value: object) -> bool:
+    if type(value) not in (int, float) or value < 0:
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def capture_transmute_discard(host: Any, program: Any, source: Any) -> dict[str, Any]:
-    if program is None or not any(effect == transmute_search_effect() for effect in program.effects):
+    if program is None:
+        return {}
+    # A declared search or a use of the reserved discard selector must
+    # fail before payment if any other part of the program was changed.
+    if (TRANSMUTE_CAPABILITY not in getattr(program, 'capability_dependencies', ())
+            and 'transmute' not in getattr(program, 'coverage', ())
+            and not any(isinstance(effect, Mapping)
+                        and effect.get('selector') == _transmute_selector()
+                        for effect in program.effects)):
         return {}
     if not is_closed_transmute_program(program) or source.zone != 'hand':
         raise ValueError('Transmute requires its capability and a source in hand')
     value = host._target_snapshot(source.ref).get('mana_value')
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+    if not _valid_mana_value(value):
         raise ValueError('Transmute source mana value is unavailable')
     return {TRANSMUTE_CONTEXT: {'schema_version': 1, 'source_object_id': source.object_id,
         'source_logical_object_id': source.logical_object_id, 'mana_value': value, 'characteristics_defined': True}}
@@ -98,7 +164,7 @@ def retained_transmute_mana_value(item: Any) -> int | float | None:
         or type(snapshot['characteristics_defined']) is not bool
         or snapshot['source_object_id'] != item.source_object_id
         or snapshot['source_logical_object_id'] != item.context.get('source_logical_object_id')
-        or type(value) not in (int, float) or not math.isfinite(value) or value < 0
+        or not _valid_mana_value(value)
     ):
         raise ValueError('Transmute discard snapshot identity or mana value is invalid')
     return value if snapshot['characteristics_defined'] else None

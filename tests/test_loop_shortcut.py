@@ -81,6 +81,171 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
+    def pass_table(self):
+        game = self.session(330_921_023)
+        self.prepare(game)
+        self.checkpoint(game)
+        return game
+
+    def test_pass_plan_requires_common_meaning_and_final_vote(self):
+        from quorune.loop_consent import RepeatPasses, ShortcutPlan
+        from quorune.loop_shortcut import _detached_session
+        from quorune.turn_priority_model import PriorityWindowHolds
+
+        game = self.pass_table()
+        explicit = _detached_session(game)
+        before = authoritative_state_hash(game.state)
+        plan = ShortcutPlan(game, "pilot:A", (RepeatPasses(1, ("A", "B")),))
+        with self.assertRaisesRegex(ValueError, "interpretations"):
+            plan.vote(game, "pilot:B", ("A",))
+        for seat in "BC":
+            plan.vote(game, f"pilot:{seat}", ("A", "B"))
+        with self.assertRaisesRegex(ValueError, "remaining"):
+            plan.commit(game)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        plan.vote(game, "pilot:D", ("A", "B"))
+        plan.commit(game)
+        self.assertEqual("C", game.state.priority_player)
+        holds = {seat: PriorityWindowHolds((), True) for seat in "ABCD"}
+        for seat in "AB":
+            self.assertTrue(explicit.act(
+                f"pilot:{seat}", {"action_id": "pass"}, priority_window_holds=holds,
+            ).ok)
+        self.assertEqual(authoritative_state_hash(explicit.state), authoritative_state_hash(game.state))
+        with self.assertRaisesRegex(ValueError, "closed"):
+            plan.commit(game)
+        self.replay(game, load=True)
+
+    def test_nested_pass_shortening_binds_new_choice_atomically(self):
+        from quorune.loop_consent import RepeatPasses, ShortcutPlan
+
+        game = self.pass_table()
+        before = authoritative_state_hash(game.state), len(game.commands), len(game.decisions)
+        parts = (RepeatPasses(2, (RepeatPasses(1, ("A", "B")), "C", "D")),)
+        plan = ShortcutPlan(game, "pilot:A", parts)
+        with self.assertRaisesRegex(ValueError, "turn"):
+            plan.vote(game, "pilot:C", parts)
+        plan.vote(game, "pilot:B", parts, stop=5)
+        self.assertEqual(5, plan.stop)
+        self.assertIsNone(plan.ballot(game, "spectator"))
+        self.assertIsNone(plan.ballot(game, "pilot:D"))
+        self.assertEqual(tuple("ABCDA"), plan.ballot(game, "pilot:C"))
+        with self.assertRaisesRegex(ValueError, "earlier"):
+            plan.vote(game, "pilot:C", tuple("ABCDA"), stop=6)
+        with self.assertRaisesRegex(ValueError, "earlier"):
+            plan.vote(game, "pilot:C", tuple("ABCDA"), stop=1)
+        plan.vote(game, "pilot:C", tuple("ABCDA"), stop=2)
+        self.assertEqual(2, plan.stop)
+        plan.vote(game, "pilot:D", ("A", "B"))
+        for response in ({"action_id": "pass"}, {"a": "p"}, {"action": "pass"}):
+            with self.assertRaisesRegex(ValueError, "different"):
+                plan.commit(game, principal="pilot:C", response=response)
+        with self.assertRaisesRegex(ValueError, "shortening"):
+            plan.commit(game, principal="pilot:B", response={"action_id": "concede"})
+        self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands), len(game.decisions)))
+        plan.commit(game, principal="pilot:C", response={
+            "action_id": "concede", "choices": {"confirm_concede": True},
+        })
+        self.assertFalse(game.state.players["C"].in_game)
+        self.assertEqual(["A", "B", "C"], [row["seat"] for row in game.decisions[before[2]:]])
+        self.replay(game, load=True)
+
+    def test_pass_plan_refusal_illegal_offer_and_stale_boundary(self):
+        from quorune.loop_consent import RepeatPasses, ShortcutPlan
+
+        game = self.pass_table()
+        before = authoritative_state_hash(game.state), len(game.commands), len(game.decisions)
+        for parts in ((), ("A", "C"), ("A", {"if_draw": "pass"}),
+                      (RepeatPasses(True, ("A",)),), (RepeatPasses(513, ("A",)),)):
+            with self.subTest(parts=parts), self.assertRaises(ValueError):
+                ShortcutPlan(game, "pilot:A", parts)
+        with self.assertRaisesRegex(ValueError, "priority holder"):
+            ShortcutPlan(game, "pilot:B", ("B",))
+        plan = ShortcutPlan(game, "pilot:A", ("A",))
+        plan.vote(game, "pilot:B", None)
+        with self.assertRaisesRegex(ValueError, "closed"):
+            plan.commit(game)
+        self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands), len(game.decisions)))
+        plan = ShortcutPlan(game, "pilot:A", ("A",))
+        for seat in "BCD":
+            plan.vote(game, f"pilot:{seat}", ("A",))
+        self.assertTrue(game.act("pilot:A", {"action_id": "pass"}).ok)
+        changed = authoritative_state_hash(game.state), len(game.commands), len(game.decisions)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            plan.commit(game)
+        self.assertEqual(changed, (authoritative_state_hash(game.state), len(game.commands), len(game.decisions)))
+
+    def test_ten_repeat_offer_three_approved_or_refused(self):
+        for count in (0, 3):
+            with self.subTest(count=count):
+                game, owner, _, _ = self.demonstrated_loop()
+                key = {"id": owner.view(game, "pilot:A")["id"]}
+                before = authoritative_state_hash(game.state)
+                life = game.state.players["B"].life
+                proposal = owner.respond(game, "pilot:A", {**key, "repeat_count": 10})
+                owner.respond(game, "pilot:B", {**key, "pass_repeats": count})
+                if count:
+                    for seat in "CD":
+                        owner.respond(game, f"pilot:{seat}", {**key, "pass_repeats": 10})
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                owner.execute_approved(game, proposal, {})
+                self.assertEqual(count, proposal.completed_repeats)
+                self.assertEqual(("B",), proposal.held)
+                self.assertEqual(life - count, game.state.players["B"].life)
+                if count:
+                    self.replay(game, load=True)
+                else:
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_pass_ballot_wraps_around_proposer(self):
+        from quorune.loop_consent import ShortcutPlan
+
+        game = self.pass_table()
+        self.assertTrue(game.act("pilot:A", {"action_id": "pass"}).ok)
+        plan = ShortcutPlan(game, "pilot:B", ("B",))
+        with self.assertRaisesRegex(ValueError, "turn"):
+            plan.vote(game, "pilot:A", ("B",))
+        for seat in "CDA":
+            plan.vote(game, f"pilot:{seat}", ("B",))
+        plan.commit(game)
+        self.assertEqual("C", game.state.priority_player)
+        self.replay(game, load=True)
+
+    def test_pass_plan_rejects_private_scry_endpoint(self):
+        from quorune.loop_consent import ShortcutPlan
+
+        game, _, _ = self.demonstrated_deferred_damage_loop()
+        before = authoritative_state_hash(game.state), len(game.commands), len(game.decisions)
+        with self.assertRaisesRegex(ValueError, "ordinary priority"):
+            ShortcutPlan(game, "pilot:A", tuple("ABCD"))
+        self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands), len(game.decisions)))
+        self.assertEqual(3, len(game.state.stack))
+        self.assertEqual("A", game.state.priority_player)
+
+    def test_nested_pass_plan_crosses_end_step_into_next_upkeep(self):
+        from quorune.loop_consent import RepeatPasses, ShortcutPlan
+        from quorune.turn_step_owner import TURN_STEPS
+
+        game = self.session(330_921_023)
+        self.prepare(game)
+        game.engine.permissions.invalidate_current()
+        state = game.state
+        state.pending_decision = None
+        state.phase_index = TURN_STEPS.index(("ending", "end_step"))
+        state.phase, state.step = "ending", "end_step"
+        state.priority_passes = []
+        game.engine._grant_priority("A")
+        game.engine.pump()
+        self.checkpoint(game)
+        parts = (RepeatPasses(1, (RepeatPasses(1, ("A", "B")), "C", "D")),)
+        plan = ShortcutPlan(game, "pilot:A", parts)
+        for seat in "BCD":
+            plan.vote(game, f"pilot:{seat}", tuple("ABCD"))
+        plan.commit(game)
+        self.assertEqual(("B", "upkeep", "B"),
+                         (game.state.active_player, game.state.step, game.state.priority_player))
+        self.replay(game, load=True)
+
     def demonstrated_loop(self, *, life=None, borrowed=False, mana_only=False, response_card=None):
         game = self.session(330_921_023)
         self.add(game.engine, "Mikaeus, the Unhallowed")
@@ -741,7 +906,9 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         row, = [row for row in game.commands[start:] if row["action"] == "loop_shortcut"]
         self.assertEqual(25, row["payload"]["version"])
         current = game.state.cards[crawler.object_id]
-        self.assertEqual(prior_counter + 22, current.zone_change_counter)
+        from quorune.stack_resolution_authority_model import permanent_entry_counter
+        cycle_step = permanent_entry_counter(2, game.state.permanent_entry_identity_version)
+        self.assertEqual(prior_counter + 10 * cycle_step + 2, current.zone_change_counter)
         history = game.state.spell_resolution_name_ledger.cast_history
         self.assertEqual(prior + 11, history.count("A", crawler.printed_name))
         self.assertEqual(crawler.object_id, game.state.stack[-1].card_object_id)
@@ -1582,6 +1749,11 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         for altered in (
             {"revision": proposal.revision - 1},
             {"boundary": (proposal.boundary[0], "different-decision")},
+            {"opponents": ("B", "C", "D", "D")},
+            {"opponents": ("B", "D", "C")},
+            {"interval_voters": {"B", "C", "E"}},
+            {"hold_steps": {"E": "damage"}},
+            {"wants_hold": {"E"}},
             {"boundary": (proposal.boundary[0] - 1, proposal.boundary[1])},
             {"responses": {"B": 8, "C": 8}},
             {"responses": {"B": 0, "C": 8}, "hold_steps": {"B": "damage"}, "wants_hold": {"B"}},

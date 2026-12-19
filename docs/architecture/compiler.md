@@ -8152,7 +8152,7 @@ through their owning commands rather than editing them by hand.
 
 Schema changes and new stage ownership require an ADR. Current coverage and
 blockers live in the generated
-[compiler status](../COMPILER_COVERAGE_STATUS.md); stable IR fields and
+[compiler status](../development/ci-pipeline.md#generated-reports); stable IR fields and
 provenance live in the [Oracle IR reference](../reference/oracle-ir.md).
 See [ADR 0005](../adr/0005-card-program-v2.md),
 [ADR 0006](../adr/0006-typed-semantic-handler-boundary.md), and

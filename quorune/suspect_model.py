@@ -27,3 +27,11 @@ class SuspectIntent:
     actor: str
     card_ref: str | None
     clear_creatures: bool
+
+    def __post_init__(self):
+        if type(self.actor) is not str or not self.actor or type(self.clear_creatures) is not bool:
+            raise ValueError("Suspect requires a controller and a boolean mode")
+        if self.card_ref is not None and (
+            self.clear_creatures or type(self.card_ref) is not str or not self.card_ref
+        ):
+            raise ValueError("A targeted designation cannot also clear creatures")

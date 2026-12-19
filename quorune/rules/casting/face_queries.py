@@ -8,19 +8,89 @@ from functools import partial
 from typing import Any, Mapping, TYPE_CHECKING
 
 from ..action_proposals import CastCostOption
+from ...card_program_faces import active_printed_face
 
 if TYPE_CHECKING:
     from .costs import CastCostHost
 
 
-def prospective_cast_card(host,card,face_name=None):
-    if card.annotations.get('prospective_cast_fuse') is True:return card
-    record=host.card_record(card)
-    if record is None or not record.faces:return card
+def _require_cast_face(selected: str | None, *choices: str | None) -> None:
+    from .model import CastProposalError
+
+    if type(selected) is not str or not selected or any(
+        choice is not None and (type(choice) is not str or choice.casefold() != selected.casefold())
+        for choice in choices
+    ):
+        raise CastProposalError(
+            "The selected cast face changed during announcement", reason="stale_face_permission",
+        )
+
+
+_CHOICE_LAYOUTS = {"transform", "modal_dfc", "split", "adventure"}
+_BOUND_FACE = "prospective_dfc_name"
+
+
+def _bound_face(card, record) -> str | None:
+    """A transient query view binds a choice, never a permission to cast."""
+    if record.layout not in _CHOICE_LAYOUTS or card.annotations.get("prospective_cast_face") is not True:
+        return None
+    if card.annotations.get("prospective_cast_fuse") is True:
+        return None
+    name = card.annotations.get(_BOUND_FACE)
+    _require_cast_face(card.active_face, name)
+    _require_cast_face(name, card.active_face)
+    return name
+
+
+
+def selected_copy_annotations(card, record, face):
+    """A split card copy leaves its combined view only for the chosen spell."""
+    annotations = card.annotations
+    if not (getattr(card, "is_card_copy", False) and record.layout == "split" and face):
+        return annotations
+    from ...entry_copy import COPIABLE_FACE_FIELD
+    values = annotations.get("copy_overrides")
+    if not values or values.get("name") != record.name:
+        return annotations
+    from ...carddb_characteristics import base_card_characteristics
+    view = replace(card, active_face=face, annotations={"prospective_cast_face": True})
+    selected = base_card_characteristics(view, record)
+    if selected["name"] != face:
+        from .model import CastProposalError
+        raise CastProposalError("Changed split copy selection", reason="stale_face_permission")
+    fields = {**values, **selected, COPIABLE_FACE_FIELD: face}
+    return {**annotations, "copy_overrides": fields}
+
+
+def prospective_cast_card(host, card, face_name=None):
+    if card.annotations.get("prospective_cast_fuse") is True:
+        return card
+    record = host.card_record(card)
+    if record is not None and record.layout == "split":
+        from ..fuse import split_face_names
+        if split_face_names(record) is None:
+            from .model import CastProposalError
+            raise CastProposalError("Invalid split printing", reason="stale_face_permission")
+    if record is None or not record.faces:
+        return card
+    # The physical card can generate independent offers. Once a selected view
+    # exists, nested queries must preserve its choice (CR 712.8b-c).
+    bound = _bound_face(card, record)
+    if bound is not None:
+        _require_cast_face(bound, face_name)
+        host._select_cast_face(record, bound)
+        return card
     from ...preparation import preparation_cast_face
-    face_name=preparation_cast_face(card,record,face_name)
-    face=host._select_cast_face(record,face_name)
-    return replace(card,active_face=str(face['name']),annotations={**card.annotations,'prospective_cast_face':True})
+
+    face_name = preparation_cast_face(card, record, face_name)
+    face = host._select_cast_face(record, face_name)
+    return replace(
+        card, active_face=str(face["name"]),
+        annotations={
+            **selected_copy_annotations(card, record, str(face["name"])), "prospective_cast_face": True,
+            **({_BOUND_FACE: str(face["name"])} if record.layout in _CHOICE_LAYOUTS else {}),
+        },
+    )
 
 
 TYPED_MANA_SPEND_TYPE_LINE_FIELD = "typed_mana_spend_type_line"
@@ -56,7 +126,7 @@ def current_printed_cast_mana_cost(host,card,record):
     from ..prototype import prototype_characteristic_values
     values=prototype_characteristic_values(card)
     if values:return values['mana_cost']
-    face=host._select_cast_face(record,card.active_face)
+    face = host._select_cast_face(record, _bound_face(card, record) or active_printed_face(record, card))
     return str(face.get('mana_cost') or '') if face is not None else record.mana_cost
 
 
@@ -71,7 +141,7 @@ def graveyard_printed_cast_price(host, seat, card):
     record = host.card_record(physical)
     if record is None:
         return None
-    face = card.active_face
+    face = active_printed_face(record, card)
     if record.faces:
         front = str(record.faces[0]["name"])
         face = face or front
@@ -88,20 +158,20 @@ def graveyard_printed_cast_price(host, seat, card):
 def printed_phyrexian_cast_options(mana_cost: str, *, x_value: int, commander_tax: int) -> list[dict[str, Any]]:
     """Price printed symbols while retaining the chosen mana and life components."""
     from ...activation_mana_cost import fixed_complex_activation_mana_options
-    from ...printed_mana_cost_model import PRINTED_PHYREXIAN_LIFE_FIELD
+    from ...printed_mana_cost_model import PRINTED_PHYREXIAN_LIFE_FIELD, PrintedSymbol
     from ...util import mana_cost_to_vector
 
     if type(x_value) is not int or x_value < 0 or type(commander_tax) is not int or commander_tax < 0:
         raise ValueError("Printed Phyrexian cast price requires nonnegative integer X and tax")
+    PrintedSymbol.parse_cost(mana_cost)
     base, symbols = mana_cost_to_vector(mana_cost)
     if not any(symbol.endswith("/P") for symbol in symbols):
         return []
     base["GENERIC"] += x_value * symbols.count("X") + commander_tax
     variants = fixed_complex_activation_mana_options(base, tuple(symbol for symbol in symbols if symbol != "X"))
-    if any(variant.snow_payment for variant in variants):
-        return []
     return [
         {"id": f"printed-phyrexian-{index}", "kind": "hybrid", "requirements": dict(variant.requirements),
+         **({"snow": variant.snow_payment} if variant.snow_payment else {}),
          **({PRINTED_PHYREXIAN_LIFE_FIELD: variant.life_payment} if variant.life_payment else {})}
         for index, variant in enumerate(variants, start=1)
     ]
@@ -114,6 +184,12 @@ def cast_resolution_is_trusted(host,record,face,program):
 def selected_cast_program(host,request,record,face,method_spec,card):
     from .proposal import _spell_semantic_key
     from .model import CastProposalError
+    if record.layout in _CHOICE_LAYOUTS and face is not None:
+        # Check the frozen submission as well as its typed projection before pricing.
+        _require_cast_face(
+            str(face["name"]), request.required_face, request.face, card.active_face,
+            _bound_face(card, record), request.response().get("face"),
+        )
     key=f'builtin:{request.cast_method}-face-down' if method_spec is not None else _spell_semantic_key(record,face)
     from .characteristic_methods import characteristic_program_key
     key=characteristic_program_key(record,card,request.cast_method,key)
@@ -148,6 +224,10 @@ def offered_cast_methods(host, card):
 def _discover_cast_methods(host, card):
     from ...compiled_morph import printed_face_down_cast_methods
     record=host.card_record(card)
+    from ..fuse import split_face_names
+    split = split_face_names(record)
+    if record is not None and record.layout == "split" and split is None:
+        return ()
     from ...preparation_model import PREPARE_COPY_FIELD
     if PREPARE_COPY_FIELD in card.annotations:
         from ...preparation import preparation_cast_face
@@ -155,8 +235,15 @@ def _discover_cast_methods(host, card):
     if record is None:
         return ((None, None),)
     from ...cast_face_offers import complete_cast_face_offers
-    face_layouts={'split','modal_dfc'}|({'adventure'} if complete_cast_face_offers(host.state) else set())
-    faces=tuple(str(f['name']) for f in record.faces) if record is not None and record.layout in face_layouts else (None,)
+    bound = _bound_face(card, record)
+    if bound is not None and record.layout in {"modal_dfc", "split", "adventure"}:
+        # A nested permission lookup cannot reopen the other face. The
+        # proposal owner still checks intrinsic or effect-granted authority.
+        host._select_cast_face(record, bound)
+        return ((None, bound),)
+    face_layouts={'modal_dfc'}|({'adventure'} if complete_cast_face_offers(host.state) else set())
+    faces = split or (tuple(str(f["name"]) for f in record.faces)
+                      if record.layout in face_layouts else (None,))
     from .disturb_costs import compiled_disturb_spec, compiled_more_than_meets_the_eye_spec
     back_face_cast = compiled_more_than_meets_the_eye_spec(host, card, record=record)
     if back_face_cast is None and card.zone == 'graveyard':
@@ -186,7 +273,10 @@ def face_down_library_top_cast_permission(host, seat, card, method):
 
 
 def candidate_zone_cast_permission(host, seat, card):
-    from .disturb_costs import cast_view_zone_permission
+    from .disturb_costs import cast_view_zone_permission, current_exile_view_allowed
+
+    if not current_exile_view_allowed(host, seat, card):
+        return False
 
     if cast_view_zone_permission(host, seat, card):
         return True
@@ -253,6 +343,11 @@ def _restrict_cast_cost_option_x_parity(options, permissions):
     return tuple(result)
 
 
+def conflicting_cast_bases(*, free: bool, fixed: bool, face_down: bool = False) -> bool:
+    """Only one replacement base can underlie the announced total cost."""
+    return sum((bool(free), bool(fixed), bool(face_down))) > 1
+
+
 def build_cast_cost_options(
     host: CastCostHost,
     seat: str,
@@ -275,6 +370,13 @@ def build_cast_cost_options(
     from ...semantic_runtime.static_cast_rules import opponent_cast_x_permissions, static_cast_maximum_x
     from ..player_capped_land_reveal import source_limited_cast_x
 
+    from .disturb_costs import current_exile_view_allowed
+    # A resolving free price and a fixed alternative are competing bases.
+    # Do not expand either into additional choices under conflicting authority.
+    if conflicting_cast_bases(free=force_without_mana_cost, fixed=alternative_base is not None):
+        return ()
+    if not current_exile_view_allowed(host, seat, card):
+        return ()
     submission = dict(response or {})
     face = {"type_line": cast_type_line} if cast_type_line is not None else None
     maximum = source_limited_cast_x(host, program, static_cast_maximum_x(host, seat, card, face=face))

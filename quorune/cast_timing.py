@@ -209,13 +209,73 @@ class CastTimingState(Protocol):
     config: Any
 
 
+@dataclass(frozen=True, slots=True)
+class ActionWindow:
+    """Pre-announcement facts only. Never probe a hand or a casting prohibition.
+
+    Some callers query face eligibility before granting priority. Those callers
+    use empty_own_main and leave priority enforcement to the proposal owner.
+    """
+
+    has_priority: bool
+    empty_own_main: bool
+
+    @classmethod
+    def capture(
+        cls, state: CastTimingState, actor: str, *, during_resolution: bool = False,
+    ) -> "ActionWindow":
+        # A resolving choice can retain a priority cursor even though nobody
+        # has priority. An independent timing permission says nothing about it.
+        return cls(
+            has_priority=not during_resolution and getattr(state, "priority_player", None) == actor,
+            empty_own_main=(
+                state.active_player == actor
+                and not state.stack
+                and state.phase in {"precombat_main", "postcombat_main"}
+            ),
+        )
+
+    def to_dict(self) -> dict[str, int | bool]:
+        return {"schema_version": 1, "has_priority": self.has_priority,
+                "empty_own_main": self.empty_own_main}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "ActionWindow":
+        if (not isinstance(value, Mapping)
+                or set(value) != {"schema_version", "has_priority", "empty_own_main"}
+                or type(value["schema_version"]) is not int or value["schema_version"] != 1
+                or type(value["has_priority"]) is not bool
+                or type(value["empty_own_main"]) is not bool):
+            raise CastTimingPermissionError("Invalid pre-announcement action window")
+        return cls(value["has_priority"], value["empty_own_main"])
+
+    @property
+    def as_sorcery(self) -> bool:
+        return self.has_priority and self.empty_own_main
+
+
 def _card_types(type_line: str) -> frozenset[str]:
-    card_types = type_line.split("—", 1)[0]
-    return frozenset(card_types.casefold().split())
+    # Characteristic evaluation imports cast permission models transitively.
+    from .characteristic_evaluation import type_parts
+
+    return frozenset(type_parts(type_line)[0])
 
 
 def type_line_has_card_type(type_line: str, card_type: str) -> bool:
     return card_type.casefold() in _card_types(type_line)
+
+
+def unpaired_kindred(types: set[str] | frozenset[str]) -> bool:
+    """CR 300.2b, 308.1. Supertypes and subtypes cannot supply the other type."""
+    return types == {"kindred"}
+
+
+def _invalid_kindred_face(type_line: str, card_types: frozenset[str]) -> bool:
+    if "kindred" not in card_types:
+        return False
+    if "//" in type_line:
+        return any(unpaired_kindred(_card_types(face)) for face in type_line.split("//"))
+    return unpaired_kindred(card_types)
 
 
 def cast_timing_is_legal(
@@ -231,6 +291,12 @@ def cast_timing_is_legal(
     """
 
     card_types = _card_types(type_line)
+    if _invalid_kindred_face(type_line, card_types):
+        return False
+    return _ordinary_timing(state, seat, card_types, permissions)
+
+
+def _ordinary_timing(state, seat, card_types, permissions):
     if "land" in card_types:
         return False
     if not bool(state.config.strict_timing):
@@ -239,16 +305,16 @@ def cast_timing_is_legal(
         permission.timing == "instant" and permission.scope == "this_face" for permission in permissions
     ):
         return True
-    return bool(
-        seat == state.active_player
-        and not state.stack
-        and state.phase in {"precombat_main", "postcombat_main"}
-    )
+    return ActionWindow.capture(state, seat).empty_own_main
 
 
 def commander_target_cast_requirement(state, actor, type_line, permissions, *, ignore_timing=False) -> bool | None:
     """Return whether a commander is mandatory, or None for an unavailable window."""
-    if ignore_timing or cast_timing_is_legal(state, actor, type_line, permissions):
+    # Both the offer and commit proposal pass here, including free casts.
+    card_types = _card_types(type_line)
+    if _invalid_kindred_face(type_line, card_types):
+        return None
+    if ignore_timing or _ordinary_timing(state, actor, card_types, permissions):
         return False
     if "aura" in type_line.casefold().split() and any(
         permission.scope == COMMANDER_TARGET_FLASH_SCOPE for permission in permissions
@@ -265,6 +331,7 @@ def canonical_cast_timing_permissions(
 
 
 __all__ = [
+    "ActionWindow",
     "CAST_PERMISSION_ACTIVE_ZONE",
     "CAST_PERMISSION_EVENT",
     "CastTimingPermission",
@@ -272,4 +339,5 @@ __all__ = [
     "canonical_cast_timing_permissions",
     "cast_timing_is_legal",
     "type_line_has_card_type",
+    "unpaired_kindred",
 ]

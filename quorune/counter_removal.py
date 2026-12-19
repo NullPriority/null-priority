@@ -208,10 +208,20 @@ class CounterRemovalPlan:
             raise CounterRemovalError(
                 "Counter-removal plan requires a typed counter plan"
             )
-        if len(self.removals) != len(self.counter_plan.transitions):
+        if (
+            type(self.removals) is not tuple
+            or type(self.counter_plan.transitions) is not tuple
+            or len(self.removals) != len(self.counter_plan.transitions)
+        ):
             raise CounterRemovalError(
                 "Counter-removal plan shape is inconsistent"
             )
+        if self.removals != _canonical_removals(self.removals):
+            raise CounterRemovalError("Counter-removal plan order is inconsistent")
+        for removal, transition in zip(
+            self.removals, self.counter_plan.transitions, strict=True
+        ):
+            _validate_exact_removal(removal, transition)
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,6 +280,7 @@ class CounterRemovalEffectPlan:
             )
         if (
             not isinstance(self.counter_plan, CounterStatePlan)
+            or type(self.counter_plan.transitions) is not tuple
             or len(self.counter_plan.transitions) != 1
         ):
             raise CounterRemovalError(
@@ -392,13 +403,8 @@ def _validate_exact_removal(
     removal: CounterRemoval,
     transition: CounterTransition,
 ) -> None:
-    if (
-        transition.subject_kind != "permanent"
-        or transition.subject_id != removal.object_id
-        or transition.counter_name != removal.counter_name
-        or transition.requested_delta != -removal.amount
-        or transition.applied_delta != -removal.amount
-    ):
+    _validate_partial_removal(removal, transition)
+    if transition.applied_delta != -removal.amount:
         raise CounterRemovalError(
             "The permanent does not have enough counters to remove"
         )
@@ -408,13 +414,28 @@ def _validate_partial_removal(
     removal: CounterRemoval,
     transition: CounterTransition,
 ) -> None:
+    # Both costs and effects must consume the planner's bound for this
+    # exact object. A short effect (CR 609.3) must exhaust its supply.
+    # Counter state owns the clamp. Verify its witness before mutation,
+    # including integer identity (True and 1 compare equal in Python).
     if (
-        transition.subject_kind != "permanent"
+        not isinstance(removal, CounterRemoval)
+        or not isinstance(transition, CounterTransition)
+        or transition.subject_kind != "permanent"
         or transition.subject_id != removal.object_id
         or transition.counter_name != removal.counter_name
+        or type(transition.requested_delta) is not int
+        or type(transition.applied_delta) is not int
+        or type(transition.before) is not int
+        or type(transition.after) is not int
         or transition.requested_delta != -removal.amount
-        or transition.applied_delta > 0
-        or -transition.applied_delta > removal.amount
+        or not transition.requested_delta <= transition.applied_delta <= 0
+        or transition.after < 0
+        or transition.after != transition.before + transition.applied_delta
+        or (
+            transition.applied_delta != transition.requested_delta
+            and transition.after != 0
+        )
         or transition.expected_zone != removal.expected_zone
         or transition.expected_logical_object_id
         != removal.expected_logical_object_id
@@ -439,12 +460,9 @@ def _partial_result(
     )
 
 
-def plan_counter_removals(
-    host: CounterRemovalHost,
+def _canonical_removals(
     removals: Sequence[CounterRemoval],
-) -> CounterRemovalPlan:
-    """Canonicalize and preflight an exact permanent-counter removal batch."""
-
+) -> tuple[CounterRemoval, ...]:
     supplied = tuple(removals)
     if any(not isinstance(removal, CounterRemoval) for removal in supplied):
         raise CounterRemovalError(
@@ -456,6 +474,16 @@ def plan_counter_removals(
         raise CounterRemovalError(
             "Counter-removal plans require one request per counter kind"
         )
+    return canonical
+
+
+def plan_counter_removals(
+    host: CounterRemovalHost,
+    removals: Sequence[CounterRemoval],
+) -> CounterRemovalPlan:
+    """Canonicalize and preflight an exact permanent-counter removal batch."""
+
+    canonical = _canonical_removals(removals)
     try:
         counter_plan = plan_counter_changes(
             host,
@@ -463,12 +491,6 @@ def plan_counter_removals(
         )
     except CounterStateError as exc:
         raise CounterRemovalError(str(exc)) from exc
-    for removal, transition in zip(
-        canonical,
-        counter_plan.transitions,
-        strict=True,
-    ):
-        _validate_exact_removal(removal, transition)
     return CounterRemovalPlan(canonical, counter_plan)
 
 
@@ -597,7 +619,7 @@ def _commit_removal_counter_plan(
         from .suspend import suspend_last_counter_trigger_items
         from .trigger_processing import enqueue_trigger_batch
 
-        triggers = suspend_last_counter_trigger_items(host, transitions, cast_suspended_only=True)
+        triggers = suspend_last_counter_trigger_items(host, transitions)
         if triggers:
             enqueue_trigger_batch(host, triggers)
     return transitions
@@ -613,19 +635,38 @@ def commit_counter_removals(
     return _commit_removal_counter_plan(host, plan.counter_plan)
 
 
-def snapshot_all_permanent_counter_removals(host: CounterRemovalHost) -> tuple[CounterRemoval, ...]:
+def entry_counter_objects(host, placing_player: str) -> frozenset[str]:
+    """Intersect the entry ability and the spell or ability causing entry."""
+    from .rules.influence_snapshot import EffectCause, in_scope, influence_snapshot
+
+    snapshot = influence_snapshot(host.state)
+    if snapshot is None:
+        local = cause_scope = None
+    else:
+        local = snapshot.scope(placing_player)
+        cause = EffectCause.read(host.state, placing_player, None, (), None, host=host)
+        cause_scope = snapshot.scope(cause.controller, cause.origin)
+    return frozenset(
+        card.object_id for card in host.state.cards.values()
+        if card.zone == "battlefield" and not card.phased_out
+        and in_scope(card, local) and in_scope(card, cause_scope)
+    )
+
+
+def snapshot_all_permanent_counter_removals(host: CounterRemovalHost, *, objects=None) -> tuple[CounterRemoval, ...]:
     return tuple(
         CounterRemoval(card.object_id, name, count, expected_logical_object_id=card.logical_object_id)
         for card in host.state.cards.values() if card.zone == "battlefield" and not card.phased_out
+        if objects is None or card.object_id in objects
         for name, count in _permanent_counter_snapshot(
             host, object_id=card.object_id, expected_zone="battlefield", expected_logical_object_id=card.logical_object_id,
         )
     )
 def commit_all_permanent_counter_removals(
-    host: CounterRemovalHost, *, captured: tuple[CounterRemoval, ...] | None = None,
+    host: CounterRemovalHost, *, captured: tuple[CounterRemoval, ...] | None = None, objects=None,
     counter_name: str | None = None,
 ) -> tuple[AllCounterRemovalResult, ...]:
-    removals = snapshot_all_permanent_counter_removals(host)
+    removals = snapshot_all_permanent_counter_removals(host, objects=objects)
     if counter_name is not None:
         removals = tuple(row for row in removals if row.counter_name == counter_name)
     if captured is not None and tuple(sorted(removals, key=lambda row: row.key)) != captured:
@@ -667,7 +708,9 @@ def commit_entry_counter_transfer(host, prepared_entries):
             results, sources = _commit_chosen_counter_transfers(host, tuple(receipt for _, receipt in receipts))
         else:
             _, operation = receipts[0]
-            results = commit_all_permanent_counter_removals(host, captured=operation.removals)
+            results = commit_all_permanent_counter_removals(
+                host, captured=operation.removals, objects=entry_counter_objects(host, operation.placing_player),
+            )
             sources = {result.object_id: operation for result in results}
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
@@ -715,13 +758,19 @@ def _commit_chosen_counter_transfers(host, receipts):
             raise CounterRemovalError("One permanent's counters cannot be removed twice in a batch")
         sources.update({object_id: receipt for object_id in objects})
         removals.extend(receipt.removals)
+        reachable = entry_counter_objects(host, receipt.placing_player)
         if isinstance(receipt, ChosenTransferEntryCounters):
-            selected_objects.update(object_id for _, object_id in receipt.candidates)
-    include_all = any(not isinstance(receipt, ChosenTransferEntryCounters) for receipt in receipts)
+            selected = {object_id for _, object_id in receipt.candidates}
+            if not selected <= reachable:
+                raise CounterRemovalError("Entry counter selection left influence range")
+            selected_objects.update(selected)
+        else:
+            selected_objects.update(reachable)
+        if not objects <= reachable:
+            raise CounterRemovalError("Entry counter inventory left influence range")
     captured = tuple(sorted(removals, key=lambda row: row.key))
     current = tuple(sorted(
-        (row for row in snapshot_all_permanent_counter_removals(host)
-         if include_all or row.object_id in selected_objects),
+        snapshot_all_permanent_counter_removals(host, objects=selected_objects),
         key=lambda row: row.key,
     ))
     if current != captured:

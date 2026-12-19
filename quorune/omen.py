@@ -2,8 +2,8 @@ from __future__ import annotations
 
 """Intrinsic Omen face identity and successful resolution."""
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Protocol
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from .cast_face_offers import (
     CURRENT_CAST_FACE_OFFERS_VERSION,
@@ -22,13 +22,31 @@ OMEN_CAPABILITY = "casting.lifecycle.omen"
 
 class OmenCardRecord(Protocol):
     @property
+    def oracle_id(self) -> str: ...
+
+    @property
     def layout(self) -> str: ...
 
     @property
     def faces(self) -> tuple[Mapping[str, Any], ...]: ...
 
 
-def omen_faces(record: OmenCardRecord) -> tuple[Mapping[str, Any], Mapping[str, Any]] | None:
+class OmenFrame(NamedTuple):
+    """CR 721.2. Keep normal (right) and inset (left) independent of storage order."""
+
+    main: Mapping[str, Any]
+    text_box_inset: Mapping[str, Any]
+
+    def selected_face(self, card: CardInstance) -> Mapping[str, Any]:
+        # The cast owner marks detached views explicitly. A stale face name
+        # alone must never turn a physical card outside the stack into a spell.
+        spell = card.zone == "stack" or card.annotations.get("prospective_cast_face") is True
+        if spell and card.active_face == self.text_box_inset["name"]:
+            return self.text_box_inset
+        return self.main
+
+
+def omen_faces(record: OmenCardRecord) -> OmenFrame | None:
     """Return the validated normal and alternative faces of an Omen card."""
     if record.layout != "adventure":
         return None
@@ -48,7 +66,56 @@ def omen_faces(record: OmenCardRecord) -> tuple[Mapping[str, Any], Mapping[str, 
     ):
         raise ValueError("Omen requires one instant or sorcery alternative and a distinct normal face")
     normal = next(face for face in record.faces if face is not alternative)
-    return normal, alternative
+    return OmenFrame(normal, alternative)
+
+
+def _omen_oracle_id(card: CardInstance) -> str | None:
+    """Identify the effective printing before any face selection or lookup."""
+    from .entry_copy import COPIABLE_ORACLE_FIELD, copiable_oracle_id
+
+    if card.face_down:
+        return None
+    overrides = card.annotations.get("copy_overrides")
+    if overrides is None:
+        overrides = card.annotations.get("token_characteristics")
+    if overrides is not None and not isinstance(overrides, Mapping):
+        raise ValueError("Omen copy characteristics must be a mapping")
+    if overrides is not None and COPIABLE_ORACLE_FIELD not in overrides:
+        # A single-faced copy can have no retained face record. Falling back
+        # to the physical Dragon here would restore its overwritten Omen.
+        return None
+    oracle_id = copiable_oracle_id(card, overrides)
+    if oracle_id.startswith(("custom-copy:", "custom-token:", "custom-emblem:")):
+        return None
+    return oracle_id
+
+
+def copiable_omen(
+    card: CardInstance, lookup: Callable[[str], OmenCardRecord],
+) -> OmenFrame | None:
+    """Read the dormant alternative via retained copy provenance (CR 721.2b)."""
+    oracle_id = _omen_oracle_id(card)
+    if oracle_id is None:
+        return None
+    record = lookup(oracle_id)
+    if record is None or getattr(record, "oracle_id", None) != oracle_id:
+        raise ValueError("Omen lookup lost the retained printing")
+    return omen_faces(record)
+
+
+def _bound_omen(card: CardInstance, record: OmenCardRecord) -> OmenFrame | None:
+    """A caller holding only a physical printing cannot project a different copy."""
+    if record.layout != "adventure":
+        return None
+    oracle_id = _omen_oracle_id(card)
+    if oracle_id is None or getattr(record, "oracle_id", None) != oracle_id:
+        return None
+    return omen_faces(record)
+
+
+def has_omen(card: CardInstance, lookup: Callable[[str], OmenCardRecord]) -> bool:
+    """CR 721.2a asks whether the alternative exists, even while dormant."""
+    return copiable_omen(card, lookup) is not None
 
 
 def omen_stack_context(
@@ -56,10 +123,10 @@ def omen_stack_context(
 ) -> dict[str, dict[str, str | int]]:
     if cast_face_version != CURRENT_CAST_FACE_OFFERS_VERSION:
         return {}
-    faces = omen_faces(record)
-    if faces is None or card.active_face != faces[1]["name"]:
+    faces = _bound_omen(card, record)
+    if faces is None or card.zone != "stack" or faces.selected_face(card) is not faces.text_box_inset:
         return {}
-    return {OMEN_CONTEXT: OmenResolution(faces[1]["name"]).to_dict()}
+    return {OMEN_CONTEXT: OmenResolution(faces.text_box_inset["name"]).to_dict()}
 
 
 def omen_characteristic_face(
@@ -67,13 +134,10 @@ def omen_characteristic_face(
 ) -> Mapping[str, Any] | None:
     if cast_face_version != CURRENT_CAST_FACE_OFFERS_VERSION:
         return None
-    faces = omen_faces(record)
+    faces = _bound_omen(card, record)
     if faces is None:
         return None
-    normal, alternative = faces
-    # Actual departures clear the selected spell face. Detached casting views
-    # also use active_face to carry their prospective selection.
-    return alternative if card.active_face == alternative["name"] else normal
+    return faces.selected_face(card)
 
 
 def omen_resolution_destination(item: StackItem, destination: str | None) -> str | None:

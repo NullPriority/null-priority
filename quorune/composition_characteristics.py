@@ -34,7 +34,10 @@ def composition_copiable_values(storage: PermanentCompositionStorage):
     if not isinstance(storage, PermanentCompositionStorage) or not (storage.merges or storage.melded_face):
         raise ValueError('Composed characteristics require a current physical merge or meld history')
     parts = tuple(_composition_characteristic_parts(storage))
-    values=thaw_value(parts[0][0])
+    from .copy_value_types import require_copy_colors, validate_copy_fields
+
+    values = require_copy_colors(thaw_value(parts[0][0]))
+    validate_copy_fields(values)
     keywords=[];fragments=[];abilities=[]
     for ordinal,(current, original) in enumerate(parts):
         keywords.extend(current.get('keywords',()))
@@ -108,19 +111,26 @@ def copied_static_fragments(values,creation_timestamp,*,participating=False):
     return canonical_ability_fragments((*retained,*instances))
 
 
-def composition_day_night_bound_modes(host,card):
+def composition_day_night_bound_modes(host,card, *, additional_programs=()):
     """Read current inherited bound abilities, independently of physical faces."""
-    from .permanent_transform import _bound_program_mode
-    from .semantic_runtime.current_ability_components import program_has_current_ability_fragments
     storage=card.permanent_composition
     if storage is None:raise ValueError('Inherited bound abilities require a stored composition')
     storage.validate_carrier(card)
     if card.zone!='battlefield' or card.phased_out or card.face_down:return frozenset()
     values=host._effective_card_data(card)
     programs=copiable_source_trigger_programs(host,values,'battlefield') or ()
+    # A later layer can grant an ability absent from the merged source list.
+    candidates = {p.key: p for p in (*programs, *additional_programs)}
+    return effective_bound_modes(host, values, candidates.values())
+
+
+def effective_bound_modes(host, values, programs):
+    """Resolve typed bound components only while the whole ability is current."""
+    from .day_night_model import bound_program_mode
+    from .semantic_runtime.current_ability_components import program_has_current_ability_fragments
     modes=set()
     for program in programs:
-        mode=_bound_program_mode(program)
+        mode=bound_program_mode(program)
         if mode is None or not program_has_current_ability_fragments(program,values):continue
         if not host.semantic_program_is_current_trusted(program):
             raise ValueError('An inherited bound ability requires its current trusted compiled program')
@@ -172,9 +182,9 @@ def copied_static_source_fragments(host,card):
         planes=tuple(value for key in ('copy_overrides','object_characteristics','token_characteristics')
             if isinstance(value:=annotations.get(key),Mapping))
     participating=(card.permanent_composition is not None
-        or planes and any(_has_copiable_program_sources(value.get('ability_fragments',())) for value in planes)
+        or planes and any(tracks_copied_static_instances(value.get('ability_fragments',())) for value in planes)
         or copies and any(operation.op=='copy_values' and isinstance(operation.value,Mapping)
-            and _has_copiable_program_sources(operation.value.get('ability_fragments',()))
+            and tracks_copied_static_instances(operation.value.get('ability_fragments',()))
             for effect in copies for operation in effect.operations))
     if not participating:return None
     base=host._compiled_base_characteristics(card,host.card_record(card),error_type=GameRuleError)

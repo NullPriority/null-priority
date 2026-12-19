@@ -43,6 +43,7 @@ from quorune.station import (
     commit_station_cost,
     compile_ordinary_station_ability,
     ordinary_station_handler_descriptor,
+    pin_host_station_departures,
     prepare_station_cost,
     station_candidates,
     station_cost_choice,
@@ -60,6 +61,26 @@ QUANTITY_CAPABILITY = "counter.placement.quantity_replacement"
 
 def focused_card_database(directory: str) -> CardDatabase:
     database = Path(directory) / "station-rules.sqlite3"
+    # Isolate the printed static line on a synthetic non-token permanent.
+    # No registry row or trusted program is supplied by this fixture.
+    printed = Path(directory) / "station-static.json"
+    printed.write_text(json.dumps({"schema_version": 1, "cards": [{
+        "name": "Station Modifier Fixture",
+        "oracle_id": "70218400-0000-4000-8000-000000000001",
+        "oracle_text": WARDEN_STATIC,
+        "type_line": "Artifact Creature — Robot",
+        "mana_cost": "{3}",
+        "cmc": 3.0,
+        "layout": "normal",
+        "keywords": [],
+        "colors": [],
+        "color_identity": [],
+        "legalities": {},
+        "produced_mana": [],
+        "power": "2",
+        "toughness": "5",
+        "released_at": "2025-08-01",
+    }]}), encoding="utf-8")
     build_fixture_database(
         [
             ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
@@ -69,6 +90,7 @@ def focused_card_database(directory: str) -> CardDatabase:
             / "fixtures"
             / "fixed-counter-keyword-activations.json",
             FIXTURE_PATH,
+            printed,
         ],
         database,
     )
@@ -135,7 +157,30 @@ class StationModelTests(unittest.TestCase):
         )
 
 
+WARDEN_STATIC = (
+    "Each creature you control with toughness greater than its power "
+    "stations permanents using its toughness rather than its power."
+)
+
+
 class StationCompilerTests(unittest.TestCase):
+    def test_warden_static_is_distinct_from_activation_and_remains_gated(self):
+        residuals = []
+        node = station_nodes_module.ordinary_station_keyword_node(
+            node_id="fixture:station-static",
+            line=WARDEN_STATIC,
+            material_line=WARDEN_STATIC,
+            span=SourceSpan(start=0, end=len(WARDEN_STATIC), line=1),
+            mechanics=("station",),
+            capability_registry=self.capabilities,
+            capability_profile="commander_review",
+            residuals=residuals,
+        )
+        self.assertEqual("static_ability", node.kind)
+        self.assertFalse(node.exact)
+        self.assertFalse(node.lowerable)
+        self.assertEqual((residuals[0].residual_id,), node.residual_ids)
+
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
@@ -231,6 +276,26 @@ class StationCompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertNotIn("keyword:station", status["unresolved"])
+
+    def test_station_modifier_rejects_mismatched_source_and_material(self):
+        changed = WARDEN_STATIC.replace("greater", "less")
+        for source, material in ((changed, WARDEN_STATIC), (WARDEN_STATIC, changed)):
+            with self.subTest(source=source):
+                residuals = []
+                node = station_nodes_module.ordinary_station_keyword_node(
+                    node_id="fixture:modified-static",
+                    line=source,
+                    material_line=material,
+                    span=SourceSpan(start=0, end=len(source), line=1),
+                    mechanics=("station",),
+                    capability_registry=self.capabilities,
+                    capability_profile="commander_review",
+                    residuals=residuals,
+                )
+                self.assertNotEqual("station-greater-characteristic-v1", node.template_id)
+                self.assertFalse(node.exact)
+                self.assertFalse(node.lowerable)
+                self.assertTrue(node.residual_ids)
 
     def test_unsupported_station_families_remain_precise_residuals(self):
         residuals = []
@@ -373,14 +438,14 @@ class StationRuntimeTests(unittest.TestCase):
         return card
 
     @staticmethod
-    def creature(engine, seat: str, name: str, power: int | str):
+    def creature(engine, seat: str, name: str, power: int | str, toughness=4):
         ref = engine.create_token(
             seat,
             name=name,
             characteristics={
                 "type_line": "Token Creature — Robot",
                 "power": str(power),
-                "toughness": "4",
+                "toughness": str(toughness),
             },
             reason="Station rules fixture",
         )[0]
@@ -413,6 +478,7 @@ class StationRuntimeTests(unittest.TestCase):
         *,
         power: int | str = 2,
         candidate_card: str | None = None,
+        toughness: int = 4,
         phase: str = "precombat_main",
         step: str = "main",
     ):
@@ -436,6 +502,7 @@ class StationRuntimeTests(unittest.TestCase):
                 "A",
                 f"Station Worker {session.engine.state.config.seed}",
                 power,
+                toughness,
             )
         )
         self.prepare_priority(session, phase=phase, step=step)
@@ -517,6 +584,135 @@ class StationRuntimeTests(unittest.TestCase):
         self.pass_until(session, lambda: not engine.state.stack)
         self.assertEqual(2, source.counters.get("charge", 0))
 
+    @staticmethod
+    def add_warden_effect(engine, seat):
+        ref = engine.create_token(
+            seat,
+            name="Station Modifier",
+            characteristics={
+                "type_line": "Token Artifact Creature — Robot Soldier",
+                "power": "3",
+                "toughness": "4",
+                "oracle_text": WARDEN_STATIC,
+                "executable_oracle_text": WARDEN_STATIC,
+            },
+            reason="Station characteristic fixture",
+        )[0]
+        return engine._resolve_object(seat, ref)
+
+    def test_station_modifier_compares_current_stats_only_for_controller(self):
+        for seat, power, toughness, expected in (
+            (None, 3, 2, 3),
+            (None, 2, 5, 2),
+            ("B", 2, 5, 2),
+            ("A", 2, 5, 5),
+            ("A", 5, 2, 5),
+            ("A", 4, 4, 4),
+        ):
+            with self.subTest(seat=seat, power=power, toughness=toughness):
+                session = self.session(70218413, players=3)
+                engine = session.engine
+                source, worker, _, action = self.prepare(
+                    session, power=power, toughness=toughness,
+                )
+                if seat:
+                    self.add_warden_effect(engine, seat)
+                    self.prepare_priority(session)
+                result = session.act(
+                    "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
+                )
+                self.assertTrue(result.ok, result.summary)
+                self.assertTrue(worker.tapped)
+                self.pass_until(session, lambda: not engine.state.stack)
+                self.assertEqual({"charge": expected}, source.counters)
+
+    def test_station_modifier_source_shape_and_scope_before_departure(self):
+        session = self.session(70218422, players=3)
+        engine = session.engine
+        _, worker, _, action = self.prepare(session, power=2, toughness=5)
+        provider = self.add_card(
+            session, seat="A", name="Station Modifier Fixture", ref="W26",
+            register=False,
+        )
+        self.prepare_priority(session)
+        result = session.act(
+            "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
+        )
+        self.assertTrue(result.ok, result.summary)
+        item = engine.state.stack[-1]
+        self.assertEqual(5, station_resolution_power(engine, item))
+        original = engine._effective_card_data
+
+        def with_text(text):
+            def effective(card, **options):
+                data = original(card, **options)
+                if card is provider:
+                    return {**data, "executable_oracle_text": text}
+                return data
+
+            return mock.patch.object(engine, "_effective_card_data", side_effect=effective)
+
+        before = authoritative_state_hash(engine.state)
+        for text, expected in (
+            ("Flying\n" + WARDEN_STATIC, 5),
+            (WARDEN_STATIC + " Draw a card.", 2),
+            (WARDEN_STATIC.replace("you control", "an opponent controls"), 2),
+            (WARDEN_STATIC.replace("greater", "less"), 2),
+            (None, 2),
+        ):
+            with self.subTest(text=text), with_text(text):
+                self.assertEqual(expected, station_resolution_power(engine, item))
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        with with_text([WARDEN_STATIC]):
+            with self.assertRaisesRegex(StationAbilityError, "modifier text"):
+                station_resolution_power(engine, item)
+            with self.assertRaisesRegex(StationAbilityError, "modifier text"):
+                pin_host_station_departures(engine, (provider, worker))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(1, pin_host_station_departures(engine, (provider, worker)))
+        frozen = StationPowerReference.from_dict(item.context["station"])
+        self.assertEqual(5, frozen.departure_values().quantity())
+
+    def test_station_departure_freezes_modifier_before_source_changes(self):
+        for active, expected in ((True, 5), (False, 2)):
+            with self.subTest(active=active):
+                session = self.session(70218414)
+                engine = session.engine
+                source, worker, _, action = self.prepare(session, power=2, toughness=5)
+                result = session.act(
+                    "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
+                )
+                self.assertTrue(result.ok, result.summary)
+                if active:
+                    modifier = self.add_warden_effect(engine, "A")
+                engine.move_card(worker.object_id, "graveyard", log=False)
+                raw = engine.state.stack[-1].context["station"]
+                reference = StationPowerReference.from_dict(json.loads(json.dumps(raw)))
+                self.assertEqual(2, reference.last_known_power)
+                self.assertEqual(5, reference.last_known_toughness)
+                self.assertIs(active, reference.use_greater)
+                if active:
+                    engine.move_card(modifier.object_id, "graveyard", log=False)
+                else:
+                    self.add_warden_effect(engine, "A")
+                self.pass_until(session, lambda: not engine.state.stack)
+                self.assertEqual({"charge": expected}, source.counters)
+
+    def test_station_departure_payload_rejects_partial_or_forged_stats(self):
+        legacy = StationPowerReference("worker", "original", "A1", 2).to_dict()
+        self.assertNotIn("use_greater", legacy)
+        self.assertEqual(2, StationPowerReference.from_dict(legacy).departure_values().quantity())
+        for patch in (
+            {"use_greater": True},
+            {"schema_version": 2},
+            {"schema_version": 2, "use_greater": True, "last_known_toughness": None},
+            {"schema_version": 2, "use_greater": 1, "last_known_toughness": 5},
+            {"schema_version": 2, "use_greater": True, "last_known_toughness": False},
+        ):
+            with self.subTest(patch=patch), self.assertRaises(StationAbilityError):
+                StationPowerReference.from_dict({**legacy, **patch})
+
     def test_station_is_available_only_at_sorcery_timing(self):
         session = self.session(70218402)
         source, creature, _ability, action_id = self.prepare(
@@ -530,6 +726,47 @@ class StationRuntimeTests(unittest.TestCase):
         self.assertNotIn(action_id, {row["id"] for row in actions})
         self.assertFalse(source.tapped)
         self.assertFalse(creature.tapped)
+
+    def test_station_modifier_retry_public_stack_and_replay(self):
+        session = self.session(70218415, players=3)
+        engine = session.engine
+        source, worker, _, action = self.prepare(session, power=2, toughness=5)
+        other = self.add_warden_effect(engine, "A")
+        opposing = self.creature(engine, "C", "Ineligible", 7)
+        self.prepare_priority(session)
+        before = authoritative_state_hash(engine.state)
+        rejected = session.act(
+            "pilot:A", {"action_id": action, "cost_cards": [opposing.ref]},
+        )
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        result = session.act(
+            "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
+        )
+        self.assertTrue(result.ok, result.summary)
+        worker = engine.state.cards[worker.object_id]
+        other = engine.state.cards[other.object_id]
+        source = engine.state.cards[source.object_id]
+        self.assertTrue(worker.tapped)
+        self.assertFalse(other.tapped)
+        projector = StateProjector(self.db, engine.state)
+        public = projector._stack_snapshot("spectator")
+        self.assertEqual([engine.state.stack[-1].ref], [row["id"] for row in public])
+        for seat in ("A", "B", "C"):
+            self.assertEqual(public, projector._stack_snapshot(f"pilot:{seat}"))
+        self.assertNotIn("logical_object_id", json.dumps(public))
+        self.assertNotIn("last_known_toughness", json.dumps(public))
+        self.pass_until(session, lambda: not engine.state.stack)
+        self.assertEqual({"charge": 5}, source.counters)
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "station-modifier"
+            session.save(directory)
+            replay = replay_record(directory, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_station_rejects_invalid_cost_objects_and_rolls_back(self):
         session = self.session(70218403, players=4)
@@ -580,8 +817,15 @@ class StationRuntimeTests(unittest.TestCase):
             logical_object_id=creature.logical_object_id,
             log=False,
         )
+        before = authoritative_state_hash(engine.state)
         with self.assertRaisesRegex(StationAbilityError, "changed"):
             commit_station_cost(engine, plan)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        with self.assertRaises(StationAbilityError):
+            prepare_station_cost(
+                engine, seat="A", source=source, response={"cost_cards": [creature.ref]},
+            )
+        self.assertEqual(before, authoritative_state_hash(engine.state))
 
     def test_unresolved_station_power_fails_closed(self):
         session = self.session(70218404)
@@ -616,6 +860,31 @@ class StationRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(StationAbilityError, "type changes"):
             station_resolution_power(changed.engine, changed.engine.state.stack[-1])
         self.assertEqual(0, source.counters.get("charge", 0))
+
+    def test_station_response_rejects_even_with_another_valid_worker(self):
+        session = self.session(70218417)
+        engine = session.engine
+        source, worker, _, action = self.prepare(session, power=3, toughness=2)
+        second = self.creature(engine, "A", "Second worker", 4)
+        self.prepare_priority(session)
+        result = session.act(
+            "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
+        )
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(1, len(engine.state.stack))
+        self.assertFalse(source.counters.get("charge", 0))
+        self.assertIn(second.ref, [
+            candidate.object_ref for candidate in station_candidates(engine, "A", source)
+        ])
+        before = authoritative_state_hash(engine.state)
+        rejected = session.act(
+            "pilot:A", {"action_id": action, "cost_cards": [second.ref]},
+        )
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertFalse(second.tapped)
+        self.pass_until(session, lambda: not engine.state.stack)
+        self.assertEqual({"charge": 3}, source.counters)
 
     def test_station_uses_resolution_and_last_known_power(self):
         current = self.session(70218406)
@@ -699,6 +968,42 @@ class StationRuntimeTests(unittest.TestCase):
         self.pass_until(negative, lambda: not engine.state.stack)
         self.assertEqual(0, source.counters.get("charge", 0))
 
+    def test_station_recomputes_comparison_after_payment_and_pins_all_copies(self):
+        session = self.session(70218418)
+        engine = session.engine
+        _, worker, _, action = self.prepare(session, power=2, toughness=5)
+        self.add_warden_effect(engine, "A")
+        self.prepare_priority(session)
+        result = session.act(
+            "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
+        )
+        self.assertTrue(result.ok, result.summary)
+        item = engine.state.stack[-1]
+        self.assertEqual(5, station_resolution_power(engine, item))
+        worker.annotations["continuous_power"] = 7
+        self.assertEqual(7, station_resolution_power(engine, item))
+        worker.annotations["continuous_toughness"] = 9
+        self.assertEqual(9, station_resolution_power(engine, item))
+
+        # A later malformed stack item must not leave an earlier one pinned.
+        duplicate = deepcopy(item)
+        duplicate.stack_id += ":copy"
+        duplicate.ref += ":copy"
+        original = deepcopy(item.context)
+        duplicate.context["station"]["schema_version"] = 99
+        engine.state.stack.append(duplicate)
+        with self.assertRaisesRegex(StationAbilityError, "schema version"):
+            pin_host_station_departures(engine, (worker,))
+        self.assertEqual(original, item.context)
+        duplicate.context = deepcopy(original)
+        self.assertEqual(2, pin_host_station_departures(engine, (worker,)))
+        self.assertIsNot(item.context["station"], duplicate.context["station"])
+        for pending in (item, duplicate):
+            frozen = StationPowerReference.from_dict(pending.context["station"])
+            self.assertEqual(7, frozen.last_known_power)
+            self.assertEqual(9, frozen.last_known_toughness)
+            self.assertEqual(9, frozen.departure_values().quantity())
+
     def test_station_source_departure_skips_returned_object(self):
         session = self.session(70218409)
         engine = session.engine
@@ -747,6 +1052,46 @@ class StationRuntimeTests(unittest.TestCase):
         self.assertFalse(
             any(station_cost_choice(ability) is not None for ability in abilities)
         )
+
+    def test_station_effective_modifier_and_simultaneous_departure(self):
+        session = self.session(70218416)
+        engine = session.engine
+        _, worker, _, action = self.prepare(session, power=2, toughness=5)
+        result = session.act(
+            "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
+        )
+        self.assertTrue(result.ok, result.summary)
+        item = engine.state.stack[-1]
+        self.assertEqual(2, station_resolution_power(engine, item))
+        modifier = self.add_warden_effect(engine, "A")
+        self.assertEqual(5, station_resolution_power(engine, item))
+        original = engine._effective_card_data
+
+        def removed(card, **options):
+            data = original(card, **options)
+            if card is modifier:
+                return {**data, "executable_oracle_text": "", "oracle_text": WARDEN_STATIC}
+            return data
+
+        with mock.patch.object(engine, "_effective_card_data", side_effect=removed):
+            self.assertEqual(2, station_resolution_power(engine, item))
+        def unresolved(card, **options):
+            data = original(card, **options)
+            if card is worker:
+                return {**data, "toughness": "unrepresented"}
+            return data
+
+        before = authoritative_state_hash(engine.state)
+        with mock.patch.object(engine, "_effective_card_data", side_effect=unresolved):
+            with self.assertRaisesRegex(StationAbilityError, "toughness"):
+                pin_host_station_departures(engine, (worker,))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        with self.assertRaisesRegex(StationAbilityError, "unique"):
+            pin_host_station_departures(engine, (modifier, worker, worker))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(1, pin_host_station_departures(engine, (modifier, worker)))
+        frozen = StationPowerReference.from_dict(item.context["station"])
+        self.assertEqual(5, frozen.departure_values().quantity())
 
     def test_station_lki_capture_rolls_back_before_zone_mutation(self):
         session = self.session(70218411)

@@ -28,57 +28,100 @@
       "rule_id": "701.27a",
       "rule_text_sha256": "6c627a320a8df9446a686e3db2e9527594095ae73cf612aa1e2abe2afb988b44",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.permanent_transform.transform_permanent"
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.rules.composition_faces.physical_card_transform_faces",
+        "quorune.rules.composition_faces.prepare_composition_transform",
+        "quorune.defined_token_faces.defined_token_definition"
       ],
       "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_granted_bound_modes_follow_physical_orientation_and_expiry",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_uses_physical_faces_while_copy_values_persist",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_bound_token_copy_uses_its_own_two_faces",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_and_convert_keep_identity_and_do_not_publish_face_status_events",
         "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_legacy_transform_intervening_identity_and_transform_count",
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_both_bound_faces_reject_ordinary_transform_instructions",
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_actual_modal_transform_reaches_permanent_face_in_place",
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_ineligible_transform_batch_preserves_identity_timestamp_and_events",
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_modal_transform_to_sorcery_leaves_the_land_unchanged",
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_actual_ulvenwald_transform_preserves_object_and_uses_back_mana_ability",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_transform_face_validation_agrees_for_tokens_and_retained_components",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_copied_token_created_with_a_spell_face_cannot_transform_even_under_a_creature_copy",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_transform_keeps_object_state_and_old_activation_cannot_transform_twice",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_ongoing_copy_uses_one_frozen_face_but_does_not_remove_physical_faces",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_entering_as_a_copy_does_not_make_a_single_faced_token_double_faced",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_actual_token_entry_copy_retains_a_single_face_and_paid_transform_does_nothing",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_actual_converter_beast_cast_incubates_five_before_entry_and_transforms_with_replay",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_prepared_physical_transform_is_read_only_and_changes_only_eligible_component_faces",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_buried_transform_activation_turns_every_physical_double_face_once",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_composition_transform_commit_rejects_stale_and_forged_plans_and_rolls_back_partial_write",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_a_merged_carrier_with_original_daybound_face_has_no_automatic_front_back_transform",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_buried_daybound_prohibits_an_ordinary_transform_instruction_on_the_retained_root"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "double-faced tokens and copied, modal, melded, or merged forms remain excluded"
-      ],
+      "blockers": [],
       "notes": [
-        "The owner accepts only a represented nonmodal double-faced card permanent."
+        "Turn eligible physical cards, double-faced tokens and individual eligible merged components. Preserve copy effects and reject unsupported physical destinations, stale counts and single-faced objects."
       ]
     },
     {
       "rule_id": "701.27d",
       "rule_text_sha256": "2c901af45a9140375fafef31f92c53fafeba0b06ffb50828ca73603064e3ac72",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.permanent_transform.transform_permanent"
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.rules.composition_faces.physical_card_transform_faces",
+        "quorune.rules.composition_faces.prepare_composition_transform",
+        "quorune.defined_token_faces.defined_token_definition"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_actual_token_entry_copy_retains_a_single_face_and_paid_transform_does_nothing",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_entering_as_a_copy_does_not_make_a_single_faced_token_double_faced",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_transform_keeps_object_state_and_old_activation_cannot_transform_twice",
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_actual_modal_transform_reaches_permanent_face_in_place"
       ],
       "required_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Non-double-faced objects ignore the instruction without mutation."
+        "A single-faced card or token stays unchanged even when copying a double-faced source. Physical double-faced controls still transform."
       ]
     },
     {
@@ -88,31 +131,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [
-        "quorune.permanent_transform.transform_permanent",
-        "quorune.trigger_discovery._semantic_trigger_context"
-      ],
-      "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_legacy_transform_intervening_identity_and_transform_count"
-      ],
-      "required_scenarios": [
-        "positive",
-        "negative",
-        "interaction",
-        "replay"
-      ],
-      "covered_scenarios": [
-        "positive",
-        "negative",
-        "interaction",
-        "replay"
-      ],
-      "blockers": [
-        "delayed and non-source transform instructions remain excluded"
-      ],
-      "notes": [
-        "The stack item pins a monotonic transform count and ignores a stale instruction."
-      ]
+      "implementation_components": ["quorune.permanent_transform.transform_permanent", "quorune.trigger_discovery._semantic_trigger_context", "quorune.permanent_transform.commit_transform_batch", "quorune.delayed_object_model"],
+      "executable_test_ids": ["tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_legacy_transform_intervening_identity_and_transform_count"],
+      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "blockers": ["delayed self-transform instructions cannot bind a creation-time count and resolve against it"],
+      "notes": ["Ordinary self-transformation checks the stored count. The delayed model supports self-conversion only. Its conversion tests cannot establish delayed self-transformation."]
     },
     {
       "rule_id": "702.145",
@@ -138,15 +162,17 @@
       "rule_id": "702.145a",
       "rule_text_sha256": "eb55658d68a81da9c338fd1e40676b64228fd61e36a9220f6642480c04abf23c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.compiler.day_night_nodes.day_night_keyword_node"
+        "quorune.compiler.day_night_nodes.day_night_keyword_node",
+        "quorune.compiler.day_night_nodes._paired_mode"
       ],
       "executable_test_ids": [
         "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_compiler_lowers_paired_daybound_and_legacy_transform_nodes",
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_bound_keywords_must_be_on_opposite_correct_faces"
       ],
       "required_scenarios": [
         "positive",
@@ -156,11 +182,9 @@
         "positive",
         "negative"
       ],
-      "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "The compiler requires one Daybound front and one Nightbound back face."
+        "Require Daybound on the front and Nightbound on the back. Reject reversed, missing, duplicated and same-side keywords and incompatible layouts."
       ]
     },
     {
@@ -168,31 +192,55 @@
       "rule_text_sha256": "e2219cbef65cc5f9628915fbb7594d8f9c7090319af78e086166812666a4627d",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.permanent_transform.trusted_daybound_entry_face",
-        "quorune.permanent_transform.transform_permanent"
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.day_night.synchronize_day_night",
+        "quorune.permanent_transform.current_day_night_bound_mode",
+        "quorune.zone_transitions.ZoneTransitionOwner._committed_trigger_batch",
+        "quorune.day_night._bound_permanents",
+        "quorune.day_night._bound_ability_presence",
+        "quorune.composition_characteristics.effective_bound_modes",
+        "quorune.composition_characteristics.composition_day_night_bound_modes",
+        "quorune.day_night_model.bound_program_mode",
+        "quorune.ability_fragment_host.AbilityFragmentHostMixin._copyable_characteristics",
+        "quorune.rules.current_face_keywords.current_printed_face_keywords"
       ],
       "executable_test_ids": [
         "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_both_bound_faces_reject_ordinary_transform_instructions",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_bound_faces_synchronize_as_one_batch",
+        "tests.test_spell_history_transformations.DayboundSpellEntryTests.test_actual_daybound_spell_prepares_the_face_that_enters",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_grants_and_copies_establish_designations_without_transforming",
+        "tests.test_entry_copy_values.EntryCopyValueRuntimeTests.test_graveyard_copy_establishes_day_without_acquiring_a_second_face",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_inherited_daybound_establishes_day_without_treating_the_merged_parent_as_double_faced",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_current_inherited_bound_query_reads_all_sources_and_observes_actual_ability_loss",
+        "tests.test_permanent_composition.CompositionCharacteristicTests.test_inherited_bound_query_keeps_multiple_modes_and_rejects_active_untrusted_sources",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_a_merged_carrier_with_original_daybound_face_has_no_automatic_front_back_transform",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_buried_daybound_prohibits_an_ordinary_transform_instruction_on_the_retained_root"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "blockers": [
-        "copied, granted, text-changed, modal, merged, and token forms remain outside trust"
+        "Prove entry and alternative transformation restrictions for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths."
       ],
       "notes": [
-        "Night entry selects the back face before entry and non-bound transform effects are ignored while the component applies."
+        "Night entry selects the back face before entry and non-bound transform effects are ignored while the component applies. Both bound faces reject ordinary transformation and retain logical identity during designation changes. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity."
       ]
     },
     {
@@ -200,53 +248,102 @@
       "rule_text_sha256": "189d33018a190df23bbefb17fe2ed91d5adaebe09b07cbf0d212d4355ca8fa75",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.day_night.synchronize_day_night"
+        "quorune.day_night.synchronize_day_night",
+        "quorune.permanent_transform.current_day_night_bound_mode",
+        "quorune.zone_transitions.ZoneTransitionOwner._committed_trigger_batch",
+        "quorune.day_night._bound_permanents",
+        "quorune.day_night._bound_ability_presence",
+        "quorune.composition_characteristics.effective_bound_modes",
+        "quorune.composition_characteristics.composition_day_night_bound_modes",
+        "quorune.day_night_model.bound_program_mode",
+        "quorune.ability_fragment_host.AbilityFragmentHostMixin._copyable_characteristics",
+        "quorune.rules.current_face_keywords.current_printed_face_keywords"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_bound_faces_synchronize_as_one_batch",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_both_bound_faces_reject_ordinary_transform_instructions",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_single_entry_establishes_day_before_public_state_observation",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_timestamp_order_resumes_general_stabilization_with_pending_load_and_replay",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_grants_and_copies_establish_designations_without_transforming",
+        "tests.test_entry_copy_values.EntryCopyValueRuntimeTests.test_graveyard_copy_establishes_day_without_acquiring_a_second_face",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_inherited_daybound_establishes_day_without_treating_the_merged_parent_as_double_faced",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_current_inherited_bound_query_reads_all_sources_and_observes_actual_ability_loss",
+        "tests.test_permanent_composition.CompositionCharacteristicTests.test_inherited_bound_query_keeps_multiple_modes_and_rejects_active_untrusted_sources",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_a_merged_carrier_with_original_daybound_face_has_no_automatic_front_back_transform",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_buried_daybound_prohibits_an_ordinary_transform_instruction_on_the_retained_root"
       ],
       "required_scenarios": [
         "positive",
-        "interaction"
+        "interaction",
+        "negative",
+        "multiplayer",
+        "replay"
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "interaction",
+        "negative",
+        "multiplayer",
+        "replay"
       ],
       "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
+        "Prove immediate synchronization after ability changes for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths."
       ],
       "notes": [
-        "Restoring the shared Daybound component at night immediately synchronizes the face."
+        "Reconcile current ordinary faces as a batch and publish the resulting faces before trigger observation. A stable repeat does not transform again. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity."
       ]
     },
     {
       "rule_id": "702.145d",
       "rule_text_sha256": "9f9df38ee4e512985e17d62fa0a43c52347a219b730d8294d15167192cbfcbe8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.day_night.synchronize_day_night"
+        "quorune.day_night.synchronize_day_night",
+        "quorune.permanent_transform.current_day_night_bound_mode",
+        "quorune.zone_transitions.ZoneTransitionOwner._committed_trigger_batch",
+        "quorune.day_night._target_designation",
+        "quorune.day_night._bound_ability_presence",
+        "quorune.day_night._bound_permanents",
+        "quorune.composition_characteristics.effective_bound_modes",
+        "quorune.composition_characteristics.composition_day_night_bound_modes",
+        "quorune.day_night_model.bound_program_mode",
+        "quorune.ability_fragment_host.AbilityFragmentHostMixin._copyable_characteristics",
+        "quorune.rules.current_face_keywords.current_printed_face_keywords"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_single_entry_establishes_day_before_public_state_observation",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_bound_faces_synchronize_as_one_batch",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_grants_and_copies_establish_designations_without_transforming",
+        "tests.test_entry_copy_values.EntryCopyValueRuntimeTests.test_graveyard_copy_establishes_day_without_acquiring_a_second_face",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_inherited_daybound_establishes_day_without_treating_the_merged_parent_as_double_faced",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_current_inherited_bound_query_reads_all_sources_and_observes_actual_ability_loss",
+        "tests.test_permanent_composition.CompositionCharacteristicTests.test_inherited_bound_query_keeps_multiple_modes_and_rejects_active_untrusted_sources"
       ],
       "required_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "multiplayer",
+        "interaction",
+        "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "multiplayer",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "An applicable Daybound permanent establishes day from neither."
+        "An applicable Daybound ability establishes day even alongside Nightbound. Test both typed grants and copied faces independently of automatic transformation, mixed players, phasing, lost abilities, expiration, merged carriers, stale authority and a graveyard copy through replay."
       ]
     },
     {
@@ -254,27 +351,53 @@
       "rule_text_sha256": "1febe35a870605563e3b7cccda0f862b4c5c345499933b21dfa367b4f3a311d4",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.permanent_transform.transform_permanent"
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.day_night.synchronize_day_night",
+        "quorune.permanent_transform.current_day_night_bound_mode",
+        "quorune.zone_transitions.ZoneTransitionOwner._committed_trigger_batch",
+        "quorune.day_night._bound_permanents",
+        "quorune.day_night._bound_ability_presence",
+        "quorune.composition_characteristics.effective_bound_modes",
+        "quorune.composition_characteristics.composition_day_night_bound_modes",
+        "quorune.day_night_model.bound_program_mode",
+        "quorune.ability_fragment_host.AbilityFragmentHostMixin._copyable_characteristics",
+        "quorune.rules.current_face_keywords.current_printed_face_keywords"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_both_bound_faces_reject_ordinary_transform_instructions",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_bound_faces_synchronize_as_one_batch",
+        "tests.test_spell_history_transformations.DayboundSpellEntryTests.test_actual_daybound_spell_prepares_the_face_that_enters",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_grants_and_copies_establish_designations_without_transforming",
+        "tests.test_entry_copy_values.EntryCopyValueRuntimeTests.test_graveyard_copy_establishes_day_without_acquiring_a_second_face",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_inherited_daybound_establishes_day_without_treating_the_merged_parent_as_double_faced",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_current_inherited_bound_query_reads_all_sources_and_observes_actual_ability_loss",
+        "tests.test_permanent_composition.CompositionCharacteristicTests.test_inherited_bound_query_keeps_multiple_modes_and_rejects_active_untrusted_sources",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_a_merged_carrier_with_original_daybound_face_has_no_automatic_front_back_transform",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_buried_daybound_prohibits_an_ordinary_transform_instruction_on_the_retained_root"
       ],
       "required_scenarios": [
         "negative",
-        "interaction"
+        "interaction",
+        "positive",
+        "multiplayer",
+        "replay"
       ],
       "covered_scenarios": [
         "negative",
-        "interaction"
+        "interaction",
+        "positive",
+        "multiplayer",
+        "replay"
       ],
       "blockers": [
-        "copied, granted, text-changed, modal, merged, and token forms remain outside trust"
+        "Prove entry and alternative transformation restrictions for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths."
       ],
       "notes": [
-        "A currently applicable Nightbound component blocks non-bound transform instructions."
+        "A currently applicable Nightbound component blocks non-bound transform instructions. Both bound faces reject ordinary transformation and retain logical identity during designation changes. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity."
       ]
     },
     {
@@ -282,55 +405,102 @@
       "rule_text_sha256": "9d33461ad6147a3ca6858f21cd1a2403b428f8a9c3c2ca8abc2143662249d7c5",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.day_night.synchronize_day_night"
+        "quorune.day_night.synchronize_day_night",
+        "quorune.permanent_transform.current_day_night_bound_mode",
+        "quorune.zone_transitions.ZoneTransitionOwner._committed_trigger_batch",
+        "quorune.day_night._bound_permanents",
+        "quorune.day_night._bound_ability_presence",
+        "quorune.composition_characteristics.effective_bound_modes",
+        "quorune.composition_characteristics.composition_day_night_bound_modes",
+        "quorune.day_night_model.bound_program_mode",
+        "quorune.ability_fragment_host.AbilityFragmentHostMixin._copyable_characteristics",
+        "quorune.rules.current_face_keywords.current_printed_face_keywords"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_bound_faces_synchronize_as_one_batch",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_both_bound_faces_reject_ordinary_transform_instructions",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_single_entry_establishes_day_before_public_state_observation",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_timestamp_order_resumes_general_stabilization_with_pending_load_and_replay",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_grants_and_copies_establish_designations_without_transforming",
+        "tests.test_entry_copy_values.EntryCopyValueRuntimeTests.test_graveyard_copy_establishes_day_without_acquiring_a_second_face",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_inherited_daybound_establishes_day_without_treating_the_merged_parent_as_double_faced",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_current_inherited_bound_query_reads_all_sources_and_observes_actual_ability_loss",
+        "tests.test_permanent_composition.CompositionCharacteristicTests.test_inherited_bound_query_keeps_multiple_modes_and_rejects_active_untrusted_sources",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_a_merged_carrier_with_original_daybound_face_has_no_automatic_front_back_transform",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_buried_daybound_prohibits_an_ordinary_transform_instruction_on_the_retained_root"
       ],
       "required_scenarios": [
         "positive",
-        "interaction"
+        "interaction",
+        "negative",
+        "multiplayer",
+        "replay"
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "interaction",
+        "negative",
+        "multiplayer",
+        "replay"
       ],
       "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
+        "Prove immediate synchronization after ability changes for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths."
       ],
       "notes": [
-        "Nightbound faces synchronize to their Daybound faces when it becomes day."
+        "Reconcile current ordinary faces as a batch and publish the resulting faces before trigger observation. A stable repeat does not transform again. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity."
       ]
     },
     {
       "rule_id": "702.145g",
       "rule_text_sha256": "2b137742bf0cf4490261ab3a72da6cc03c19968a0b8355d3c34fc4e337d40ca7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.day_night.synchronize_day_night"
+        "quorune.day_night.synchronize_day_night",
+        "quorune.permanent_transform.current_day_night_bound_mode",
+        "quorune.zone_transitions.ZoneTransitionOwner._committed_trigger_batch",
+        "quorune.day_night._target_designation",
+        "quorune.day_night._bound_ability_presence",
+        "quorune.day_night._bound_permanents",
+        "quorune.composition_characteristics.effective_bound_modes",
+        "quorune.composition_characteristics.composition_day_night_bound_modes",
+        "quorune.day_night_model.bound_program_mode",
+        "quorune.ability_fragment_host.AbilityFragmentHostMixin._copyable_characteristics",
+        "quorune.rules.current_face_keywords.current_printed_face_keywords"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_single_entry_establishes_day_before_public_state_observation",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_bound_faces_synchronize_as_one_batch",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_current_grants_and_copies_establish_designations_without_transforming",
+        "tests.test_entry_copy_values.EntryCopyValueRuntimeTests.test_graveyard_copy_establishes_day_without_acquiring_a_second_face",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_inherited_daybound_establishes_day_without_treating_the_merged_parent_as_double_faced",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_current_inherited_bound_query_reads_all_sources_and_observes_actual_ability_loss",
+        "tests.test_permanent_composition.CompositionCharacteristicTests.test_inherited_bound_query_keeps_multiple_modes_and_rejects_active_untrusted_sources"
       ],
       "required_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "multiplayer",
+        "interaction",
+        "replay"
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "multiplayer",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Nightbound establishes night from neither only when no applicable Daybound permanent exists."
+        "Nightbound establishes night only in the absence of applicable Daybound. Test both typed grants and copied faces independently of automatic transformation, mixed players, phasing, lost abilities, expiration, merged carriers, stale authority and a graveyard copy through replay."
       ]
     },
     {
@@ -357,16 +527,25 @@
       "rule_id": "732.1",
       "rule_text_sha256": "b06799110cb3b8dff5ebc2b2c8939d50b471c621b453ced88317143cb5a91505",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.day_night.synchronize_day_night",
-        "quorune.model.GameState"
+        "quorune.model.GameState",
+        "quorune.day_night.set_day_night_designation",
+        "quorune.day_night._commit_designation",
+        "quorune.day_night._publish_day_night_toggle",
+        "quorune.compiler.day_night_nodes.fixed_day_night_designation_template"
       ],
       "executable_test_ids": [
         "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_simultaneous_transform_apnap_state_and_replay"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_simultaneous_transform_apnap_state_and_replay",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_single_entry_establishes_day_before_public_state_observation",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_designation_transitions_are_distinct_from_initial_or_repeated_assignment",
+        "tests.test_variable_subset_discard_draw.VariableSubsetDiscardDrawCompilerTests.test_explicit_day_night_designations_are_closed_and_use_the_existing_world_owner",
+        "tests.test_initial_day_toggle.InitialDayToggleTests.test_actual_entry_establishes_day_without_counter_and_preserves_the_colored_floor",
+        "tests.test_initial_day_toggle.InitialDayToggleTests.test_actual_turn_toggle_in_both_directions_uses_current_power_for_paid_instant"
       ],
       "required_scenarios": [
         "positive",
@@ -380,42 +559,82 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "explicit effects that make it day or night are not compiled"
-      ],
+      "blockers": [],
       "notes": [
-        "The public designation begins absent and, once established, remains exactly day or night."
+        "The game starts with neither designation. Bound permanents and explicit effects establish one designation. Repeated assignment preserves it, and invalid assignments cannot reset it. Both directions survive replay."
+      ]
+    },
+    {
+      "rule_id": "732.1a",
+      "rule_text_sha256": "c3b9e0026c404de8a474915e428878f9e9faddcddb839f860a10252153e4d046",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.day_night.set_day_night_designation",
+        "quorune.day_night._commit_designation",
+        "quorune.day_night._publish_day_night_toggle",
+        "quorune.day_night.apply_untap_day_night_transition"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_designation_transitions_are_distinct_from_initial_or_repeated_assignment",
+        "tests.test_initial_day_toggle.InitialDayToggleTests.test_actual_entry_establishes_day_without_counter_and_preserves_the_colored_floor",
+        "tests.test_initial_day_toggle.InitialDayToggleTests.test_actual_turn_toggle_in_both_directions_uses_current_power_for_paid_instant"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Initial assignment and repeated assignment do not publish a switch. Opposite assignments publish one transition each. A real triggered ability responds in both directions through replay."
       ]
     },
     {
       "rule_id": "732.2",
       "rule_text_sha256": "f55d1ad910e181c23ab97b888f4bad693f3149af438a6c132bfb37c4a4db4558",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.day_night.apply_untap_day_night_transition",
-        "quorune.turn_history.roll_turn_history"
+        "quorune.turn_history.roll_turn_history",
+        "quorune.untap_step_coordination.coordinate_untap_step",
+        "quorune.turn_history.previous_turn_spell_cast_counts"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_untap_designation_uses_only_previous_active_casts_after_phasing",
+        "tests.test_initial_day_toggle.InitialDayToggleTests.test_actual_turn_toggle_in_both_directions_uses_current_power_for_paid_instant",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_timestamp_order_resumes_general_stabilization_with_pending_load_and_replay"
       ],
       "required_scenarios": [
         "positive",
         "interaction",
-        "replay"
+        "replay",
+        "negative",
+        "multiplayer"
       ],
       "covered_scenarios": [
         "positive",
         "interaction",
-        "replay"
+        "replay",
+        "negative",
+        "multiplayer"
       ],
-      "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "One bounded prior-turn summary supplies the second untap-step check."
+        "Observe the previous turn after phasing and before untap planning. Verify the prior active player across four seats, both transitions, unchanged cases and replay. The team-specific predicates are tracked separately under 732.2a and 732.2b."
       ]
     },
     {
@@ -423,29 +642,35 @@
       "rule_text_sha256": "34b2afd9d52e1527cf5d0272c6a0170cc5dedb0d61bdaa81f7dc9c4cd4817279",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.day_night.apply_untap_day_night_transition"
+        "quorune.day_night.apply_untap_day_night_transition",
+        "quorune.untap_step_coordination.coordinate_untap_step",
+        "quorune.turn_history.previous_turn_spell_cast_counts"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_untap_designation_uses_only_previous_active_casts_after_phasing",
+        "tests.test_initial_day_toggle.InitialDayToggleTests.test_actual_turn_toggle_in_both_directions_uses_current_power_for_paid_instant"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "replay"
       ],
       "covered_scenarios": [
         "positive",
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "replay"
       ],
       "blockers": [
         "shared-team turns remain outside supported profiles"
       ],
       "notes": [
-        "Only the previous turn's active player's zero cast count changes day to night."
+        "Only the previous turn's active player's zero cast count changes day to night. In ordinary multiplayer the casts of other players do not contribute."
       ]
     },
     {
@@ -453,55 +678,401 @@
       "rule_text_sha256": "e870b4f1abfdfc7146a33830a8e86c27be8b21a46511e3fceb93ae381d35f48b",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.day_night.apply_untap_day_night_transition"
+        "quorune.day_night.apply_untap_day_night_transition",
+        "quorune.untap_step_coordination.coordinate_untap_step",
+        "quorune.turn_history.previous_turn_spell_cast_counts"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_untap_designation_uses_only_previous_active_casts_after_phasing",
+        "tests.test_initial_day_toggle.InitialDayToggleTests.test_actual_turn_toggle_in_both_directions_uses_current_power_for_paid_instant"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "replay"
       ],
       "covered_scenarios": [
         "positive",
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "replay"
       ],
       "blockers": [
         "shared-team turns remain outside supported profiles"
       ],
       "notes": [
-        "Only two or more casts by the previous turn's active player change night to day."
+        "Only two or more casts by the previous turn's active player change night to day. In ordinary multiplayer the casts of other players do not contribute."
       ]
     },
     {
       "rule_id": "732.2c",
       "rule_text_sha256": "bc2867a1a2805fb6a4ddb9e26d6f6c05b908397abceb4a4368b8ad474921a7a8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.day_night.apply_untap_day_night_transition"
+        "quorune.day_night.apply_untap_day_night_transition",
+        "quorune.untap_step_coordination.coordinate_untap_step",
+        "quorune.turn_history.previous_turn_spell_cast_counts"
       ],
       "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability"
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_untap_designation_uses_only_previous_active_casts_after_phasing",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_neither_designation_skips_the_previous_spell_count_check"
       ],
       "required_scenarios": [
+        "negative",
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Skip the prior spell-count query entirely while neither designation exists. An unbound table remains undesignated even after two casts. Newly applicable bound abilities can still establish a designation independently."
+      ]
+    },
+    {
+      "rule_id": "701.27b",
+      "rule_text_sha256": "16b2dc4cc9ee80c839f64abea8ada9a16d93d47d44dc616915dc603d1ca89c5a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_and_convert_keep_identity_and_do_not_publish_face_status_events",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_megamorph_counter_precedes_face_up_trigger_and_replays",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "A transform publishes the transform event with unchanged face-up status. A separate megamorph action publishes a face-up trigger. Face-down objects do not transform."
+      ]
+    },
+    {
+      "rule_id": "701.27c",
+      "rule_text_sha256": "35c446a2a976b3e02e0636ae93a9d0b4b8a466e26774e3490c3597e29819a2ff",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_uses_physical_faces_while_copy_values_persist",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_transform_keeps_object_state_and_old_activation_cannot_transform_twice",
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_actual_modal_transform_reaches_permanent_face_in_place",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_buried_transform_activation_turns_every_physical_double_face_once",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_and_convert_keep_identity_and_do_not_publish_face_status_events"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Changing physical orientation retains the same logical object, applied copy values, tapped state and counters. Verify the underlying back after the copy expires and the retained merged parent across replay."
+      ]
+    },
+    {
+      "rule_id": "701.28",
+      "rule_text_sha256": "5cd425f518c2e59a42b8b70008e62212d41060cc25916cfc47ad64383f9be745",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Check the pinned conversion heading, parent and eight direct children. Each behavioral clause has its own evidence obligation."
+      ]
+    },
+    {
+      "rule_id": "701.28b",
+      "rule_text_sha256": "43996bbc3d36f604bb68b061e6a3cd6cb2427dfc22f5673bfa9a26e9cb4723f7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.delayed_object_actions.apply_delayed_object_action"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_and_convert_keep_identity_and_do_not_publish_face_status_events",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_megamorph_counter_precedes_face_up_trigger_and_replays",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_modal_permanent_destination"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "A conversion sends the transform event with the conversion flag and does not turn a face-down object face up. Compare the separate megamorph event path."
+      ]
+    },
+    {
+      "rule_id": "701.28c",
+      "rule_text_sha256": "a2f5980c195826eddf27a408aed46b5f7f8f476b4021a71dfd4606b72cfbd559",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.delayed_object_actions.apply_delayed_object_action"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_and_convert_keep_identity_and_do_not_publish_face_status_events",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_modal_permanent_destination",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_conversion_preserves_active_copy_and_rejects_stale_count"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Conversion retains object identity, tapped state, counters and applied copy values. Verify the new physical face after ending the copy and reject a stale follow-up transform."
+      ]
+    },
+    {
+      "rule_id": "701.28d",
+      "rule_text_sha256": "ab976f4a1a8432a0ffeb45a53807e02a791e0c654494e08d549af525ae6cda2a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.delayed_object_actions.apply_delayed_object_action"
+      ],
+      "executable_test_ids": [
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_single_faced_card",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_single_faced_token",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_modal_permanent_destination"
+      ],
+      "required_scenarios": [
+        "positive",
         "negative"
       ],
       "covered_scenarios": [
+        "positive",
         "negative"
       ],
-      "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "The untap check leaves neither unchanged unless an applicable bound permanent establishes a designation independently."
+        "Reject conversion on both a single-faced card and a single-faced token without events, trigger publication or state changes. Compare a legal modal permanent."
+      ]
+    },
+    {
+      "rule_id": "701.28e",
+      "rule_text_sha256": "c4e94b6a49992c31912069e5c2dc527b5189ad7a401e575f915815422fe33746",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.delayed_object_actions.apply_delayed_object_action",
+        "quorune.rules.composition_faces.allows_transform_destination"
+      ],
+      "executable_test_ids": [
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_modal_spell_destinations",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_modal_permanent_destination"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "A land cannot convert into either an instant or a sorcery. Check unchanged authoritative state and no event dispatch, with a positive permanent destination."
+      ]
+    },
+    {
+      "rule_id": "712",
+      "rule_text_sha256": "cae5ecffb97cf3765cbf8639c532a6646b89ff951640fa62a2e7389153576646",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Verify the pinned heading and all sixteen direct children independently of card registrations."
+      ]
+    },
+    {
+      "rule_id": "712.7",
+      "rule_text_sha256": "d0b9dcc988da85179991d30547eb4bc21d0f647cd5d60cd6fc9bfbfe2096b93b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.rules.composition_faces.physical_card_transform_faces",
+        "quorune.rules.composition_faces.prepare_composition_transform",
+        "quorune.defined_token_faces.defined_token_definition"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_actual_token_entry_copy_retains_a_single_face_and_paid_transform_does_nothing",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_entering_as_a_copy_does_not_make_a_single_faced_token_double_faced",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_single_faced_card",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_single_faced_token",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_transform_keeps_object_state_and_old_activation_cannot_transform_twice",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_modal_permanent_destination",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_uses_physical_faces_while_copy_values_persist",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_buried_transform_activation_turns_every_physical_double_face_once"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both actions require physical double faces. Check single-faced cards, created tokens, modal destinations, merged components and physical cards under copy effects."
+      ]
+    },
+    {
+      "rule_id": "712.15",
+      "rule_text_sha256": "757be5f78ff9f4f4c760221513ae54ccffb14b3c9b889f47d2dec8b1e8a7134b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_transform.transform_permanent",
+        "quorune.permanent_transform._prepared_transform_faces",
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform._commit_transform_faces",
+        "quorune.permanent_transform.commit_transform_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_uses_physical_faces_while_copy_values_persist",
+        "tests.test_conversion_eligibility.ConversionEligibilityTests.test_conversion_preserves_active_copy_and_rejects_stale_count",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_transform_and_convert_keep_identity_and_do_not_publish_face_status_events",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_transform_keeps_object_state_and_old_activation_cannot_transform_twice",
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_buried_transform_activation_turns_every_physical_double_face_once",
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_actual_modal_transform_reaches_permanent_face_in_place"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Transformation and conversion both preserve the object and its ongoing effects. Compare the physical face with the effective copied identity and verify replay of transformed objects."
       ]
     }
   ]

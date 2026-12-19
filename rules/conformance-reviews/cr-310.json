@@ -63,7 +63,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._resolve_top",
+        "quorune.engine.CommanderEngine._prepare_stack_resolution",
         "CommanderEngine._begin_battle_entry_protector_choice",
         "CommanderEngine.move_card"
       ],
@@ -171,7 +171,7 @@
         "quorune.entry_counter_coordination.issue_resolving_entry_replacement_choice",
         "quorune.counter_placement.commit_counter_placement_plan",
         "quorune.token_creation.PreparedTokenObject",
-        "quorune.token_creation._token_entry_counter_specs",
+        "quorune.token_creation._prepare_token_entry_counters",
         "quorune.counter_placement.prepare_counter_placement_specs"
       ],
       "executable_test_ids": [
@@ -394,29 +394,38 @@
       "rule_id": "310.9d",
       "rule_text_sha256": "698befcb1774e0ccff0b1099b1835b36922f3f508b39749e563bc68dd0aa11e7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._defending_player_for_attack_target"
+        "CommanderEngine._defending_player_for_attack_target",
+        "CommanderEngine._defending_player_for_attacker",
+        "CommanderEngine._attack_target_details"
       ],
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_is_attackable_and_its_protector_blocks"
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_is_attackable_and_its_protector_blocks",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_phased_out_battle_is_not_an_attack_target",
+        "tests.test_event_player_optional_draw.EventOptionalDrawRuntimeTests.test_planeswalker_controller_and_battle_protector_are_the_specific_defenders"
       ],
       "required_scenarios": [
         "positive",
         "interaction",
-        "multiplayer"
+        "multiplayer",
+        "negative",
+        "replay",
+        "hidden_information"
       ],
       "covered_scenarios": [
         "positive",
-        "multiplayer"
+        "multiplayer",
+        "interaction",
+        "negative",
+        "replay",
+        "hidden_information"
       ],
-      "blockers": [
-        "generic Oracle effects that refer to the defending player relative to an attacked Battle are not yet rebound to its protector"
-      ],
+      "blockers": [],
       "notes": [
-        "Native combat routing identifies the protector as the defending player, but the broader semantic compiler does not yet carry that relative-player binding through arbitrary effects."
+        "Attack context records the protector as defending player. The attack-triggered optional draw offers D alone the choice for a Battle owned by B and controlled by C. B is rejected, D draws and private replay agrees. The planeswalker control case offers C."
       ]
     },
     {
@@ -508,7 +517,7 @@
       "reviewed": true,
       "implementation_components": [
         "evaluate_permanent_state_based_actions",
-        "CommanderEngine._detach_permanent",
+        "quorune.attachments.detach_object",
         "CommanderEngine._stabilize"
       ],
       "executable_test_ids": [
@@ -629,15 +638,39 @@
       "rule_id": "310.8",
       "rule_text_sha256": "9604a65f3dc77f058ed111febf60323621f90f7469352c1cedea5496dc52de0c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/battles.json"],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": [],
-      "blockers": ["Non-Siege Battle zero-defense behavior is not represented or trusted"],
-      "notes": ["Existing Siege state actions are not widened to future Battle subtypes."]
+      "implementation_components": [
+        "mechanics/contracts/battles.json",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.prepare_state_based_pass",
+        "quorune.state_based_execution.commit_state_based_zone_and_attachment_changes",
+        "quorune.state_based_actions._pending_siege_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_subtype_free_battle_enters_owner_graveyard_even_with_pending_trigger",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_and_state_action_replay_exactly",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_trigger_from_same_incarnation_defers_state_action"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "The zero-defense check applies to all Battles. Only a Siege with a pending trigger qualifies for deferral. A subtype-free Battle controlled by A survives at one defense and goes to owner B at zero despite its pending trigger. Damage and departure replay through the shared state action path."
+      ]
     },
     {
       "rule_id": "310.9a",
@@ -646,7 +679,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._begin_battle_entry_protector_choice", "CommanderEngine._complete_battle_entry_protector_choice", "CommanderEngine._initialize_battle_entry_protector"],
+      "implementation_components": ["CommanderEngine._begin_battle_entry_protector_choice", "CommanderEngine._complete_battle_entry_protector_choice", "quorune.entry_counters.prospective_battle_entry_protector"],
       "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_typeless_battle_controller_is_its_protector", "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_protector_is_chosen_as_the_spell_resolves"],
       "required_scenarios": ["positive", "negative", "multiplayer", "interaction", "replay"],
       "covered_scenarios": ["positive", "negative", "multiplayer"],

@@ -85,6 +85,38 @@ class ThirdResolvedSourceTriggerTests(InheritedNativeFixture, unittest.TestCase)
         answer = game.act("pilot:A", {"action_id": "choose", "targets": list(refs)})
         self.assertTrue(answer.ok, answer.summary)
 
+    def test_countered_parent_does_not_count_toward_third_completed_resolution(self):
+        from quorune.stack_counter import counter_stack_item
+
+        game, source, altar, friends, _, _ = self.scene(603708)
+        self.sacrifice(game, altar, friends[0])
+        parent, = game.state.stack
+        counter_stack_item(game.engine, parent.ref, countered_by="B")
+        self.assertFalse(game.state.stack)
+        self.assertEqual(0, self.history_count(game, source))
+        # The counter is a fixture transition. Replay begins at its resulting state.
+        game.engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        game.state.priority_player = None
+        game.engine._grant_priority("A")
+        game.engine.pump()
+        self.checkpoint(game)
+        for index in (1, 2):
+            self.sacrifice(game, altar, friends[index])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(index, self.history_count(game, source))
+        self.sacrifice(game, altar, friends[3])
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual(3, self.history_count(game, source))
+        game = self.replay(game, load=True)
+        self.choose(game, ())
+        self.assertIsNone(self.resolve(game))
+        self.sacrifice(game, altar, friends[4])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(4, self.history_count(game, source))
+        self.replay(game, load=True)
+
     def test_third_completed_parent_announces_a_private_optional_fight_once(self):
         game, source, altar, friends, opponent, bounce = self.scene(60312031)
         for index, creature in enumerate(friends[:2], start=1):

@@ -7,6 +7,7 @@ from typing import Protocol, Any, Mapping
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..all_player_turn_rule_model import AllPlayerTurnRule, has_all_player_turn_rule
 from ..entry_copy import copiable_oracle_id
+from ..team import TeamLedger
 from ..life_gain_permission import (ALLOW_ALL_LIFE_GAIN, FixedLifeGainProhibitionSpec, LifeGainPermissionSnapshot,
     LIFE_GAIN_PROHIBITION_CAPABILITY,LIFE_GAIN_PROHIBITION_HANDLER,LIFE_GAIN_PROHIBITION_EVENT,
     ControllerLifeTotalProhibition, LIFE_TOTAL_PROHIBITION_CAPABILITY, LIFE_TOTAL_PROHIBITION_HANDLER,
@@ -65,13 +66,22 @@ class LifeTotalProhibitionHandler:
         return (self.validate(descriptor),)
 
 
+def _scoped_denials(ledger, rule, controller, players):
+    # Bind opponent identity before expanding a ban across a life pool.
+    # Explicit damage recipients are individuals even on the same team.
+    if rule.affected_player_relation == "opponent":
+        return tuple(p for p in players if ledger.are_opponents(controller, p))
+    return players
+
+
 def apply_temporary_life_gain_prohibition(host, actor, effect):
     from ..continuous_effect_state import commit_continuous_effect
     from ..errors import GameRuleError
 
     try:
         spec = validate_temporary_life_gain_effect(effect, resolved=True)
-        denied = spec.permissions(actor, host.active_seats).denied_players
+        denied = _scoped_denials(TeamLedger.read(host.state), spec, actor,
+                                 spec.permissions(actor, host.active_seats).denied_players)
     except (ValueError, TypeError) as exc:
         raise GameRuleError(str(exc)) from exc
     if not denied:
@@ -120,10 +130,12 @@ def collect_life_gain_permissions(host: LifeGainPermissionHost, *, sources=None,
     from .life_replacements import default_life_replacement_registry,LifeReplacementSourceContext
     registry = default_life_replacement_registry()
     journal = getattr(getattr(host, "state", None), "continuous_effects", None)
+    ledger = TeamLedger.read(getattr(host, "state", None))
     denied = {
         player for rule in journal or ()
         if isinstance(rule, ResolvedLifeGainProhibition)
-        for player in rule.denied_players if player in host.active_seats
+        for player in _scoped_denials(ledger, rule, rule.controller, rule.denied_players)
+        if player in host.active_seats
     }
     denied_loss = _temporary_life_total_denials(host)
     candidates = list(sources) if sources is not None else host._semantic_event_sources(zones={'battlefield'})
@@ -148,9 +160,11 @@ def collect_life_gain_permissions(host: LifeGainPermissionHost, *, sources=None,
                     if not isinstance(spec, (FixedLifeGainProhibitionSpec, ControllerLifeTotalProhibition)):
                         raise SemanticNodeError("Life permission handler produced another rule type")
                     permissions = spec.permissions(source.controller, host.active_seats)
-                    denied.update(permissions.denied_players)
+                    denied.update(_scoped_denials(ledger, spec, source.controller, permissions.denied_players))
                     denied_loss.update(permissions.denied_loss_players)
-    return LifeGainPermissionSnapshot(tuple(sorted(denied)), tuple(sorted(denied_loss)))
+    return ledger.life_permissions(
+        LifeGainPermissionSnapshot(tuple(sorted(denied)), tuple(sorted(denied_loss)))
+    )
 
 
 def _temporary_life_total_denials(host) -> set[str]:

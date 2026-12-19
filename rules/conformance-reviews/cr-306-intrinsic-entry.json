@@ -19,7 +19,7 @@
         "quorune.entry_counter_coordination.issue_resolving_entry_replacement_choice",
         "quorune.counter_placement.commit_counter_placement_plan",
         "quorune.token_creation.PreparedTokenObject",
-        "quorune.token_creation._token_entry_counter_specs",
+        "quorune.token_creation._prepare_token_entry_counters",
         "quorune.counter_placement.prepare_counter_placement_specs"
       ],
       "executable_test_ids": [

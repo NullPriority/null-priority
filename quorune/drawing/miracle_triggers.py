@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..card_programs.admission import program_has_complete_card_program_admission
 from ..model import StackItem
 from ..semantic_runtime.intrinsic_draw_reveals import MiracleCastTriggerHandler
+from ..trigger_batches import TriggerOccurrence
 from .miracle_model import MiracleDrawOpportunity, MiracleModelError, MiracleRevealedHand, MIRACLE_TRIGGER_EVENT
 
 
@@ -32,11 +33,20 @@ def miracle_trigger_context(*, source, program, event, context, trigger_ref):
             **({"miracle_grant": cost.to_dict()} if granted else {})}
 
 
-def revealed_hand_for_trigger(item) -> MiracleRevealedHand | None:
-    context = item.context if isinstance(item, StackItem) else item.event_facts
+def revealed_hand_for_trigger(item: StackItem | TriggerOccurrence) -> MiracleRevealedHand | None:
+    """Validate the source for both disclosure and casting, including copies."""
+    if isinstance(item, StackItem):
+        if item.kind != "triggered_ability":
+            return None
+        context = item.context
+    else:
+        if item.payload["kind"] != "triggered_ability":
+            return None
+        context = item.event_facts
     if MIRACLE_HAND_CONTEXT_FIELD not in context:
         return None
-    return MiracleRevealedHand.from_dict(context[MIRACLE_HAND_CONTEXT_FIELD])
+    hand = MiracleRevealedHand.from_dict(context[MIRACLE_HAND_CONTEXT_FIELD])
+    return hand if item.source_object_id == hand.card_object_id else None
 
 
 def miracle_reveal_active(state, card) -> bool:

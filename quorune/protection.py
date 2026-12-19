@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Published Python protection models and native host adapters."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Protocol
 
@@ -28,6 +28,14 @@ class ProtectionSource:
     mana_value: float | None = None
 
     color_facts_known: bool = True
+    card_types_known: bool = True
+    subtypes_known: bool = True
+    supertypes_known: bool = True
+    # Absent is unavailable. The empty string represents a known nameless object.
+    name: str | None = field(default=None, repr=False)
+
+    # The acting player and the source's controller can differ.
+    source_controller: str | None = None
 
     @classmethod
     def from_characteristics(cls, value: Mapping[str, Any]) -> "ProtectionSource":
@@ -79,6 +87,7 @@ __all__ = [
     "ProtectionQueryHost",
     "protection_fragments_to_dicts",
     "protection_verdict",
+    "protection_verdict_for_damage",
     "protection_verdict_for_ref",
     "source_characteristics_for_ref",
 ]

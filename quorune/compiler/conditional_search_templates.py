@@ -57,7 +57,7 @@ def repeat_plains_search_entry_node(*, node_id, line, material_line, span, card_
     from ..rules.library_search_rules import (
         REPEAT_PLAINS_SEARCH_TEMPLATE, repeat_plains_land_condition, repeat_plains_search_effects,
     )
-    from ..rules.source_references import SourceReferenceSpec
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
     from .dependency_gate import dependency_gate
     from .ir_model import OracleNode, append_residual
     from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
@@ -69,7 +69,7 @@ def repeat_plains_search_entry_node(*, node_id, line, material_line, span, card_
         r"If you search your library this way, shuffle[.]",
         material_line, re.I,
     )
-    if match is None or (match["source"].casefold() not in {"this creature", "this permanent"}
+    if match is None or (source_self_permanent_type(match["source"]) is None
                          and not SourceReferenceSpec(card_name).matches(match["source"])):
         return None
     effects = repeat_plains_search_effects()

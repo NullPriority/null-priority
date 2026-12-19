@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-"""Typed CR 702.43 fixed-value Modular lifecycle."""
+"""Typed CR 702.43 Modular lifecycle."""
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
+
+if TYPE_CHECKING:
+    from .semantic_runtime.sunburst import SunburstValue
 
 from .counter_snapshot import (
     CounterSnapshotError,
@@ -18,20 +21,26 @@ MODULAR_COUNTER_COUNT_FIELD = "modular_counter_count"
 
 
 class ModularError(ValueError):
-    """A fixed Modular value or departure counter snapshot is malformed."""
+    """A Modular value or departure counter snapshot is malformed."""
 
 
 @dataclass(frozen=True, slots=True)
 class ModularSpec:
-    """One positive printed ``Modular N`` ability instance."""
+    """One fixed or Sunburst-valued Modular instance."""
 
-    amount: int
+    amount: int | SunburstValue
 
     def __post_init__(self) -> None:
+        from .semantic_runtime.sunburst import SunburstValue
+
+        if type(self.amount) is SunburstValue:
+            return
         if type(self.amount) is not int or self.amount <= 0:
-            raise ModularError("Modular requires a positive integer value")
+            raise ModularError("Modular requires a positive integer or Sunburst value")
 
     def entry_handler_descriptor(self) -> dict[str, Any]:
+        if not isinstance(self.amount, int):
+            return self.amount.entry_handler_descriptor()
         return {
             "handler_id": "replacement.zone.self-entry-counter.v1",
             "schema_version": 1,

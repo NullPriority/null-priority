@@ -8,7 +8,6 @@ from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .card_program_faces import program_matches_face
 from .card_programs.admission import program_has_complete_card_program_admission
 from .cast_lifecycles import (
-    fixed_zone_cast_designation,
     FixedCastLifecycleKind,
     FixedCastLifecycleSpec,
 )
@@ -99,6 +98,7 @@ def current_fixed_cast_lifecycle_spec(
     host: CompiledMadnessHost,
     card: Any,
     kind: FixedCastLifecycleKind,
+    *, option_id: str | None = None,
 ) -> FixedCastLifecycleSpec | None:
     if kind is FixedCastLifecycleKind.MADNESS:
         return compiled_fixed_madness_spec(host, card)
@@ -106,16 +106,11 @@ def current_fixed_cast_lifecycle_spec(
         FixedCastLifecycleKind.FORETELL,
         FixedCastLifecycleKind.PLOT,
     }:
-        designation = fixed_zone_cast_designation(
-            host.state,
-            card,
-            actor=card.owner,
-        )
-        return (
-            designation.lifecycle
-            if designation is not None and designation.lifecycle.kind is kind
-            else None
-        )
+        from .compiled_cast_lifecycles import compiled_staged_prices
+
+        prices = compiled_staged_prices(host, card.owner, card)
+        price = prices.get(kind.value if option_id is None else option_id)
+        return price if price is not None and price.kind is kind else None
     from .compiled_cast_lifecycles import compiled_fixed_cast_lifecycle_spec
 
     return compiled_fixed_cast_lifecycle_spec(host, card, kind)

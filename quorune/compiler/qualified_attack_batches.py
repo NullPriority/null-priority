@@ -43,6 +43,25 @@ def _batch_query(subject):
 
 def qualified_attack_batch_binding_spec(text):
     from .fixed_public_event_trigger_bindings import _spec,_all_conditions
+    from ..attack_batch_model import AttackedPermanentSpec, ATTACKED_PERMANENT_CAPABILITY
+    from ..attack_recipient_model import AttackRecipientKind
+    from ..qualified_attack_model import QUALIFIED_ATTACK_VARIANT
+
+    # The attacked permanent is the source, irrespective of who controls
+    # the attackers or protects the battle. Keep other outcomes residual.
+    attacked = re.fullmatch(
+        r"Whenever (?:a creature attacks this (?P<each>planeswalker|battle)|"
+        r"this (?P<group>planeswalker|battle) is attacked), (?P<body>draw a card\.)",
+        text, re.I,
+    )
+    if attacked is not None:
+        kind = AttackRecipientKind((attacked["each"] or attacked["group"]).casefold())
+        spec = AttackedPermanentSpec(kind, attacked["group"] is not None)
+        return _spec(
+            "creature.attacks", QUALIFIED_ATTACK_BATCH_VARIANT if spec.grouped else QUALIFIED_ATTACK_VARIANT,
+            attacked["body"], "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
+            condition=spec.condition(), capabilities=(ATTACKED_PERMANENT_CAPABILITY,),
+        )
 
     opponent = re.fullmatch(
         r"Whenever one or more creatures attack one of your opponents or a planeswalker they control, "

@@ -218,14 +218,14 @@
       "rule_text_sha256": "384d458e1f3e2bb589a0f4caeef208012d6b9761f8d79c52969ff8ae2bf6bb73",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": ["quorune.engine.CommanderEngine._issue_next_blocker", "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers", "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"],
+      "executable_test_ids": ["tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_declarations_finish_before_apnap_trigger_placement", "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_flanking_and_bushido_share_one_sealed_apnap_batch", "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_malformed_transition_rolls_back_final_block_declaration", "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_transition_is_public_without_hidden_cards", "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_transition_replays_exactly", "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_empty_final_defender_seals_only_prior_block_triggers"],
       "required_scenarios": ["positive", "interaction"],
       "covered_scenarios": [],
-      "blockers": ["declare_blockers_trigger_event_generation_not_implemented"],
-      "notes": ["The blocker declaration path does not emit the complete trigger-event family."]
+      "blockers": ["The complete blocker declaration sequence in 509.1 remains open, including nonmana costs."],
+      "notes": ["An explicit empty final response releases prior block triggers once without creating triggers for an idle blocker. Automatic no-choice handling is separate."]
     },
     {
       "rule_id": "509.2",
@@ -251,7 +251,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._enqueue_semantic_trigger_batch"],
+      "implementation_components": ["quorune.trigger_processing.enqueue_trigger_batch"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "interaction", "multiplayer"],
       "covered_scenarios": [],
@@ -279,7 +279,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers", "quorune.rules.block_trigger_multiplicity.block_trigger_already_collected", "quorune.target_controller_information.blocking_controller_context"],
+      "implementation_components": ["quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers", "quorune.rules.block_trigger_multiplicity.block_trigger_already_collected", "quorune.target_controller_information.occurrence_controller_context"],
       "executable_test_ids": [
         "tests.test_block_transitions.BlockingControllerNativeTests.test_blocking_results_trigger_once_per_creature_and_use_current_controller",
         "tests.test_block_transitions.BlockingControllerNativeTests.test_blocking_damage_keeps_the_departure_controller_after_blink"
@@ -296,12 +296,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.engine.CommanderEngine._issue_next_blocker", "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers", "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["per_attacker_blocks_trigger_provenance_not_implemented"],
-      "notes": ["One blocker blocking several attackers and per-relationship trigger provenance are absent."]
+      "notes": ["One blocker blocking several attackers and per-relationship trigger provenance are absent.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "509.3c",
@@ -327,12 +327,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.engine.CommanderEngine._issue_next_blocker", "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers", "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["per_blocker_becomes_blocked_trigger_not_implemented"],
-      "notes": ["Declared, effect-created, and enters-blocking relationship events are not distinguished."]
+      "notes": ["Declared, effect-created, and enters-blocking relationship events are not distinguished.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "509.3e",
@@ -355,12 +355,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.engine.CommanderEngine._issue_next_blocker", "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers", "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers", "quorune.rules.block_characteristics.block_characteristic_contexts"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["block_trigger_characteristic_snapshot_not_implemented"],
-      "notes": ["The engine does not capture a trigger-time characteristic snapshot for blocker events."]
+      "notes": ["The engine does not capture a trigger-time characteristic snapshot for blocker events.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "509.3g",
@@ -383,12 +383,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.block_transition_engine_adapter.commit_engine_put_blocking", "quorune.combat_relationship_state.commit_block_declaration"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["put_onto_battlefield_blocking_choice_and_provenance_not_implemented"],
-      "notes": ["Generic entry blocking, controller choice, and the distinction between blocking and having blocked are absent."]
+      "notes": ["Generic entry blocking, controller choice, and the distinction between blocking and having blocked are absent.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "509.4a",
@@ -397,12 +397,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.block_transition_engine_adapter.commit_engine_put_blocking", "quorune.combat_relationship_state.commit_block_declaration"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "multiplayer"],
       "covered_scenarios": [],
       "blockers": ["entry_blocking_attacker_and_defender_revalidation_not_implemented"],
-      "notes": ["The specified attacker and defending-player relationship are not revalidated for entry blocking."]
+      "notes": ["The specified attacker and defending-player relationship are not revalidated for entry blocking.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "509.4b",
@@ -411,12 +411,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.block_transition_engine_adapter.commit_engine_put_blocking", "quorune.combat_relationship_state.commit_block_declaration"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "interaction"],
       "covered_scenarios": [],
       "blockers": ["entry_blocking_bypass_of_declaration_constraints_not_implemented"],
-      "notes": ["No generic entry-blocking operation exists on which to enforce this declaration-only exception."]
+      "notes": ["No generic entry-blocking operation exists on which to enforce this declaration-only exception.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     }
   ]
 }

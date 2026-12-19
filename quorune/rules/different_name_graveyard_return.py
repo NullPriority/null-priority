@@ -13,8 +13,21 @@ PERMANENT_TYPES = GraveyardCardTargetKind.PERMANENT_CARD.types_any
 PERMANENT_QUERY = ObjectQuerySpec(zones=("graveyard",), types_any=PERMANENT_TYPES, token=False)
 
 
+def _keys(names):
+    from ..carddb_characteristics import _rules_name_keys
+
+    return frozenset(_rules_name_keys(tuple(names)))
+
+
+def different_from(names, others):
+    """CR 201.2c is directional. A nameless comparator contributes no aliases."""
+    first = _keys(names)
+    return bool(first) and all(first.isdisjoint(_keys(other)) for other in others)
+
+
 def different_name_limits(ref_names):
     """Describe each common name and each pair that would include a nameless card."""
+    ref_names = tuple((ref, _keys(names)) for ref, names in ref_names)
     refs = tuple(ref for ref, _names in ref_names)
     by_name = defaultdict(set)
     bounds = set()
@@ -28,7 +41,12 @@ def different_name_limits(ref_names):
 
 
 def chosen_permanents_have_different_names(ref_names):
-    return not different_name_limits(ref_names)
+    # A group requires the comparison in both directions. Preserve the
+    # singleton case, which has no pair to compare.
+    from ..carddb_characteristics import different_rules_names
+
+    groups = tuple(tuple(names) for _, names in ref_names)
+    return len(groups) < 2 or different_rules_names(*groups)
 
 
 def graveyard_front_faces(host, objects):

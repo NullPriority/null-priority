@@ -15,6 +15,7 @@ from ..native_rules import native
 from ..qualified_attack_model import ATTACK_CHARACTERISTIC_RESULT_CAPABILITY
 from ..replacement.immutable import thaw_value
 from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION
+from .game_numbers import creature_stat_operand, multiplied_total
 
 
 STAT_MULTIPLIER_VERSION = 19
@@ -59,12 +60,13 @@ class FixedStatMultiplier:
         return self._validate_keyword()
 
     def delta(self, power: int | None, toughness: int | None) -> tuple[int, int]:
-        if any(value is not None and type(value) is not int for value in (power, toughness)):
-            raise ValueError("A creature's resolved characteristics must be integers or absent")
-        coefficient = self.factor - 1
+        # Validate both inputs, even when only one stat is being changed.
+        p = creature_stat_operand(power)
+        t = creature_stat_operand(toughness)
+        # Layer 7c needs the signed change, not the final total.
         return (
-            coefficient * (power or 0) if self.stat is not MultipliedStat.TOUGHNESS else 0,
-            coefficient * (toughness or 0) if self.stat is not MultipliedStat.POWER else 0,
+            multiplied_total(p, self.factor) - p if self.stat is not MultipliedStat.TOUGHNESS else 0,
+            multiplied_total(t, self.factor) - t if self.stat is not MultipliedStat.POWER else 0,
         )
 
 

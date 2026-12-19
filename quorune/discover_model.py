@@ -22,6 +22,7 @@ DISCOVER_CAPABILITY='library.discover.controller'
 DISCOVER_OPERATION='discover'
 DISCOVER_TREASURE_DIFFERENCE_VERSION = 2
 DISCOVER_RECORDED_RESULT_PROGRESS_VERSION = 8
+DISCOVER_EXHAUSTED_PROGRESS_VERSION = 11
 DISCOVER_TREASURE_DIFFERENCE_CAPABILITY = 'library.discover.tapped_treasure_difference'
 DISCOVER_STEP_OPERATION='discover_step'
 DISCOVER_CAST_OPERATION='discover_cast_choice'
@@ -109,6 +110,8 @@ class ExileCastProgress:
     recorded_card: RecordedDiscoverCard | None = None
     exclusive_mana_value: int | float | None = None
     nonland_cast_limit: int | None = None
+    # Ordinary Discover only. recorded_card independently binds Treasure authority.
+    exhausted_value: int | float | None = None
 
     def __post_init__(self):
         if self.nonland_cast_limit is not None:
@@ -171,6 +174,11 @@ class ExileCastProgress:
             or (self.candidate_ref is not None and self.recorded_card.mana_value > self.amount)
         ):
             raise ValueError('The Discover result must retain the mana value of its last actual exile')
+        if self.exhausted_value is not None:
+            if (self.finish_operation != DISCOVER_FINISH_OPERATION or self.recorded_card is not None
+                    or not exiled or self.candidate_ref is not None):
+                raise ValueError('Only ordinary exhausted Discover retains a terminal value')
+            ManaValueLimitSpec(self.amount).permits(self.exhausted_value)
         for card in exiled:discover_zone_counter(card)
         object.__setattr__(self,'exiled',exiled)
 
@@ -180,10 +188,10 @@ class ExileCastProgress:
 
     @property
     def discovered_card(self):
-        if self.recorded_card is None:
+        value = self.recorded_card.mana_value if self.recorded_card is not None else self.exhausted_value
+        if value is None:
             return self.candidate
-        value = self.recorded_card.mana_value
-        return self.exiled[-1] if value is not None and value <= self.amount else None
+        return self.exiled[-1] if discover_spell_qualifies(self.amount, mana_value=value) else None
 
     @property
     def cleanup_cards(self):
@@ -191,6 +199,8 @@ class ExileCastProgress:
 
     @property
     def step_operation(self):
+        if self.exhausted_value is not None:
+            return None
         if self.name_scan is not None:
             return NAME_SCAN_STEP_OPERATION
         if self.fixed_top_payment is not None or self.private_search_parent is not None:
@@ -253,6 +263,9 @@ class ExileCastProgress:
         if self.nonland_cast_limit is not None:
             search = {"schema_version": CAPPED_NONLAND_SCAN_PROGRESS_VERSION, "scan": "first_nonland",
                       "nonland_cast_limit": self.nonland_cast_limit}
+        if self.exhausted_value is not None:
+            search = {'schema_version': DISCOVER_EXHAUSTED_PROGRESS_VERSION, 'amount': self.amount,
+                      'exhausted_value': self.exhausted_value}
         return {**search, 'exiled': [card.to_dict() for card in self.exiled], 'candidate_ref': self.candidate_ref}
 
     @classmethod
@@ -266,6 +279,7 @@ class ExileCastProgress:
         private_search_parent = None
         name_scan = None
         recorded_card = None
+        exhausted_value = None
         exclusive_mana_value = None
         nonland_cast_limit = None
         if value['schema_version'] == 1 and set(value) == common | {'amount'}:
@@ -292,6 +306,10 @@ class ExileCastProgress:
                 raise ValueError("A private search requires its enclosing resolution")
         elif value["schema_version"] == 7 and set(value) == common | {"name_scan"}:
             amount, name_scan = None, StackSpellNameScan.from_dict(value["name_scan"])
+        elif (value['schema_version'] == DISCOVER_EXHAUSTED_PROGRESS_VERSION
+                and set(value) == common | {'amount', 'exhausted_value'} and value['exhausted_value'] is not None):
+            amount = value['amount']
+            exhausted_value = value['exhausted_value']
         elif (value['schema_version'] == DISCOVER_RECORDED_RESULT_PROGRESS_VERSION
                 and set(value) == common | {'amount', 'last_exile_mana_value'}):
             amount = value['amount']
@@ -313,7 +331,7 @@ class ExileCastProgress:
             raise ValueError('Exile scan progress requires an ordered history')
         return cls(amount, tuple(LibrarySelectionObjectIdentity.from_dict(card) for card in value['exiled']),
                    value['candidate_ref'], supplier, payment, copy_parent_ref, private_search_parent, name_scan,
-                   recorded_card, exclusive_mana_value, nonland_cast_limit)
+                   recorded_card, exclusive_mana_value, nonland_cast_limit, exhausted_value)
 
 
 DiscoverProgress = ExileCastProgress
@@ -326,6 +344,11 @@ def require_current_discover_cards(progress,query,*,actor,include_candidate=True
         if (row is None or row.owner!=owner or row.object_id!=card.object_id
                 or row.logical_object_id!=card.logical_object_id):
             raise ValueError('A Discover exile incarnation changed')
+    if progress.exhausted_value is not None:
+        if (include_candidate or query.library_refs(owner, top_first=True)
+                or row.mana_value != progress.exhausted_value
+                or discover_card_qualifies(progress.amount, types=row.types, mana_value=row.mana_value)):
+            raise ValueError('Discover requires the last actual exile of an exhausted library')
 
 
 def validate_discover_effect(effect,*,resolved=False):

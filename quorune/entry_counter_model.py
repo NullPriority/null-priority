@@ -313,6 +313,13 @@ class IntrinsicEntryCounter:
         object.__setattr__(self, "rule_id", rule_id)
 
     @property
+    def from_printed_value(self) -> bool:
+        return any(
+            self.required_type == value.card_type and self.rule_id == value.entry_rule
+            for value in _PRINTED_ENTRY_VALUES
+        )
+
+    @property
     def capability_id(self) -> str:
         if self.required_type == "saga":
             return "counter.producer.saga_lore"
@@ -448,6 +455,32 @@ def _printed_nonnegative_integer(
     return amount
 
 
+@dataclass(frozen=True, slots=True)
+class _PrintedEntryValue:
+    """One printed characteristic and the rule that seeds it on entry."""
+
+    card_type: str
+    field: str
+    label: str
+    entry_rule: str
+
+    def instruction(self, face: Mapping[str, Any]) -> IntrinsicEntryCounter:
+        return IntrinsicEntryCounter(
+            counter_name=self.field,
+            amount=_printed_nonnegative_integer(face.get(self.field), characteristic=self.label),
+            required_type=self.card_type,
+            rule_id=self.entry_rule,
+        )
+
+
+# Preserve the stable producer sequence for replacement records. CR 209.1
+# and 210.1 use the face value, never the donor's current counter count.
+_PRINTED_ENTRY_VALUES = (
+    _PrintedEntryValue("planeswalker", "loyalty", "Starting loyalty", "306.5b"),
+    _PrintedEntryValue("battle", "defense", "Battle defense", "310.4b"),
+)
+
+
 def intrinsic_entry_counters(
     characteristics: Mapping[str, Any],
     *,
@@ -476,30 +509,11 @@ def intrinsic_entry_counters(
         if isinstance(fragment, Mapping) and fragment.get("kind") == FIXED_KEYWORD_ENTRY_FRAGMENT:
             spec = FixedKeywordEntryCounterSpec.from_dict(fragment.get("value"))
             counters.append(IntrinsicEntryCounter(spec.counter_name, spec.amount, None, spec.rule_id))
-    if "planeswalker" in types:
-        counters.append(
-            IntrinsicEntryCounter(
-                counter_name="loyalty",
-                amount=_printed_nonnegative_integer(
-                    characteristics.get("loyalty"),
-                    characteristic="Starting loyalty",
-                ),
-                required_type="planeswalker",
-                rule_id="306.5b",
-            )
-        )
-    if "battle" in types:
-        counters.append(
-            IntrinsicEntryCounter(
-                counter_name="defense",
-                amount=_printed_nonnegative_integer(
-                    characteristics.get("defense"),
-                    characteristic="Battle defense",
-                ),
-                required_type="battle",
-                rule_id="310.4b",
-            )
-        )
+    counters.extend(
+        value.instruction(characteristics)
+        for value in _PRINTED_ENTRY_VALUES
+        if value.card_type in types
+    )
     if "saga" in subtypes and characteristics.get(INTRINSIC_ABILITIES_REMOVED) is not True:
         if "read ahead" in normalized_keywords:
             if read_ahead_supported:

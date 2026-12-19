@@ -48,6 +48,20 @@ def initial_cast_base_authority(host, seat, card, alternative_base, *, force_wit
     return temporary_permission, intrinsic_disturb, alternative_base, cast_without_mana, separately_payable
 
 
+def _ordinary_zone_price_allowed(host, seat, card):
+    """Can the caster choose a price independently of the zone permission?"""
+    if card.zone not in {"graveyard", "exile"}:
+        return True
+    if compiled_ordinary_zone_cast_permission(host, seat, card):
+        return True
+    if card.zone != "exile":
+        return False
+    from ...preparation import preparation_cast_permission
+    from ...adventure import adventure_cast_permission
+
+    return preparation_cast_permission(host, seat, card) or adventure_cast_permission(host, seat, card)
+
+
 def _flashback_base_options(
     host: CastCostHost,
     seat: str,
@@ -70,7 +84,7 @@ def _flashback_base_options(
     if (
         card.zone == "graveyard"
         and not cast_without_mana and not resolving_graveyard_authority
-        and not compiled_ordinary_zone_cast_permission(host, seat, card)
+        and not _ordinary_zone_price_allowed(host, seat, card)
     ):
         result.clear()
     if flashback is not None and not force_without_mana_cost:
@@ -104,13 +118,9 @@ def _zone_cast_base_options(
         suppress_source_costs=suppress_source_costs,
         resolving_graveyard_authority=resolving_paid_zone == "graveyard",
     )
-    from ...preparation import preparation_cast_permission
-    from ...adventure import adventure_cast_permission
     if (
         card.zone == "exile"
-        and not compiled_ordinary_zone_cast_permission(host, seat, card)
-        and not preparation_cast_permission(host,seat,card)
-        and not adventure_cast_permission(host,seat,card)
+        and not _ordinary_zone_price_allowed(host, seat, card)
         and not force_without_mana_cost
         and alternative_base is None
         and resolving_paid_zone != "exile"
@@ -135,6 +145,11 @@ def declared_alternative_base_options(host, seat, card, schema, *, commander_tax
     result = []
     for raw in schema.get("alternate_costs", []):
         alternative = dict(raw)
+        # A price-bound permission like Flashback cannot fund Sneak.
+        from ...compiled_cast_lifecycles import selected_sneak_cost
+
+        if selected_sneak_cost(alternative) and not _ordinary_zone_price_allowed(host, seat, card):
+            continue
         if (
             alternative.get("source_zone") is not None
             and str(alternative["source_zone"]) != card.zone

@@ -45,7 +45,7 @@ wombat|worm|wraith|wurm|xindi|yeti|zombie|zubera
 """
 
 CREATURE_SUBTYPES = frozenset(
-    value.strip().replace("’", "'").replace("\ufffd", "'")
+    value.strip()
     for value in _PINNED_CREATURE_SUBTYPES.replace("\n", "").split("|")
     if value.strip()
 )
@@ -72,9 +72,14 @@ def canonical_creature_subtype(value: str) -> str | None:
     return _normalized_subtype(value)
 
 
+def _subtype_key(value: str) -> str:
+    # U+FFFD marks lost data and cannot identify the original punctuation.
+    return " ".join(value.casefold().replace("’", "'").split())
+
+
 @lru_cache(maxsize=1024)
 def _normalized_subtype(value: str) -> str | None:
-    normalized = " ".join(value.casefold().replace("’", "'").replace("\ufffd", "'").split())
+    normalized = _subtype_key(value)
     return normalized if normalized in CREATURE_SUBTYPES else None
 
 
@@ -83,9 +88,7 @@ def canonical_creature_subtype_surface(value: str) -> str | None:
 
     if type(value) is not str:
         return None
-    normalized = " ".join(
-        value.casefold().replace("’", "'").replace("\ufffd", "'").split()
-    )
+    normalized = _subtype_key(value)
     if normalized in CREATURE_SUBTYPES:
         return normalized
     if normalized in _IRREGULAR_CREATURE_PLURALS:

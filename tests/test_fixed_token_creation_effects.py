@@ -118,7 +118,7 @@ class PredefinedBloodTokenCompilerTests(unittest.TestCase):
         self.assertEqual(1, choice.count)
         self.assertEqual('hand', choice.zone)
         self.assertEqual('$actor', choice.predicate['owner'])
-        source = SimpleNamespace(zone='battlefield', tapped=False, object_id='typed-blood-source',
+        source = SimpleNamespace(zone='battlefield', tapped=False, phased_out=False, object_id='typed-blood-source',
             controller='A', entered_turn=0)
         host = SimpleNamespace(state=SimpleNamespace(players={'A': SimpleNamespace()},
             stack=[], active_player='A', turn_number=1),
@@ -1381,6 +1381,8 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
             visibility=list(engine.active_seats),
         )
         engine.state.stack.append(item)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._continue_resolution(
             stack_ref=item.ref,
             effects=[dict(effect) for effect in program.effects],
@@ -1469,6 +1471,8 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
             visibility=list(engine.active_seats),
         )
         engine.state.stack.append(item)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._continue_resolution(
             stack_ref=item.ref,
             effects=[dict(effect) for effect in outer.effects],
@@ -2464,6 +2468,129 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     @staticmethod
     def tokens(session):
         return [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
+
+    def predefined_game(self, definition, mana, *, empty=False):
+        from quorune.compiler.token_templates import fixed_token_creation_effect_template
+
+        game = self.session(2424601)
+        game.engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        if empty:
+            for card_id in tuple(game.state.players["A"].zones["hand"]):
+                game.engine.move_card(card_id, "library", log=False)
+        template = fixed_token_creation_effect_template(f"Create a {definition}.")
+        self.assertIsNotNone(template)
+        effect = template.effect
+        ref, = game.engine.create_token(
+            "A", name=effect["name"], characteristics=effect["characteristics"],
+            tapped=effect.get("tapped", False),
+        )
+        self.prepare(game, mana={"C": mana})
+        self.checkpoint(game)
+        token, = self.tokens(game)
+        self.assertEqual(ref, token.ref)
+        return game, token, {"action_id": f"activate:{ref}:ab1", "pay": "auto"}
+
+    def reject_predefined(self, game, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
+
+    def test_food_payment_preserves_authored_bonus_and_replays_life_gain(self):
+        # CR 111.10, 111.10b. Check both the modified and ordinary definitions.
+        for definition in ("Food token with indestructible", "Food token"):
+            with self.subTest(definition=definition):
+                game, food, command = self.predefined_game(definition, 2)
+                data = game.engine._effective_card_data(food)
+                self.assertEqual("Artifact — Food", data["type_line"])
+                self.assertFalse(data.get("colors"))
+                self.assertEqual("with" in definition,
+                                 "indestructible" in {k.casefold() for k in data.get("keywords", [])})
+                before = [game.state.players[seat].life for seat in "ABCD"]
+                paid = game.act("pilot:A", command)
+                self.assertTrue(paid.ok, paid.summary)
+                self.assertEqual("outside", game.state.cards[food.object_id].zone)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.assertEqual(before[0], game.state.players["A"].life)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual([before[0] + 3, *before[1:]],
+                                 [game.state.players[seat].life for seat in "ABCD"])
+                self.replay(game, load=True)
+        for definition, mana in (("Food token", 1), ("tapped Food token", 2)):
+            game, _, command = self.predefined_game(definition, mana)
+            self.reject_predefined(game, command)
+
+    def test_blood_requires_hand_card_and_draws_privately_after_payment(self):
+        # CR 111.10g. The other players' hands cannot pay the discard.
+        game, _, command = self.predefined_game("Blood token", 1, empty=True)
+        self.assertEqual([], game.state.players["A"].zones["hand"])
+        self.reject_predefined(game, {**command, "cost_cards": []})
+        game, blood, command = self.predefined_game("Blood token", 1)
+        zones = game.state.players["A"].zones
+        discarded, drawn = zones["hand"][0], zones["library"][-1]
+        self.assertEqual("Artifact — Blood", game.engine._effective_card_data(blood)["type_line"])
+        self.assertFalse(game.engine._effective_card_data(blood).get("colors"))
+        result = game.act("pilot:A", {**command, "cost_cards": [game.state.cards[discarded].ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("outside", game.state.cards[blood.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[discarded].zone)
+        self.assertEqual("library", game.state.cards[drawn].zone)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[drawn].zone)
+        for seat in "BCD":
+            self.assertNotIn(game.state.cards[drawn].ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_shard_can_be_tapped_and_scry_precedes_private_draw(self):
+        # CR 111.10e. Moving the seen card to the bottom changes the card drawn.
+        game, _, command = self.predefined_game("Shard token", 1)
+        self.reject_predefined(game, command)
+        for bottom in (True, False):
+            with self.subTest(bottom=bottom):
+                game, shard, command = self.predefined_game("tapped Shard token", 2)
+                self.assertTrue(shard.tapped)
+                data = game.engine._effective_card_data(shard)
+                self.assertEqual("Enchantment — Shard", data["type_line"])
+                self.assertFalse(data.get("colors"))
+                zones = game.state.players["A"].zones
+                second, first = zones["library"][-2:]
+                hand = list(zones["hand"])
+                paid = game.act("pilot:A", command)
+                self.assertTrue(paid.ok, paid.summary)
+                self.assertEqual("outside", game.state.cards[shard.object_id].zone)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                choice = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+                self.assertEqual(hand, game.state.players["A"].zones["hand"])
+                game = self.replay(game, load=True)
+                top = game.state.cards[first].ref
+                decision = game.state.pending_decision
+                choose, = (a for a in decision.payload_by_actor["A"]["legal_actions"] if a["id"] == "choose")
+                self.assertEqual([top], choose["choice_schema"]["legal_refs"])
+                for seat in "BCD":
+                    packet = game.packet("pilot:" + seat, full=True)
+                    self.assertIsNone(packet["decision"])
+                    self.assertNotIn(top, json.dumps(packet))
+                cards = {"top": [], "bottom": [top]} if bottom else {"top": [top], "bottom": []}
+                answer = {"action_id": "choose", "cards": cards}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:B", answer).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                accepted = game.act("pilot:A", answer)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNone(self.resolve(game))
+                drawn = second if bottom else first
+                self.assertCountEqual([*hand, drawn], game.state.players["A"].zones["hand"])
+                self.assertEqual(first if bottom else second,
+                                 game.state.players["A"].zones["library"][0 if bottom else -1])
+                for seat in "BCD":
+                    packet = game.packet("pilot:" + seat, full=True)
+                    self.assertNotIn(game.state.cards[drawn].ref, json.dumps(packet))
+                self.replay(game, load=True)
 
     def test_voldaren_epicure_entry_deals_damage_and_creates_usable_blood(self):
         # CR 603.2, 608.2c and 111.14. Only the other three players
@@ -4135,6 +4262,87 @@ class DistributedTokenCreationRuntimeTests(unittest.TestCase):
 
 
 class AuthoredTargetedTokenCompilerTests(unittest.TestCase):
+    def test_predefined_template_instance_isolation_and_literal_walker_replacement(self):
+        from quorune.compiler.token_templates import (
+            fixed_token_creation_effect_template as lower, static_additional_token_replacement_handler,
+        )
+        from quorune.standard_token_abilities import standard_token_characteristics
+
+        walker = lower("Create a Walker token.").effect
+        walker["characteristics"]["colors"].append("W")
+        text = ("If one or more tokens would be created under your control, "
+                "those tokens plus an additional Walker token are created instead.")
+        self.assertIsNone(static_additional_token_replacement_handler(text.replace("Walker", "Shard")))
+        replacement = static_additional_token_replacement_handler(text)[1]["token"]
+        self.assertEqual({"name": "Walker", "type_line": "Token Creature — Zombie",
+                          "power": "2", "toughness": "2", "colors": ["B"],
+                          "literal_token_name_version": 1}, replacement)
+        replacement["colors"].clear()
+        clean = lower("Create a Walker token.").effect
+        self.assertEqual("Walker", clean["name"])
+        self.assertNotIn("keywords", clean["characteristics"])
+        self.assertNotIn("ability_fragments", clean["characteristics"])
+        self.assertEqual(["B"], clean["characteristics"]["colors"])
+        self.assertNotIn("activated_abilities", standard_token_characteristics(clean["characteristics"]))
+        modified = lower("Create a Food token with indestructible.").effect["characteristics"]
+        self.assertEqual(["Indestructible"], modified["keywords"])
+        modified["keywords"].append("Flying")
+        plain = lower("Create a Food token.").effect["characteristics"]
+        self.assertNotIn("keywords", plain)
+        self.assertEqual(standard_token_characteristics(plain)["activated_abilities"],
+                         standard_token_characteristics(modified)["activated_abilities"])
+        self.assertIsNone(lower("Create a Food token with indestructible and draw a card."))
+
+    def test_shard_uses_only_its_ordered_resolution_and_exact_cost(self):
+        from quorune.abilities import ActivatedAbility
+        from quorune.compiler.token_templates import fixed_token_creation_effect_template as lower
+        from quorune.rules.activation.resolution import builtin_activation_resolution
+        from quorune.standard_token_abilities import standard_token_characteristics
+
+        payload = lower("Create a Shard token.").effect
+        self.assertEqual("Shard Token", payload["name"])
+        definition = standard_token_characteristics(payload["characteristics"])
+        raw, = definition["activated_abilities"]
+        ability = ActivatedAbility.from_dict(raw)
+        self.assertEqual("{2}, Sacrifice this token: Scry 1, then draw a card.", ability.oracle_line)
+        self.assertEqual(2, ability.mana["GENERIC"])
+        self.assertEqual(2, sum(ability.mana.values()))
+        self.assertTrue(ability.sacrifice_source)
+        self.assertFalse(ability.tap_source)
+        self.assertFalse(ability.mana_ability)
+        self.assertFalse(ability.sorcery_speed)
+        ordered = builtin_activation_resolution(ability.builtin_semantic_key, "D")
+        draw = {"op": "draw", "player": "D", "count": 1, "private": True}
+        self.assertEqual([{"op": "scry", "player": "D", "count": 1}, draw], ordered.effect_dicts())
+        self.assertEqual([draw], builtin_activation_resolution("builtin:draw:1", "D").effect_dicts())
+        self.assertIsNone(builtin_activation_resolution(ability.builtin_semantic_key + ":2", "D"))
+        self.assertIsNone(lower("Create a Shard token with indestructible."))
+
+    def test_modified_food_and_shard_require_exact_profile_and_dependencies(self):
+        from quorune.compiler.token_templates import fixed_token_creation_effect_template
+        from quorune.rules.token_creation_capability_shapes import (
+            fixed_token_creation_node_capabilities, token_definition_payload_dependencies,
+        )
+
+        for definition, required in (
+            ("Food token with indestructible", {"life.change.effect", "permanent.indestructible.ordinary"}),
+            ("Shard token", {"library.scry.fixed_controller", "zone.draw.library_to_hand"}),
+        ):
+            template = fixed_token_creation_effect_template(f"Create a {definition}.")
+            def dependencies(effect):
+                return fixed_token_creation_node_capabilities(
+                    effects=(effect,), target_schema=None, mechanic_ids=set(template.mechanics))
+
+            self.assertLessEqual(required, set(dependencies(template.effect)))
+            self.assertLessEqual(required, set(token_definition_payload_dependencies(template.effect)))
+            for field, value in (("activated_ability_profile", "two_sac_draw_card_v1"),
+                                 ("display_text", "Draw a card."), ("keywords", ["Flying"])):
+                altered = copy.deepcopy(template.effect)
+                altered["characteristics"][field] = value
+                self.assertFalse(dependencies(altered))
+                with self.assertRaises(ValueError):
+                    token_definition_payload_dependencies(altered)
+
     def test_walker_keeps_explicit_rule_name_and_exact_vanilla_characteristics(self):
         from quorune.compiler.token_templates import fixed_token_creation_effect_template
         token=fixed_token_creation_effect_template('Create three Walker tokens.')

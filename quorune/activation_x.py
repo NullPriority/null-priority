@@ -87,7 +87,8 @@ def activation_x_symbols(cost_text: str, *, allow_source_sacrifice: bool = False
     if allow_fixed_discard and activation_x_discard_count(cost_text) is not None:
         cost_text = cost_text.rpartition(', Discard ')[0]
         allow_source_sacrifice = False
-    pattern = r'(?:\{(?:X|\d+|[WUBRGC])\})+(?:, \{T\})?'
+    from .util import ORDINARY_VARIABLE_MANA_PATTERN
+    pattern = ORDINARY_VARIABLE_MANA_PATTERN + r'(?:, \{T\})?'
     if allow_source_sacrifice:
         pattern += r'(?:, Sacrifice this (?:artifact|battle|creature|enchantment|land|permanent|planeswalker))?'
     if not re.fullmatch(pattern, cost_text):
@@ -210,7 +211,9 @@ def validate_activation_x_ability(ability) -> None:
         raise ValueError('Announced activation X requires a closed ordinary mana cost')
     from .util import mana_cost_to_vector
     expected, _ = mana_cost_to_vector(ability.cost_text)
-    if any(ability.mana.get(key,0) != expected.get(key,0) for key in set(ability.mana)|set(expected)):
+    if (any(type(amount) is not int for amount in ability.mana.values())
+            or not set(ability.mana) <= set(expected)
+            or any(ability.mana.get(key, 0) != amount for key, amount in expected.items())):
         raise ValueError('Activation X fixed mana must match its canonical printed cost')
     if ability.tap_source != ('{T}' in ability.cost_text):
         raise ValueError('Activation X tap obligation must match its printed cost')
@@ -237,23 +240,60 @@ def exact_mana_only_x_activation_cost(cost) -> bool:
         return False
     mana = cost.get("mana")
     return (isinstance(mana, Mapping) and all(type(amount) is int for amount in mana.values())
-            and type(cost.get("announced_x_symbols")) is int and thaw_value(cost) == expected)
+            and all(type(cost.get(key)) is type(value) for key, value in expected.items()
+                    if type(value) in (int, bool))
+            and thaw_value(cost) == expected)
+
+
+def activation_x_minimum(ability):
+    """Use the legal lower bound for both target hints and payment."""
+    from .rules.casting_additional_costs import valid_announced_x
+    from .rules.announced_artifact_sacrifice_return import has_announced_artifact_sacrifice
+
+    minimum = ability.announced_x_minimum
+    if not valid_announced_x(minimum):
+        raise ValueError("Invalid activation X minimum")
+    return max(1, minimum) if has_announced_artifact_sacrifice(ability) else minimum
+
+
+_UNBOUND_Y_KEYS = frozenset({"y", "y_value", "y_val", "declared_y", "variable_y"})
+
+
+def has_unbound_cost_variable(response):
+    """Both proposals currently price X alone, including delegated choices."""
+    from collections.abc import Mapping
+
+    if not isinstance(response, Mapping):
+        return False
+    return any(
+        isinstance(key, str) and key.casefold().replace("-", "_") in _UNBOUND_Y_KEYS
+        for key in response
+    )
+
+
+def activation_x_binding(ability, response):
+    """Only a compiled cost with a controller choice can bind the pilot's X."""
+    from .rules.casting_additional_costs import AdditionalCostError, CostXBinding
+
+    from collections.abc import Mapping
+
+    if not isinstance(response, Mapping):
+        raise ValueError("Activation declaration requires a mapping")
+    required = ability.chooses_activation_x
+    minimum = activation_x_minimum(ability) if required else 0
+    try:
+        binding = CostXBinding.controller_choice(response.get("x"), required=required, minimum=minimum)
+        if binding is None:
+            return None
+    except AdditionalCostError as exc:
+        domain = "positive" if minimum else "nonnegative"
+        raise ValueError(f"Activation X must be an explicit {domain} integer") from exc
+    return binding
 
 
 def chosen_activation_x(ability, response) -> int | None:
-    if not ability.chooses_activation_x:
-        return None
-    value = response.get('x')
-    minimum = ability.announced_x_minimum
-    if type(value) is not int or value < minimum:
-        if minimum:
-            raise ValueError("Activation X must be an explicit positive integer")
-        raise ValueError("Activation X must be an explicit nonnegative integer")
-    from .rules.announced_artifact_sacrifice_return import has_announced_artifact_sacrifice
-
-    if value == 0 and has_announced_artifact_sacrifice(ability):
-        raise ValueError('Artifact surrender requires an explicitly positive X')
-    return value
+    binding = activation_x_binding(ability, response)
+    return binding.value if binding is not None else None
 
 
 def bind_activation_target_cardinality(ability, schema, response, *, hint=False, target_limit=None):
@@ -267,5 +307,5 @@ def bind_activation_target_cardinality(ability, schema, response, *, hint=False,
         return bind_announced_target_schema(schema, target_limit)
     if not ability.chooses_activation_x:
         raise ValueError('Variable target cardinality requires the typed activation-X cost')
-    value = ability.announced_x_minimum if hint else chosen_activation_x(ability, response)
+    value = activation_x_minimum(ability) if hint else chosen_activation_x(ability, response)
     return bind_announced_target_schema(schema, value)

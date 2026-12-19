@@ -168,7 +168,22 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": [selected[0].ref] * 2}).ok)
         self.assertEqual(authoritative_state_hash(game.state), state_hash)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref for card in selected]})
+        from unittest.mock import patch
+        from quorune import manifest
+
+        prepare = manifest.prepare_manifest_entry_replacement
+        observations = []
+
+        def observed_prepare(host, card, **kwargs):
+            if kwargs.get("cloaked"):
+                observations.append((
+                    card.object_id, card.zone, card.face_down,
+                    tuple(is_cloaked(host.state.cards[item.object_id]) for item in selected),
+                ))
+            return prepare(host, card, **kwargs)
+
+        with patch.object(manifest, "prepare_manifest_entry_replacement", new=observed_prepare):
+            result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref for card in selected]})
         self.assertTrue(result.ok, result.summary)
         actual = tuple(game.state.cards[card.object_id] for card in selected)
         self.assertTrue(all(is_cloaked(card) for card in actual))
@@ -177,8 +192,16 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
             set(game.state.players["A"].zones["library"][:3]),
             {card.object_id for card in looked if card not in selected},
         )
-        self.assertNotIn(selected[0].printed_name, json.dumps(game.packet("pilot:B", full=True)["state"]))
-        self.replay(game, load=True)
+        # Observe the native replacement callback, before the next mask is committed.
+        self.assertEqual({
+            (selected[0].object_id, "library", False, (False, False)),
+            (selected[1].object_id, "library", False, (True, False)),
+        }, set(observations))
+        game = self.replay(game, load=True)
+        for card in selected:
+            self.assertTrue(is_cloaked(game.state.cards[card.object_id]))
+            for seat in "BCD":
+                self.assertNotIn(card.printed_name, json.dumps(game.packet("pilot:" + seat, full=True)["state"]))
 
     def test_cloak_partition_fails_closed_when_a_required_entry_owner_is_withdrawn(self):
         from dataclasses import replace

@@ -259,8 +259,10 @@ def _transition_payload(
     participants: Sequence[BlockTransitionParticipant],
     assignments: Sequence[BlockTransitionAssignment],
     schema_version: int = 1,
+    shared_combat=None,
 ) -> dict[str, Any]:
     return {
+        **({"shared_combat": shared_combat.snapshot()} if shared_combat is not None else {}),
         "schema_version": schema_version,
         "turn_sequence": turn_sequence,
         "priority_epoch": priority_epoch,
@@ -285,6 +287,7 @@ class BlockTransitionEvent:
     participants: tuple[BlockTransitionParticipant, ...]
     assignments: tuple[BlockTransitionAssignment, ...]
     schema_version: int = 1
+    shared_combat: object | None = None
 
     def __post_init__(self) -> None:
         _identity(self.transition_id, field="Block transition identity")
@@ -295,6 +298,12 @@ class BlockTransitionEvent:
         _integer(self.turn_sequence, field="Block transition turn sequence")
         _integer(self.priority_epoch, field="Block transition priority epoch")
         _identity(self.active_player, field="Block transition active player")
+        from .rules.team_combat import TeamCombat
+        sides = self.shared_combat
+        if sides is not None and (not isinstance(sides, TeamCombat)
+                                  or not sides.valid_shared(self.active_player)):
+            raise BlockTransitionError("Invalid shared combat sides")
+        attacking = sides.attacking if sides is not None else (self.active_player,)
         participants = tuple(self.participants)
         assignments = tuple(self.assignments)
         if not participants or (self.schema_version == 1 and not assignments):
@@ -315,7 +324,7 @@ class BlockTransitionEvent:
         object.__setattr__(self, "assignments", assignments)
 
         if self.schema_version == 2:
-            if len(participants) != 1 or assignments or participants[0].controller != self.active_player:
+            if len(participants) != 1 or assignments or participants[0].controller not in attacking:
                 raise BlockTransitionError("A status-only block transition requires its one current attacker")
             self._validate_identity()
             return
@@ -381,7 +390,8 @@ class BlockTransitionEvent:
                 "Block transition values must use canonical public order"
             )
         if any(
-            by_id[value.attacker_object_id].controller != self.active_player
+            by_id[value.attacker_object_id].controller not in attacking
+            or sides is not None and by_id[value.blocker_object_id].controller not in sides.defending
             for value in assignments
         ):
             raise BlockTransitionError(
@@ -399,7 +409,7 @@ class BlockTransitionEvent:
         payload = _transition_payload(
             turn_sequence=self.turn_sequence,
             priority_epoch=self.priority_epoch,
-            active_player=self.active_player,
+            active_player=self.active_player, shared_combat=self.shared_combat,
             participants=self.participants,
             assignments=self.assignments,
             schema_version=self.schema_version,
@@ -414,7 +424,7 @@ class BlockTransitionEvent:
             **_transition_payload(
                 turn_sequence=self.turn_sequence,
                 priority_epoch=self.priority_epoch,
-                active_player=self.active_player,
+                active_player=self.active_player, shared_combat=self.shared_combat,
                 participants=self.participants,
                 assignments=self.assignments,
                 schema_version=self.schema_version,
@@ -429,6 +439,7 @@ class BlockTransitionEvent:
         turn_sequence: int,
         priority_epoch: int,
         active_player: str,
+        shared_combat=None,
         participants: Sequence[BlockTransitionParticipant],
         assignments: Sequence[BlockTransitionAssignment],
         schema_version: int = 1,
@@ -438,7 +449,7 @@ class BlockTransitionEvent:
         payload = _transition_payload(
             turn_sequence=turn_sequence,
             priority_epoch=priority_epoch,
-            active_player=active_player,
+            active_player=active_player, shared_combat=shared_combat,
             participants=participant_values,
             assignments=assignment_values,
             schema_version=schema_version,
@@ -447,7 +458,7 @@ class BlockTransitionEvent:
             transition_id=_transition_id(payload),
             turn_sequence=turn_sequence,
             priority_epoch=priority_epoch,
-            active_player=active_player,
+            active_player=active_player, shared_combat=shared_combat,
             participants=participant_values,
             assignments=assignment_values,
             schema_version=schema_version,
@@ -455,9 +466,13 @@ class BlockTransitionEvent:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "BlockTransitionEvent":
+        from .rules.team_combat import TeamCombat
+        shared = isinstance(value, Mapping) and "shared_combat" in value
+        sides = TeamCombat.restore(value["shared_combat"], BlockTransitionError) if shared else None
         data = _exact_mapping(
             value,
             {
+                *({"shared_combat"} if shared else set()),
                 "schema_version",
                 "transition_id",
                 "turn_sequence",
@@ -481,7 +496,7 @@ class BlockTransitionEvent:
             transition_id=data["transition_id"],
             turn_sequence=data["turn_sequence"],
             priority_epoch=data["priority_epoch"],
-            active_player=data["active_player"],
+            active_player=data["active_player"], shared_combat=sides,
             participants=tuple(
                 BlockTransitionParticipant.from_dict(item)
                 for item in raw_participants
@@ -490,6 +505,35 @@ class BlockTransitionEvent:
                 BlockTransitionAssignment.from_dict(item)
                 for item in raw_assignments
             ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class BlockCounterparts:
+    """Distinct physical relationships in a single simultaneous snapshot."""
+
+    neighbors: Mapping[str, frozenset[str]]
+
+    @classmethod
+    def capture(cls, blockers: Mapping[str, Sequence[str]]) -> BlockCounterparts:
+        from types import MappingProxyType
+        edges: dict[str, set[str]] = {}
+        for attacker, group in blockers.items():
+            for blocker in group:
+                edges.setdefault(attacker, set()).add(blocker)
+                edges.setdefault(blocker, set()).add(attacker)
+        return cls(MappingProxyType({key: frozenset(values) for key, values in edges.items()}))
+
+    def total(self, subject: str) -> int:
+        return len(self.neighbors.get(subject, ()))
+
+    def changed_matches(self, previous: BlockCounterparts, number: int, *, at_least: bool):
+        if type(number) is not int or number < 1 or type(at_least) is not bool:
+            raise BlockTransitionError("Expected a positive block threshold and exact comparison mode")
+        return tuple(
+            subject for subject in sorted(self.neighbors)
+            if self.total(subject) != previous.total(subject)
+            and (self.total(subject) >= number if at_least else self.total(subject) == number)
         )
 
 
@@ -539,7 +583,7 @@ def build_block_transition(
         participant_ids.update(blocker_ids)
     if not assignment_ids:
         return None
-    for object_id in participant_ids:
+    for object_id in sorted(participant_ids):
         participant = query.participant(object_id)
         if participant.object_id != object_id:
             raise BlockTransitionError(
@@ -573,6 +617,7 @@ def build_block_transition(
         turn_sequence=query.turn_sequence(),
         priority_epoch=query.priority_epoch(),
         active_player=query.active_player(),
+        shared_combat=getattr(query, "shared_combat", lambda: None)(),
         participants=participants,
         assignments=assignments,
     )

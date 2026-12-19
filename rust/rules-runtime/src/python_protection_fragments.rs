@@ -142,6 +142,8 @@ fn protection_spec<'py>(
     if let Some(predicate) = predicate {
         kwargs.set_item("schema_version", 2)?;
         kwargs.set_item("source_predicate", predicate)?;
+    } else if variant == "NAME" {
+        kwargs.set_item("schema_version", 6)?;
     }
     call(
         py,
@@ -191,15 +193,10 @@ fn canonical_subtype<'py>(value: &Value<'py>) -> PyResult<Value<'py>> {
 }
 
 fn predicate_from_text<'py>(py: Python<'py>, quality: &str) -> PyResult<Option<Value<'py>>> {
-    if quality == "each color" || matches!(quality, "monocolored" | "multicolored" | "colorless") {
-        let count = if quality == "each color" {
-            "colored"
-        } else {
-            quality
-        };
+    if matches!(quality, "monocolored" | "multicolored" | "colorless") {
         return Ok(Some(standard_predicate(
             py,
-            &fields!(py, "color_count" => count),
+            &fields!(py, "color_count" => quality),
         )?));
     }
     if quality == "snow" {
@@ -358,6 +355,30 @@ impl ProtectionFragments {
             .call_method0("strip")?
             .call_method0("split")?;
         let normalized: String = string(py, " ").call_method1("join", (chunks,))?.extract()?;
+        // CR 702.16a. Capture names before folding or splitting lists. Only
+        // accept an explicit source-name qualifier with closed boundaries.
+        if let Some(found) = match_text(
+            py,
+            r#"protection from sources named (?:"(?P<quoted>[^"\r\n]+)"|(?P<single>[\w'-]+))\.?"#,
+            &normalized,
+        )? {
+            let original: String = line.extract()?;
+            if original.trim() != normalized {
+                return Ok(None);
+            }
+            let quoted = found.get_item("quoted")?;
+            let name = if quoted.is_none() {
+                found.get_item("single")?
+            } else {
+                quoted
+            };
+            if !name.eq(name.call_method0("strip")?)? || !truth(&name.call_method0("isprintable")?)?
+            {
+                return Ok(None);
+            }
+            let spec = protection_spec(py, "NAME", Some(name), None)?;
+            return Ok(Some(tuple(py, &[spec])?));
+        }
         let Some(found) = match_text(py, r"protection from (?P<quality>[^.;]+)\.?", &normalized)?
         else {
             return Ok(None);
@@ -378,6 +399,17 @@ impl ProtectionFragments {
             let word: String = word?.call_method0("strip")?.extract()?;
             if word.is_empty() || word.contains(',') || word.contains(" and ") {
                 return Ok(None);
+            }
+            if word == "each color" {
+                for symbol in ["W", "U", "B", "R", "G"] {
+                    specs.push(protection_spec(
+                        py,
+                        "COLOR",
+                        Some(string(py, symbol)),
+                        None,
+                    )?);
+                }
+                continue;
             }
             let Some(spec) = quality_from_text(py, &word)? else {
                 return Ok(None);
@@ -477,7 +509,7 @@ fn source_from_dict<'py>(class: &Value<'py>, value: &Value<'py>) -> PyResult<Val
 fn protection_validate(spec: &Value<'_>) -> PyResult<()> {
     let py = spec.py();
     let version = spec.getattr("schema_version")?;
-    if !supported_version(&version, &[1, 2, 3, 4, 5])? {
+    if !supported_version(&version, &[1, 2, 3, 4, 5, 6])? {
         return Err(error(py, "Unsupported protection fragment schema version"));
     }
     let kind = spec.getattr("quality_kind")?;
@@ -494,6 +526,21 @@ fn protection_validate(spec: &Value<'_>) -> PyResult<()> {
     let quality = spec.getattr("quality")?;
     let predicate = spec.getattr("source_predicate")?;
     let key: String = kind.getattr("value")?.extract()?;
+    if key == "name" {
+        if !version.eq(6)?
+            || !predicate.is_none()
+            || !valid_text(&quality, true)
+            || quality.len()? == 0
+            || !quality.eq(quality.call_method0("strip")?)?
+            || !truth(&quality.call_method0("isprintable")?)?
+        {
+            return Err(error(
+                py,
+                "Named protection requires an explicit card name and version 6",
+            ));
+        }
+        return Ok(());
+    }
     if key == "player" {
         if !version.eq(4)?
             || !predicate.is_none()

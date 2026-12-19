@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from hashlib import sha256
 
-from ..gift_card_model import GIFT_CARD_PROMISE_FIELD, GiftCardPromise, bind_gift_promise_target_schema
+from ..gift_card_model import gift_target_matches
 from ..linked_exile_return_model import (
     LINKED_EXILE_RETURN_CAPABILITY,
     LINKED_EXILE_RETURN_OPERATION, LinkedExileReturnSpec,
@@ -112,35 +112,17 @@ def is_closed_gift_fish_spell(program):
 
 
 def bind_gift_fish_stack_schema(program, item, schema):
+    from .gift_card_spells import bind_gift_stack_schema
+
     if not gift_fish_runtime_dependencies(program):
         return schema
-    return bind_gift_promise_target_schema(
-        item, unpromised=gift_fish_target_schema_for_program(program, False),
-        promised=gift_fish_target_schema_for_program(program, True),
-    )
+    return bind_gift_stack_schema(program, item, schema)
 
 
-def prepare_gift_fish_resolution(host, item, effects, program):
+def gift_fish_remaining_effects(program, effects, promised):
     version = program.cost_schema[GIFT_FISH_COST_FIELD]["schema_version"]
     counter_return = version == GIFT_FISH_COUNTER_RETURN_VERSION
     expected = gift_fish_counter_return_effects() if counter_return else (gift_bounce_effect(),)
-    if item.kind not in {"spell", "spell_copy"} or tuple(effects) != expected:
+    if not gift_target_matches(tuple(effects), expected):
         raise ValueError("A tapped Fish Gift lost its original spell instruction")
-    promise = GiftCardPromise.from_dict(item.context.get(GIFT_CARD_PROMISE_FIELD))
-    recipient = promise.recipient
-    if recipient is None:
-        return effects
-    if recipient not in host.state.players:
-        raise ValueError("A tapped Fish Gift lost the original chosen player")
-    promised_effects = effects[:1] if counter_return else effects
-    if recipient not in host.active_seats:
-        return promised_effects
-    fish = {
-        "op": "create_token", "controller": recipient, "name": "Fish Token",
-        "quantity": 1, "tapped": True,
-        "characteristics": {
-            "type_line": "Token Creature — Fish", "literal_token_name_version": 1,
-            "colors": ["U"], "power": "1", "toughness": "1",
-        },
-    }
-    return [fish, *promised_effects]
+    return effects[:1] if counter_return and promised else effects

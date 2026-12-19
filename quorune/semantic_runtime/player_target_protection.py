@@ -106,6 +106,10 @@ def current_player_protection_characteristics(host, seat):
     fragments = []
     if player is None:
         return {"ability_fragments": fragments}
+    if player.stats.get("protection_from_everything_until_next_turn"):
+        from ..ability_fragments import ProtectionQualityKind, ProtectionSpec
+
+        fragments.append(ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.EVERYTHING)))
     handler = LinkedCardTypeProtectionHandler()
     for object_id in player.zones["battlefield"]:
         source = host.state.cards[object_id]
@@ -134,8 +138,6 @@ def player_protection_verdict_for_damage(host, seat, source):
     """Use the current protected player's typed qualities for one damage source."""
     from ..protection import ProtectionVerdict, protection_verdict_for_damage
 
-    if host.state.players[seat].stats.get("protection_from_everything_until_next_turn"):
-        return ProtectionVerdict.BLOCKED
     characteristics = current_player_protection_characteristics(host, seat)
     if not characteristics["ability_fragments"]:
         return ProtectionVerdict.ALLOWED

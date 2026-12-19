@@ -53,12 +53,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/training.json"],
-      "executable_test_ids": ["tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_unsupported_attack_counter_wording_and_blocked_dependencies_fail_closed"],
+      "implementation_components": ["mechanics/contracts/training.json", "quorune.attack_transition_engine_adapter.prepare_attack_keyword_trigger_resolution", "quorune.counter_placement_events.dispatch_committed_counter_events"],
+      "executable_test_ids": ["tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_unsupported_attack_counter_wording_and_blocked_dependencies_fail_closed", "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_training_committed_results_distinguish_prevention_and_departure"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
       "covered_scenarios": ["negative"],
-      "blockers": ["successful Training resolution does not yet emit a typed trains occurrence", "generic listeners for the exact Training source and counter result are not compiled", "counter-replacement-to-zero, simultaneous listener placement, copy, control-change, and replay evidence for trains listeners are absent"],
-      "notes": ["The ordinary Training counter result is implemented, but no downstream ability is told that the source trained; such listeners remain material residuals."]
+      "blockers": ["typed trains occurrence and listener compilation missing", "listener placement, copy, control-change, privacy and replay remain unverified"],
+      "notes": ["Prevention, doubling, source departure and Dethrone distinguish committed placements. Generic placement loses Training provenance and cannot establish one trains occurrence per successful instance."]
     }
   ]
 }

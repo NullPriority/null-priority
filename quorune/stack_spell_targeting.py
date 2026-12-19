@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Closed stack predicates for current announced target subjects."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import Enum
 
 from .native_rules import native
@@ -28,13 +28,23 @@ class StackSpellTargetPredicate(str, Enum):
     def includes_abilities(self) -> bool:
         return native.native_stack_subject_includes_abilities(self.value)
 
+    def accepts_item(self, item: object, category: object, *, stack: Iterable[object]) -> bool:
+        """Pair the announced category with a live object in the closed domain."""
+        from .object_query import ObjectDomain, is_rules_object, stack_domain
+
+        domain = stack_domain(item)
+        if domain is None or domain.value != category or not is_rules_object(item, stack=stack):
+            return False
+        return domain.value in ObjectDomain.stack_categories(includes_abilities=self.includes_abilities)
+
     def target_schema(self) -> dict:
+        from .object_query import ObjectDomain
+
         return {
             "zones": ["stack"],
-            "categories": (
-                ["spell", "ability"]
-                if self.includes_abilities else ["spell"]
-            ),
+            "categories": list(ObjectDomain.stack_categories(
+                includes_abilities=self.includes_abilities,
+            )),
             "source_exclusion": True,
             "count": 1,
             "predicate": self.value,

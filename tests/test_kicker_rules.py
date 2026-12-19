@@ -476,6 +476,36 @@ class FixedKickerRuntimeTests(unittest.TestCase):
         self.assertTrue(has_effective_haste(engine, card))
         self.assertFalse(summoning_sickness_prohibits_attack(engine, card))
 
+    def test_kicker_announcement_is_local_to_the_source_and_cancel_safe(self):
+        from quorune.compiled_kicker import KickerSource, validate_kicker_commit
+
+        session = self.session(70233007, players=4)
+        engine = session.engine
+        source = self.add_card(session, name="Kavu Titan", ref="KICK7")
+        other = replace(source, object_id="fixture:KICK8", ref="KICK8")
+        engine.state.players["B"].mana_pool.update({"C": 3, "G": 2})
+        self.prepare_main(session)
+        spec = compiled_fixed_mana_kicker_spec(engine, source)
+        self.assertIsNotNone(spec)
+        before = authoritative_state_hash(engine.state)
+        receipt = validate_kicker_commit(engine, source, spec.cast_cost_option())
+        self.assertEqual(1, receipt.count)
+        link = dict(ability_id=spec.ability_id, fingerprint=spec.fingerprint, ordinal=1)
+        self.assertTrue(receipt.linked_to(KickerSource.current(source), **link))
+        self.assertFalse(receipt.linked_to(KickerSource.current(other), **link))
+        later = replace(receipt.source, logical_object_id=source.object_id + "@999")
+        self.assertFalse(receipt.linked_to(later, **link))
+        self.assertFalse(receipt.linked_to(KickerSource.current(source), **{**link, "ability_id": "granted"}))
+        self.assertFalse(receipt.linked_to(KickerSource.current(source), **{**link, "ordinal": 2}))
+        self.assertIsNone(validate_kicker_commit(engine, source, {"kind": "normal"}))
+        with self.assertRaisesRegex(ValueError, "printed contract"):
+            validate_kicker_commit(engine, source, {**spec.cast_cost_option(), "kind": "normal"})
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        for seat in ("A", "C", "D"):
+            packet = json.dumps(session.packet(f"pilot:{seat}", full=True))
+            self.assertNotIn(spec.fingerprint, packet)
+            self.assertNotIn(source.object_id, packet)
+
     def test_stale_kicker_contract_rolls_back(self):
         session = self.session(70233006, players=2)
         engine = session.engine
@@ -543,6 +573,119 @@ class PairedKickerPriceModelTests(unittest.TestCase):
         ):
             with self.subTest(changes=changes), self.assertRaises(SpellCastEventError):
                 SpellCastEvent.from_context({**wire, **changes})
+
+    def test_paired_declaration_count_and_option_integrity(self):
+        from types import SimpleNamespace
+
+        from quorune.compiled_kicker import validate_kicker_commit
+        from quorune.paired_kicker import paired_kicker_spec, paired_kicker_stack_context
+
+        card = SimpleNamespace(object_id="spell-7", logical_object_id="spell-7@1", oracle_id="printed-pair")
+        spec = paired_kicker_spec("Kicker {U} and/or {R}")
+        first, second, both = spec.cast_cost_options()
+        with mock.patch("quorune.compiled_kicker.compiled_kicker_spec", return_value=spec):
+            for option, expected in ((first, (1,)), (second, (2,)), (both, (1, 2))):
+                with self.subTest(option=option["id"]):
+                    receipt = validate_kicker_commit(None, card, option)
+                    self.assertEqual(expected, receipt.ordinals)
+                    self.assertEqual(len(expected), receipt.count)
+                    restored = json.loads(json.dumps(paired_kicker_stack_context(option)))
+                    self.assertEqual(receipt, validate_kicker_commit(None, card, {**option, **restored}))
+            for option_id in (first["id"], "normal", "paired-kicker:2+paired-kicker:1"):
+                forged = {**second, "id": option_id}
+                with self.assertRaisesRegex(ValueError, "selected pieces"):
+                    validate_kicker_commit(None, card, forged)
+                with self.assertRaisesRegex(ValueError, "selected pieces"):
+                    paired_kicker_stack_context(forged)
+            combined = {**second, "id": "alternative+paired-kicker:2+replicate:ab1"}
+            self.assertEqual((2,), validate_kicker_commit(None, card, combined).ordinals)
+            self.assertEqual({}, paired_kicker_stack_context({"kind": "normal"}))
+
+    def test_multikicker_counts_repetitions_of_one_link_without_new_ordinals(self):
+        from types import SimpleNamespace
+
+        from quorune.multikicker_model import FixedManaMultikickerSpec, MULTIKICKER_FIELD
+        from quorune.rules.casting.multikicker_costs import validate_multikicker_commit
+
+        card = SimpleNamespace(object_id="source", logical_object_id="source@2", oracle_id="original")
+        spec = FixedManaMultikickerSpec("ab1", {
+            "GENERIC": 1, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0,
+        })
+        fact = spec.payment_fact(3)
+        option = {MULTIKICKER_FIELD: fact}
+        with mock.patch("quorune.rules.casting.multikicker_costs.compiled_multikicker_spec", return_value=spec):
+            receipt = validate_multikicker_commit(None, card, option)
+            self.assertEqual(3, receipt.count)
+            self.assertEqual((1,), receipt.ordinals)
+            self.assertFalse(receipt.linked_to(receipt.source, ability_id="ab1",
+                                               fingerprint=spec.fingerprint, ordinal=2))
+            self.assertIsNone(validate_multikicker_commit(None, card, {}))
+            for update in ({"count": True}, {"count": 0}, {"instance_id": "ab2"}):
+                with self.subTest(update=update), self.assertRaises(ValueError):
+                    validate_multikicker_commit(None, card, {MULTIKICKER_FIELD: {**fact, **update}})
+            self.assertEqual(spec.payment_fact(3), fact)
+
+    def test_ordinal_lookup_is_independent_of_price_equality(self):
+        from quorune.compiled_kicker import KickerReceipt, KickerSource
+        from quorune.replacement.immutable import immutable_fingerprint
+
+        # Test the link decision independently of the native cost builder,
+        # which deliberately rejects equal-price descriptors at admission.
+        source = KickerSource("source", "source@1", "pair")
+        fingerprint = immutable_fingerprint({"schema_version": 1, "prices": ["{G}", "{G}"]})
+        first = KickerReceipt(source, "paired-kicker", fingerprint, (1,))
+        second = replace(first, ordinals=(2,))
+        both = replace(first, ordinals=(1, 2))
+        link = dict(ability_id="paired-kicker", fingerprint=fingerprint, ordinal=2)
+        self.assertFalse(first.linked_to(source, **link))
+        self.assertTrue(second.linked_to(source, **link))
+        self.assertTrue(both.linked_to(source, **link))
+        self.assertEqual(2, both.count)
+        self.assertFalse(first.linked_to(source, **{**link, "ordinal": True}))
+        for malformed in ((), (0,), (True,), (1, 1), (2, 1), (3,)):
+            with self.subTest(ordinals=malformed), self.assertRaises(ValueError):
+                replace(first, ordinals=malformed)
+
+    def test_intervening_recheck_binds_original_pair_before_matching_ordinal(self):
+        from types import SimpleNamespace
+
+        from quorune.paired_kicker import paired_kicker_spec, paired_kicker_stack_context
+        from quorune.rules.paired_kicker_triggers import (
+            PRICE_FIELD, paired_kicker_trigger_condition, recheck_source_paired_kicker,
+        )
+
+        source = SimpleNamespace(object_id="source", logical_object_id="source@1", oracle_id="original")
+        host = SimpleNamespace(state=SimpleNamespace(cards={"source": source}))
+        program = SimpleNamespace(oracle_id="original", event_condition=paired_kicker_trigger_condition("{R}"))
+        spec = paired_kicker_spec("Kicker {U} and/or {R}")
+        first, second, both = spec.cast_cost_options()
+        context = dict(event="spell.cast", controller="B", object_id="source", logical_object_id="source@1", stack="S1", kicked=True)
+
+        def recheck(option, prices):
+            return recheck_source_paired_kicker(
+                host, program, {**context, **paired_kicker_stack_context(option), PRICE_FIELD: prices},
+                controller="B", source_object_id="source",
+            )
+
+        with mock.patch("quorune.compiled_kicker.printed_kicker_spec", return_value=spec):
+            self.assertFalse(recheck(first, ["{U}"]))
+            self.assertTrue(recheck(second, ["{R}"]))
+            source.logical_object_id = "source@2"
+            self.assertTrue(recheck(both, ["{U}", "{R}"]))
+            with self.assertRaisesRegex(ValueError, "paired receipt"):
+                recheck({}, [])
+            with self.assertRaisesRegex(ValueError, "retained payment"):
+                recheck(first, ["{R}"])
+            foreign = paired_kicker_spec("Kicker {G} and/or {R}").cast_cost_options()[1]
+            with self.assertRaisesRegex(ValueError, "stale"):
+                recheck(foreign, ["{R}"])
+            context["logical_object_id"] = "another@1"
+            with self.assertRaisesRegex(ValueError, "incarnation"):
+                recheck(second, ["{R}"])
+            context["logical_object_id"] = "source@1"
+            program.oracle_id = "granted"
+            with self.assertRaisesRegex(ValueError, "printed source"):
+                recheck(second, ["{R}"])
 
     def test_paired_kicker_fails_closed_and_detects_omission_of_combined_option(self):
         from _quorune_rules_native import paired_kicker_extra_costs

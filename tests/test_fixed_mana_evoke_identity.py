@@ -50,13 +50,17 @@ class FixedManaEvokeIdentityModelTests(unittest.TestCase):
         self.assertFalse(validate_evoke_payment_marker({**marker, 'client_source': 'new-object'}))
 
     def test_current_source_identity_control_zone_and_phase_all_remain_required(self):
-        context = {'evoke': True, 'evoke_source_identity_version': 2,
+        context = {'evoke': True, 'evoke_source_identity_version': 3,
                    'source_logical_object_id': 'entered@1'}
         source = SimpleNamespace(zone='battlefield', phased_out=False,
                                  logical_object_id='entered@1', controller='A')
         self.assertEqual({'op': 'sacrifice_if_present', 'card': '$source.zone_object'},
             evoke_sacrifice_effect(context, source=source, controller='A'))
-        for changes in ({'logical_object_id': 'returned@3'}, {'controller': 'B'},
+        donated = SimpleNamespace(**{**vars(source), 'controller': 'B', 'object_id': 'obj', 'ref': 'C1'})
+        effect = evoke_sacrifice_effect(context, source=donated, controller='A')
+        self.assertIs(True, effect['current_controller_sacrifices'])
+        self.assertEqual('entered@1', effect['object_identity']['logical_object_id'])
+        for changes in ({'logical_object_id': 'returned@3'}, {'logical_object_id': 'returned@3', 'controller': 'B'},
                         {'zone': 'hand'}, {'phased_out': True}):
             with self.subTest(changes=changes):
                 changed = SimpleNamespace(**{**vars(source), **changes})
@@ -219,7 +223,25 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         self.finish(session, private)
 
     def test_former_controller_cannot_sacrifice_the_actual_donated_incarnation(self):
+        self.donation_replay(legacy=False)
+
+    def test_evoke_provenance_rejects_malformed_versions(self):
+        from quorune.record_state_provenance import format_state_versions
+        state = self.session(70274121).state
+        versions = format_state_versions(state)
+        self.assertEqual(3, versions['evoke_resolution_version'])
+        from quorune.model import read_evoke_resolution_version
+        for bad in (True, None, 3.0, 2, '3'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                read_evoke_resolution_version({'evoke_resolution_version': bad})
+
+    def test_historical_v2_donation_replay_keeps_the_permanent(self):
+        self.donation_replay(legacy=True)
+
+    def donation_replay(self, *, legacy):
         session = self.session(70274120)
+        if legacy:
+            session.state.evoke_resolution_version = None
         source = self.add(session.engine, 'Mulldrifter', zone='hand')
         donation = self.add(session.engine, 'Donate', zone='hand')
         flash = self.add(session.engine, 'Vedalken Orrery')
@@ -236,7 +258,22 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         self.resolve_top(session)
         self.assertEqual('B', session.state.cards[source.object_id].controller)
         session = self.replay(session, load=True)
-        self.assertIsNone(self.resolve(session))
-        self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
-        self.assertEqual('B', session.state.cards[source.object_id].controller)
+        current = session.state.cards[source.object_id]
+        self.assertEqual(current.logical_object_id, session.state.stack[-1].context['source_logical_object_id'])
+        self.assertEqual(2 if legacy else 3, session.state.stack[-1].context['evoke_source_identity_version'])
+        self.assertEqual(None if legacy else 3, session.state.evoke_resolution_version)
+        actors = []
+        engine_type = type(session.engine)
+        apply = engine_type.apply_effect
+
+        def observe(engine, effect, *, actor, **kwargs):
+            if effect.get('op') == 'sacrifice' and effect.get('card') == current.ref:
+                actors.append((actor, current.logical_object_id))
+            return apply(engine, effect, actor=actor, **kwargs)
+
+        expected = [] if legacy else [('B', current.logical_object_id)]
+        with patch.object(engine_type, 'apply_effect', observe):
+            self.assertIsNone(self.resolve(session))
+        self.assertEqual(expected, actors)
+        self.assertEqual('battlefield' if legacy else 'graveyard', session.state.cards[source.object_id].zone)
         self.finish(session, private)

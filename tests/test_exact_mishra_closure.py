@@ -68,6 +68,8 @@ class ExactMishraClosureTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(engine, seat: str = "A"):
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.active_player = seat
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
@@ -1264,7 +1266,7 @@ class ExactMishraClosureTests(unittest.TestCase):
             command(session, "pilot:A", {"action_id": "concede", "confirm_concede": True})
             self.assertFalse(session.state.players["A"].in_game)
             self.assertTrue(session.state.players["B"].in_game)
-            self.assertEqual("A", session.state.players["B"].stats["turn_controlled_by"])
+            self.assertNotIn("turn_controlled_by", session.state.players["B"].stats)
             self.assertEqual("pilot:B", priority_for("B").principal)
             self.assertEqual(["pilot:B"], session.pending_principals())
             self.assertTrue(visible(session, "pilot:B"))

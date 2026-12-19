@@ -42,21 +42,24 @@ def read_turn_control_grants(stats, field):
 
 
 def pending_grants_with_control(stats, grant):
-    """Use the typed journal when a compensating grant shares a next turn."""
-    if grant.compensation_source is None and PENDING_GRANTS not in stats:
+    """Preserve the older grant on overlap so departure can restore it."""
+    prior = stats.get("next_turn_controlled_by")
+    if prior is None and grant.compensation_source is None and PENDING_GRANTS not in stats:
         return ()
     pending = read_turn_control_grants(stats, PENDING_GRANTS)
-    prior = stats.get("next_turn_controlled_by")
     if prior is not None:
-        pending = (*pending, TurnControlGrant(prior))
+        if pending:
+            raise ValueError("Pending turn control has conflicting representations")
+        pending = (TurnControlGrant(prior),)
     return (*pending, grant)
 
 
-def current_compensated_turn_controller(state, actor):
+def current_compensated_turn_controller(state, actor, *, subject=None):
     player = state.players[actor]
     if state.game_over or state.current_turn is None or state.active_player != actor or state.current_turn.player != actor:
         return None
     grants = read_turn_control_grants(player.stats, ACTIVE_GRANTS)
     controller = next((grant.controller for grant in reversed(grants)
                        if grant.controller in state.players and state.players[grant.controller].in_game), None)
-    return controller if controller != actor else None
+    # Suppress self-delegation only for the seat whose decision is at issue.
+    return controller if controller != (actor if subject is None else subject) else None

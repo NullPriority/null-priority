@@ -278,14 +278,15 @@ def fixed_query_keyword_grant_handler(
 
     The grammar represents fixed battlefield sets through one canonical
     ``ObjectQuerySpec`` shared with layer-7c modifiers.  Dynamic counts,
-    combat-state, ability-presence, chosen, hidden-zone, and conditional sets
-    remain residual.  Every accepted keyword declares its exact trusted combat,
+    chosen and hidden-zone sets remain residual. Keyword qualifiers are
+    evaluated against current abilities. Each grant declares its trusted combat,
     damage, destruction, or targeting consumer capability.
     """
 
     text = _TRAILING_REMINDER.sub("", oracle_line.strip()).strip()
     match = re.fullmatch(
-        r"(?P<subject>.+?) ha(?:ve|s) (?P<abilities>.+?)\.?",
+        # Relative 'that has/have' belongs to the subject (CR 702.1d).
+        r"(?P<subject>.+?)(?<!\bthat) ha(?:ve|s) (?P<abilities>.+?)\.?",
         text,
         flags=re.IGNORECASE,
     )

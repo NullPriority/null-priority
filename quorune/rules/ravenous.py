@@ -19,8 +19,11 @@ def ravenous_reader_present(host):
 
 @contextmanager
 def resolving_ravenous_entry(host,item):
-    if item.x_value is not None and (type(item.x_value) is not int or item.x_value<0):raise ValueError('Resolving spell X must be an exact nonnegative integer')
-    token=_RESOLVING.set((host,item.card_object_id,item.x_value) if item.kind in {'spell','spell_copy'} else None)
+    from .casting_additional_costs import CostXBinding
+
+    amount = CostXBinding(item.x_value).declared
+    token = _RESOLVING.set((host, item.card_object_id, amount)
+                           if item.kind in {"spell", "spell_copy"} else None)
     try:yield
     finally:_RESOLVING.reset(token)
 
@@ -28,7 +31,7 @@ def resolving_ravenous_entry(host,item):
 def ravenous_entry_information(host,card,departure):
     if card.zone!='battlefield' or not ravenous_reader_present(host):return None
     current=_RESOLVING.get();amount=0
-    if current is not None and current[0] is host and current[1]==card.object_id and departure.origin=='stack':amount=current[2] or 0
+    if current is not None and current[0] is host and current[1]==card.object_id and departure.origin=='stack':amount=current[2]
     return EntryXInformation(card.object_id,card.logical_object_id,amount).to_dict()
 
 

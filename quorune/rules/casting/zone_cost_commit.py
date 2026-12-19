@@ -67,10 +67,12 @@ def _resolve_fixed_zone_change_additional_cost(
         raise CastProposalError(str(exc), reason="additional_cost_malformed") from exc
     from ...public_alternative_costs import is_life_and_blue_hand_exile_price_option
 
+    from .casualty_costs import grouped_casualty_specs
     if cost is None or (len(raw_costs) != 1 and cost_position not in dict(granted_group)
             and not fixed_life_zone_costs(raw_costs)
             and not is_life_and_blue_hand_exile_price_option(selected_option, raw_costs)
             and not distinct_kicker_zone_costs(selected_option,raw_costs)
+            and not grouped_casualty_specs(selected_option, raw_costs)
             and not fixed_color_tap_zone_costs(raw_costs)
             and not fixed_discard_sacrifice_order(selected_option, raw_costs)):
         raise CastProposalError(
@@ -174,6 +176,12 @@ def commit_card_cost_changes(
     host, proposal, card, result, changes, *, required_paid_facts,
 ) -> None:
     """Apply selected cost moves and record their predeparture facts."""
+    from ...object_predicate import ObjectQuerySpec
+    from ...zone_transition_model import PUBLIC_ZONES
+
+    unrestricted = ObjectQuerySpec(zones=("hand",), owner="$actor", known_to_actor=True)
+    requires_island = False
+    paid_island = False
     for (
         paid,
         origin,
@@ -188,6 +196,9 @@ def commit_card_cost_changes(
         from ...death_history_names import capture_departure_rules_names
         from ...sacrifice_prohibition_model import sacrifice_is_prohibited
 
+        price = kind if isinstance(kind, FixedZoneChangeAdditionalCost) else None
+        if price is not None:
+            kind = price.log_kind
         if kind == "sacrifice" and sacrifice_is_prohibited(host.state, paid):
             raise CastProposalError("A selected permanent cannot be sacrificed", reason="sacrifice_prohibited")
         data = capture_departure_rules_names(host, paid, data)
@@ -213,6 +224,17 @@ def commit_card_cost_changes(
                 replacement_selections=replacement_selections,
                 transition_kind=transition_kind,
             )
+        if price is not None and kind == "discard":
+            # CR 701.9c. Use only a committed reveal of this hand incarnation.
+            defined = (paid.zone in PUBLIC_ZONES and not paid.face_down) or logical_id in reveals
+            if price.island_pair:
+                requires_island = True
+                if defined:
+                    _, subtypes, _ = host._type_parts(data["type_line"])
+                    paid_island |= "island" in subtypes
+            elif not defined and price.predicate != unrestricted:
+                raise CastProposalError("A hidden discard cannot establish the required characteristic",
+                                        status="unpayable", reason="undefined_discard_cost")
         result.paid_refs.append(paid.ref)
         result.deferred_events.append(
             (
@@ -235,6 +257,9 @@ def commit_card_cost_changes(
             changed_objects=[paid.object_id],
             changed_players=[proposal.seat],
         )
+    if requires_island and not paid_island:
+        raise CastProposalError("The discard pair has no defined Island",
+                                status="unpayable", reason="undefined_discard_cost")
     require_paid_sacrifice_facts(result, required_paid_facts)
 
 
@@ -246,10 +271,14 @@ def commit_ordered_zone_costs(
     from .ordered_zone_cost_frame import (
         ORDERED_ZONE_COST_FRAME_FIELD, OrderedZoneCostChoiceRequired, OrderedZoneCostFrame,
     )
+    from .casualty_costs import grouped_casualty_specs
+    from ...casualty_model import CasualtyPaymentSet, CASUALTY_FIELD
+    specs = grouped_casualty_specs(selected_option, selected_option.get("additional_costs", ()))
+    paid = CasualtyPaymentSet.from_wire(selected_option[CASUALTY_FIELD], specs, exact=True) if specs else None
     frame = OrderedZoneCostFrame(proposal.card_ref, proposal.cost_option_id, tuple(
         ("hand" if paid["operation"] == "discard_one" else "battlefield", paid["card"])
         for paid, _ in ordered
-    ))
+    ), casualty=bool(specs))
     if ORDERED_ZONE_COST_FRAME_FIELD in response:
         retained = OrderedZoneCostFrame.from_dict(response[ORDERED_ZONE_COST_FRAME_FIELD])
         retained.validate_response(response)
@@ -257,6 +286,10 @@ def commit_ordered_zone_costs(
             raise CastProposalError("The sealed cost order changed", reason="stale_additional_cost_order")
     for selected, scoped_response in ordered:
         moving = resolve_entries(host, proposal, scoped_response, selected_option, selected)
+        if paid is not None:
+            _, ref, identity = paid.entries[selected["cost_position"]]
+            if len(moving) != 1 or moving[0][0].ref != ref or moving[0][3] != identity:
+                raise CastProposalError("Casualty incarnation changed", reason="stale_additional_cost_order")
         paid_facts = required_paid_facts if selected["operation"] == "sacrifice_one" else set()
         try:
             commit_card_cost_changes(host, proposal, card, result, moving, required_paid_facts=paid_facts)
@@ -372,6 +405,8 @@ def commit_granted_escape_zone_costs(
             raise CastProposalError("Granted Escape lost a selected payment", reason="stale_granted_escape_payment")
         for entry, announced in zip(moving, origins):
             paid, origin, _, _, _, _, kind, destination, _ = entry
+            if isinstance(kind, FixedZoneChangeAdditionalCost):
+                kind = kind.log_kind
             current = host.state.cards.get(paid.object_id)
             _validate_granted_escape_payment(proposal, current, origin, announced, arrivals)
             event_id = _granted_escape_cost_event_id(host, current, destination, kind)

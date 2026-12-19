@@ -6,7 +6,7 @@ import copy
 from typing import Any, Mapping
 
 from ..errors import GameRuleError
-from ..trigger_processing import schedule_delayed_trigger
+from ..trigger_processing import DelayedTriggerOrigin, schedule_delayed_trigger
 
 
 def _apply_delayed_trigger(
@@ -27,6 +27,9 @@ def _apply_delayed_trigger(
 
     if CREATURE_ENTRY_FIELD in effect:
         try:
+            origin = DelayedTriggerOrigin.from_effect(host, effect)
+            if origin is None or origin.controller != actor:
+                raise GameRuleError("Creature entry delay requires the resolving controller")
             return schedule_next_creature_cast_entry(host, effect, actor=actor)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
@@ -134,9 +137,14 @@ def _apply_delayed_trigger(
         context.update({TARGETING_SOURCE_CONTEXT:binding.to_dict(),
                         'source_logical_object_id':binding.logical_object_id})
         template['context'] = context
+    parent, origin = DelayedTriggerOrigin.resolve_parent(host, effect)
+    if (parent is not None and origin is None and "_runtime_source" in effect
+            and not (parent.semantic_key == "builtin:daretti-emblem" and parent.source_object_id is None)):
+        raise GameRuleError("Runtime delay lost its resolving source")
     return schedule_delayed_trigger(
         host,
-        controller=str(effect.get("controller") or actor),
+        origin=origin,
+        controller=str(effect.get("controller") or actor) if origin is None else origin.controller,
         label=str(effect["label"]),
         event_kind=str(effect.get("event") or "step.begin"),
         condition=dict(effect.get("condition") or {}),
@@ -144,6 +152,6 @@ def _apply_delayed_trigger(
         source_object_id=source_id,
         source_logical_object_id=binding.logical_object_id if binding is not None else None,
         referred_object_ids=tuple(effect.get('referred_object_ids') or ()),
-        once=bool(effect.get("once", True)),
+        once=effect.get("once", True),
         expires_turn_sequence=effect.get("expires_turn_sequence"),
     ).ref

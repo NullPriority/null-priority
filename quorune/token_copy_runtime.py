@@ -16,6 +16,28 @@ from .token_copy_references import copy_reference_snapshot
 COPY_AFTERCARE = "token_copy_aftercare_v1"
 
 
+def _recipe_snapshot(
+    host: Any, raw: Mapping[str, Any], exception: TokenCopyExceptionSpec, *, spell: bool = False,
+) -> dict[str, Any] | None:
+    """Use one exception projection for the optional offer, batches and commit."""
+    from .token_creation import _prohibited_token_types
+    from .token_creation_identity import _validate_copy_snapshot
+
+    _validate_copy_snapshot(raw)
+    # An artifact-only exception must not erase a forbidden source type.
+    model_types, _, _ = host._type_parts(str(raw["characteristics"].get("type_line") or ""))
+    if _prohibited_token_types(model_types, spell=spell):
+        return None
+    snapshot = deepcopy(dict(raw))
+    from .copy_value_types import require_copy_colors
+
+    modified = apply_copy_exception(require_copy_colors(snapshot["characteristics"]), exception)
+    snapshot["characteristics"] = modified
+    snapshot["annotations"] = {**snapshot["annotations"], "copy_overrides": deepcopy(modified)}
+    _validate_copy_snapshot(snapshot)
+    return snapshot
+
+
 def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reason: str, bound_reference=None) -> list[str]:
     from .rules.paid_entrant_artifact_copy import FIELD
 
@@ -76,10 +98,9 @@ def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reaso
         )
     if reference is None:
         return []
-    snapshot = deepcopy(dict(reference["snapshot"]))
-    modified = apply_copy_exception(snapshot["characteristics"], recipe.exception)
-    snapshot["characteristics"] = modified
-    snapshot["annotations"]["copy_overrides"] = deepcopy(modified)
+    snapshot = _recipe_snapshot(host, reference["snapshot"], recipe.exception, spell=reference["zone"] == "stack")
+    if snapshot is None:
+        return []
     if recipe.creation_origin=='embalm':
         from .conditional_copy_model import EMBALMED_DESIGNATION
         snapshot['annotations'][EMBALMED_DESIGNATION]=True
@@ -159,6 +180,8 @@ def _apply_paid_entrant_artifact_copy(host, effect, *, actor, reason):
 
     recipe = TokenCopyRecipeSpec.from_dict(effect["copy_spec"])
     reference = copy_reference_snapshot(host, item, recipe)
+    if reference is None:
+        return []
     created = apply_copy_recipe(host, {key: val for key, val in effect.items() if key != FIELD},
                                 actor=actor, reason=reason, bound_reference=reference)
     tokens = [host._resolve_object(actor, ref, zones={"battlefield"}) for ref in created]
@@ -179,7 +202,7 @@ def _apply_paid_entrant_artifact_copy(host, effect, *, actor, reason):
 
 def enchantment_copy_available(host, item, actor, effect):
     """An Aura that cannot enter attached is not a legal optional creation."""
-    from .aura import AuraEntryChoiceRequired, is_aura_type_line
+    from .aura import AuraEntryChoiceRequired
     from .replacement import ReplacementChoiceRequired
     from .token_creation import (
         _preflight_aura_token_specs, _resolved_token_specs, _token_replacement_effects, _token_specification_inputs,
@@ -187,14 +210,18 @@ def enchantment_copy_available(host, item, actor, effect):
 
     recipe = TokenCopyRecipeSpec.from_dict(effect["copy_spec"])
     reference = copy_reference_snapshot(host, item, recipe)
-    snapshot = deepcopy(dict(reference["snapshot"]))
-    if not is_aura_type_line(snapshot["characteristics"]["type_line"]):
-        return True
+    if reference is None:
+        return False
+    snapshot = _recipe_snapshot(host, reference["snapshot"], recipe.exception, spell=reference["zone"] == "stack")
+    if snapshot is None:
+        return False
     specs, types, subtypes, sources = _token_specification_inputs(
         host, actor, name="", quantity=1, tapped=False, attacking=None, attacking_groups=(),
         battle_protector=None, copy_of=reference["ref"], copy_source_zone=reference["zone"],
         copy_snapshot=snapshot, characteristics=None, temporary_keywords=(), aura_target_ref=None,
     )
+    if not specs:
+        return False
     replacements = _token_replacement_effects(host, actor, types, subtypes, sources)
     try:
         result = _resolved_token_specs(host, actor, quantity=1, token_specs=specs,
@@ -241,6 +268,8 @@ def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason
         from .continuous_effect_state import ResolutionEffectSource
 
         haste_source = ResolutionEffectSource(**dict(source))
+    if not tokens:
+        return []
     created = _create_token_specs(
         host, actor, token_specs=tokens, created_types=card_types, created_subtypes=subtypes,
         replacement_sources=sources, base_name="", base_quantity=len(tokens) * copies_per_model, reason=reason,
@@ -297,14 +326,16 @@ def _prepare_copy_batch(host, actor, models, exception, *, quantity=1):
     for model in models:
         snapshot = token_copy_snapshot(host, model)
         if exception != TokenCopyExceptionSpec():
-            values = apply_copy_exception(snapshot["characteristics"], exception)
-            snapshot["characteristics"] = values
-            snapshot["annotations"]["copy_overrides"] = values
+            snapshot = _recipe_snapshot(host, snapshot, exception)
+            if snapshot is None:
+                continue
         specs, model_types, model_subtypes, model_sources = _token_specification_inputs(
             host, actor, name="", quantity=quantity, tapped=False, attacking=None, attacking_groups=(),
             battle_protector=None, copy_of=model.ref, copy_source_zone="battlefield",
             copy_snapshot=snapshot, characteristics=None, temporary_keywords=(), aura_target_ref=None,
         )
+        if not specs:
+            continue
         tokens.extend(specs)
         card_types.update(model_types)
         subtypes.update(model_subtypes)

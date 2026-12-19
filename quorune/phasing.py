@@ -14,7 +14,8 @@ from .control_effects import (
     record_source_transition, synchronize_control_effects,
 )
 from .phasing_model import PhasingRecord
-from .semantic_runtime.untap_steps import current_printed_phasing_object_ids
+from .keyword_abilities import normalized_characteristic_keywords
+from .semantic_runtime.untap_steps import current_phasing_object_ids
 from .source_control_phase_in_model import SOURCE_CONTROL_PHASE_OUT_SUBJECT, SourceControlPhaseInRestriction
 from .source_continuity import SourceContinuitySnapshot
 from .source_tap_effect import RUNTIME_SOURCE_CONTINUITY_FIELD
@@ -107,6 +108,19 @@ def _outgoing_phasing(host, battlefield, direct):
     }
 
 
+def _index_indirect_return(
+    battlefield: Mapping[str, CardInstance], card: CardInstance, children: dict[str, list[str]],
+) -> bool:
+    """Both untap and one-shot returns follow the original host incarnation."""
+    record = card.phasing_record
+    if record is None or not record.indirect:
+        return False
+    parent = _host_incarnation(battlefield, record.attached_object)
+    if parent is not None:
+        children.setdefault(parent.object_id, []).append(card.object_id)
+    return True
+
+
 def _source_control_prevents_phase_in(state, record):
     restriction = record.source_control_restriction
     return restriction is not None and controlled_source_duration_is_current(
@@ -130,20 +144,18 @@ def plan_untap_phasing(host, active: str) -> PhasingPlan:
                 record.departed_ready and host.state.players[record.return_seat].in_game
             ):
                 raise ValueError("Phasing return schedule is malformed")
-            if record.indirect:
-                parent = _host_incarnation(battlefield, record.attached_object)
-                if parent is not None:
-                    incoming_children.setdefault(parent.object_id, []).append(card.object_id)
-            elif (record.battlefield_departure_hold is None
-                  and (record.return_seat == active or record.departed_ready)
-                  and not _source_control_prevents_phase_in(state, record)):
+            if _index_indirect_return(battlefield, card, incoming_children):
+                continue
+            if (record.battlefield_departure_hold is None
+                    and (record.return_seat == active or record.departed_ready)
+                    and not _source_control_prevents_phase_in(state, record)):
                 incoming.add(card.object_id)
         elif card.controller == active:
-            keywords = {str(value).casefold() for value in host._effective_card_data(card).get("keywords", ())}
+            keywords = normalized_characteristic_keywords(host._effective_card_data(card))
             if "phasing" in keywords:
                 direct_out.add(card.object_id)
     if direct_out:
-        unsupported = direct_out - current_printed_phasing_object_ids(host)
+        unsupported = direct_out - current_phasing_object_ids(host, direct_out)
         if unsupported:
             source = min(unsupported, key=lambda oid: battlefield[oid].ref)
             return PhasingPlan(active, unsupported=source)
@@ -169,16 +181,35 @@ def _restore_phase_attachment(host, card, record):
         detach_object(cards, card, players=players)
 
 
-def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
+def _commit_phasing(host, transitions, *, tapped_returns=frozenset(), untap_plan=None):
     affected = []
+    seen = set()
     for transition in transitions:
         card = _host_incarnation(host.state.cards, transition.object)
         if (
-            card is None or card.zone != "battlefield" or card.phased_out == transition.out
+            type(transition.out) is not bool
+            or card is None or card.zone != "battlefield" or card.phased_out == transition.out
+            or card.object_id in seen or not isinstance(transition.record, PhasingRecord)
+            or (transition.out and transition.record.return_seat != card.controller)
             or card.phasing_record != (None if transition.out else transition.record)
         ):
             raise ValueError("A phasing plan no longer matches its permanent")
+        # An incoming attachment may legitimately have lost its host. An
+        # outgoing record must still describe the relation being captured.
+        if transition.out and transition.record.attached_object is not None:
+            parent = _host_incarnation(host.state.cards, transition.record.attached_object)
+            if (parent is None or parent.zone != "battlefield" or card.attached_to != parent.object_id
+                    or parent.attachments.count(card.object_id) != 1):
+                raise ValueError("A phasing plan no longer matches its attachment")
+        seen.add(card.object_id)
         affected.append((card, transition))
+    if untap_plan is not None:
+        # A group may still have the same identities and attachments after a
+        # grant expired, a source acquired a hold, or its return seat changed.
+        from .characteristic_read_frames import release_characteristic_reads
+        with release_characteristic_reads(host):
+            if plan_untap_phasing(host, untap_plan.active) != untap_plan:
+                raise ValueError("A phasing plan no longer matches its untap eligibility")
     if not affected:
         return ()
     from .relative_power_target import pin_host_relative_power_source_departures
@@ -197,7 +228,25 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
 
     from .rules.entrant_endure import pin_endure_entrant_controller_departures
 
+    from .trigger_processing import capture_prior_observers, dispatch_prior_events, enqueue_trigger_batch
+
     outgoing = tuple(card for card, transition in affected if transition.out)
+    # A detached or independently outgoing attachment must not generate
+    # an indirect occurrence from a stale plan. Check the whole batch first.
+    outgoing_ids = {card.object_id for card in outgoing}
+    for card, transition in affected:
+        if transition.out and transition.record.indirect and card.attached_to not in outgoing_ids:
+            raise ValueError("Indirect phasing requires its outgoing host")
+    event = "permanent.phases_out"
+    before = capture_prior_observers(host, event) if outgoing else None
+    occurrences = []
+    if before is not None:
+        for card, transition in affected:
+            if transition.out:
+                occurrences.append({
+                    "schema_version": 1, "card": card.ref, "controller": card.controller,
+                    "card_object_identity": card.logical_object_id, "indirect": transition.record.indirect,
+                })
     pin_endure_entrant_controller_departures(host, outgoing, error_type=ValueError)
     pin_entry_type_return_departures(host, outgoing, error_type=ValueError)
     pin_entry_creature_type_departures(host, outgoing, error_type=ValueError)
@@ -220,6 +269,13 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
         card.phasing_record = transition.record if transition.out else None
         if transition.out:
             expire_counter_bound_attack_restrictions(host.state, card)
+    # Drop pre-change recipient tables before control or attachment observers.
+    from .characteristic_read_frames import invalidate_characteristic_reads
+    invalidate_characteristic_reads(host)
+    # CR 702.26b applies to indirect attachments and the untap event too.
+    # Commit combat relationships before control and trigger observers run.
+    for card in outgoing:
+        host._remove_object_from_combat(card, reason="phased out")
     for card, transition in affected:
         if not transition.out:
             if card.object_id in tapped_returns:
@@ -234,6 +290,11 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
     end_pairs_containing(host, tuple(card.object_id for card, transition in affected if transition.out),
                          reason="paired object phased out")
     synchronize_control_effects(host, reason="phasing status changed")
+    # All phase changes and current controllers are known before any inset
+    # copies are created. The later state check must not create them twice.
+    from .preparation import synchronize_preparation_copies
+
+    synchronize_preparation_copies(host, sources=(card for card, _ in affected))
     from .hideaway_model import has_current_hideaway_source
 
     for card, transition in affected:
@@ -241,13 +302,24 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
             from .rules.hideaway_library import grant_hideaway_control_view
 
             grant_hideaway_control_view(host, card, card.controller)
+    # CR 502.1 precedes 502.2. A returning permanent must catch up with
+    # the existing designation even if spell history will reverse it next.
+    # A returning bound ability may also establish the first designation.
+    from .day_night import synchronize_day_night
+
+    triggers = []
+    synchronize_day_night(host, reason="phasing status changed", trigger_batch=triggers)
+    if occurrences:
+        dispatch_prior_events(host, before, event, occurrences, trigger_batch=triggers)
+    if triggers:
+        enqueue_trigger_batch(host, triggers)
     return tuple(affected)
 
 
 def commit_untap_phasing(host, plan: PhasingPlan) -> tuple[ContinuousObjectIdentity, ...]:
     if plan.unsupported is not None or plan.active != host.state.active_player:
         raise ValueError("Phasing requires one represented current untap plan")
-    affected = _commit_phasing(host, plan.transitions)
+    affected = _commit_phasing(host, plan.transitions, untap_plan=plan)
     if not affected:
         return ()
     host._log(plan.active, "untap.phasing", "Permanents phased in and out.",
@@ -265,6 +337,10 @@ def phase_out_permanents(host, identities: tuple[ContinuousObjectIdentity, ...],
         raise ValueError("A phase-out effect requires the current phasing lifecycle")
     host._require_seat(actor, in_game=True)
     battlefield = _battlefield(host.state)
+    if departure_hold is not None:
+        from .conditional_exile_model import conditional_source_remains
+        if not conditional_source_remains(departure_hold, battlefield):
+            return ()
     direct = set()
     for identity in identities:
         card = _host_incarnation(battlefield, identity)
@@ -281,8 +357,6 @@ def phase_out_permanents(host, identities: tuple[ContinuousObjectIdentity, ...],
                     battlefield_departure_hold=departure_hold, linked_phase_in_tapped=linked_phase_in_tapped))
     ordered = sorted(outgoing, key=lambda oid: (battlefield[oid].ref, oid))
     affected = _commit_phasing(host, tuple(outgoing[oid] for oid in ordered))
-    for permanent, _transition in affected:
-        host._remove_object_from_combat(permanent, reason="phased out")
     host._log(
         actor, "permanent.phase_out", "Permanents phased out.",
         {"out": [permanent.ref for permanent, _transition in affected], "reason": reason},
@@ -420,32 +494,53 @@ def return_held_phasing_after_departures(host, departures):
         return
     battlefield = _battlefield(host.state)
     from .conditional_exile_model import conditional_source_remains
+    roots = {
+        oid for oid, card in battlefield.items()
+        if card.phased_out and (record := card.phasing_record) is not None
+        and record.battlefield_departure_hold in departures
+        and not conditional_source_remains(record.battlefield_departure_hold, battlefield)
+    }
+    _return_phase_groups(host, battlefield, roots, linked=True)
+
+
+def phase_in_permanents(host, identities: tuple[ContinuousObjectIdentity, ...]):
+    """An independent instruction consumes holds without their linked tap."""
+    from .phasing_model import phasing_lifecycle_version
+
+    if phasing_lifecycle_version(host.state.phasing_lifecycle_version) is None:
+        raise ValueError("A phase-in effect requires the current phasing lifecycle")
+    battlefield = _battlefield(host.state)
+    roots = {
+        card.object_id for identity in identities
+        if (card := _host_incarnation(battlefield, identity)) is not None and card.phased_out
+        and card.phasing_record is not None and not card.phasing_record.indirect
+        and not _source_control_prevents_phase_in(host.state, card.phasing_record)
+    }
+    return _return_phase_groups(host, battlefield, roots, linked=False)
+
+
+def _return_phase_groups(host, battlefield, roots, *, linked):
     from .rules.phase_occurrence_events import collect_phase_in_triggers
     from .trigger_processing import enqueue_trigger_batch
 
-    roots, children = set(), {}
-    for oid, card in battlefield.items():
-        record = card.phasing_record
-        if not card.phased_out or record is None:
-            continue
-        if record.battlefield_departure_hold in departures and not conditional_source_remains(
-            record.battlefield_departure_hold, battlefield,
-        ):
-            roots.add(oid)
-        if record.indirect:
-            attached = _host_incarnation(battlefield, record.attached_object)
-            if attached is not None:
-                children.setdefault(attached.object_id, []).append(oid)
+    if not roots:
+        return ()
+    children = {}
+    for card in battlefield.values():
+        if card.phased_out:
+            _index_indirect_return(battlefield, card, children)
     resulting = _expand_groups(roots, children)
     transitions = tuple(PhaseTransition(_identity(battlefield[oid]), battlefield[oid].phasing_record, False)
                         for oid in sorted(resulting, key=lambda oid: (battlefield[oid].ref, oid)))
-    tapped = frozenset(oid for oid in roots if battlefield[oid].phasing_record.linked_phase_in_tapped)
+    tapped = frozenset(oid for oid in roots if linked and battlefield[oid].phasing_record.linked_phase_in_tapped)
     affected = _commit_phasing(host, transitions, tapped_returns=tapped)
     if not affected:
-        return
-    host._log(None, "permanent.phase_in", "Held permanents phased in after their source left.",
+        return ()
+    message = "Held permanents phased in after their source left." if linked else "Permanents phased in."
+    host._log(None, "permanent.phase_in", message,
         {"in": [card.ref for card, _ in affected]}, importance=1, changed_objects=[card.object_id for card, _ in affected])
     enqueue_trigger_batch(host, collect_phase_in_triggers(host, tuple(t.object for _, t in affected)))
+    return tuple(card.ref for card, _ in affected if card.object_id in roots)
 
 
 def mark_departed_phasing_returns(state: GameState, previous_normal: str | None, next_normal: str) -> None:

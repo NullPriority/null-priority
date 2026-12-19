@@ -8,6 +8,7 @@ import json
 from typing import ClassVar
 
 from .mana_restriction_model import _token
+from .qualified_hexproof import OBJECT_COLORS, object_colors
 
 
 MANA_SPEND_RULE_CAPABILITY = "mana.activated.typed_spend_rules"
@@ -151,7 +152,7 @@ class ManaSpendRule:
             raise ValueError("Mana spending rule kind or binding is malformed")
         if self.kind is ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL:
             if self.chosen_type is not None and (
-                not self.bound or type(self.chosen_type) is not str or self.chosen_type not in tuple("WUBRG")
+                not self.bound or type(self.chosen_type) is not str or self.chosen_type not in OBJECT_COLORS
             ):
                 raise ValueError("A monocolored mana lot binds one canonical chosen color")
         elif self.requires_choice:
@@ -212,7 +213,7 @@ class ManaSpendRule:
         if self.kind is ManaSpendRuleKind.CAST_FROM_EXILE:
             return action == "spell" and spell_from_exile is True
         if self.kind is ManaSpendRuleKind.MULTICOLORED_SPELL:
-            return action == "spell" and len(set(colors).intersection("WUBRG")) >= 2
+            return action == "spell" and len(object_colors(colors)) >= 2
         if self.kind is ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL:
             return (action == "spell" and self.bound and self.chosen_type is not None
                     and set(colors) == {self.chosen_type})

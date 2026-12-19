@@ -13,6 +13,7 @@ from ..continuous_conditions import (
     block_declaration_timing_condition,
 )
 from ..public_history_query_model import opponent_life_loss_including_departed_query
+from ..rules.combat_window import combat_condition
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.self_cast_restrictions import SelfCastRestrictionHandler
 from ..semantic_runtime.context import SemanticNodeError
@@ -55,10 +56,6 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
             kind='static_ability', event=handler.event, active_zone=CAST_PERMISSION_ACTIVE_ZONE,
             dependency_reason='Printed combat casting requires its declared-player occurrence and shared cast owner',
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals),)
-    block_window = {
-        "cast this spell only during combat after blockers are declared": False,
-        "cast this spell only during the declare blockers step": True,
-    }.get(material.casefold().rstrip("."))
     surface = material.casefold().replace("’", "'").rstrip(".")
     upkeep_window = {
         "cast this spell only during an opponent's turn": OpponentUpkeepWindow.TURN,
@@ -82,14 +79,12 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
         version = 5
     elif (condition := _opponent_life_loss_cast_condition(material, source_name=source_name)) is not None:
         version = 2
-    elif surface == "cast this spell only during combat before blockers are declared":
-        condition = FixedPublicStateConditionSpec(
-            FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=1,
-            fact=FixedPublicStateFact.CURRENT_COMBAT_BEFORE_BLOCKERS, schema_version=4,
-        )
+    elif surface == "cast this spell only during the declare blockers step":
+        condition = block_declaration_timing_condition(declare_blockers_only=True)
         version = 2
-    elif block_window is not None:
-        condition = block_declaration_timing_condition(declare_blockers_only=block_window)
+    elif surface.startswith("cast this spell only ") and (
+        condition := combat_condition(surface.removeprefix("cast this spell only "))
+    ) is not None:
         version = 2
     else:
         match = re.fullmatch(r"Cast this spell only if (?P<condition>.+?)\.?", material, re.I)

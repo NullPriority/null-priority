@@ -36,7 +36,7 @@ class PublicResolutionDieRollTests(unittest.TestCase):
         scope = dict(controller="A", stack_ref="S17", instruction_pointer=2, sides=20)
         expected_keys = ("S17|2", "S17|2|roll:2", "S17|2|roll:3")
         expected_faces = [roll_fixed_die(20, seed=seed, instruction_key=key, seat="A") for key in expected_keys]
-        with patch("quorune.rules.random_selection.roll_fixed_die", wraps=roll_fixed_die) as roll:
+        with patch("quorune.rules.die_roll_occurrence.roll_fixed_die", wraps=roll_fixed_die) as roll:
             faces = [publish_resolution_die_roll(host, **scope, roll_ordinal=index) for index in (1, 2, 3)]
         self.assertEqual(expected_faces, faces)
         self.assertEqual(list(expected_keys), [call.kwargs["instruction_key"] for call in roll.call_args_list])
@@ -97,13 +97,17 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         parent, child = ir.faces[0].nodes
         self.assertEqual((ROLL_TEMPLATE, CLEANUP_TEMPLATE), (parent.template_id, child.template_id))
         self.assertEqual(card.oracle_text, parent.text)
+        self.assertEqual(card.oracle_text, card.oracle_text[parent.span.start:parent.span.end])
         self.assertEqual("At end of combat, exile this token.", child.text)
         self.assertEqual("you", parent.target_schema["controller_relation"])
+        self.assertEqual(1, len(parent.effects))
         for altered in (
+            card.oracle_text.replace("roll a d20.", "roll a d20.\nAdd 1 to the result."),
             card.oracle_text.replace("15—20", "16—20"),
             card.oracle_text.replace("You may roll again.", "Roll again."),
             card.oracle_text.replace("exile this token", "sacrifice this token"),
         ):
+            self.assertNotEqual(card.oracle_text, altered)
             self.assertNotEqual("exact", compile_oracle_card(
                 replace(card, oracle_text=altered), capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
@@ -158,6 +162,11 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(1, len(self.roll_events(game)))
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
         self.assertEqual("offer_optional_effect", game.packet("pilot:A", full=True)["decision"]["ctx"]["operation"])
+        before = authoritative_state_hash(game.state)
+        for observer in ("pilot:B", "pilot:C"):
+            self.assertNotIn("copy_snapshot", json.dumps(game.packet(observer, full=True).get("decision")))
+            self.assertFalse(game.act(observer, {"action_id": "choose", "choice": "apply"}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertTrue(result.ok, result.summary)
@@ -188,7 +197,10 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertGreaterEqual(self.roll_events(game)[0].details["result"], 15)
         self.choose_delina_token_destination(game, "B")
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+        game = self.replay(game, load=True)
+        with patch("quorune.rules.die_roll_occurrence.roll_fixed_die",
+                   side_effect=AssertionError("Declining sampled another die")):
+            result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, len(self.roll_events(game)))
         self.assertEqual(1, sum(card.is_token and card.zone == "battlefield" for card in game.state.cards.values()))
@@ -215,6 +227,45 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(token.tapped)
         self.assertEqual("B", game.state.combat.attackers[token.object_id])
         self.replay(game, load=True)
+
+    def test_delina_injected_final_zero_skips_both_rows_and_replays(self):
+        from quorune.rules import targeted_attack_die_copy as attack
+
+        # The existing seed gives natural 14. Substitute only the instruction
+        # plan to exercise the consumer without admitting a new Oracle shape.
+        with patch.object(attack, "ATTACK_ROLL", replace(attack.ATTACK_ROLL, adjustment=-14)):
+            game, _, _ = self.delina_attack(706006)
+            self.assertIsNone(self.resolve(game))
+            event, = self.roll_events(game)
+            self.assertEqual(0, event.details["result"])
+            self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+            self.replay(game, load=True)
+
+    def test_delina_injected_adjustment_is_reapplied_on_accepted_repeat(self):
+        from quorune.rules import targeted_attack_die_copy as attack
+
+        with patch.object(attack, "ATTACK_ROLL", replace(attack.ATTACK_ROLL, adjustment=1)):
+            game, _, _ = self.delina_attack(706006)
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            first, = self.roll_events(game)
+            self.assertEqual(15, first.details["result"])
+            self.choose_delina_token_destination(game, "B")
+            game = self.replay(game, load=True)
+            with patch("quorune.rules.die_roll_occurrence.roll_fixed_die", wraps=roll_fixed_die) as sample:
+                result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
+            self.assertTrue(result.ok, result.summary)
+            sample.assert_called_once()
+            args, kwargs = sample.call_args
+            self.assertEqual((20,), args)
+            self.assertTrue(kwargs["instruction_key"].endswith("|roll:2"))
+            first, second = self.roll_events(game)
+            self.assertEqual(first.details["stack"], second.details["stack"])
+            self.assertEqual(roll_fixed_die(*args, **kwargs) + 1, second.details["result"])
+            self.choose_delina_token_destination(game, "C")
+            if 15 <= second.details["result"] <= 20:
+                decline = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+                self.assertTrue(decline.ok, decline.summary)
+            self.replay(game, load=True)
 
     def attack_for_trigger(self, game, source, defender="D"):
         self.attack(game, [(source, defender)])

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from .banding_model import LEGENDARY_BANDING
 from .native_rules import native as _quorune_rules_native
 from .qualified_hexproof import keyword_is_removed as ordinary_keyword_is_removed, keyword_type_terms
 from .landwalk_vocabulary import LANDWALK_KEYWORDS
@@ -19,6 +18,7 @@ from .continuous_effect_model import (
     ContinuousObjectIdentity,
     ContinuousOperation,
     Layer,
+    TextTransfer, text_transfer_binding,
 )
 from .object_predicate import ObjectQuerySpec
 from .object_query import ObjectQueryResult, object_matches_query
@@ -75,11 +75,16 @@ class CharacteristicState:
     defense: int | None = None
     copiable_values: dict[str, Any] = field(default_factory=dict)
     prohibited_keywords: set[str] = field(default_factory=set)
+    additional_rules_names: tuple[str, ...] = ()
+    color_indicator: tuple[str, ...] = ()
+    _display_only: bool = field(default=False, repr=False, compare=False)
     # Ephemeral provenance, excluded from public snapshots and constructor data.
     _intrinsic_mana_abilities: tuple[ActivatedAbility, ...] = field(
         default=(), init=False, repr=False, compare=False
     )
     _copied_static_tracking: bool = field(default=False,init=False,repr=False,compare=False)
+    _unresolved_power: bool = field(default=False, init=False, repr=False, compare=False)
+    _unresolved_toughness: bool = field(default=False, init=False, repr=False, compare=False)
 
     def snapshot(
         self, *, _ordered_categories=None, _ordered_prohibited=None, _retain_activated_models=False,
@@ -112,6 +117,8 @@ class CharacteristicState:
             "defense": self.defense,
             "copiable_values": dict(self.copiable_values),
         }
+        if self.additional_rules_names:
+            result["additional_rules_names"] = list(self.additional_rules_names)
         if self.prohibited_keywords:
             result['prohibited_keywords'] = (
                 sorted(self.prohibited_keywords) if _ordered_prohibited is None else list(_ordered_prohibited)
@@ -127,6 +134,160 @@ class ContinuousEvaluation:
     inapplicable_effects: tuple[str, ...]
     base_power: int | None
     temporary_pt: PowerToughness | None = None
+    base_toughness: int | None = None
+
+
+def _stat_snapshot(snapshot, effects, applied):
+    """Preserve the permutation of deferred layer 7c modifiers for both evaluators."""
+    from .object_query import SwitchedStats
+
+    switched = False
+    for effect in effects:
+        if effect.layer is Layer.POWER_TOUGHNESS and effect.effect_id in applied:
+            for operation in effect.operations:
+                if operation.op == "switch_power_toughness":
+                    switched = not switched
+    return SwitchedStats(snapshot) if switched else snapshot
+
+
+def _is_meld_result(record):
+    """CR 612.7 excludes backs. CR 713.2 identifies roles across printings."""
+    from .meld_model import MeldPairSpec
+
+    parts = record.raw.get("all_parts")
+    if not isinstance(parts, list) or not all(isinstance(p, dict) for p in parts):
+        raise ContinuousEffectError("Missing meld components")
+    matches = [p for p in parts if p.get("name") == record.name]
+    if len(matches) != 1:
+        raise ContinuousEffectError("Ambiguous meld identity")
+    # Related cards can cite another printing, but a printing cannot
+    # identify two different components.
+    ids = [p["id"] for p in parts if "id" in p]
+    printing = record.raw.get("id")
+    if (any(not isinstance(i, str) or not i for i in ids) or len(ids) != len(set(ids))
+            or (printing is not None and (not isinstance(printing, str) or not printing
+                                          or not matches[0].get("id")
+                                          or printing in ids and printing != matches[0]["id"]))):
+        raise ContinuousEffectError("Conflicting meld printing identity")
+    fronts = [p.get("name") for p in parts if p.get("component") == "meld_part"]
+    backs = [p.get("name") for p in parts if p.get("component") == "meld_result"]
+    if (len(fronts) != 2 or len(backs) != 1
+            or not all(isinstance(name, str) for name in fronts + backs)
+            or record.name not in fronts + backs
+            or MeldPairSpec.from_names(*fronts, backs[0]) is None):
+        raise ContinuousEffectError("Invalid meld roles")
+    return record.name == backs[0]
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class OracleNameIndex:
+    """Compile once from complete Oracle (id, name, type line) rows, independent of the match."""
+    digest: str
+    names: tuple[str, ...]
+
+    @classmethod
+    def from_catalog(cls, database):
+        """Read the entire source-verified projection, including illegal cards."""
+        from .carddb import CardDatabase
+
+        if type(database) is not CardDatabase or not database._expected_oracle_sha256:
+            raise ContinuousEffectError("Oracle names require a pinned catalog")
+
+        def rows():
+            for record in database.iter_cards():
+                # Outside the game use the front / primary characteristics.
+                # A creature token or art insert is not a creature card.
+                if record.layout in {"token", "double_faced_token", "art_series", "emblem"}:
+                    continue
+                if record.layout == "meld" and _is_meld_result(record):
+                    continue
+                if record.faces and record.layout != "split":
+                    face = record.faces[0]
+                    yield record.oracle_id, face["name"], face["type_line"]
+                else:
+                    yield record.oracle_id, record.name, record.type_line
+
+        with database.pinned_reads():
+            version = database.trust_cache_version()
+            if version is None:
+                raise ContinuousEffectError("Unverified Oracle snapshot")
+            # Reader-owned, one entry per SQLite worker. close() resets
+            # the local storage and version includes the connection itself.
+            local = database._thread_local
+            key = (cls, database._expected_oracle_sha256, version)
+            cached = getattr(local, "oracle_name_index", None)
+            index = cached[1] if cached and cached[0] == key else cls(rows())
+            if version != database.trust_cache_version():
+                raise ContinuousEffectError("Oracle snapshot changed during name compilation")
+            local.oracle_name_index = (key, index)
+            return index
+
+    def __init__(self, rows):
+        import hashlib
+        import json
+        from .characteristic_evaluation import type_parts
+
+        canonical = {}
+        eligible = set()
+        for oracle_id, name, line in rows:
+            if (not all(type(x) is str and x and x == x.strip() and len(x.splitlines()) == 1
+                        for x in (oracle_id, name, line)) or oracle_id in canonical):
+                raise ContinuousEffectError("Invalid or duplicate Oracle row")
+            canonical[oracle_id] = (name, line)
+            # Name eligibility reads only card types and supertypes. Preserve
+            # each face and hash the complete row, including catalog subtypes
+            # outside the gameplay vocabulary.
+            headers = "//".join(face.replace("\u2013", "-").replace("\u2014", "-").partition("-")[0]
+                                for face in line.split("//"))
+            types, _, supers = type_parts(headers)
+            if "creature" in types and "legendary" not in supers:
+                eligible.add(name)
+        if not eligible:
+            raise ContinuousEffectError("Missing creature inventory")
+        wire = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
+        object.__setattr__(self, "digest", hashlib.sha256(wire).hexdigest())
+        object.__setattr__(self, "names", tuple(sorted(eligible)))
+
+
+class VisibleTextSubjects(dict):
+    """Public pre-text views with their own query facts."""
+
+    def __init__(self, states, contexts):
+        super().__init__(states)
+        self.contexts = contexts
+
+
+def project_text_transfer(
+    subjects: Mapping[ContinuousObjectIdentity, CharacteristicState],
+    recipient: ContinuousObjectIdentity,
+    donor: ContinuousObjectIdentity,
+    operation: TextTransfer,
+) -> dict[ContinuousObjectIdentity, CharacteristicState]:
+    """Project current, already visible layer-three inputs without mutating either.
+
+    The caller resolves identity and visibility before supplying this snapshot.
+    An empty update means a subject is gone. A successful exchange returns both
+    projections together, ready for subsequent layers.
+    """
+    from copy import deepcopy
+
+    if (not isinstance(operation, TextTransfer)
+            or not isinstance(recipient, ContinuousObjectIdentity)
+            or not isinstance(donor, ContinuousObjectIdentity)
+            or recipient.object_id == donor.object_id):
+        raise ContinuousEffectError("Text transfer requires distinct typed objects and a field mask")
+    if donor not in subjects or recipient not in subjects:
+        return {}
+    pairs = [(recipient, donor)]
+    if operation is TextTransfer.EXCHANGE_BOXES:
+        pairs.append((donor, recipient))
+    result = {}
+    for target, source in pairs:
+        view = deepcopy(subjects[target])
+        for name in operation.fields:
+            setattr(view, name, deepcopy(getattr(subjects[source], name)))
+        result[target] = view
+    return result
 
 
 def _live_query_keywords(condition: ObjectQuerySpec, state: CharacteristicState) -> tuple[str, ...]:
@@ -141,8 +302,9 @@ def _matches(
     condition: ObjectQuerySpec,
     state: CharacteristicState,
     context: Mapping[str, Any],
+    *, stat_boundary=False,
 ) -> bool:
-    if condition.numeric_characteristic is not None:
+    if condition.numeric_characteristic is not None and not stat_boundary:
         raise ContinuousEffectError("Live numeric characteristic queries require a represented layer boundary")
     row = ObjectQueryResult(
         object_id=str(context.get("object_id") or "unrepresented"),
@@ -158,6 +320,8 @@ def _matches(
         ),
         colors=tuple(sorted(value.upper() for value in state.colors)),
         keywords=_live_query_keywords(condition, state),
+        effective_power=state.power if stat_boundary else None,
+        effective_toughness=state.toughness if stat_boundary else None,
         mana_value=int(state.mana_value),
         token=bool(context.get("token", False)),
         commander=bool(context.get("commander",False)),
@@ -223,9 +387,6 @@ def order_continuous_effects(
         )
     if not values:
         return [], []
-    native_order = getattr(_quorune_rules_native, "order_layer_effects", None)
-    if native_order is None:
-        raise RuntimeError("Build the native rules extension to order continuous effects")
     groups: dict[tuple[int, int], list[ContinuousEffect]] = {}
     for effect in values:
         position = int(effect.layer), _SUBLAYER_ORDER.get((effect.layer, effect.sublayer), 0)
@@ -239,11 +400,46 @@ def order_continuous_effects(
              (*effect.depends_on, *_ability_presence_dependency_ids(effect, group)))
             for effect in group
         )
-    legacy = dependency_order_version is None
+    return _order_layer_rows(grouped_effects, rows, legacy=dependency_order_version is None)
+
+
+def _simultaneous_setters(effects):
+    """CR 613.7n only breaks ties with a locked recipient's own static effect."""
+    if len(effects) < 2:
+        return set()
+    resolutions = [effect for effect in effects
+                   if isinstance(effect, ContinuousEffect)
+                   and effect.origin is ContinuousEffectOrigin.RESOLUTION]
+    if not resolutions:
+        return set()
+    own = set()
+    for effect in effects:
+        if isinstance(effect, ContinuousEffect) and effect.origin is ContinuousEffectOrigin.STATIC_ABILITY:
+            # Only the self relation identifies the source incarnation.
+            source = effect.related_object if effect.relation is ContinuousEffectRelation.SOURCE_OBJECT else effect.source_id
+            own.add((effect.timestamp, effect.layer, effect.sublayer, source))
+    return {effect.effect_id for effect in resolutions
+            if any((effect.timestamp, effect.layer, effect.sublayer, source) in own
+                   for target in effect.locked_objects for source in (target, target.object_id))}
+
+
+def _order_layer_rows(grouped_effects, rows, *, legacy=False):
+    """One native owner for immutable batches and each live graph's first step."""
+    # Synthetic ranks belong only to the ordering rows. Real timestamps
+    # remain intact for grants, recipient membership and replay. A timestamp
+    # tie is not a dependency edge and cannot create a cycle.
+    later = _simultaneous_setters(grouped_effects)
+    if later:
+        rows = [(layer, sublayer, defining, 2 * stamp + (key in later), key, edges)
+                for layer, sublayer, defining, stamp, key, edges in rows]
+    native_order = getattr(_quorune_rules_native, "order_layer_effects", None)
+    if native_order is None:
+        raise RuntimeError("Build the native rules extension to order continuous effects")
     try:
         result = native_order(rows, legacy)
     except (OverflowError, UnicodeEncodeError):
         # Rank fields that exceed the native row's range in their original order.
+        effect_ids = (row[4] for row in rows)
         timestamps = {stamp: i for i, stamp in enumerate(sorted({row[3] for row in rows}))}
         identifiers = {key: f"{i:016x}" for i, key in enumerate(sorted(effect_ids))}
         result = native_order([
@@ -279,7 +475,11 @@ def _apply_copy_values(
         or tracks_copied_static_instances(state.ability_fragments)
         or tracks_copied_static_instances(value.get('ability_fragments',())))
     has_explicit_executable_text = "executable_text" in value
+    if "text" in value or has_explicit_executable_text:
+        state._display_only = has_explicit_executable_text and not value["executable_text"]
     for key, replacement in value.items():
+        if key == "name":
+            state.additional_rules_names = ()
         if key == "text":
             state.text = str(replacement)
             if not has_explicit_executable_text:
@@ -316,9 +516,11 @@ def _apply_face_down(
     value: Any,
 ) -> None:
     values = dict(value or {})
+    state.additional_rules_names = ()
     state.name = str(values.get("name") or "")
     state.mana_cost = str(values.get("mana_cost") or "")
     state.mana_value = float(values.get("mana_value") or 0)
+    state._display_only = False
     state.text = str(values.get("text") or "")
     state.executable_text = state.text
     state.supertypes = _as_words(values.get("supertypes"))
@@ -339,11 +541,25 @@ def _apply_face_down(
     state.activated_abilities = []
     state.power = int(values.get("power", 2))
     state.toughness = int(values.get("toughness", 2))
+    state.loyalty = None
+    state.defense = None
+
+
+def _numbered_absorb(keyword):
+    if not isinstance(keyword, str) or not keyword.casefold().startswith("absorb "):
+        return False
+    from .damage_prevention_scope import AbsorbLimit
+
+    return AbsorbLimit.number(keyword) is not None
 
 
 def keyword_is_removed(actual, requested):
+    term = str(requested).casefold()
+    keyword = str(actual).casefold()
     return (ordinary_keyword_is_removed(actual, requested)
-            or str(requested).casefold() == "banding" and str(actual).casefold() == LEGENDARY_BANDING)
+            or term == "bushido" and keyword.startswith("bushido ")
+            or term == "absorb" and _numbered_absorb(actual)
+            or term == "banding" and keyword.startswith("bands with other "))
 
 
 def _apply_ability_operation(
@@ -355,14 +571,13 @@ def _apply_ability_operation(
     value = operation.value
     if op == "add_ability":
         ability = str(value)
-        if not any(keyword_is_removed(ability,term) for term in state.prohibited_keywords) and ability.casefold() not in {
-            item.casefold() for item in state.abilities
-        }:
+        if any(keyword_is_removed(ability, term) for term in state.prohibited_keywords):
+            return True
+        if _numbered_absorb(ability) or all(ability.casefold() != item.casefold() for item in state.abilities):
             state.abilities.append(ability)
-    elif op == 'prohibit_ability':
-        state.prohibited_keywords.add(str(value).casefold())
-        state.abilities = [ability for ability in state.abilities if not keyword_is_removed(ability,value)]
-    elif op in {"remove_ability", "remove_landwalk_abilities"}:
+    elif op in {"remove_ability", "prohibit_ability", "remove_landwalk_abilities"}:
+        if op == "prohibit_ability":
+            state.prohibited_keywords.add(str(value).casefold())
         prior = state.abilities
         if op == "remove_landwalk_abilities":
             state.abilities = [ability for ability in prior if ability.casefold() not in LANDWALK_KEYWORDS]
@@ -397,6 +612,11 @@ def _apply_ability_operation(
             )
     elif op == "add_ability_fragment":
         fragment = ability_fragment_from_dict(value)
+        if state.prohibited_keywords:
+            from .keyword_abilities import trigger_keyword_matches
+
+            if any(trigger_keyword_matches(fragment, term) for term in state.prohibited_keywords):
+                return True
         if isinstance(fragment, StaticComponentSpec) and fragment.schema_version == 3:
             if effect_timestamp is None:
                 raise ContinuousEffectError('A granted characteristic requires its owning continuous effect timestamp')
@@ -429,6 +649,13 @@ def _apply_ability_operation(
         state.activated_abilities = []
     else:
         return False
+    if op in {"remove_ability", "prohibit_ability"} and state.ability_fragments:
+        from .keyword_abilities import trigger_keyword_matches
+
+        state.ability_fragments = [
+            fragment for fragment in state.ability_fragments
+            if not trigger_keyword_matches(fragment, value)
+        ]
     if op in {'remove_ability', 'prohibit_ability'} and str(value).casefold() == 'reconfigure':
         state.activated_abilities = [ability for ability in state.activated_abilities if not ability.reconfigure]
     return True
@@ -451,14 +678,136 @@ def _apply_creature_subtype_change(state, operation, value):
         state.subtypes.update(word.title() for word in CREATURE_SUBTYPES)
 
 
-def _remove_planeswalker_card_type(state: CharacteristicState) -> None:
-    from .type_subtype_vocabulary import PLANESWALKER_SUBTYPES, correlated_subtypes
+def _remove_card_types(state: CharacteristicState, values) -> None:
+    from .type_subtype_vocabulary import correlated_subtypes
 
-    state.card_types = {kind for kind in state.card_types if kind.casefold() != "planeswalker"}
-    planeswalker_subtypes = {
-        subtype for subtype in state.subtypes if subtype.casefold() in PLANESWALKER_SUBTYPES
-    }
-    state.subtypes.difference_update(planeswalker_subtypes - correlated_subtypes(planeswalker_subtypes, state.card_types))
+    removed = {kind.casefold() for kind in values}
+    lost = {kind for kind in state.card_types if kind.casefold() in removed}
+    state.card_types.difference_update(lost)
+    affected = correlated_subtypes(state.subtypes, lost)
+    state.subtypes.difference_update(affected - correlated_subtypes(affected, state.card_types))
+
+
+def _text_domain(old: str, new: str):
+    """Distinguish word changes from literal edits such as cleave."""
+    for domain in (LAND_SUBTYPES, CREATURE_SUBTYPES, {"white", "blue", "black", "red", "green"}):
+        if old.casefold() in domain and new.casefold() in domain:
+            return domain
+    return None
+
+
+def _edit_printed_text(state: CharacteristicState, old: str, new: str) -> None:
+    import re
+
+    domain = _text_domain(old, new)
+    if domain is None:
+        def edit(line):
+            return line.replace(old, new)
+    else:
+        # Keep name matches local to a single instruction. A newline
+        # starts a new ability even when both words are capitalized.
+        # Protect self references, explicit token names and names after "named".
+        # Implicit token names follow their creature type in the creation clause.
+        title = r"[A-Z][\w'’-]*(?:[ \t]+(?:(?:of|the|and|in|to|from|on|at|for)[ \t]+)*[A-Z][\w'’-]*)*"
+        names = [r"\b(?i:named|called|partner with|melds with)[ \t]+" + title
+                 + r"(?:,[ \t]+(?:the[ \t]+)?" + title + r")+",
+                 r"\b(?:(?i:named|called|partner with|melds with))[ \t]+" + title,
+                 r"\b[Cc]reate (?:a |an )?" + title + r"(?:,[ \t]+(?:the[ \t]+)?"
+                 + title + r")*(?=, (?:a|an) )",
+                 r"\b(?i:named|called)[ \t]+[“\"][^”\"\r\n]+[”\"]"]
+        if state.name:
+            names.append(r"(?<!\w)" + re.escape(state.name) + r"(?!\w)")
+        pattern = re.compile("|".join(names) + r"|(?P<term>(?<![\w-])(?i:" + re.escape(old) + r")(?![\w-]))")
+
+        def edit(line):
+            def substitute(match):
+                word = match["term"]
+                if word is None:
+                    return match[0]
+                return new.capitalize() if word[0].isupper() else new.lower()
+
+            return pattern.sub(substitute, line)
+
+        if domain is LAND_SUBTYPES or domain is CREATURE_SUBTYPES:
+            state.subtypes = {(new.lower() if term.islower() else new.title()) if term.casefold() == old.casefold() else term
+                              for term in state.subtypes}
+
+    # A layer-six grant may already be appended to a projected display.
+    # Only the executable prefix belongs to the underlying printed program.
+    if state._display_only and not state.executable_text:
+        if domain is None:
+            state.text = edit(state.text)
+        return
+    if state.executable_text and state.text.startswith(state.executable_text + "\n"):
+        executable = edit(state.executable_text)
+        changed = executable + state.text[len(state.executable_text):], executable
+    elif state.executable_text and state.text != state.executable_text:
+        # A display can interleave grants with the original bound lines.
+        # Match whole lines in order, never rewrite an unmatched grant.
+        display = state.text.split("\n")
+        cursor = 0
+        for line in state.executable_text.split("\n"):
+            try:
+                position = display.index(line, cursor)
+            except ValueError:
+                # Custom display and executable programs may be unrelated.
+                break
+            display[position] = edit(line)
+            cursor = position + 1
+        changed = "\n".join(display), edit(state.executable_text)
+    else:
+        changed = edit(state.text), edit(state.executable_text)
+    if changed != (state.text, state.executable_text):
+        from .abilities import parse_activated_abilities
+
+        if state.executable_text != changed[1]:
+            # Rebind only a printed protection line already represented by
+            # the native parser. Consume one instance per quality, preserving
+            # equal grants and never matching newly substituted fragments.
+            from .ability_fragments import parse_protection_line
+
+            remaining = list(state.ability_fragments)
+            rebound = []
+            for line in state.executable_text.splitlines():
+                if not line.casefold().startswith("protection from ") or line == edit(line):
+                    continue
+                before = parse_protection_line(line)
+                if not before:
+                    continue
+                unbound = remaining.copy()
+                for fragment in before:
+                    if fragment not in unbound:
+                        break
+                    unbound.remove(fragment)
+                else:
+                    after = parse_protection_line(edit(line))
+                    if not after:
+                        raise ContinuousEffectError("Unsupported edited protection quality")
+                    remaining = unbound
+                    rebound.extend(after)
+            if rebound:
+                state.ability_fragments = list(canonical_ability_fragments(remaining + rebound))
+
+            # Reparse only previously bound printed lines. A word edit must
+            # not enable an unrelated, unsupported activated instruction.
+            if state.activated_abilities:
+                def parsed(program):
+                    return {(a.line_index, a.oracle_line): a for a in parse_activated_abilities(
+                        card_name=state.name, oracle_text=program, keywords=state.abilities,
+                    )}
+                old_lines = parsed(state.executable_text)
+                replacements = parsed(changed[1])
+                bound = []
+                for ability in state.activated_abilities:
+                    key = ability.line_index, ability.oracle_line
+                    if key in old_lines and edit(ability.oracle_line) != ability.oracle_line:
+                        del old_lines[key]
+                        ability = replacements.get((ability.line_index, edit(ability.oracle_line)))
+                        if ability is None:
+                            raise ContinuousEffectError("Unsupported edited activated ability")
+                    bound.append(ability)
+                state.activated_abilities = bound
+        state.text, state.executable_text = changed
 
 
 def _apply_operation(
@@ -478,7 +827,14 @@ def _apply_operation(
     if op == "set_controller":
         state.controller = str(value)
         return
+    if op == "add_oracle_names":
+        index = context.get("oracle_name_index")
+        if type(index) is not OracleNameIndex or index.digest != value:
+            raise ContinuousEffectError("Missing or stale Oracle name index")
+        state.additional_rules_names = tuple(sorted(set(state.additional_rules_names).union(index.names)))
+        return
     if op == "set_name":
+        state.additional_rules_names = ()
         state.name = value
         return
     if op == "insert_name_sticker":
@@ -491,31 +847,10 @@ def _apply_operation(
             raise ContinuousEffectError(
                 "replace_text requires from/to"
             )
-        state.text = state.text.replace(
-            str(value.get("from") or ""),
-            str(value.get("to") or ""),
-        )
-        state.executable_text = state.executable_text.replace(
-            str(value.get("from") or ""),
-            str(value.get("to") or ""),
-        )
-        # Text-changing effects can alter costs, activation restrictions, and
-        # output. Until that grammar is compiled, do not retain a descriptor
-        # for the pre-change text.
-        state.activated_abilities = []
+        _edit_printed_text(state, value["from"], value["to"])
         return
-    if op == "remove_planeswalker_card_type":
-        _remove_planeswalker_card_type(state)
-        return
-    if op == "remove_creature_card_type":
-        state.card_types.difference_update(
-            kind for kind in tuple(state.card_types) if kind.casefold() == "creature"
-        )
-        if not any(kind.casefold() == "kindred" for kind in state.card_types):
-            state.subtypes.difference_update(
-                subtype for subtype in tuple(state.subtypes)
-                if canonical_creature_subtype(subtype) is not None
-            )
+    if op in {"remove_planeswalker_card_type", "remove_creature_card_type"}:
+        _remove_card_types(state, ("creature" if op == "remove_creature_card_type" else "planeswalker",))
         return
     if op == 'set_basic_land_types':
         if not any(kind.casefold()=='land' for kind in state.card_types):
@@ -555,15 +890,35 @@ def _apply_operation(
             raise ContinuousEffectError(
                 f"Invalid type field {target!r}"
             )
+        from .type_subtype_vocabulary import correlated_subtypes
+
         values = _as_words(value)
+        if target == "subtypes" and op in {"set_types", "add_types"}:
+            requested = values
+            values = correlated_subtypes(requested, state.card_types)
+            if op == "set_types" and requested:
+                # Replace only the subtype families named by this instruction.
+                # An explicit empty array remains a complete reset.
+                families = {
+                    kind for kind in state.card_types if correlated_subtypes(values, (kind,))
+                }
+                state.subtypes.difference_update(correlated_subtypes(state.subtypes, families))
+                state.subtypes.update(values)
+                return
         current = getattr(state, target)
         if op == "set_types":
-            if target=='card_types':
-                from .type_subtype_vocabulary import correlated_subtypes
+            if target == "card_types":
+                # 205.1b. Creature subtype replacement remains a separate operation.
+                if {kind.casefold() for kind in values} == {"artifact", "creature"}:
+                    current.update(values)
+                    return
                 values.update(kind for kind in current if kind.casefold() in {'instant','sorcery'})
                 state.subtypes=correlated_subtypes(state.subtypes,values)
             setattr(state, target, values)
         elif op == "add_types":
+            if target == "subtypes":
+                from .type_subtype_vocabulary import validate_planar_subtypes
+                validate_planar_subtypes(current | values, state.card_types)
             current.update(values)
         elif target == "subtypes":
             removed = {word.casefold().replace("’", "'") for word in values}
@@ -572,7 +927,10 @@ def _apply_operation(
                 if word.casefold().replace("’", "'") in removed
             })
         else:
-            current.difference_update(values)
+            if target == "card_types":
+                _remove_card_types(state, values)
+            else:
+                current.difference_update(values)
         return
     if op in {"set_colors", "add_colors", "remove_colors"}:
         values = {item.upper() for item in _as_words(value)}
@@ -616,14 +974,57 @@ def _validate_recipient_scope_plan(effects: Sequence[ContinuousEffect]) -> None:
             raise ContinuousEffectError("A later effect must share its earlier recipient scope")
 
 
+def _recipient_identity_matches(effect, context):
+    """Use identical incarnation checks for dependency previews and application."""
+    if effect.related_object is None and not effect.locked_objects:
+        return True
+    identity = (str(context.get("object_id") or ""), str(context.get("logical_object_id") or ""))
+    if not all(identity):
+        return False
+    if effect.related_object is not None:
+        return identity == (effect.related_object.object_id, effect.related_object.logical_object_id)
+    return ContinuousObjectIdentity(*identity) in effect.locked_objects
+
+
 def _matches_effect_recipient(effect, state, context, memberships):
+    if effect.operations[0].op == "modify_power_toughness_if_no_abilities":
+        if state.abilities or state.ability_fragments or state.activated_abilities:
+            return False
     anchor = effect.recipient_scope_anchor
     if anchor is not None and anchor != effect.effect_id:
         return memberships[anchor]
-    matched = _matches(effect.applies, state, context)
+    if effect.layer is Layer.POWER_TOUGHNESS:
+        matched = _matches(effect.applies, state, context, stat_boundary=True)
+    else:
+        matched = _matches(effect.applies, state, context)
     if anchor is not None:
         memberships[anchor] = matched
     return matched
+
+
+def _recipient_operations(effect, context):
+    """Use the same locked exclusions in eligibility probes and application."""
+    if effect.operations[0].op == "modify_power_toughness_if_no_abilities":
+        # Eligibility already checked by _matches_effect_recipient. Probes and
+        # application must perform the same scalar operation.
+        yield ContinuousOperation("modify_power_toughness", tuple(effect.operations[0].value))
+        return
+    if not effect.denied_keyword_grants:
+        yield from effect.operations
+        return
+    identity = (str(context.get("object_id") or ""), str(context.get("logical_object_id") or ""))
+    for operation in effect.operations:
+        if operation.op == "add_ability":
+            keyword = operation.value.casefold()
+        elif operation.op == "add_ability_fragment":
+            from .keyword_abilities import trigger_keyword
+
+            keyword = trigger_keyword(ability_fragment_from_dict(operation.value))
+        else:
+            keyword = None
+        if keyword is not None and (*identity, keyword) in effect.denied_keyword_grants:
+            continue
+        yield operation
 
 
 _STANDARD_LAYER_OWNERS = (
@@ -662,8 +1063,43 @@ def evaluate_continuous_effects(
             inapplicable.append(effect.effect_id)
             continue
         present.append(effect)
+
+    from .continuous_type_dependencies import live_scope_layers
+
+    order = type_order if type_order is not None else context.get("type_order")
+    live_layers = live_scope_layers(present, context, order)
+    from .continuous_type_dependencies import reads_live_stats
+    if Layer.POWER_TOUGHNESS not in live_layers and any(
+        effect.layer is Layer.POWER_TOUGHNESS and reads_live_stats(effect.applies)
+        for effect in present
+    ):
+        raise ContinuousEffectError("Live numeric characteristic queries require current dependency ordering")
+    # Native bulk rows carry keyword labels separately from trigger fragments.
+    # Keep both representations together when a trigger is removed or denied.
+    from .keyword_abilities import is_trigger_keyword
+
+    needs_keyword_fold = any(
+        (operation.op in {"remove_ability", "prohibit_ability"}
+         and (is_trigger_keyword(operation.value) or operation.value.casefold() == "absorb"))
+        or (operation.op == "add_ability" and _numbered_absorb(operation.value))
+        for effect in present if effect.layer is Layer.ABILITY
+        for operation in effect.operations
+    )
+    needs_subtype_check = any(
+        (op.op in {"set_types", "add_types"} and op.field == "subtypes")
+        or (op.op in {"remove_types", "set_types"} and op.field in {None, "card_types"})
+        or op.op in {"remove_planeswalker_card_type", "remove_creature_card_type"}
+        for effect in present if effect.layer is Layer.TYPE
+        for op in effect.operations
+    )
     # Empty, unordered evaluations always fall through the native evaluator.
-    if ((present or type_order is not None or context.get("type_order") is not None)
+    text_program = any(op.op in {"replace_text", "transfer_text", "add_oracle_names"}
+                       for effect in present if effect.layer is Layer.TEXT for op in effect.operations)
+    if (not text_program and not base.additional_rules_names and not live_layers and not needs_keyword_fold and not needs_subtype_check
+            and (present or order is not None)
+            # Bulk evaluation encodes only plain timestamps. Route exceptional
+            # ties through the shared native row planner used by live layers.
+            and not _simultaneous_setters(present)
             and _quorune_rules_native is not None and all(owner is standard for owner, standard in zip(
                 (_matches, _matches_effect_recipient, _apply_operation, order_continuous_effects, object_matches_query),
                 _STANDARD_LAYER_OWNERS,
@@ -681,69 +1117,111 @@ def evaluate_continuous_effects(
         bind_type_applicability_dependencies, effects_with_live_type_recipient_scopes,
         retain_active_type_recipient_scopes,
     )
-    order = type_order if type_order is not None else context.get("type_order")
     present = list(retain_active_type_recipient_scopes(present, order))
     ordered, cycles = order_continuous_effects(
-        bind_type_applicability_dependencies(present, base, context),
+        present if Layer.TYPE in live_layers else bind_type_applicability_dependencies(present, base, context),
         dependency_order_version=context.get(CONTINUOUS_DEPENDENCY_ORDER_FIELD, CONTINUOUS_DEPENDENCY_ORDER_VERSION),
     )
     _validate_recipient_scope_plan(present)
     memberships: dict[str, bool] = {}
     applied: list[str] = []
     intrinsic_ready=False
-    before_power_modifiers = True
-    base_power = None
+    base_stats = None
     stat_baseline = None
     uncertain_stat_baseline = False
-    for effect in effects_with_live_type_recipient_scopes(ordered, present, base, context, cycles, order):
+    # Per-evaluation only. Each reader still checks both public identities
+    # before a previous transfer can supply fields to a later one.
+    transferred = {}
+    prior_text = []
+    for effect in effects_with_live_type_recipient_scopes(
+        ordered, present, base, context, cycles, order, live_layers=live_layers, memberships=memberships,
+    ):
+        # Capture before filtering for the current recipient. A locked
+        # donor-only edit must still follow the donor into a transfer.
+        if effect.layer is Layer.TEXT and all(op.op != "transfer_text" for op in effect.operations):
+            prior_text.append(effect)
+        if base_stats is None and effect.sublayer in {"7c", "7d"}:
+            _apply_operation(base, ContinuousOperation("default_creature_stats"), context)
+            base_stats = (base.power, base.toughness)
         if not intrinsic_ready and effect.layer>Layer.TYPE:
             _materialize_intrinsic_mana(base)
             intrinsic_ready=True
-        if effect.relation in {
-            ContinuousEffectRelation.SOURCE_OBJECT,
-            ContinuousEffectRelation.SOURCE_ATTACHED_TO_OBJECT,
-            ContinuousEffectRelation.SOURCE_PAIRED_WITH_OBJECT,
-            ContinuousEffectRelation.SOURCE_RING_BEARER_OBJECT,
-            ContinuousEffectRelation.SOURCE_CONTROLLED_AURA_RECIPIENT,
-            ContinuousEffectRelation.SOURCE_BLOCK_COUNTERPART_OBJECT,
-            ContinuousEffectRelation.SOURCE_COUNTER_PLACEMENT_RECIPIENT,
-            ContinuousEffectRelation.SOURCE_ATTACK_HISTORY_RECIPIENT,
-            ContinuousEffectRelation.SOURCE_NAMED_LAND_RECIPIENT,
-        }:
-            object_id = str(context.get("object_id") or "")
-            logical_object_id = str(
-                context.get("logical_object_id") or ""
-            )
-            if (
-                effect.related_object is None
-                or object_id != effect.related_object.object_id
-                or logical_object_id
-                != effect.related_object.logical_object_id
-            ):
-                inapplicable.append(effect.effect_id)
-                continue
-        if effect.locked_objects:
-            object_id = str(context.get("object_id") or "")
-            logical_object_id = str(
-                context.get("logical_object_id") or ""
-            )
-            if not object_id or not logical_object_id:
-                inapplicable.append(effect.effect_id)
-                continue
-            identity = ContinuousObjectIdentity(
-                object_id=object_id,
-                logical_object_id=logical_object_id,
-            )
-            if identity not in effect.locked_objects:
-                inapplicable.append(effect.effect_id)
-                continue
-        if before_power_modifiers and effect.sublayer in {"7c", "7d"}:
-            base_power = base.power
-            before_power_modifiers = False
+        if (stat_baseline is not None and effect.layer is Layer.POWER_TOUGHNESS
+                and reads_live_stats(effect.applies)):
+            # An expiring change may also change eligibility or dependency order.
+            uncertain_stat_baseline = True
+        if not _recipient_identity_matches(effect, context):
+            inapplicable.append(effect.effect_id)
+            continue
         # Applicability is evaluated against the characteristics produced by
         # earlier layers, not the object's unmodified starting values.
         if not _matches_effect_recipient(effect, base, context, memberships):
             inapplicable.append(effect.effect_id)
+            continue
+        transfers = [op for op in effect.operations if op.op == "transfer_text"]
+        if transfers:
+            if len(effect.operations) != 1:
+                raise ContinuousEffectError("Text transfers require a standalone operation")
+            mode, recipient, donor = text_transfer_binding(transfers[0].value)
+            # The host supplies one immutable visible pre-effect snapshot for
+            # both evaluations. Never resolve a donor from raw hidden state.
+            subjects = context.get("visible_text_subjects")
+            if subjects is None:
+                reader = context.get("text_subject_reader")
+                subjects = reader(mode, recipient, donor) if reader else {}
+                if subjects and (prior_text or transferred):
+                    # The host reader stops at control. Explicit caller
+                    # snapshots already represent the pre-transfer instant.
+                    from copy import deepcopy
+
+                    facts = subjects.contexts if isinstance(subjects, VisibleTextSubjects) else {}
+                    subjects = dict(subjects)
+                    for key, subject in subjects.items():
+                        if (key.object_id == context.get("object_id")
+                                and key.logical_object_id == context.get("logical_object_id")):
+                            subjects[key] = base
+                            continue
+                        snapshot, offset = transferred.get(key, (subject, 0))
+                        view = deepcopy(snapshot)
+                        donor_context = {**facts.get(key, {}), **key.to_dict()}
+                        if "oracle_name_index" in context:
+                            donor_context["oracle_name_index"] = context["oracle_name_index"]
+                        # Recompute local dependencies on the donor face.
+                        # A subtype change can enable an older edit only there.
+                        segment = prior_text[offset:]
+                        for prior in effects_with_live_type_recipient_scopes(
+                            segment, segment, view, donor_context, [],
+                            live_layers=live_scope_layers(segment, donor_context, None),
+                        ):
+                            query = prior.applies
+                            if key not in facts:
+                                from dataclasses import replace
+                                if replace(query, zones=(), owner=None, token=None, commander=None,
+                                           tapped=None, exclude_ref=None, controlled_by_nonowner=False,
+                                           known_to_actor=None) != query:
+                                    continue
+                                if query.state_predicate or query.any_of:
+                                    continue
+                            if query.numeric_characteristic:
+                                continue
+                            if (_recipient_identity_matches(prior, donor_context)
+                                    and _matches(query, view, donor_context)):
+                                for op in _recipient_operations(prior, donor_context):
+                                    _apply_operation(view, op, donor_context, effect_timestamp=prior.timestamp)
+                        subjects[key] = view
+            updates = project_text_transfer(subjects, recipient, donor, mode)
+            if context.get("visible_text_subjects") is None:
+                # A transfer between two other objects can affect our next
+                # donor. Keep both sides of an exchange before filtering.
+                transferred.update((key, (view, len(prior_text))) for key, view in updates.items())
+            current = next((key for key in updates if key.object_id == context.get("object_id")
+                            and key.logical_object_id == context.get("logical_object_id")), None)
+            if current is None:
+                inapplicable.append(effect.effect_id)
+                continue
+            for name in mode.fields:
+                setattr(base, name, getattr(updates[current], name))
+            applied.append(effect.effect_id)
             continue
         advance_baseline = False
         if track_temporary_pt:
@@ -759,22 +1237,22 @@ def evaluate_continuous_effects(
                 # An earlier transformation can change the available static
                 # stat abilities as well as the selected scalar operations.
                 uncertain_stat_baseline = True
-        for operation in effect.operations:
-            if operation.op == 'add_ability' and (
-                str(context.get('object_id') or ''), str(context.get('logical_object_id') or ''),
-                str(operation.value).casefold(),
-            ) in effect.denied_keyword_grants:
-                continue
+        for operation in _recipient_operations(effect, context):
             if advance_baseline:
                 before_stats = (base.power, base.toughness)
             _apply_operation(base, operation, context, effect_timestamp=effect.timestamp)
             if advance_baseline:
                 stat_baseline = advance_stat_baseline(stat_baseline, operation, before_stats, (base.power, base.toughness))
-        if effect.layer == Layer.COPY and effect.sublayer == "1a":
+        if effect.layer == Layer.COPY:
+            # 613.2c includes face-down changes. Never retain a nested
+            # snapshot of an overwritten or concealed identity.
+            base.copiable_values = {}
             base.copiable_values = base.snapshot()
         applied.append(effect.effect_id)
     if not intrinsic_ready:
         _materialize_intrinsic_mana(base)
+    if base_stats is None:
+        _apply_operation(base, ContinuousOperation("default_creature_stats"), context)
     temporary_pt = None
     if stat_baseline is not None:
         temporary_pt = (None, None) if uncertain_stat_baseline else (
@@ -782,10 +1260,13 @@ def evaluate_continuous_effects(
             base.toughness - stat_baseline[1] if base.toughness is not None and stat_baseline[1] is not None else None,
         )
     return ContinuousEvaluation(
-        characteristics=base.snapshot(_retain_activated_models=_retain_activated_models),
+        characteristics=_stat_snapshot(
+            base.snapshot(_retain_activated_models=_retain_activated_models), present, applied,
+        ),
         applied_effects=tuple(applied),
         dependency_cycles=tuple(cycles),
         inapplicable_effects=tuple(inapplicable),
-        base_power=base.power if before_power_modifiers else base_power,
+        base_power=base.power if base_stats is None else base_stats[0],
+        base_toughness=base.toughness if base_stats is None else base_stats[1],
         temporary_pt=temporary_pt,
     )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 
 from .characteristic_read_frames import characteristic_read_frame
@@ -19,43 +20,88 @@ from .turn_priority_model import ELIMINATION_EVENT_VERSION_FIELD
 
 if TYPE_CHECKING:
     from .zone_transition_model import ZoneDepartureSnapshot
+    from .zone_trigger_processing import DepartureTriggerSnapshot
 
 
 PLAYER_LOST_GAME_EVENT = "player.lost_game"
 
 
+class PlayerDepartureReason(str, Enum):
+    DRAW = "draw"
+    CONCESSION = "conceded"
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerDepartureSnapshot:
+    seats: tuple[str, ...]
+    survivors: frozenset[str]
+    observers: DepartureTriggerSnapshot
+    permanents: tuple[tuple[CardInstance, ZoneDepartureSnapshot], ...]
+
+
+def _publishes_losses(state):
+    from .turn_priority_model import read_elimination_event_version
+
+    version = getattr(state, ELIMINATION_EVENT_VERSION_FIELD, None)
+    if version is None:
+        return False
+    return read_elimination_event_version({ELIMINATION_EVENT_VERSION_FIELD: version}) is not None
+
+
 def prepare_player_elimination_departures(
     host, seats: Sequence[str],
-) -> tuple[tuple[CardInstance, ZoneDepartureSnapshot], ...] | None:
-    """Read a single pre-removal view of the phased-in owned permanents."""
+) -> PlayerDepartureSnapshot | None:
+    """Share one pre-loss roster with all simultaneous zone departures (CR 603.10f)."""
     from .zone_transition_model import capture_simultaneous_departure
     from .zone_trigger_processing import capture_departure_trigger_sources
 
-    if (getattr(host.state, ELIMINATION_EVENT_VERSION_FIELD, None) != 1
-            or len(host.active_seats) - len(seats) <= 1):
+    from .rules.staged_cast_lifecycles import reveal_foretold_cards
+
+    if not seats or len(set(seats)) != len(seats) or not set(host.active_seats).issuperset(seats):
+        raise StateInvariantError("Player departure requires distinct active seats")
+    # A departure changes both turn order participation and possible
+    # loop controllers, even when the observer event version is absent.
+    from .trigger_targeting import _reset_linked_loop
+
+    _reset_linked_loop(host.state)
+    publish = _publishes_losses(host.state)
+    from .face_down_characteristics_model import reveal_face_down_results
+
+    reveal_face_down_results(host, departing=seats)
+    reveal_foretold_cards(host, departing=seats)
+    if not publish:
+        return None
+    active = frozenset(host.active_seats)
+    survivors = active.difference(seats)
+    if len(survivors) <= 1:
         return None
     departing = sorted(
         (card for card in host.state.cards.values()
          if card.owner in seats and card.zone == "battlefield" and not card.phased_out),
         key=lambda card: (card.ref, card.object_id),
     )
-    if not departing:
-        return ()
     with characteristic_read_frame(host):
         before = capture_departure_trigger_sources(host, semantic_events=True, origin="battlefield")
-        return tuple(capture_simultaneous_departure(host, card, source_snapshot=before) for card in departing)
+        permanents = tuple(
+            capture_simultaneous_departure(host, card, source_snapshot=before)
+            for card in departing
+        )
+        # Even a player with no permanents may have controlled a borrowed observer.
+        return PlayerDepartureSnapshot(tuple(seats), survivors, before, permanents)
 
 
-def settle_still_controlled_permanents(host, seat: str, *, publish_departures: bool) -> None:
+def settle_still_controlled_permanents(host, seat: str | Sequence[str], *, publish_departures: bool) -> None:
     """Exile the remaining controlled permanents after the control grants have ended."""
     from .control_history import CONTROL_HISTORY_VERSION
     from .zone_transitions import ZoneTransitionOwner
 
+    # Freeze the whole losing cohort before the first exile (CR 800.4a).
+    departed = frozenset((seat,) if isinstance(seat, str) else seat)
     exile_departures = []
     journaled_control = host.state.control_history_version == CONTROL_HISTORY_VERSION
     for card in sorted(host.state.cards.values(), key=lambda card: (card.ref, card.object_id)):
-        if (card.zone != "battlefield" or card.controller != seat
-                or card.owner == seat or card.phasing_record is not None):
+        if (card.zone != "battlefield" or card.controller not in departed
+                or card.owner in departed or card.phasing_record is not None):
             continue
         if not journaled_control and host.state.players[card.owner].in_game:
             host.change_control(card.object_id, card.owner, reason="controller left game")
@@ -68,27 +114,45 @@ def settle_still_controlled_permanents(host, seat: str, *, publish_departures: b
 
 
 def publish_player_elimination_events(
-    host, seats: Sequence[str], departures: tuple[tuple[CardInstance, ZoneDepartureSnapshot], ...] | None, *, reason: str,
+    host, seats: Sequence[str], departures: PlayerDepartureSnapshot | None, *, reason: str,
 ) -> None:
     """Publish the committed departures and losses into ordinary trigger discovery."""
     from .zone_transitions import ZoneTransitionOwner
 
     if departures is None or len(host.active_seats) <= 1:
         return
-    if any(host.state.players[seat].in_game for seat in seats):
+    # A matching subset of a larger simultaneous loss is still stale. Validate
+    # the entire transition before publishing even the first zone departure.
+    if (not _publishes_losses(host.state)
+            or not departures.seats or len(set(departures.seats)) != len(departures.seats)
+            or not departures.survivors.isdisjoint(departures.seats)
+            or tuple(seats) != departures.seats
+            or frozenset(host.active_seats) != departures.survivors
+            or any(host.state.players[seat].in_game for seat in seats)):
         raise StateInvariantError("Player loss publication requires the committed eliminated seats")
+    if any(card.zone != "outside" for card, _ in departures.permanents):
+        raise StateInvariantError("An owned permanent failed to leave with its owner")
     zones = ZoneTransitionOwner(host)
     pending: list[StackItem] = []
-    for card, before in departures:
-        if card.zone != "outside":
-            raise StateInvariantError("An owned permanent failed to leave with its owner")
+    for card, before in departures.permanents:
         zones.dispatch_zone_change_events(
             card, departure=before, destination="outside", reason="owner left game", trigger_batch=pending,
         )
-    for seat in seats:
-        host._dispatch_semantic_event(
-            PLAYER_LOST_GAME_EVENT, FrozenMap({"player": seat, "reason": reason}), trigger_batch=pending,
-        )
+    # CR 603.9 excludes draw departures only. A draw from an empty library
+    # that causes a state-based loss is still a loss.
+    if not host.state.draw and reason != PlayerDepartureReason.DRAW:
+        before_loss = departures.observers
+        for seat in departures.seats:
+            # Discovery checks the captured controller against current active seats.
+            # Preserve the full roster for participation and prevention effects.
+            host._dispatch_semantic_event(
+                PLAYER_LOST_GAME_EVENT,
+                FrozenMap({"player": seat, "reason": reason}),
+                sources=before_loss.sources,
+                source_zones=before_loss.source_zones,
+                source_characteristics=before_loss.source_characteristics,
+                trigger_batch=pending,
+            )
     enqueue_trigger_batch(host, pending)
 
 

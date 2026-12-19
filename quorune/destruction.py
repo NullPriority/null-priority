@@ -13,8 +13,12 @@ from .counter_state import (
     plan_counter_changes,
     validate_counter_changes,
 )
-from .keyword_abilities import normalized_effective_keywords
-from .regeneration import apply_regeneration_replacement, RegenerationError
+from .regeneration import (
+    apply_regeneration_replacement,
+    RegenerationError,
+    RegenerationSource,
+    validate_regeneration_replacement,
+)
 from .replacement.immutable import (
     FrozenMap,
     freeze_value,
@@ -123,6 +127,7 @@ class DestructionEntry:
     indestructible: bool
     shield_counters: int
     regeneration_shields: int
+    static_source: RegenerationSource | None = None
 
     def __post_init__(self) -> None:
         if not all(
@@ -139,6 +144,14 @@ class DestructionEntry:
             )
         if not isinstance(self.disposition, DestructionDisposition):
             raise DestructionError("Destruction disposition must be typed")
+        if self.static_source is not None and (
+            not isinstance(self.static_source, RegenerationSource)
+            or self.static_source.prohibits
+            or self.disposition is not DestructionDisposition.REGENERATION
+            or self.static_source.recipient.object_id != self.object_id
+            or self.static_source.recipient.logical_object_id != self.logical_object_id
+        ):
+            raise DestructionError("Invalid static regeneration snapshot")
         if type(self.indestructible) is not bool:
             raise DestructionError(
                 "Destruction indestructible snapshot must be a boolean"
@@ -205,7 +218,8 @@ class DestructionPlan:
                 "A permanent may be destroyed only once per batch"
             )
         if not self.replacement_subjects and any(
-            entry.disposition
+            entry.static_source is not None
+            or entry.disposition
             is not _destruction_disposition(
                 cause=self.cause,
                 indestructible=entry.indestructible,
@@ -287,6 +301,17 @@ class DestructionPlan:
                 "Destruction event order must cover each destroyed object once"
             )
         selections = _canonical_selections(self.replacement_selections)
+        # A previously offered static replacement must never fall through to
+        # destination processing when its provider disappears. A single event
+        # can return a bare effect ID without a destroy: event binding.
+        if selections:
+            from .destruction_replacement_options import REGENERATION_CHOICE_MARKER
+            prefixes = tuple(entry.logical_object_id + REGENERATION_CHOICE_MARKER
+                             for entry in self.entries)
+            for selection in selections:
+                effect = selection if isinstance(selection, str) else selection.get("effect_id")
+                if isinstance(effect, str) and effect.startswith(prefixes):
+                    raise DestructionError("Static regeneration selection is stale")
         object.__setattr__(self, "destruction_event_order", order)
         object.__setattr__(self, "replacement_selections", selections)
 
@@ -343,15 +368,6 @@ def request_for_card(card: Any) -> DestructionRequest:
         object_id=getattr(card, "object_id", None),
         logical_object_id=getattr(card, "logical_object_id", None),
     )
-
-
-def _effective_keywords(host: DestructionHost, card: Any) -> frozenset[str]:
-    try:
-        return normalized_effective_keywords(host, card)
-    except ValueError as exc:
-        raise DestructionError(
-            f"Unable to compute effective destruction keywords: {exc}"
-        ) from exc
 
 
 def _destruction_disposition(
@@ -518,9 +534,12 @@ def prepare_destructions(
     if len(object_ids) != len(set(object_ids)):
         raise DestructionError("A permanent may be destroyed only once per batch")
 
+    # Reuse each effective snapshot for branch selection and plan construction.
+    subject_cache = {}
     replaced, destination_selections = _prepare_destruction_replacement_stages(
         host, canonical_requests, cause=cause, actor=actor, reason=reason,
         regeneration_prohibited=regeneration_prohibited, event_order=event_order,
+        subject_cache=subject_cache,
         replacement_selections=replacement_selections,
     )
     if replaced is not None:
@@ -530,7 +549,10 @@ def prepare_destructions(
     shield_changes: list[CounterChange] = []
     from .destruction_replacement_adapter import legacy_destruction_entry
     for request in canonical_requests:
-        entry = legacy_destruction_entry(host, request, cause=cause, regeneration_prohibited=regeneration_prohibited)
+        entry = legacy_destruction_entry(
+            host, request, cause=cause, regeneration_prohibited=regeneration_prohibited,
+            subject=subject_cache[request.object_id],
+        )
         if entry.disposition is DestructionDisposition.SHIELD_COUNTER:
             shield_changes.append(CounterChange("permanent", entry.object_id, "shield", -1,
                                                 "battlefield", entry.logical_object_id))
@@ -587,18 +609,27 @@ def validate_destruction_plan(
         selections = plan.destruction_replacement_selections
         if _uses_effect_replacement_stages(host, plan.cause):
             selections = (*selections, *plan.replacement_selections)
-        current = prepare_destructions(
-            host, tuple(DestructionRequest(object_id, next(subject.logical_object_id
-                        for subject in plan.replacement_subjects if subject.object_id == object_id))
-                        for object_id in plan.requested_object_ids),
-            cause=plan.cause, actor=plan.actor, reason=plan.reason,
-            regeneration_prohibited=plan.regeneration_prohibited,
-            event_order=plan.requested_object_ids,
-            replacement_selections=selections,
-        )
+        from .replacement.ordering import ReplacementChoiceRequired
+
+        # A commit can only validate a completed decision. Loss of a ban or
+        # arrival of a provider can introduce a new choice at reconstruction.
+        # Never suspend a partially committed action on that new choice.
+        try:
+            current = prepare_destructions(
+                host, tuple(DestructionRequest(object_id, next(subject.logical_object_id
+                            for subject in plan.replacement_subjects if subject.object_id == object_id))
+                            for object_id in plan.requested_object_ids),
+                cause=plan.cause, actor=plan.actor, reason=plan.reason,
+                regeneration_prohibited=plan.regeneration_prohibited,
+                event_order=plan.requested_object_ids,
+                replacement_selections=selections,
+            )
+        except (ReplacementChoiceRequired, DestructionError) as exc:
+            raise DestructionError(f"Destruction replacement plan is stale: {exc}") from exc
         if current != plan:
             raise DestructionError("Destruction replacement plan is stale")
         return
+    from .destruction_replacement_adapter import legacy_destruction_entry
     for entry in plan.entries:
         card = host.state.cards.get(entry.object_id)
         if (
@@ -608,33 +639,14 @@ def validate_destruction_plan(
             or card.logical_object_id != entry.logical_object_id
         ):
             raise DestructionError("Destruction plan is stale")
-        current_indestructible = (
-            "indestructible" in _effective_keywords(host, card)
-        )
-        current_shields = card.counters.get("shield", 0)
-        if type(current_shields) is not int or current_shields < 0:
-            raise DestructionError("Destruction plan is stale")
-        current_regeneration = getattr(card, "regeneration_shields", None)
-        if (
-            type(current_regeneration) is not int
-            or current_regeneration < 0
-        ):
-            raise DestructionError("Destruction plan is stale")
-        current_disposition = _destruction_disposition(
-            cause=plan.cause,
-            indestructible=current_indestructible,
-            shield_counters=current_shields,
-            regeneration_shields=current_regeneration,
-            regeneration_prohibited=plan.regeneration_prohibited,
-        )
-        if (
-            card.ref != entry.object_ref
-            or card.controller != entry.controller
-            or current_indestructible != entry.indestructible
-            or current_shields != entry.shield_counters
-            or current_regeneration != entry.regeneration_shields
-            or current_disposition is not entry.disposition
-        ):
+        try:
+            current_entry = legacy_destruction_entry(
+                host, request_for_card(card), cause=plan.cause,
+                regeneration_prohibited=plan.regeneration_prohibited,
+            )
+        except DestructionError as exc:
+            raise DestructionError(f"Destruction plan is stale: {exc}") from exc
+        if current_entry != entry:
             raise DestructionError("Destruction plan is stale")
     try:
         validate_counter_changes(host, plan.shield_counter_plan)
@@ -714,6 +726,18 @@ def _committed_graveyard_deaths(plan, moved):
                         and card.object_id in origins and card.logical_object_id != origins[card.object_id]))
 
 
+def _regeneration_step(host, plan, entry, operation):
+    try:
+        operation(
+            host, entry.object_id, actor=plan.actor, reason=plan.reason,
+            logical_object_id=entry.logical_object_id,
+            expected_shields=entry.regeneration_shields,
+            static_source=entry.static_source,
+        )
+    except RegenerationError as exc:
+        raise DestructionError(str(exc)) from exc
+
+
 def commit_destruction_plan(
     host: DestructionHost,
     plan: DestructionPlan,
@@ -727,6 +751,9 @@ def commit_destruction_plan(
     """Commit one preflighted destruction family through canonical owners."""
 
     validate_destruction_plan(host, plan)
+    for entry in plan.entries:
+        if entry.disposition is DestructionDisposition.REGENERATION:
+            _regeneration_step(host, plan, entry, validate_regeneration_replacement)
     destroyed = plan.destroyed_object_ids
     event_order = plan.destruction_event_order or destroyed
     companions = _canonical_companion_changes(plan, companion_changes)
@@ -796,21 +823,13 @@ def commit_destruction_plan(
             )
         elif entry.disposition is DestructionDisposition.REGENERATION:
             regenerated.append(entry.object_id)
-            try:
-                apply_regeneration_replacement(
-                    host,
-                    entry.object_id,
-                    actor=plan.actor,
-                    reason=plan.reason,
-                    logical_object_id=entry.logical_object_id,
-                    expected_shields=entry.regeneration_shields,
-                )
-            except RegenerationError as exc:
-                raise DestructionError(str(exc)) from exc
+            _regeneration_step(host, plan, entry, apply_regeneration_replacement)
             host._log(
                 plan.actor,
                 "permanent.destroy.regenerated",
-                f"A regeneration shield replaced destruction of {entry.object_ref}.",
+                (f"A static ability replaced destruction of {entry.object_ref}."
+                 if entry.static_source is not None else
+                 f"A regeneration shield replaced destruction of {entry.object_ref}."),
                 {
                     "object": entry.object_ref,
                     "replacement": "regeneration",

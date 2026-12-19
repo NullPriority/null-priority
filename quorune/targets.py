@@ -297,7 +297,7 @@ _TARGET_COMBAT_STATES = frozenset({
     "attacking", "unblocked_attacking", "blocked_attacking", "blocking", "attacking_or_blocking",
     "attacking_actor", "blocking_source", "blocked_by_source", "attacking_or_tapped",
     "attacking_actor_or_planeswalker", "blocking_or_blocked_by_source", "blocking_or_tapped",
-    "nonattacking", "attacking_alone",
+    "nonattacking", "attacking_alone", "blocking_alone", "attacking_actor_alone",
 })
 
 
@@ -505,7 +505,13 @@ class TargetGroup:
         if self.owner_seat is not None and (
             type(self.owner_seat) is not str or not self.owner_seat or self.owner_seat.strip() != self.owner_seat
             or self.owner_seat.startswith('$') and self.owner_seat != '$context.target'
-            or self.zones != ("graveyard",) or self.categories != ("card",)
+            or not (
+                (self.zones, self.categories) == (("graveyard",), ("card",))
+                or (
+                    (self.zones, self.categories) == (("stack",), ("spell",))
+                    and not self.owner_seat.startswith('$')
+                )
+            )
             or self.owner_relation not in {"any", "opponent"}
         ):
             raise ValueError("Exact owner seat targets require one represented public graveyard")
@@ -857,6 +863,20 @@ def _scoped_mode_group_data(definition,mode):
     return tuple(groups),tuple((ids[p[0]],ids[p[1]]) for p in pairs),ids
 
 
+def _mode_target_groups(definition, mode):
+    """CR 115.10. Resolution recipients never contribute announcement slots."""
+    if "group_scope" in definition:
+        return _scoped_mode_group_data(definition, mode)[0]
+    groups = definition.get("groups")
+    if groups is not None:
+        return tuple(dict(group) for group in groups)
+    # Legacy single-target modes store the target selector alongside effects.
+    inline = {key: value for key, value in definition.items() if key not in {"effects", "mechanics"}}
+    if not inline and definition.get("effects"):
+        return ()
+    return (inline,)
+
+
 def target_group_mappings(
     schema: Mapping[str, Any],
     modes: Sequence[str] = (),
@@ -868,39 +888,20 @@ def target_group_mappings(
     mode_definitions = schema.get("modes")
     raw_groups: list[Mapping[str, Any]] = []
     if isinstance(mode_definitions, Mapping):
-        minimum_modes = int(schema.get("min_modes", schema.get("mode_count", 1)))
-        maximum_modes = int(schema.get("max_modes", schema.get("mode_count", 1)))
-        if require_modes and not (
-            minimum_modes <= len(selected_modes) <= maximum_modes
-        ):
-            raise ValueError(
-                f"Action requires between {minimum_modes} and {maximum_modes} mode(s)"
-            )
-        if len(set(selected_modes)) != len(selected_modes):
-            raise ValueError("The same mode cannot be selected twice")
-        mode_order = {str(mode): index for index, mode in enumerate(mode_definitions)}
-        if any(mode not in mode_order for mode in selected_modes):
-            unknown = next(mode for mode in selected_modes if mode not in mode_order)
-            raise ValueError(f"Unknown target mode {unknown!r}")
-        if tuple(sorted(selected_modes, key=mode_order.__getitem__)) != selected_modes:
+        from .pawprint_modes import PAWPRINT_SELECTION_FIELD, REPEATABLE_MODE_SELECTION_FIELD
+        from .rules.modal_selection import canonical_modes
+
+        ordered = canonical_modes(schema, selected_modes, require_modes=require_modes)
+        if (require_modes and (schema.get(PAWPRINT_SELECTION_FIELD) or schema.get(REPEATABLE_MODE_SELECTION_FIELD))
+                and ordered != tuple(mode_definitions)):
+            raise ValueError("Expanded mode instances must match the paid announcement")
+        if ordered != selected_modes:
             raise ValueError("Selected modes must remain in printed order")
         for mode in selected_modes:
             definition = mode_definitions.get(mode)
             if not isinstance(definition, Mapping):
                 raise ValueError(f"Unknown target mode {mode!r}")
-            if 'group_scope' in definition:
-                raw_groups.extend(_scoped_mode_group_data(definition,mode)[0])
-                continue
-            groups = definition.get("groups")
-            if groups is None:
-                groups = [
-                    {
-                        key: value
-                        for key, value in definition.items()
-                        if key not in {"effects", "mechanics"}
-                    }
-                ]
-            raw_groups.extend(dict(group) for group in groups)
+            raw_groups.extend(_mode_target_groups(definition, mode))
     else:
         groups = schema.get("groups")
         if groups is None:
@@ -988,13 +989,15 @@ def _mode_target_frames(
     target_groups: Mapping[str, Sequence[Any]] | None,
 ) -> tuple[tuple[Mapping[str, Any], int, str | None], ...]:
     """Use the same normalized groups and IDs as target selection."""
-    plan = target_plan(schema, modes, require_modes=False)
+    # An expanded quote fixes the full set of paid instances even when
+    # a reader would otherwise accept a partial modal preview.
+    plan = target_plan(schema, modes, require_modes=has_repeatable_mode_slots(schema))
     cursor = 0
     frames = []
     for mode in modes:
         definition = schema['modes'][str(mode)]
         raw = definition.get('groups')
-        group_count = 1 if raw is None else len(raw)
+        group_count = len(_mode_target_groups(definition, mode))
         groups = plan.groups[cursor:cursor + group_count]
         count = (
             sum(len(target_groups.get(group.group_id, ())) for group in groups)

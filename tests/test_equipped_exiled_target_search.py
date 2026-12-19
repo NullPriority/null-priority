@@ -270,6 +270,35 @@ class EquippedExiledTargetSearchTests(InheritedNativeFixture, unittest.TestCase)
         self.assertTrue(all(card.permanent_composition is None for card in found))
         self.replay(game, load=True)
 
+    def test_merged_search_return_ignores_only_the_reexiled_incarnation(self):
+        for removed_index in (0, 1):
+            with self.subTest(removed_index=removed_index):
+                game, target, _, land, decoy, answers = self.scene(91361828, mode="merged")
+                pair = (target, answers["part"])
+                self.target(game, "A", [target.ref])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                order = {"action_id": "choose", "cards": [card.ref for card in pair]}
+                self.submit(game, "C", order, valid=False)
+                self.submit(game, "A", order)
+                self.assert_search(game, land, decoy)
+                game = self.replay(game, load=True)
+                removed = pair[removed_index].object_id
+                survivor = pair[1 - removed_index].object_id
+                old = game.state.cards[removed].logical_object_id
+                game.engine.move_card(removed, "hand", log=False, semantic_events=False)
+                game.engine.move_card(removed, "exile", log=False, semantic_events=False)
+                changed = game.state.cards[removed].logical_object_id
+                self.assertNotEqual(old, changed)
+                self.submit(game, "A", {"action_id": "choose", "search_cards": [land.ref]})
+                self.assertEqual("exile", game.state.cards[removed].zone)
+                self.assertEqual(changed, game.state.cards[removed].logical_object_id)
+                returned = game.state.cards[survivor]
+                found = game.state.cards[land.object_id]
+                self.assertEqual(("battlefield", "battlefield"), (returned.zone, found.zone))
+                self.assertEqual(returned.zone_timestamp, found.zone_timestamp)
+                self.assert_private(game, decoy)
+
+
     def test_owned_token_stays_exiled_and_only_the_land_enters(self):
         game, target, _, land, decoy, _ = self.scene(91361809, mode="token")
         self.target(game, "A", [target.ref])

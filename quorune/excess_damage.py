@@ -31,10 +31,24 @@ class RecipientExcessDamage:
     amount: int
 
 
-def committed_recipient_excess(host, events):
-    """Read the post-prevention, pre-damage state for each finalized recipient."""
-    results = []
-    for object_id, logical_id, dealt, has_deathtouch in committed_permanent_damage_totals(events):
+@dataclass(frozen=True, slots=True)
+class ExcessThreshold:
+    creature: tuple[int, int, bool] | None
+    loyalty: int | None
+    defense: int | None
+
+    def __post_init__(self):
+        if self.creature is not None:
+            toughness, marked, marked_deathtouch = self.creature
+            if (type(toughness) is not int or type(marked) is not int or marked < 0
+                    or type(marked_deathtouch) is not bool):
+                raise ValueError("Invalid creature damage threshold")
+        for count in (self.loyalty, self.defense):
+            if count is not None and (type(count) is not int or count < 0):
+                raise ValueError("Invalid permanent counter threshold")
+
+    @classmethod
+    def capture(cls, host, object_id, logical_id):
         card = host.state.cards.get(object_id)
         if card is None or card.zone != "battlefield" or card.logical_object_id != logical_id:
             raise ValueError("Committed damage excess lost its original recipient")
@@ -45,7 +59,22 @@ def committed_recipient_excess(host, events):
             creature = (host._numeric_stat(object_id, "toughness"), card.marked_damage, card.deathtouch_damage)
         loyalty = card.counters.get("loyalty", 0) if "planeswalker" in types else None
         defense = card.counters.get("defense", 0) if "battle" in types else None
-        amount = committed_lethal_excess(dealt, creature, loyalty, defense, has_deathtouch)
+        return cls(creature, loyalty, defense)
+
+    def excess(self, total: int, has_deathtouch: bool) -> int | None:
+        if type(total) is not int or total < 0 or type(has_deathtouch) is not bool:
+            raise ValueError("Invalid simultaneous damage facts")
+        return committed_lethal_excess(
+            total, self.creature, self.loyalty, self.defense, has_deathtouch,
+        )
+
+
+def committed_recipient_excess(host, events):
+    """Read the post-prevention, pre-damage state for each finalized recipient."""
+    results = []
+    for object_id, logical_id, dealt, has_deathtouch in committed_permanent_damage_totals(events):
+        threshold = ExcessThreshold.capture(host, object_id, logical_id)
+        amount = threshold.excess(dealt, has_deathtouch)
         if amount is not None:
             results.append(RecipientExcessDamage(object_id, logical_id, amount))
     return tuple(results)
@@ -119,10 +148,15 @@ def bite_excess_elf_target_identity(host, effect, actor):
     return target.logical_object_id if target is not None else None
 
 
+def excess_for_incarnation(excess, original_recipient):
+    """Read the original permanent's result without re-evaluating its changed characteristics."""
+    return sum(row.amount for row in excess if row.logical_object_id == original_recipient)
+
+
 def bite_excess_elf_followup(excess, original_recipient):
     from .rules.committed_quantity_followups import quantity_followup_from_count
 
-    amount = sum(row.amount for row in excess if row.logical_object_id == original_recipient)
+    amount = excess_for_incarnation(excess, original_recipient)
     return quantity_followup_from_count(_bite_elf_token(), amount)
 
 

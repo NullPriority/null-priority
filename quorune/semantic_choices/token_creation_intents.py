@@ -52,6 +52,84 @@ def execute_token_creation_intent(
         or intent.exile_at_end_of_combat
     ):
         return created_refs
+    if intent.exile_at_end_of_combat:
+        created_cards = [
+            self._resolve_object(
+                intent.actor,
+                created_ref,
+                zones={"battlefield"},
+                controlled_only=True,
+            )
+            for created_ref in created_refs
+        ]
+        if created_cards:
+            # CR 702.116a-b, 603.7e: one delayed trigger exiles the whole Myriad batch.
+            resolving = (
+                self.state.stack[-1]
+                if getattr(self.state, "stack", None)
+                and self.state.stack[-1].context.get("currently_resolving") is True
+                else None
+            )
+            source_object_id = (
+                resolving.source_object_id
+                if resolving is not None and resolving.source_object_id
+                else None
+            )
+            source_logical_object_id = (
+                resolving.context.get("source_logical_object_id")
+                if resolving is not None and resolving.source_object_id
+                else None
+            )
+            if source_object_id is None:
+                source_object_id = created_cards[0].object_id
+                source_logical_object_id = created_cards[0].logical_object_id
+            elif not isinstance(source_logical_object_id, str) or not source_logical_object_id:
+                source_logical_object_id = None
+            single = len(created_cards) == 1
+            schedule_delayed_trigger(
+                self,
+                controller=intent.controller,
+                label=(
+                    f"Exile {created_cards[0].ref}"
+                    if single
+                    else f"Exile Myriad tokens ({len(created_cards)})"
+                ),
+                event_kind="step.begin",
+                condition={"phase": "combat", "step": "end_combat"},
+                stack_template={
+                    "label": (
+                        f"Myriad — exile {created_cards[0].ref}"
+                        if single
+                        else "Myriad — exile tokens"
+                    ),
+                    "context": {
+                        "dynamic_effects": [
+                            {
+                                "op": "move_if_in_zone",
+                                "cards": [
+                                    {
+                                        "card": created.ref,
+                                        "expected_zone_change_counter": (
+                                            created.zone_change_counter
+                                        ),
+                                        "expected_object_identity": (
+                                            created.logical_object_id
+                                        ),
+                                    }
+                                    for created in created_cards
+                                ],
+                                "from": "battlefield",
+                                "destination": "exile",
+                            }
+                        ]
+                    },
+                },
+                source_object_id=source_object_id,
+                source_logical_object_id=source_logical_object_id,
+                referred_object_ids=tuple(created.object_id for created in created_cards),
+                once=True,
+            )
+        return created_refs
     for created_ref in created_refs:
         created = self._resolve_object(
             intent.actor,
@@ -59,51 +137,18 @@ def execute_token_creation_intent(
             zones={"battlefield"},
             controlled_only=True,
         )
-        condition: dict[str, Any] = (
-            {"phase": "combat", "step": "end_combat"}
-            if intent.exile_at_end_of_combat
-            else {"phase": "ending", "step": "end_step"}
-        )
+        condition: dict[str, Any] = {"phase": "ending", "step": "end_step"}
         if intent.sacrifice_on_controller_end_step:
             condition["player"] = "controller"
         schedule_delayed_trigger(
             self,
             controller=intent.controller,
-            label=(
-                f"Exile {created.ref}"
-                if intent.exile_at_end_of_combat
-                else f"Sacrifice {created.ref}"
-            ),
+            label=f"Sacrifice {created.ref}",
             event_kind="step.begin",
             condition=condition,
             stack_template={
-                "label": (
-                    f"Myriad — exile {created.ref}"
-                    if intent.exile_at_end_of_combat
-                    else f"Sacrifice {created.ref}"
-                ),
-                **(
-                    {
-                        "context": {
-                            "dynamic_effects": [
-                                {
-                                    "op": "move_if_in_zone",
-                                    "card": created.ref,
-                                    "from": "battlefield",
-                                    "destination": "exile",
-                                    "expected_zone_change_counter": (
-                                        created.zone_change_counter
-                                    ),
-                                    "expected_object_identity": (
-                                        created.logical_object_id
-                                    ),
-                                }
-                            ]
-                        }
-                    }
-                    if intent.exile_at_end_of_combat
-                    else {"semantic_key": "builtin:sacrifice-source"}
-                ),
+                "label": f"Sacrifice {created.ref}",
+                "semantic_key": "builtin:sacrifice-source",
             },
             source_object_id=created.object_id,
             referred_object_ids=(created.object_id,),
@@ -120,18 +165,29 @@ def _empower_jace_rows(query, actor):
     ))
 
 
-def _empower_jace_place(actor, ref, source):
+def _empower_jace_placements(actor, ref, source, action):
     from ..semantic_runtime.intents import PlaceCountersIntent
 
-    return PlaceCountersIntent(actor, (ref,), "loyalty", 2, "Empower Jace", source_ref=source)
+    if not action.amount:
+        return ()
+    return (PlaceCountersIntent(actor, (ref,), "loyalty", action.amount, "Empower Jace", source_ref=source),)
+
+
+def _empower_jace_candidates(rows):
+    from ..continuous_effect_model import ContinuousObjectIdentity
+    from .model import SemanticChoiceError
+
+    candidates = {row.ref: ContinuousObjectIdentity(row.object_id, row.logical_object_id).to_dict() for row in rows}
+    if len(candidates) != len(rows) or len({row.object_id for row in rows}) != len(rows):
+        raise SemanticChoiceError("Empower Jace requires distinct token identities")
+    return candidates
 
 
 def prepare_empower_jace(effect, context):
-    from ..continuous_effect_model import ContinuousObjectIdentity
     from ..fixed_token_production import fixed_ordinary_token_name
     from ..replacement.immutable import FrozenMap
     from ..rules.token_creation_reflexive import (
-        EMPOWER_JACE_CANDIDATES_FIELD, empower_jace_effect, empower_jace_instruction,
+        EMPOWER_JACE_CANDIDATES_FIELD, empower_jace_instruction,
     )
     from .model import AutoContinue, ObjectChoice, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
 
@@ -141,24 +197,24 @@ def prepare_empower_jace(effect, context):
             or type(source) is not str or not source or source.startswith("$")):
         raise SemanticChoiceError("Empower Jace belongs to the resolving controller")
     try:
-        token, after, _ = empower_jace_instruction(effect, player=actor, source=source, runtime=True)
+        action = empower_jace_instruction(effect, player=actor, source=source, runtime=True)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     rows = _empower_jace_rows(context.query, actor)
     if not rows:
-        if after:
+        if action.after_creation:
             return SemanticChoicePreparation(None, FrozenMap(effect),
                 auto_continue=AutoContinue(reason="No qualifying Jace token after creation."))
         return SemanticChoicePreparation(None, FrozenMap(effect),
             preparation_intents=(CreateTokenIntent(actor, actor, fixed_ordinary_token_name("Jace"),
-                                                   1, "Empower Jace", FrozenMap(token)),),
+                                                   1, "Empower Jace", action.token),),
             auto_continue=AutoContinue(reason="Create the Jace token before choosing a recipient.",
-                prepend_effects=(FrozenMap(empower_jace_effect(token["ability_fragments"], after_creation=True)),)))
+                prepend_effects=(FrozenMap(action.continuation()),)))
     if len(rows) == 1:
         return SemanticChoicePreparation(None, FrozenMap(effect),
-            preparation_intents=(_empower_jace_place(actor, rows[0].ref, source),),
+            preparation_intents=_empower_jace_placements(actor, rows[0].ref, source, action),
             auto_continue=AutoContinue(reason="Put loyalty counters on the only qualifying Jace token."))
-    candidates = {row.ref: ContinuousObjectIdentity(row.object_id, row.logical_object_id).to_dict() for row in rows}
+    candidates = _empower_jace_candidates(rows)
     return SemanticChoicePreparation(
         request=SemanticChoiceRequest(
             prompt="Choose a Jace planeswalker token you control.",
@@ -173,17 +229,26 @@ def prepare_empower_jace(effect, context):
 
 def complete_empower_jace(continuation, response, query):
     from collections.abc import Mapping
-    from ..continuous_effect_model import ContinuousObjectIdentity
     from ..rules.token_creation_reflexive import EMPOWER_JACE_CANDIDATES_FIELD, empower_jace_instruction
     from .model import SemanticChoiceCompletion, SemanticChoiceError
 
+    from .public_selection import PublicObjectChoiceHandler
+
+    handler = PublicObjectChoiceHandler()
+    origin = query.resolution_source
+    if (continuation.handler_id != handler.handler_id or continuation.handler_version != handler.schema_version
+            or continuation.semantic_frame.stack_object != continuation.stack_ref
+            or origin is not None and origin.stack_ref != continuation.stack_ref):
+        raise SemanticChoiceError("Empower Jace requires its original resolving trigger")
     actor = continuation.semantic_frame.controller
     effect = continuation.effect
     source = effect.get("source")
     saved = effect.get(EMPOWER_JACE_CANDIDATES_FIELD)
     try:
-        empower_jace_instruction({key: value for key, value in effect.items() if key != EMPOWER_JACE_CANDIDATES_FIELD},
-                                 player=actor, source=source, runtime=True)
+        action = empower_jace_instruction(
+            {key: value for key, value in effect.items() if key != EMPOWER_JACE_CANDIDATES_FIELD},
+            player=actor, source=source, runtime=True,
+        )
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     refs = response.get("objects")
@@ -192,14 +257,14 @@ def complete_empower_jace(continuation, response, query):
             or len(refs) != 1 or type(refs[0]) is not str or refs[0] not in saved):
         raise SemanticChoiceError("Choose one offered Jace planeswalker token you control")
     ref, = refs
-    row = next((row for row in _empower_jace_rows(query, actor) if row.ref == ref), None)
+    rows = _empower_jace_rows(query, actor)
     try:
-        identity = ContinuousObjectIdentity.from_dict(saved[ref])
+        candidates = _empower_jace_candidates(rows)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    if row is None or identity != ContinuousObjectIdentity(row.object_id, row.logical_object_id):
+    if len(rows) < 2 or saved != candidates:
         raise SemanticChoiceError("The chosen Jace token changed eligibility or incarnation")
-    return SemanticChoiceCompletion(intents=(_empower_jace_place(actor, ref, source),))
+    return SemanticChoiceCompletion(intents=_empower_jace_placements(actor, ref, source, action))
 
 
 def execute_controlled_token_copy_intent(host, intent):

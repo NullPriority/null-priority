@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, TypeAlias, get_args
 
 from .ability_fragment_primitives import (
     AbilityFragmentError,
+    CANT_CREW_VEHICLES_KIND, CrewProhibitionSpec,
     CREW_POWER_BONUS_KIND,
     CrewPowerBonusSpec, CREW_TOUGHNESS_KIND, CrewToughnessSpec,
     normalized_protection_terms as _normalized_protection_terms,
@@ -65,6 +66,7 @@ from .declaration_fragments import (
     DeclarationRestrictionTemplate,
 )
 from .deck_copy_limits import DeckCopyLimitSpec
+from .designated_construction import DesignatedConstructionSpec
 from .defender_permission import DefenderAttackPermission
 from .block_capacity_model import BlockCapacitySpec
 from .landwalk_permission_model import LandwalkBlockPermission
@@ -101,6 +103,7 @@ class ProtectionQualityKind(str, Enum):
     SUBTYPE = "subtype"
     PREDICATE = "predicate"
     PLAYER = "player"
+    NAME = "name"
 
 
 class CombatKeywordTriggerKind(str, Enum):
@@ -396,6 +399,7 @@ StaticAbilityFragment: TypeAlias = (
     | ProtectionSpec
     | GrantedActivatedAbilitySpec
     | LinkedExileActivatedGrant
+    | CrewProhibitionSpec
     | CrewPowerBonusSpec
     | CrewToughnessSpec
     | AttachedUntapRestraintSpec
@@ -411,6 +415,7 @@ StaticAbilityFragment: TypeAlias = (
     | ToxicSpec
     | PartnerWithSpec
     | DeckCopyLimitSpec
+    | DesignatedConstructionSpec
     | StaticComponentSpec
     | StaticComponentScopeSpec
     | CounterMaximumSpec
@@ -500,6 +505,7 @@ _FRAGMENT_WIRE_LAYOUT = (
     (LinkedGraveyardCreatureEnchantSpec, 'enchant_linked_graveyard_creature'),
     (ProtectionSpec, 'protection'),
     (GrantedActivatedAbilitySpec, 'granted_activated', partial(_read_compiled_fragment, GrantedActivatedAbilitySpec)),
+    (CrewProhibitionSpec, CANT_CREW_VEHICLES_KIND),
     (CrewPowerBonusSpec, CREW_POWER_BONUS_KIND),
     (CrewToughnessSpec, CREW_TOUGHNESS_KIND),
     (AttachedUntapRestraintSpec, 'attached_untap_restraint'),
@@ -513,6 +519,7 @@ _FRAGMENT_WIRE_LAYOUT = (
     (ToxicSpec, TOXIC_ABILITY_FRAGMENT_KIND),
     (PartnerWithSpec, 'partner_with'),
     (DeckCopyLimitSpec, 'deck_copy_limit'),
+    (DesignatedConstructionSpec, 'designated_construction'),
     (StaticComponentSpec, 'static_component', partial(_read_compiled_fragment, StaticComponentSpec)),
     (StaticComponentScopeSpec, 'static_component_scope'),
     (CounterMaximumSpec, 'counter_maximum', partial(_read_fragment_model, CounterMaximumSpec, (CounterMaximumError,))),

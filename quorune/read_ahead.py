@@ -14,21 +14,40 @@ READ_AHEAD_CAPABILITIES = (
 )
 
 _CHAPTER_PREFIX = re.compile(
-    r"^(?P<symbols>[IVX]+(?:\s*,\s*[IVX]+)*)\s*(?:—|–|-)\s*",
+    r"^(?P<symbols>[IVXLCDM]+(?:\s*,\s*[IVXLCDM]+)*)\s*(?:—|–|-)\s*",
     re.IGNORECASE,
 )
-_ROMAN_CHAPTERS = {
-    "I": 1,
-    "II": 2,
-    "III": 3,
-    "IV": 4,
-    "V": 5,
-    "VI": 6,
-    "VII": 7,
-    "VIII": 8,
-    "IX": 9,
-    "X": 10,
-}
+_ROMAN_DIGITS = (
+    (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+    (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+    (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+)
+
+
+def _roman_chapter(symbol: str) -> int | None:
+    """CR 715.2a. Accept canonical plain Roman numerals (I through MMMCMXCIX)."""
+
+    symbol = symbol.strip()
+    # MMMDCCCLXXXVIII is the longest spelling. Unicode case folding
+    # alone would also accept dotless i as a chapter symbol.
+    if not symbol.isascii() or not 1 <= len(symbol) <= 15:
+        return None
+    symbol = symbol.upper()
+    offset = number = 0
+    for value, token in _ROMAN_DIGITS:
+        while symbol.startswith(token, offset):
+            offset += len(token)
+            number += value
+    if offset != len(symbol) or not 1 <= number <= 3999:
+        return None
+
+    # Reject additive aliases such as IIII and repeated subtractives like IXIX.
+    remainder = number
+    canonical = []
+    for value, token in _ROMAN_DIGITS:
+        count, remainder = divmod(remainder, value)
+        canonical.append(token * count)
+    return number if "".join(canonical) == symbol else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,21 +80,15 @@ def saga_chapter_line(value: str) -> SagaChapterLine | None:
     if match is None:
         return None
     body = value.strip()[match.end() :].strip()
-    chapters = tuple(
-        _ROMAN_CHAPTERS.get(symbol.strip().upper())
-        for symbol in match.group("symbols").split(",")
-    )
-    if (
-        not body
-        or any(value is None for value in chapters)
-        or tuple(value for value in chapters if value is not None)
-        != tuple(sorted(set(value for value in chapters if value is not None)))
-    ):
+    if not body:
         return None
-    return SagaChapterLine(
-        chapters=tuple(value for value in chapters if value is not None),
-        body=body,
-    )
+    chapters: list[int] = []
+    for symbol in match.group("symbols").split(","):
+        chapter = _roman_chapter(symbol)
+        if chapter is None or (chapters and chapter <= chapters[-1]):
+            return None
+        chapters.append(chapter)
+    return SagaChapterLine(chapters=tuple(chapters), body=body)
 
 
 def saga_chapter_numbers(lines: Iterable[str]) -> tuple[int, ...]:

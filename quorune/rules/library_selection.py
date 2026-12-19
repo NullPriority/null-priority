@@ -3,7 +3,6 @@ from __future__ import annotations
 """Typed fixed library selection arrangements and authoritative commit."""
 
 from dataclasses import dataclass
-import random
 from typing import Any, Mapping, Protocol, Sequence
 
 from ..model import CardInstance
@@ -716,20 +715,30 @@ def commit_library_selection(
 
 def place_library_remainder_on_bottom(host, player, source_stack_ref, arrangement, cards):
     bottom_ids = [cards[ref].object_id for ref in arrangement.remainder_refs]
-    if arrangement.remainder_order == "random":
+    _place_bottom_ids(host, player, source_stack_ref, bottom_ids, randomize=arrangement.remainder_order == "random")
+
+
+def _place_bottom_ids(host, player, source_stack_ref, bottom_ids, *, randomize, top=()):
+    if randomize:
+        library = host.state.players[player].zones["library"]
+        selected = (*top, *bottom_ids)
+        if len(set(selected)) != len(selected) or any(oid not in library for oid in selected):
+            raise LibrarySelectionError("Random bottom order lost or duplicated a library object")
         _shuffle_bottom_selection(host, player, source_stack_ref, bottom_ids)
     try:
-        commit_ordered_library_partition(host.state.players[player].zones["library"], top_top_first=(),
+        commit_ordered_library_partition(host.state.players[player].zones["library"], top_top_first=top,
                                          bottom_bottom_first=bottom_ids)
     except LibraryPartitionError as exc:
         raise LibrarySelectionError(str(exc)) from exc
 
 
 def _shuffle_bottom_selection(host, player, source_stack_ref, bottom_ids):
-    random.Random(
-        f"{host.state.config.seed}|{player}|fixed-library-selection|"
-        f"{host.state.event_sequence}|{source_stack_ref}"
-    ).shuffle(bottom_ids)
+    from ..zone_transitions import ZoneTransitionOwner
+
+    ZoneTransitionOwner(host)._shuffle_private_pile(
+        bottom_ids,
+        f"{player}|fixed-library-selection|{host.state.event_sequence}|{source_stack_ref}",
+    )
 
 
 def commit_random_library_bottom_order(host, player, stack_ref, cards, *, looked_are_public):
@@ -737,16 +746,14 @@ def commit_random_library_bottom_order(host, player, stack_ref, cards, *, looked
     from ..library_selection_knowledge_model import remainder_knowledge_viewers
 
     bottom = [card.object_id for card in cards]
-    _shuffle_bottom_selection(host, player, stack_ref, bottom)
-    try:
-        commit_ordered_library_partition(host.state.players[player].zones["library"],
-                                         top_top_first=(), bottom_bottom_first=bottom)
-    except LibraryPartitionError as exc:
-        raise GameRuleError(str(exc)) from exc
     viewers = remainder_knowledge_viewers(
         version=getattr(host.state, "library_selection_knowledge_version", None), player=player,
         looked_are_public=looked_are_public, order="random", count=len(cards),
     )
+    try:
+        _place_bottom_ids(host, player, stack_ref, bottom, randomize=True)
+    except LibrarySelectionError as exc:
+        raise GameRuleError(str(exc)) from exc
     if viewers is not None:
         for card in cards:
             card.known_to = list(viewers)
@@ -757,13 +764,7 @@ def commit_random_library_bottom_order(host, player, stack_ref, cards, *, looked
 def _commit_private_top_bottom_selection(host, *, actor, player, arrangement, cards, reason, source_stack_ref):
     top = [cards[ref].object_id for ref in arrangement.selected_refs]
     bottom = [cards[ref].object_id for ref in arrangement.remainder_refs]
-    _shuffle_bottom_selection(host, player, source_stack_ref, bottom)
-    try:
-        commit_ordered_library_partition(
-            host.state.players[player].zones["library"], top_top_first=top, bottom_bottom_first=bottom,
-        )
-    except LibraryPartitionError as exc:
-        raise LibrarySelectionError(str(exc)) from exc
+    _place_bottom_ids(host, player, source_stack_ref, bottom, randomize=True, top=top)
     host._log(
         actor, "library.selection",
         f"{player} kept {len(top)} looked-at card(s) on top and put the rest on the bottom in a random order.",

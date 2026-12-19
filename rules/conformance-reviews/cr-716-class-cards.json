@@ -67,7 +67,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.model.CardInstance.class_level", "quorune.permanent_designations.advance_class_level", "quorune.zone_object_state.reset_zone_object_state"],
+      "implementation_components": ["quorune.model.CardInstance.class_level", "quorune.permanent_designations.advance_class_level", "quorune.zone_object_state.reset_card_after_zone_change"],
       "executable_test_ids": ["tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_source_incarnation_counter_and_resolution_locking", "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_class_level_gates_children_and_is_noncopiable_and_zone_scoped"],
       "required_scenarios": ["positive", "negative", "interaction", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "replay"],

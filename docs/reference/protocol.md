@@ -15,7 +15,7 @@ uses the same projected-state and capability-command boundary. A client can
 render richer presentation or strategy, but it cannot select its principal,
 read authoritative state, or mutate game fields directly.
 
-The generated [protocol inventory](protocol-inventory.md) lists the current
+The generated [protocol inventory](../development/ci-pipeline.md#generated-reports) lists the current
 OpenAPI operations and versioned JSON schemas. Generate it from the application
 and schema files rather than copying a route table into hand-maintained prose.
 

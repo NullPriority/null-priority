@@ -737,14 +737,15 @@ def _empower_jace_token_nodes(
 ):
     from ..rules.source_references import SourceReferenceSpec
     from ..rules.token_creation_reflexive import (
-        EMPOWER_JACE_DEPENDENCIES, EMPOWER_JACE_MECHANIC, empower_jace_effect,
+        EMPOWER_JACE_LEGACY_AMOUNT, EMPOWER_JACE_MECHANIC, empower_jace_dependencies, empower_jace_effect,
         empower_jace_token_characteristics,
     )
 
     if capability_registry is None:
         return None
-    shell = material_line.partition(" (")[0]
-    match = re.fullmatch(r"When (?P<source>.+) enters, empower Jace 2\.", shell, re.IGNORECASE)
+    # Ignore a trailing reminder only. A material suffix must stay residual.
+    shell = re.sub(r" \([^()]*\)$", "", material_line)
+    match = re.fullmatch(r"When (?P<source>.+) enters, empower Jace (?P<n>0|[1-9][0-9]*)\.", shell, re.IGNORECASE)
     if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
         return None
     compiled = _token_fragments_and_children(
@@ -758,7 +759,11 @@ def _empower_jace_token_nodes(
     if compiled is None:
         return None
     fragments, children, _ = compiled
-    dependencies = set(EMPOWER_JACE_DEPENDENCIES)
+    try:
+        amount = int(match["n"])
+    except ValueError:
+        return None
+    dependencies = set(empower_jace_dependencies(amount))
     dependencies.update(cap for child in children for cap in child.capability_dependencies)
     closure = capability_registry.closure(dependencies, profile=capability_profile)
     if not closure.trusted or closure.blockers:
@@ -766,7 +771,8 @@ def _empower_jace_token_nodes(
     outer = OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="permanent.enter.self", lowerable=True, exact=True,
-        template_id="empower-jace-two-v1", effects=(empower_jace_effect(fragments),),
+        template_id="empower-jace-two-v1" if amount == EMPOWER_JACE_LEGACY_AMOUNT else "empower-jace-fixed-v2",
+        effects=(empower_jace_effect(fragments, amount=amount),),
         mechanics=("cr-603-handling-triggered-abilities", EMPOWER_JACE_MECHANIC),
         runtime_coverage=("current_ability_fragment_required",),
         capability_dependencies=tuple(sorted(dependencies)), capability_closure=closure.reachable,

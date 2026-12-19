@@ -95,7 +95,7 @@ class AnnouncedDestructionControllerTokenTests(InheritedNativeFixture, unittest.
         spell = self.add(game.engine, "Martial Coup", zone="hand")
         original, = game.engine.create_token(
             "A", name="Soldier Token", characteristics={
-                "type_line": "Creature â€” Soldier", "power": 1, "toughness": 1, "colors": ["W"]},
+                "type_line": "Creature — Soldier", "power": 1, "toughness": 1, "colors": ["W"]},
         )
         doubler = self.add(game.engine, "Parallel Lives")
         return game, spell, original, doubler

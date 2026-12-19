@@ -101,6 +101,160 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         self.assertEqual(('graveyard', 44), (session.state.cards[source.object_id].zone, session.state.players['A'].life))
         self.private_replay(session, private)
 
+    def test_buyback_payment_receipt_requires_current_resolving_card_and_graveyard_move(self):
+        from quorune.cast_lifecycles import (
+            FIXED_CAST_LIFECYCLE_CONTEXT_FIELD, FixedCastLifecycleError,
+            compile_fixed_cast_lifecycle, fixed_cast_lifecycle_stack_fields,
+        )
+        from quorune.model import CardInstance, StackItem
+        from quorune.replacement.model import ReplacementClass
+        from quorune.rules.buyback_exit import buyback_replacement
+
+        card = CardInstance('object', 'card', 'oracle', 'Paid spell', 'A', 'B', 'stack')
+        spec = compile_fixed_cast_lifecycle(
+            material_line='Buyback {3}', oracle_line='Buyback {3}', line_index=0,
+        )
+        self.assertIsNotNone(spec)
+        default, receipt = fixed_cast_lifecycle_stack_fields(spec.fixed_cost_option(), 'graveyard')
+        item = StackItem('stack', 'spell', 'spell', 'B', 'Paid spell',
+                         card_object_id=card.object_id, default_destination=default, context=receipt)
+        self.assertIsNone(buyback_replacement(item, card, 'graveyard'))
+        item.context['currently_resolving'] = True
+        effect = buyback_replacement(item, card, 'graveyard')
+        self.assertIsNotNone(effect)
+        self.assertEqual(ReplacementClass.OTHER, effect.replacement_class)
+        self.assertEqual('A', effect.conditions['owner']['eq'])
+        self.assertEqual(card.logical_object_id, effect.conditions['logical_object_id']['eq'])
+        self.assertEqual('hand', effect.operations[0].value)
+        self.assertEqual(effect, buyback_replacement(deepcopy(item), deepcopy(card), default))
+        for destination in ('exile', 'library', 'command'):
+            self.assertIsNone(buyback_replacement(item, card, destination))
+        for changes in ({'kind': 'spell_copy'}, {'card_object_id': 'other'},
+                        {'context': {'currently_resolving': True}}):
+            self.assertIsNone(buyback_replacement(replace(item, **changes), card, 'graveyard'))
+        self.assertIsNone(buyback_replacement(item, replace(card, zone='graveyard'), 'graveyard'))
+        item.context[FIXED_CAST_LIFECYCLE_CONTEXT_FIELD]['schema_version'] = True
+        with self.assertRaises(FixedCastLifecycleError):
+            buyback_replacement(item, card, 'graveyard')
+
+    def test_borrowed_paid_spell_returns_to_owner_after_control_change_and_reload(self):
+        from quorune.continuous_effect_state import ResolutionEffectSource
+        from quorune.control_effects import gain_control_of_stack_spell
+
+        session = self.session(757161)
+        source = self.add(session.engine, 'Reaping the Rewards', zone='hand')
+        land = self.add(session.engine, 'Forest')
+        private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand',
+                           ref='private-borrowed-rewards')
+        self.prepare(session, mana={'W': 1})
+        self.checkpoint(session)
+        self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
+        session = self.replay(session, load=True)
+        item = session.state.stack[-1]
+        gain_control_of_stack_spell(
+            session.engine, stack_ref=item.ref, actor='B',
+            source=ResolutionEffectSource('fixture-control'), reason='Change spell control',
+        )
+        self.assertEqual(('A', 'B'), (session.state.cards[source.object_id].owner, item.controller))
+        # Control transfer is a fixture operation. Replay from the transferred stack.
+        self.checkpoint(session)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual((40, 42), tuple(session.state.players[s].life for s in 'AB'))
+        self.assertIn(source.object_id, session.state.players['A'].zones['hand'])
+        self.assertNotIn(source.object_id, session.state.players['B'].zones['hand'])
+        self.assertIn(land.object_id, session.state.players['A'].zones['graveyard'])
+        self.private_replay(session, private)
+
+    def test_paid_buyback_and_graveyard_exile_compete_only_as_spell_resolves(self):
+        from quorune.semantics import SemanticProgram
+
+        for index, expected in enumerate(('exile', 'hand')):
+            with self.subTest(expected=expected):
+                session = self.session(757162 + index)
+                engine = session.engine
+                source = self.add(engine, 'Reaping the Rewards', zone='hand')
+                land = self.add(engine, 'Forest')
+                other = self.add(engine, 'Generic Bound Body', seat='B')
+                self.prepare(session, mana={'W': 1})
+                self.checkpoint(session)
+                self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
+                logical_id = session.state.cards[source.object_id].logical_object_id
+                receipt = deepcopy(session.state.stack[-1].context['fixed_cast_lifecycle'])
+                # Install the competing effect after paying, so the sacrifice
+                # does not independently test an unrelated zone change.
+                program = SemanticProgram(
+                    key='test:buyback-exile', label="Exile an opponent's graveyard-bound card",
+                    oracle_id=other.oracle_id, ability_id='test:buyback-exile',
+                    active_zone='battlefield', event='zone.change', trust_level='provisional',
+                    handlers=[{
+                        'handler_id': 'replacement.zone.destination.v1',
+                        'schema_version': 1, 'event': 'zone.change',
+                        'condition': {'destination': 'graveyard', 'object_kind': 'card',
+                                      'owner_relation': 'opponent'},
+                        'destination': 'exile', 'counters': {},
+                    }],
+                )
+                engine.semantics.put(program)
+                trusted = engine.semantic_program_is_current_trusted
+                with patch.object(engine, 'semantic_program_is_current_trusted',
+                                  side_effect=lambda candidate: candidate is program or trusted(candidate)):
+                    decision = self.resolve(session)
+                    self.assertIsNotNone(decision)
+                    self.assertEqual('replacement.order', decision.kind)
+                    self.assertEqual(['pilot:A'], session.pending_principals())
+                    self.assertEqual('stack', session.state.cards[source.object_id].zone)
+                    self.assertEqual(42, session.state.players['A'].life)
+                    self.assertEqual(receipt, session.state.stack[-1].context['fixed_cast_lifecycle'])
+                    self.assertIsNone(session.packet('pilot:C', full=True)['decision'])
+                    options = session.packet('pilot:A', full=True)['decision']['ctx']['options']
+                    ids = {o['id'] for o in options}
+                    buyback = 'rule:buyback:' + logical_id
+                    exile, = (key for key in ids if key.startswith('replacement.zone.destination.v1:'))
+                    self.assertEqual({buyback, exile}, ids)
+                    selected = exile if expected == 'exile' else buyback
+                    command = {'action_id': 'choose', 'replacement': selected}
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act('pilot:B', command).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    result = session.act('pilot:A', command)
+                    self.assertTrue(result.ok, result.summary)
+                self.assertFalse(session.state.stack)
+                self.assertEqual(42, session.state.players['A'].life)
+                self.assertEqual(expected, session.state.cards[source.object_id].zone)
+                self.assertIn(source.object_id, session.state.players['A'].zones[expected])
+
+    def test_paid_flashback_replaces_the_original_graveyard_proposal_before_buyback(self):
+        from quorune.rules.buyback_exit import prepare_buyback_exit
+        from quorune.zone_object_state import mark_card_flashed_back
+
+        session = self.session(757164)
+        source = self.add(session.engine, 'Reaping the Rewards', zone='hand')
+        land = self.add(session.engine, 'Forest')
+        self.prepare(session, mana={'W': 1})
+        self.checkpoint(session)
+        self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
+        card = session.state.cards[source.object_id]
+        # Exercise the existing Flashback designation as a zone fixture.
+        # This is not a grant of permission to cast Rewards from a graveyard.
+        mark_card_flashed_back(card)
+        self.checkpoint(session)
+        before = authoritative_state_hash(session.state)
+        item = deepcopy(session.state.stack[-1])
+        item.context['currently_resolving'] = True
+        prepared = prepare_buyback_exit(
+            session.engine, item=item, card=card, destination=item.default_destination,
+            selections=(), error_type=ValueError,
+        )
+        self.assertIsNotNone(prepared)
+        self.assertEqual(('graveyard', 'exile'), (prepared.requested_destination, prepared.destination))
+        self.assertIn('rule:buyback:' + card.logical_object_id, {e.effect_id for e in prepared.effects})
+        self.assertEqual(('rule:flashback:' + card.logical_object_id,), tuple(prepared.event.applied_effects))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual('exile', session.state.cards[source.object_id].zone)
+        self.assertEqual(42, session.state.players['A'].life)
+        self.replay(session, load=True)
+
     def test_actual_forbid_discards_two_before_countering_and_returns_to_hand(self):
         session = self.session(757040)
         source = self.add(session.engine, 'Forbid', zone='hand')

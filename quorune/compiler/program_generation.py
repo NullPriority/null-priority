@@ -35,9 +35,7 @@ from ..rules.temporary_cast_timing import is_closed_temporary_cast_timing_progra
 
 from collections import Counter
 from copy import deepcopy
-from dataclasses import asdict
 from functools import partial
-import hashlib
 from typing import Any, Callable, Iterable, Mapping, TYPE_CHECKING
 
 from ..carddb import CardDatabase, CardRecord
@@ -141,7 +139,7 @@ from ..rules.whole_hand_discard_shapes import is_closed_whole_hand_discard_progr
 from ..transmute import is_closed_transmute_program
 from ..rules.fixed_effect_clause_shapes import is_closed_optional_composed_effect_program
 from ..semantics import SemanticProgram, SemanticRegistry
-from ..util import stable_json
+from ..card_programs.validation import rulings_source_hash, serialized_effect_proof
 from ..semantic_runtime.activated_abilities import (
     ACTIVATED_ABILITY_CATALOG_HANDLER_ID,
 )
@@ -210,27 +208,9 @@ def _generated_runtime_program_is_shadowed(
     )
 
 
-
-
-def rulings_source_hash(db: CardDatabase, record: CardRecord) -> str:
-    rows = sorted(
-        (asdict(ruling) for ruling in db.rulings(record)),
-        key=lambda row: (
-            str(row["published_at"]),
-            str(row["source"]),
-            str(row["comment"]),
-            str(row["oracle_id"]),
-        ),
-    )
-    return hashlib.sha256(stable_json(rows).encode("utf-8")).hexdigest()
-
-
 def _has_executable_runtime_handler(program: SemanticProgram) -> bool:
-    return any(
-        handler.get("handler_id")
-        != ACTIVATED_ABILITY_CATALOG_HANDLER_ID
-        for handler in program.handlers
-    )
+    return any(handler.get("handler_id") != ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+               for handler in program.handlers)
 
 
 def _copy_mapping(value: Any) -> dict[str, Any] | None:
@@ -1237,6 +1217,24 @@ def _generated_programs_from_ir(
     capability_profile: str,
     has_rules_derived_trust_carrier: bool,
 ) -> list[SemanticProgram]:
+    programs, _ = _generated_programs_and_rulings_from_ir(
+        db, record, ir, trust_level=trust_level, capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        has_rules_derived_trust_carrier=has_rules_derived_trust_carrier,
+    )
+    return programs
+
+
+def _generated_programs_and_rulings_from_ir(
+    db: CardDatabase,
+    record: CardRecord,
+    ir: OracleCardIR,
+    *,
+    trust_level: str,
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    has_rules_derived_trust_carrier: bool,
+) -> tuple[list[SemanticProgram], str]:
     """Lower the invocation's compiled IR through the existing trust boundary."""
     from ..oracle_ir import ORACLE_COMPILER_VERSION
 
@@ -1275,16 +1273,7 @@ def _generated_programs_from_ir(
             authored_by=ORACLE_COMPILER_VERSION,
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
-    )
-
-
-def _serialized_effect_proof(program: SemanticProgram) -> str | None:
-    if type(program) is not SemanticProgram:
-        return None
-    try:
-        return stable_json(program.to_dict())
-    except (TypeError, ValueError, RecursionError):
-        return None
+    ), rulings_hash
 
 
 def _reported_effect_is_closed(
@@ -1292,7 +1281,7 @@ def _reported_effect_is_closed(
 ) -> bool:
     earlier = checked_effects.get(program.key)
     return (
-        earlier is not None and _serialized_effect_proof(program) == earlier
+        earlier is not None and serialized_effect_proof(program) == earlier
     ) or _is_closed_effect_program(program)
 
 
@@ -1313,7 +1302,7 @@ def _trusted_program_is_requested(
         and _is_closed_effect_program(program)
         and program.ability_id.startswith(("spell:", "ability:"))
     ):
-        payload = _serialized_effect_proof(program)
+        payload = serialized_effect_proof(program)
         if payload is not None:
             checked_effects[program.key] = payload
         return True

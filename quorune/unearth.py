@@ -279,7 +279,14 @@ def _resolve_unearth_return(
     intent: UnearthIntent,
 ) -> str | None:
     card = _current_subject(host, intent)
-    if card is None or card.zone != "graveyard" or card.object_kind != "card":
+    # Printed and granted activations both refer to "your graveyard".
+    # A change of ability controller cannot move another player's card.
+    if (
+        card is None
+        or card.zone != "graveyard"
+        or card.owner != intent.actor
+        or card.object_kind != "card"
+    ):
         return None
     normalized_zone_object_keyword("Haste")
     host.move_card(
@@ -291,7 +298,9 @@ def _resolve_unearth_return(
         semantic_events=True,
         replacement_selections=intent.replacement_selections,
     )
-    if card.zone != "battlefield" or card.controller != intent.actor:
+    # Entry replacements may change control. The designation and haste
+    # follow the permanent, while the activator controls the delayed trigger.
+    if card.zone != "battlefield":
         return None
     mark_card_unearthed(card)
     source = ResolutionEffectSource(

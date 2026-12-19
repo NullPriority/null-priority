@@ -29,7 +29,11 @@ from quorune.semantic_runtime.sunburst import (
     SunburstError,
     SunburstNode,
     SunburstSpec,
+    SunburstValue,
+    spent_color_count,
 )
+from quorune.zone_trigger_events import ZoneTransitionKind
+from quorune.replacement.model import ReplacementEffectError
 from quorune.semantic_runtime.zone_replacement_model import (
     ZoneChangeReplacementSnapshot,
     ZoneChangeSubjectSnapshot,
@@ -52,6 +56,8 @@ def focused_database(directory: str) -> CardDatabase:
             ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
             ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
             ROOT / "tests" / "fixtures" / "sunburst-cards.json",
+            ROOT / "tests" / "fixtures" / "casting-payment-keywords-cards.json",
+            ROOT / "tests" / "fixtures" / "kicker-rules-cards.json",
         ],
         database,
     )
@@ -271,6 +277,188 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
             rows[0]["capability_dependencies"],
         )
 
+    def test_modular_sunburst_binding_infers_exact_variant_from_wire(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.semantics import SemanticProgram
+
+        profile = "commander_review"
+        required = {
+            "counter.producer.sunburst",
+            "counter.producer.modular",
+            "counter.placement.quantity_replacement",
+            "counter.producer.modular_sunburst",
+        }
+
+        def bind(program):
+            return bind_semantic_program_runtime(
+                program, capability_registry=self.capabilities, profile=profile,
+            )
+
+        for record in (self.creature, self.noncreature):
+            with self.subTest(card=record.name):
+                ir = self.compile(replace(
+                    record, oracle_text="Modular — Sunburst", keywords=("Modular",),
+                ))
+                entry, = (node for node in ir.faces[0].nodes if node.handlers)
+                departure, = (
+                    node for node in ir.faces[0].nodes
+                    if node.template_id == "modular-lki-counter-transfer-v1"
+                )
+                self.assertEqual((SunburstValue().entry_handler_descriptor(),), entry.handlers)
+                self.assertEqual(required, set(entry.capability_dependencies))
+                self.assertEqual(entry.capability_dependencies, departure.capability_dependencies)
+                self.assertFalse(entry.exact)
+                self.assertFalse(departure.exact)
+                closure = self.capabilities.closure(entry.capability_dependencies, profile=profile)
+                self.assertFalse(closure.trusted)
+                program = SemanticProgram(
+                    key="fixture:modular-value", label="Modular — Sunburst",
+                    oracle_id=record.oracle_id, ability_id="fixture:modular-value",
+                    active_zone=entry.active_zone,
+                    event=entry.event, handlers=list(entry.handlers),
+                    provenance={"template_id": entry.template_id},
+                    capability_dependencies=list(entry.capability_dependencies),
+                    capability_closure=closure.to_dict(),
+                )
+                bound = bind(program)
+                self.assertEqual(required, set(bound["required_registered_capabilities"]))
+                self.assertFalse(bound["strict"])
+                self.assertEqual(["capability:closure_untrusted"], bound["blockers"])
+                restored = SemanticProgram.from_dict(json.loads(json.dumps(program.to_dict())))
+                self.assertEqual(bound, bind(restored))
+
+                # A declaration and its matching closure can agree while
+                # omitting a prerequisite of the executable descriptor.
+                for omitted in sorted(required):
+                    with self.subTest(omitted=omitted):
+                        declared = sorted(required - {omitted})
+                        reduced = self.capabilities.closure(declared, profile=profile)
+                        mutant = replace(
+                            restored, capability_dependencies=declared,
+                            capability_closure=reduced.to_dict(),
+                        )
+                        rejected = bind(mutant)
+                        self.assertFalse(rejected["strict"])
+                        self.assertIn(
+                            f"capability:undeclared_runtime_dependency:{omitted}",
+                            rejected["blockers"],
+                        )
+
+    def test_ordinary_closure_cannot_cover_a_swapped_variable_descriptor(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        for record in (self.creature, self.noncreature):
+            with self.subTest(card=record.name):
+                ordinary, = (
+                    program for program in generated_programs(
+                        self.db, record, trust_level="trusted",
+                        capability_registry=self.capabilities, capability_profile="commander_review",
+                    ) if program.provenance.get("template_id") == "sunburst-cast-entry-counter-v1"
+                )
+                options = dict(capability_registry=self.capabilities, profile="commander_review")
+                original = bind_semantic_program_runtime(ordinary, **options)
+                self.assertTrue(original["strict"], original["blockers"])
+                self.assertEqual(["counter.producer.sunburst"], original["required_registered_capabilities"])
+                swapped = replace(ordinary, handlers=[SunburstValue().entry_handler_descriptor()])
+                rejected = bind_semantic_program_runtime(swapped, **options)
+                self.assertFalse(rejected["strict"])
+                self.assertIn(
+                    "capability:undeclared_runtime_dependency:counter.producer.modular_sunburst",
+                    rejected["blockers"],
+                )
+                self.assertEqual(original, bind_semantic_program_runtime(ordinary, **options))
+
+    def test_variable_template_cannot_be_downgraded_or_combined_with_ordinary_entry(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.semantics import SemanticProgram
+
+        entry = SunburstValue().entry_handler_descriptor()
+        ordinary = SunburstSpec("+1/+1").handler_descriptor()
+        program = SemanticProgram(
+            key="fixture:modular-shape", label="Modular — Sunburst",
+            active_zone="all", event="zone.change", handlers=[entry],
+            provenance={"template_id": "modular-sunburst-entry-counter-v1"},
+        )
+        for changes in (
+            {"handlers": []},
+            {"handlers": [ordinary]},
+            {"handlers": [entry, SunburstSpec("charge").handler_descriptor()]},
+            {"handlers": [entry, entry]},
+            {"provenance": {}},
+            {"provenance": {"template_id": "sunburst-cast-entry-counter-v1"}},
+            {"active_zone": "battlefield"},
+            {"cost_schema": {}},
+            {"target_schema": {}},
+        ):
+            with self.subTest(changes=changes):
+                binding = bind_semantic_program_runtime(
+                    replace(program, **changes), capability_registry=self.capabilities,
+                    profile="commander_review",
+                )
+                self.assertFalse(binding["strict"])
+                self.assertIn(
+                    "runtime_attached_keyword:invalid:Modular Sunburst requires its single variable entry component",
+                    binding["blockers"],
+                )
+
+    def test_modular_binding_rejects_malformed_variants_before_inference(self):
+        from quorune.rules.keyword_runtime_requirements import registered_component_capabilities
+
+        registered, = (
+            row for row in runtime_component_inventory() if row["handler_id"] == SUNBURST_HANDLER_ID
+        )
+        value = SunburstValue().entry_handler_descriptor()
+        for change in (
+            {"schema_version": True}, {"schema_version": 1.0}, {"schema_version": 2},
+            {"rule_id": "702.44b"}, {"counter_name": "charge"}, {"counter_name": []},
+            {"event": "spell.cast"}, {"amount": 2},
+        ):
+            with self.subTest(change=change), self.assertRaises(SemanticNodeError):
+                registered_component_capabilities({**value, **change}, registered)
+        for key in ("rule_id", "counter_name"):
+            with self.subTest(missing=key), self.assertRaises(SemanticNodeError):
+                registered_component_capabilities(
+                    {field: item for field, item in value.items() if field != key}, registered,
+                )
+
+    def test_modular_quantity_ignores_type_and_never_adds_charge(self):
+        descriptor = SunburstValue().entry_handler_descriptor()
+        handler = SunburstEntryCounterHandler()
+        for types in (("artifact",), ("artifact", "creature")):
+            subject = ZoneChangeSubjectSnapshot(
+                object_id="object:M1", object_ref="M1", logical_object_id="logical:M1",
+                owner="A", controller="C", origin="stack", destination="battlefield",
+                destination_controller="C", entry_face_id="front", object_types=types,
+                is_card_object=True, mana_colors_spent=("R", "U"),
+            )
+            with self.subTest(types=types):
+                self.assertEqual(2, spent_color_count(subject))
+                effect = handler.subject_replacement_effect(
+                    descriptor, subject=subject, component_id="program:modular:0",
+                )
+                snapshot = ZoneChangeReplacementSnapshot(
+                    revision=0, event_sequence=0, apnap_order=("A", "B", "C", "D"),
+                    source_refs=(), subjects=(subject,), effects=(effect,),
+                )
+                prepared = prepare_zone_change_replacement_snapshot(snapshot)[subject.object_id]
+                self.assertEqual(
+                    [("+1/+1", 2)],
+                    [(event.payload["counter_name"], event.payload["amount"])
+                     for event in prepared.counter_events],
+                )
+                for contrary in (
+                    replace(subject, mana_colors_spent=()),
+                    replace(subject, origin="graveyard"),
+                    replace(subject, transition_kind=ZoneTransitionKind.COUNTERED_SPELL),
+                ):
+                    self.assertEqual(0, spent_color_count(contrary))
+                    for spec in (descriptor, SunburstSpec("charge").handler_descriptor()):
+                        self.assertIsNone(handler.subject_replacement_effect(
+                            spec, subject=contrary, component_id="program:empty:0",
+                        ))
+        with self.assertRaises(SemanticNodeError):
+            handler.validate({**descriptor, "counter_name": "charge"})
+
     def test_multiple_sunburst_instances_apply_independently(self):
         subject = ZoneChangeSubjectSnapshot(
             object_id="object:M1",
@@ -284,7 +472,7 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
             entry_face_id="front",
             object_types=("creature",),
             is_card_object=True,
-            mana_colors_spent=("W", "U"),
+            mana_colors_spent=("W", "U", "B"),
         )
         handler = SunburstEntryCounterHandler()
         effects = tuple(
@@ -303,14 +491,21 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
             subjects=(subject,),
             effects=effects,
         )
-        prepared = prepare_zone_change_replacement_snapshot(
-            snapshot,
-            selections=(effects[0].effect_id,),
+        self.assertNotEqual(effects[0].effect_id, effects[1].effect_id)
+        single = prepare_zone_change_replacement_snapshot(
+            replace(snapshot, effects=effects[:1]),
         )[subject.object_id]
-        self.assertEqual(
-            [2, 2],
-            [int(event.payload["amount"]) for event in prepared.counter_events],
-        )
+        self.assertEqual([3], [event.payload["amount"] for event in single.counter_events])
+        with self.assertRaises(ReplacementEffectError):
+            prepare_zone_change_replacement_snapshot(snapshot, selections=("stale-component",))
+        for first in effects:
+            prepared = prepare_zone_change_replacement_snapshot(
+                snapshot, selections=(first.effect_id,),
+            )[subject.object_id]
+            self.assertEqual(
+                [3, 3],
+                [event.payload["amount"] for event in prepared.counter_events],
+            )
 
 
 class SunburstRuntimeTests(unittest.TestCase):
@@ -399,6 +594,7 @@ class SunburstRuntimeTests(unittest.TestCase):
         session,
         card: CardInstance,
         mana: dict[str, int],
+        *, cost_option: str | None = None,
     ) -> StackItem:
         engine = session.engine
         seat = card.controller
@@ -412,7 +608,10 @@ class SunburstRuntimeTests(unittest.TestCase):
         engine.state.step = "main"
         engine.state.priority_player = seat
         engine.state.priority_passes = []
-        engine._cast(seat, {"card": card.ref, "pay": "auto"})
+        command = {"card": card.ref, "pay": "auto"}
+        if cost_option is not None:
+            command["cost_option"] = cost_option
+        engine._cast(seat, command)
         return engine.state.stack[-1]
 
     @staticmethod
@@ -461,6 +660,183 @@ class SunburstRuntimeTests(unittest.TestCase):
                 self.assertEqual("battlefield", card.zone)
                 self.assertEqual(amount, card.counters[counter])
 
+    def provisional_modular_entry(self, card):
+        from quorune.semantics import SemanticProgram
+
+        record = self.db.by_oracle_id(card.oracle_id)
+        ir = compile_oracle_card(
+            replace(record, oracle_text="Modular — Sunburst", keywords=("Modular",)),
+            capability_registry=self.capabilities, capability_profile="commander_review",
+        )
+        entry, = (node for node in ir.faces[0].nodes if node.handlers)
+        closure = self.capabilities.closure(
+            entry.capability_dependencies, profile="commander_review",
+        )
+        self.assertFalse(closure.trusted)
+        component = SemanticProgram(
+            key="fixture:modular-value", label="Modular — Sunburst",
+            oracle_id=card.oracle_id, ability_id="fixture:modular-value",
+            active_zone=entry.active_zone, event=entry.event,
+            handlers=list(entry.handlers), capability_dependencies=list(entry.capability_dependencies),
+            provenance={"template_id": entry.template_id},
+            capability_closure=closure.to_dict(),
+        )
+
+        wire = json.dumps(component.to_dict(), sort_keys=True)
+        original = zone_replacements._zone_change_programs_for_record
+
+        # Replace just this fixture's intrinsic entry ability. Keep the
+        # program provisional and never put it in the trusted catalog.
+        def scoped_programs(host, candidate, *, active_zone):
+            if candidate.oracle_id == record.oracle_id and active_zone == "all":
+                return (SemanticProgram.from_dict(json.loads(wire)),)
+            return original(host, candidate, active_zone=active_zone)
+
+        return patch.object(
+            zone_replacements, "_zone_change_programs_for_record", side_effect=scoped_programs,
+        )
+
+    def test_variable_modular_paid_entry_rolls_back_and_retries_in_four_seats(self):
+        from quorune.modular import modular_counter_count, modular_counter_snapshot
+
+        cases = (
+            ("Pentad Prism", {"W": 1, "U": 1}, ("W", "U"), 2),
+            ("Pentad Prism", {"W": 2}, ("W",), 1),
+            ("Pentad Prism", {"C": 2}, (), 0),
+            ("Skyreach Manta", {"R": 2, "G": 3}, ("R", "G"), 2),
+        )
+        for index, (name, pool, colors, expected) in enumerate(cases):
+            with self.subTest(name=name, pool=pool):
+                session = self.session(7024480 + index, players=4)
+                engine = session.engine
+                card = self.add_card(engine, seat="C", name=name, ref="value", zone="hand")
+                self.register_sunburst(engine, card)
+                item = self.cast_with_pool(session, card, pool)
+                self.assertEqual(colors, item.mana_colors_spent)
+                before = authoritative_state_hash(engine.state)
+                with self.provisional_modular_entry(card):
+                    with self.assertRaisesRegex(RuntimeError, "abort after entry"):
+                        with engine.transaction():
+                            self.resolve_top(session, item)
+                            entered = engine.state.cards[card.object_id]
+                            self.assertEqual("battlefield", entered.zone)
+                            self.assertEqual({"+1/+1": expected} if expected else {}, entered.counters)
+                            after = authoritative_state_hash(engine.state)
+                            raise RuntimeError("abort after entry")
+                    self.assertEqual(before, authoritative_state_hash(engine.state))
+                    self.assertEqual("stack", engine.state.cards[card.object_id].zone)
+                    self.assertEqual(colors, engine.state.stack[-1].mana_colors_spent)
+                    self.resolve_top(session, engine.state.stack[-1])
+                    self.assertEqual(after, authoritative_state_hash(engine.state))
+
+                permanent = engine.state.cards[card.object_id]
+                self.assertEqual("C", permanent.controller)
+                self.assertNotIn("charge", permanent.counters)
+                snapshot = modular_counter_snapshot(permanent.counters)
+                self.assertEqual(expected, modular_counter_count(snapshot))
+                for viewer in engine.seats:
+                    projected = json.dumps(StateProjector(self.db, engine.state)._snapshot(f"pilot:{viewer}"))
+                    for other in set(engine.seats) - {viewer}:
+                        for hidden in engine.state.players[other].zones["hand"]:
+                            self.assertNotIn(hidden, projected)
+
+    def test_provisional_variable_entry_replays_checkpoint_with_original_receipt(self):
+        # The fixture supplies the same blocked component to both engines.
+        # The record itself cannot authorize a new producer.
+        session = self.session(7024489, players=4)
+        engine = session.engine
+        card = self.add_card(engine, seat="C", name="Pentad Prism", ref="replay-value", zone="stack")
+        self.register_sunburst(engine, card)
+        engine.state.stack.append(StackItem(
+            stack_id="stack:variable", ref="S-variable", kind="spell", controller="C",
+            label=card.printed_name, card_object_id=card.object_id,
+            default_destination="battlefield", visibility=list(engine.seats),
+            mana_colors_spent=("W", "U"),
+        ))
+        engine.state.active_player = "A"
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
+        engine._grant_priority("A")
+        engine._issue_priority("A")
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        with self.provisional_modular_entry(card):
+            for _ in range(8):
+                if engine.state.cards[card.object_id].zone != "stack":
+                    break
+                seat = engine.state.priority_player
+                self.assertIsNotNone(seat)
+                result = session.act(f"pilot:{seat}", {"action_id": "pass"})
+                self.assertTrue(result.ok, result.summary)
+            permanent = engine.state.cards[card.object_id]
+            self.assertEqual("battlefield", permanent.zone)
+            self.assertEqual({"+1/+1": 2}, permanent.counters)
+            expected = authoritative_state_hash(engine.state)
+            with tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary) / "modular-value"
+                session.save(directory)
+                replay = replay_record(directory, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(expected, replay["final_state_hash"])
+
+    def test_failed_cast_restores_payment_and_retry_uses_one_receipt(self):
+        from common import prepare_fixture_main_phase
+        from quorune.rules.casting.model import CastProposalError
+
+        session = self.session(7024470, players=4)
+        engine = session.engine
+        card = self.add_card(engine, seat="C", name="Pentad Prism", ref="retry", zone="hand")
+        self.register_sunburst(engine, card)
+        engine.state.players["C"].mana_pool.update({"W": 1, "U": 1})
+        prepare_fixture_main_phase(session, "C")
+        action = next(
+            row for row in engine._priority_action_hints("C")["actions"]
+            if row.get("card") == card.ref and row.get("action") == "cast"
+        )
+        command = {"action_id": action["id"], "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        with patch(
+            "quorune.rules.casting.commit._finish_cast_event_dispatch",
+            side_effect=CastProposalError("injected post-payment failure"),
+        ) as failure:
+            rejected = session.act("pilot:C", command)
+        failure.assert_called_once()
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertEqual("hand", session.state.cards[card.object_id].zone)
+        self.assertFalse(session.state.stack)
+        retry = session.act("pilot:C", command)
+        self.assertTrue(retry.ok, retry.summary)
+        self.assertEqual(1, len(session.state.stack))
+        self.assertEqual(("W", "U"), session.state.stack[0].mana_colors_spent)
+
+    def test_additional_and_alternative_receipts_count_actual_colors(self):
+        # Feed a granted Sunburst component the real payment captured by each cast.
+        for index, (name, option, pool, colors) in enumerate((
+            ("Stronghold Confessor", "kicked", {"B": 1, "R": 2, "C": 1}, ("B", "R")),
+            ("Stronghold Confessor", "normal", {"B": 1}, ("B",)),
+            ("Walker of the Grove", "evoke", {"G": 1, "U": 3, "C": 1}, ("U", "G")),
+        )):
+            with self.subTest(name=name, option=option):
+                session = self.session(7024460 + index, players=4)
+                card = self.add_card(session.engine, seat="C", name=name, ref="paid", zone="hand")
+                item = self.cast_with_pool(session, card, pool, cost_option=option)
+                self.assertEqual(colors, item.mana_colors_spent)
+                snapshot = capture_zone_change_replacement_snapshot(
+                    session.engine, ((card.object_id, "battlefield"),),
+                    destination_controllers={card.object_id: "C"},
+                    mana_colors_spent={card.object_id: item.mana_colors_spent},
+                )
+                effect = SunburstEntryCounterHandler().subject_replacement_effect(
+                    SunburstSpec("+1/+1").handler_descriptor(),
+                    subject=snapshot.subjects[0], component_id="test:granted:sunburst",
+                )
+                self.assertEqual(len(colors), effect.operations[0].amount)
+                self.assertEqual("C", effect.operations[0].placing_player)
+
     def test_printed_type_boundary_ignores_entry_type_changes(self):
         session = self.session(7024410)
         engine = session.engine
@@ -489,6 +865,25 @@ class SunburstRuntimeTests(unittest.TestCase):
         self.assertEqual(1, len(prepared.counter_events))
         self.assertEqual("charge", prepared.counter_events[0].payload["counter_name"])
         self.assertEqual(2, prepared.counter_events[0].payload["amount"])
+
+        creature = self.add_card(
+            engine, seat="A", name="Skyreach Manta", ref="lost-creature", zone="stack",
+        )
+        self.register_sunburst(engine, creature)
+        snapshot = capture_zone_change_replacement_snapshot(
+            engine, ((creature.object_id, "battlefield"),),
+            destination_controllers={creature.object_id: "A"},
+            entry_characteristics={creature.object_id: {
+                "name": "Skyreach Manta", "type_line": "Artifact", "keywords": ("Sunburst",),
+            }},
+            mana_colors_spent={creature.object_id: ("W", "U")},
+        )
+        prepared = prepare_zone_change_replacement_snapshot(snapshot)[creature.object_id]
+        self.assertEqual(
+            [("+1/+1", 2)],
+            [(event.payload["counter_name"], event.payload["amount"])
+             for event in prepared.counter_events],
+        )
 
     def test_zero_colors_nonstack_entry_and_spell_copy_create_no_counters(self):
         colorless = self.session(7024420)
