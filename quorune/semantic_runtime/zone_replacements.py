@@ -89,6 +89,18 @@ from .self_graveyard_exile import (
     SELF_GRAVEYARD_REPLACEMENT_HANDLERS, SelfDeathLibraryHandler, SelfGraveyardExileHandler,
     SelfGraveyardShuffleHandler, prepare_commander_zone_replacements,
 )
+from ..rules.effect_discard_library_top import (
+    EFFECT_DISCARD_LIBRARY_TOP_CAPABILITY,
+    EFFECT_DISCARD_LIBRARY_TOP_HANDLER,
+    EffectDiscardLibraryTopHandler,
+    collect_effect_discard_library_top_effects,
+)
+from ..rules.noncast_creature_entry_exile import (
+    NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY,
+    NONCAST_CREATURE_ENTRY_EXILE_HANDLER,
+    NoncastCreatureEntryExileHandler,
+    collect_noncast_creature_entry_exile_effects,
+)
 from ..read_ahead import read_ahead_entry_handler_descriptor
 from .entry_state import (
     ENTRY_STATE_HANDLER_ID,
@@ -520,6 +532,16 @@ def default_zone_change_replacement_registry(
             SelfGraveyardExileHandler(),
             SelfGraveyardShuffleHandler(),
             SelfDeathLibraryHandler(),
+            *(
+                (EffectDiscardLibraryTopHandler(),)
+                if capabilities.capability(EFFECT_DISCARD_LIBRARY_TOP_CAPABILITY) is not None
+                else ()
+            ),
+            *(
+                (NoncastCreatureEntryExileHandler(),)
+                if capabilities.capability(NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY) is not None
+                else ()
+            ),
             *intrinsic_entry_counter_handlers(),
             SunburstEntryCounterHandler(),
             ZoneDestinationReplacementHandler(),
@@ -648,7 +670,11 @@ def collect_zone_change_replacement_effects(
                     or not program_static_component_is_applicable(host,program,source)):
                 continue
             for descriptor_index, descriptor in enumerate(program.handlers):
-                if descriptor.get('handler_id') in SELF_GRAVEYARD_REPLACEMENT_HANDLERS:
+                if descriptor.get('handler_id') in (
+                    *SELF_GRAVEYARD_REPLACEMENT_HANDLERS,
+                    EFFECT_DISCARD_LIBRARY_TOP_HANDLER,
+                    NONCAST_CREATURE_ENTRY_EXILE_HANDLER,
+                ):
                     continue
                 effects.extend(registry.source_replacement_effects(
                         descriptor,
@@ -1084,6 +1110,8 @@ def _zone_change_snapshot_effects(
                 *(effect for subject in subjects for effect in entry_land_discard_effects(
                     host, subject, prospective_objects=prospective_objects)),
                 *(effect for subject in subjects for effect in devour_replacement_effects(host, subject,prospective_objects=prospective_objects)),
+                *collect_effect_discard_library_top_effects(host, subjects),
+                *collect_noncast_creature_entry_exile_effects(host, subjects),
                 *subject_effects,
     )
     try:
