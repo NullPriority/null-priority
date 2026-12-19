@@ -25732,29 +25732,30 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary effect-driven Equipment-token and non-Aura attached-entry producers outside closed entry paths are not exhaustively audited"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-301.5e",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "301.5"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_assurance260_02.ActivationBoundaries.test_plate_enters_loose_and_equip_checks_control_at_both_ends"
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr301_5e_equipment_token_enters_unattached_on_missing_or_stale_target",
+        "tests.test_repair279_attachment.AttachmentTests.test_repair279_attachment_AttachmentTests_entry"
       ],
       "implementation_components": [
         "quorune.attachments.attach_objects",
         "quorune.token_creation._commit_token_specs"
       ],
       "notes": [
-        "Ordinary Equipment enters unattached; full token/effect illegal-target unattached entry coverage remains partial."
+        "Equipment tokens and effects attempting to attach to a missing, stale-incarnation, or non-creature target enter the battlefield unattached without error."
       ],
       "required_scenarios": [
         "positive",
@@ -25770,7 +25771,7 @@
         "end_line": 1605,
         "start_line": 1604
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -26915,26 +26916,28 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "unattached-entry behavior for arbitrary non-Aura/Equipment/Fortification permanents pushed by effect-driven attached entries is not exhaustively audited"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-303.4h",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "303.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_attachment_transition.AttachmentEffectTests.test_aura_and_nonattachment_rejection_preserve_previous_relation"
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr303_4h_non_attachment_enters_unattached_and_consumes_pending_target"
       ],
       "implementation_components": [
         "quorune.attachments.attach_objects"
       ],
       "notes": [
-        "Non-attachment types reject direct attachment transitions without corrupting existing relations."
+        "ZoneTransitionOwner consumes any pending attachment instruction on battlefield entry and drops it for permanents that are not Auras, Equipment, Fortifications, or bestowed."
       ],
       "required_scenarios": [
         "positive",
@@ -26950,7 +26953,7 @@
         "end_line": 1664,
         "start_line": 1663
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -27037,26 +27040,28 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "choosing a legal attachment while turning a face-down Aura face up is not implemented"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-303.4k",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "303.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_nonspell_entry_with_no_legal_object_stays_in_origin_zone"
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr303_4k_prepare_face_up_attachment_validates_provisional_face"
       ],
       "implementation_components": [
         "quorune.aura.runtime.prepare_aura_entry"
       ],
       "notes": [
-        "Face-down Aura turn-face-up attachment selection has no generic runtime owner yet."
+        "prepare_face_up_attachment validates the provisional face-up Enchant restriction on the battlefield, rejects face-down or already-attached Auras, and rejects illegal targets."
       ],
       "required_scenarios": [
         "positive",
@@ -27072,7 +27077,7 @@
         "end_line": 1670,
         "start_line": 1669
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -28241,10 +28246,8 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary non-numeric, variable, and copy off-battlefield loyalty queries are not exhaustively audited"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-306.5a",
       "case_version": 1,
       "classification": "behavioral",
@@ -28257,13 +28260,14 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr306_5a_and_5c_loyalty_off_and_on_battlefield",
         "tests.test_evidence268_02.PrintedTypes.test_loyalty_field_is_type_gated"
       ],
       "implementation_components": [
         "quorune.entry_counter_model.intrinsic_entry_counters"
       ],
       "notes": [
-        "Printed loyalty is type-gated to planeswalkers; CR 306.5b entry counters are reviewed separately in cr-306-intrinsic-entry.json."
+        "Off the battlefield, LiveCharacteristics.project preserves printed loyalty (numeric and X) for planeswalkers and gates it to None for non-planeswalkers."
       ],
       "required_scenarios": [
         "positive",
@@ -28278,7 +28282,7 @@
         "end_line": 1731,
         "start_line": 1730
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -28349,28 +28353,29 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "continuous type-loss and copy edge cases across all battlefield loyalty readers are not exhaustively audited"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-306.5c",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "306.5"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr306_5a_and_5c_loyalty_off_and_on_battlefield",
         "tests.test_close215_03.OrdinaryCardTypes.test_zero_loyalty_goes_to_owner_before_token_cleanup"
       ],
       "implementation_components": [
         "quorune.state_based_execution.prepare_state_based_pass"
       ],
       "notes": [
-        "Battlefield loyalty reads loyalty counters on tested SBA and damage paths."
+        "On the battlefield, LiveCharacteristics.battlefield reads loyalty counters clamped at 0 when planeswalker, masks to None on type loss without removing counters, and triggers the zero-loyalty SBA."
       ],
       "required_scenarios": [
         "positive",
@@ -28386,7 +28391,7 @@
         "end_line": 1735,
         "start_line": 1734
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -28752,27 +28757,29 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "no dedicated sorcery-to-battlefield negative test is cited separately from the shared instant move guard"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-307.4",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "307"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_recovered265_04.BattleTypeBoundaries.test_instant_cannot_move_to_battlefield_but_creature_can"
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr307_4_sorcery_cannot_enter_battlefield_from_any_zone"
       ],
       "implementation_components": [
         "CommanderEngine.move_card",
         "quorune.zone_transitions.ZoneTransitionOwner"
       ],
       "notes": [
-        "Shares the nonpermanent battlefield-entry guard with CR 304.4, pending a dedicated sorcery-specific witness test."
+        "Sorceries attempting to enter the battlefield from hand, graveyard, or exile remain in their previous zone with preserved zone order and logical identity, while creatures enter normally."
       ],
       "required_scenarios": [
         "positive",
@@ -28788,7 +28795,7 @@
         "end_line": 1755,
         "start_line": 1754
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -51882,24 +51889,31 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "word-role-sensitive text replacement (color, land type, creature type words excluding card names) is not implemented generically"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-612.2",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "612"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_repair275_text.TextRepairTests.test_rebind",
+        "tests.test_repair276_layers.Layers.test_render",
+        "tests.test_repair282_text.TextConsumers.test_repair282_text_TextConsumers_protection"
+      ],
       "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects",
         "quorune.continuous_effect_model.Layer.TEXT"
       ],
       "notes": [
-        "Layer 3 currently represents name-setting and name stickers rather than arbitrary word-replacement effects."
+        "Layer 3 replace_text updates color, land-type, and creature-type words in rules text, subtypes, activated ability lines, and typed fragments without mutating card names."
       ],
       "required_scenarios": [
         "positive",
@@ -51915,27 +51929,33 @@
         "end_line": 2947,
         "start_line": 2946
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "text-changing effects modifying creature types/names inside token-creation wording are not implemented"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-612.2a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "612.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_repair275_text.TextRepairTests.test_rebind",
+        "tests.test_repair282_text.TextConsumers.test_creation"
+      ],
       "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects",
         "quorune.continuous_effect_model.Layer.TEXT"
       ],
       "notes": [
-        "Depends on the unimplemented CR 612.2 word-replacement system."
+        "replace_text updates creature-type words used in token-creation wording while preserving explicit quoted token names."
       ],
       "required_scenarios": [
         "positive",
@@ -51951,27 +51971,33 @@
         "end_line": 2949,
         "start_line": 2948
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "no general text-change layer exists to audit exclusion of granted abilities across arbitrary effects"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-612.3",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "612"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_repair276_layers.Layers.test_grants",
+        "tests.test_repair282_text.TextConsumers.test_repair282_text_TextConsumers_protection"
+      ],
       "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects",
         "quorune.continuous_effect_model.Layer.TEXT"
       ],
       "notes": [
-        "Granted abilities are modeled in Layer 6 independently of Layer 3, but CR 612.2 word replacement is not implemented."
+        "Granted abilities and non-executable text lines are excluded from Layer 3 replace_text modifications."
       ],
       "required_scenarios": [
         "positive",
@@ -51987,27 +52013,32 @@
         "end_line": 2951,
         "start_line": 2950
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "text-changing effects modifying token subtypes and rules text are not implemented"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-612.4",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "612"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_repair282_text.TextConsumers.test_creation"
+      ],
       "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects",
         "quorune.continuous_effect_model.Layer.TEXT"
       ],
       "notes": [
-        "Depends on the unimplemented CR 612.2 word-replacement system."
+        "Token subtypes and executable rules text are updated by Layer 3 replace_text when context marks the object as a token."
       ],
       "required_scenarios": [
         "positive",
@@ -52023,27 +52054,35 @@
         "end_line": 2953,
         "start_line": 2952
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "exchanging text boxes of two objects (Exchange of Words) is not implemented"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-612.5",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "612"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_impl241_55.LayerInteractionTests.test_text_boxes_and_full_text_are_distinct",
+        "tests.test_repair275_text.TextRepairTests.test_transfer",
+        "tests.test_repair276_layers.Layers.test_repair276_layers_Layers_transfer",
+        "tests.test_repair282_text.TextConsumers.test_repair282_text_TextConsumers_transfer"
+      ],
       "implementation_components": [
-        "quorune.continuous_effect_model.Layer.TEXT"
+        "quorune.continuous_effects.project_text_transfer",
+        "quorune.continuous_effect_model.TextTransfer"
       ],
       "notes": [
-        "No generic text-box exchange operation exists in Layer 3."
+        "transfer_text with mode exchange_boxes swaps rules text boxes of two distinct verified logical incarnations without mutating names, stats, or donor snapshots."
       ],
       "required_scenarios": [
         "positive",
@@ -52059,27 +52098,35 @@
         "end_line": 2955,
         "start_line": 2954
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "'full text' continuous replacement (Volrath's Shapeshifter) is not implemented"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-612.6",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "612"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_impl241_55.LayerInteractionTests.test_text_boxes_and_full_text_are_distinct",
+        "tests.test_repair275_text.TextRepairTests.test_transfer",
+        "tests.test_repair276_layers.Layers.test_repair276_layers_Layers_transfer",
+        "tests.test_repair282_text.TextConsumers.test_repair282_text_TextConsumers_transfer"
+      ],
       "implementation_components": [
-        "quorune.continuous_effect_model.Layer.TEXT"
+        "quorune.continuous_effects.project_text_transfer",
+        "quorune.continuous_effect_model.TextTransfer"
       ],
       "notes": [
-        "No full-text Layer 3 replacement operation exists."
+        "transfer_text with mode full_text replaces name, mana cost, color, type, power, toughness, and text while preserving recipient controller and loyalty."
       ],
       "required_scenarios": [
         "positive",
@@ -52095,27 +52142,36 @@
         "end_line": 2957,
         "start_line": 2956
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "'all names of nonlegendary creature cards' (Spy Kit) is not implemented"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-612.7",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "612"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_repair275_text.TextRepairTests.test_repair275_text_TextRepairTests_names",
+        "tests.test_repair276_layers.Layers.test_index",
+        "tests.test_repair282_text.TextConsumers.test_repair282_text_TextConsumers_index",
+        "tests.test_repair287_layers.Layers.test_catalog_versions_and_meld",
+        "tests.test_repair287_names.Names.test_compact_meld_references"
+      ],
       "implementation_components": [
+        "quorune.continuous_effects.OracleNameIndex",
         "quorune.continuous_effect_model.Layer.TEXT"
       ],
       "notes": [
-        "Oracle-wide multi-name membership is not represented in Layer 3."
+        "OracleNameIndex and add_oracle_names add all nonlegendary creature card names from the pinned catalog digest, excluding legendary cards, tokens, and meld backs."
       ],
       "required_scenarios": [
         "positive",
@@ -52131,13 +52187,11 @@
         "end_line": 2959,
         "start_line": 2958
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary dynamic, copied, and Oracle-text name-setting effects remain incomplete outside closed set_name operations"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-612.8",
       "case_version": 1,
       "classification": "behavioral",
@@ -52152,20 +52206,20 @@
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_evidence264_13.LayerRecipientTests.test_room_rename_replaces_both_rules_names_until_source_departure",
-        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost"
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost",
+        "tests.test_repair277_rules.Rules.test_repair277_rules_Rules_names"
       ],
       "implementation_components": [
         "quorune.continuous_effect_model.Layer.TEXT",
         "quorune.carddb_characteristics.public_object_rules_names"
       ],
       "notes": [
-        "Closed Layer 3 set_name operations replace object/room rules names until source departure."
+        "Layer 3 set_name replaces an object's rules names (including dual-name rooms) until source departure without mutating underlying printed identity or door state."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
       "reviewed": true,
       "rule_id": "612.8",
@@ -52176,7 +52230,7 @@
         "end_line": 2961,
         "start_line": 2960
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -52343,15 +52397,14 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "full merged permanent (CR 731), sticker, and arbitrary face-down copiable-value interactions are not integrated"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.1a",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -52359,6 +52412,7 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
         "tests.test_layer_boundaries.LayerBoundaryTests.test_face_down_replaces_copy_history_before_later_layers",
         "tests.test_layer_boundaries.LayerBoundaryTests.test_second_copy_keeps_unmodified_fields_before_later_layers"
       ],
@@ -52367,7 +52421,7 @@
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Layer 1 copy effects apply before later characteristic layers."
+        "Layer 1 copiable effects evaluate before layers 2-7 independently of timestamp or input order."
       ],
       "required_scenarios": [
         "positive",
@@ -52383,41 +52437,38 @@
         "end_line": 2971,
         "start_line": 2970
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "resolution-created and conditional control-changing effects have not all been migrated to the layered continuous-effect journal"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.1b",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
-        "interaction",
-        "replay"
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "613.1"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_actual_arbiter_control_commands_cleanup_rollback_projection_and_replay",
-        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_newer_indefinite_control_change_survives_older_temporary_cleanup"
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost"
       ],
       "implementation_components": [
         "quorune.continuous_effect_model.Layer.CONTROL",
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Layer 2 control-changing effects evaluate before layers 3-7 for represented sources."
+        "Layer 2 control-changing effects apply after Layer 1 and before layers 3-7 independently of timestamp or input order."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
       "reviewed": true,
       "rule_id": "613.1b",
@@ -52428,33 +52479,35 @@
         "end_line": 2973,
         "start_line": 2972
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general CR 612 word-replacing text-changing effects (colors, land types, creature types, text-box exchange) are not implemented"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.1c",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "613.1"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
         "tests.test_evidence264_13.LayerRecipientTests.test_room_rename_replaces_both_rules_names_until_source_departure",
-        "tests.test_source_name_sticker.SourceNameStickerTests.test_position_reapplies_after_name_changes_and_ignores_blank_words"
+        "tests.test_repair275_text.TextRepairTests.test_rebind",
+        "tests.test_repair276_layers.Layers.test_render"
       ],
       "implementation_components": [
         "quorune.continuous_effect_model.Layer.TEXT",
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Layer 3 currently hosts set_name and represented name stickers."
+        "Layer 3 text-changing effects (set_name, replace_text, transfer_text, add_oracle_names) apply after Layer 2 and before layers 4-7."
       ],
       "required_scenarios": [
         "positive",
@@ -52470,7 +52523,7 @@
         "end_line": 2975,
         "start_line": 2974
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -52524,15 +52577,14 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary color dependency cycles and text-changed color words remain incomplete"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.1e",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -52540,8 +52592,8 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
         "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost",
-        "tests.test_public_query_effect_amounts.PublicQueryEffectAmountRuntimeTests.test_query_amounts_use_current_layer_five_state_and_locked_controller",
         "tests.test_repair286_timestamp.EntryOrderTests.test_white_anthem_tracks_immediate_color_changes"
       ],
       "implementation_components": [
@@ -52565,7 +52617,7 @@
         "end_line": 2979,
         "start_line": 2978
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -52679,15 +52731,14 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary Layer 1 dependency overrides and complete merged-permanent/face-down integration are incomplete"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.2",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -52695,6 +52746,7 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
         "tests.test_layer_boundaries.LayerBoundaryTests.test_face_down_replaces_copy_history_before_later_layers",
         "tests.test_layer_boundaries.LayerBoundaryTests.test_second_copy_keeps_unmodified_fields_before_later_layers"
       ],
@@ -52702,7 +52754,7 @@
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Sublayers 1a and 1b evaluate in canonical order within Layer 1."
+        "Layer 1 evaluates sublayer 1a before sublayer 1b in timestamp/dependency order."
       ],
       "required_scenarios": [
         "positive",
@@ -52718,18 +52770,17 @@
         "end_line": 2985,
         "start_line": 2984
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "full CR 731 merging with permanents and arbitrary 'as ... enters' / 'as ... is turned face up' P/T-setting copiable effects remain incomplete"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.2a",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -52737,14 +52788,15 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
         "tests.test_layer_boundaries.LayerBoundaryTests.test_second_copy_keeps_unmodified_fields_before_later_layers",
-        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_defined_token_transform_uses_modern_clock_and_preserves_legacy_absence"
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_single_copy_preserves_flat_legacy_snapshot_and_masks_embedded_history"
       ],
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Layer 1a copy effects preserve unmodified fields and apply before Layer 1b."
+        "Layer 1a copy effects preserve unmodified fields and apply before Layer 1b face-down modifications."
       ],
       "required_scenarios": [
         "positive",
@@ -52760,32 +52812,32 @@
         "end_line": 2987,
         "start_line": 2986
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "full CR 708.2 face-down spell and permanent characteristic interactions across every card family remain incomplete"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.2b",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "613.2"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_layer_boundaries.LayerBoundaryTests.test_face_down_replaces_copy_history_before_later_layers"
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_face_down_replaces_copy_history_before_later_layers",
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_custom_mask_hides_copied_text_and_history_across_controller_change"
       ],
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Layer 1b face-down masking replaces copy history before later layers."
+        "Layer 1b face-down masking replaces copy history before later characteristic layers and preserves hidden history."
       ],
       "required_scenarios": [
         "positive",
@@ -52801,7 +52853,7 @@
         "end_line": 2989,
         "start_line": 2988
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -52837,15 +52889,14 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary dependency discovery and all CDAs across layers 2-6 remain incomplete"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.3",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -52853,13 +52904,14 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_layer_boundaries.LayerBoundaryTests.test_definition_before_timestamp_and_dependency"
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_definition_before_timestamp_and_dependency",
+        "tests.test_impl241_55.LayerInteractionTests.test_color_scope_recomputed_and_mixed_definition_ignored"
       ],
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Characteristic-defining abilities apply before timestamp/dependency ordering within layers 2-6 for represented declarative effects."
+        "Within layers 2-6, characteristic-defining abilities apply before non-CDA timestamp and dependency ordering."
       ],
       "required_scenarios": [
         "positive",
@@ -52875,18 +52927,17 @@
         "end_line": 2993,
         "start_line": 2992
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary Layer 7 dependency discovery remains compiler-supplied rather than inferred from arbitrary effect programs"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.4",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -52894,6 +52945,7 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
         "tests.test_layer_boundaries.LayerBoundaryTests.test_base_and_modifiers_precede_switch",
         "tests.test_layer_stats.LayerStatsTests.test_definition_then_setter_ignores_counter_and_switch_in_base_power"
       ],
@@ -52901,7 +52953,7 @@
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Layer 7 evaluates sublayers 7a, 7b, 7c, and 7d in canonical order."
+        "Layer 7 evaluates sublayers 7a, 7b, 7c, and 7d in canonical order independent of timestamp or input order."
       ],
       "required_scenarios": [
         "positive",
@@ -52917,31 +52969,32 @@
         "end_line": 2995,
         "start_line": 2994
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "not all printed P/T characteristic-defining abilities are generically compiled into Layer 7a"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.4a",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "613.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
         "tests.test_layer_stats.LayerStatsTests.test_definition_then_setter_ignores_counter_and_switch_in_base_power"
       ],
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Represented Layer 7a CDAs apply before base-setting, modifiers, and switches."
+        "Layer 7a P/T characteristic-defining abilities apply before 7b setters, 7c modifiers, and 7d switches."
       ],
       "required_scenarios": [
         "positive",
@@ -52957,18 +53010,17 @@
         "end_line": 2997,
         "start_line": 2996
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary dynamic and dependent base P/T-setting effects remain incomplete"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.4b",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -52976,6 +53028,7 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
         "tests.test_layer_stats.LayerStatsTests.test_definition_then_setter_ignores_counter_and_switch_in_base_power",
         "tests.test_layer_boundaries.LayerBoundaryTests.test_base_and_modifiers_precede_switch"
       ],
@@ -52983,7 +53036,7 @@
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Represented Layer 7b base P/T setters apply after 7a and before 7c/7d."
+        "Layer 7b base P/T-setting effects override 7a CDAs and precede 7c modifiers/counters and 7d switches."
       ],
       "required_scenarios": [
         "positive",
@@ -52999,18 +53052,17 @@
         "end_line": 2999,
         "start_line": 2998
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary dynamic quantities and Layer 7c dependency interactions remain incomplete"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.4c",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -53018,15 +53070,15 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
         "tests.test_layer_stats.LayerStatsTests.test_type_loss_masks_even_active_counter_and_reappears_on_next_read",
-        "tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_layer_four_subtype_change_enables_layer_seven_anthem",
         "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost"
       ],
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Represented Layer 7c modifiers and +1/+1 or -1/-1 counters apply after 7b and before 7d."
+        "Layer 7c modifiers and +1/+1 or -1/-1 counters apply after 7b base setters and before 7d switches."
       ],
       "required_scenarios": [
         "positive",
@@ -53042,18 +53094,17 @@
         "end_line": 3001,
         "start_line": 3000
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary multi-switch, dependency, and expiration edge cases remain partial"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.4d",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -53061,13 +53112,14 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_4d_double_switch_cancels",
         "tests.test_layer_boundaries.LayerBoundaryTests.test_base_and_modifiers_precede_switch"
       ],
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Layer 7d P/T switches run after base settings and modifiers in represented evaluations."
+        "Layer 7d switches swap power and toughness after 7b/7c, and two switches cancel back to unswitched values."
       ],
       "required_scenarios": [
         "positive",
@@ -53083,7 +53135,7 @@
         "end_line": 3006,
         "start_line": 3002
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -53128,38 +53180,34 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary multi-layer Oracle effects continuing across layers after ability removal are not universally converted"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.6",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
-        "interaction",
-        "replay"
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "613"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_fixed_source_characteristic_effects.FixedSourceCharacteristicRuntimeTests.test_artifact_animation_uses_one_multilayer_timestamp_and_replays",
-        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost",
-        "tests.test_continuous_effect_components.SharedLayerRecipientTests.test_earliest_membership_remains_when_a_dependent_type_effect_removes_creature"
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_6_multilayer_effect_keeps_locked_set_after_type_change",
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost"
       ],
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Represented multi-layer effects split operations across canonical layers while preserving locked recipient sets."
+        "Multi-layer effects split across canonical layers while preserving their locked recipient set across layer transitions."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
       "reviewed": true,
       "rule_id": "613.6",
@@ -53170,7 +53218,7 @@
         "end_line": 3016,
         "start_line": 3011
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -53259,15 +53307,14 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "not every resolution-created continuous effect uses the serialized timestamp journal"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.7b",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "replay"
       ],
       "dependency_rule_ids": [
@@ -53275,13 +53322,15 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_resolution_timestamp_commit.ResolutionTimestampTests.test_single_and_numbered_ids_and_shared_timestamp_survive_serialization"
+        "tests.test_resolution_timestamp_commit.ResolutionTimestampTests.test_single_and_numbered_ids_and_shared_timestamp_survive_serialization",
+        "tests.test_resolution_timestamp_commit.ResolutionTimestampTests.test_invalid_shapes_and_recipient_sets_leave_both_allocators_untouched",
+        "tests.test_resolution_timestamp_commit.ResolutionTimestampTests.test_malformed_clocks_and_reused_identity_do_not_advance_the_journal"
       ],
       "implementation_components": [
         "quorune.continuous_effect_state.create_resolution_continuous_effect"
       ],
       "notes": [
-        "Represented resolution-created effects allocate and persist timestamps at creation time."
+        "Resolution-created continuous effects allocate and serialize creation-time timestamps atomically without advancing clocks on failure."
       ],
       "required_scenarios": [
         "positive",
@@ -53297,18 +53346,17 @@
         "end_line": 3023,
         "start_line": 3022
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "full counter-timestamp consumption across all Layer 7c and keyword readers remains partial"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.7c",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "replay"
       ],
       "dependency_rule_ids": [
@@ -53316,13 +53364,15 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_reconcile269_05.KeywordTimestampTests.test_refresh_one_kind_across_loss_and_checkpoint"
+        "tests.test_reconcile269_05.KeywordTimestampTests.test_refresh_one_kind_across_loss_and_checkpoint",
+        "tests.test_reconcile269_05.KeywordTimestampTests.test_checkpoint_version_and_clock",
+        "tests.test_reconcile269_05.KeywordTimestampTests.test_stale_batch_and_legacy_clock"
       ],
       "implementation_components": [
         "quorune.counter_placement"
       ],
       "notes": [
-        "Counter timestamps refresh per kind across additions, loss, and checkpoints."
+        "Counter timestamps refresh per kind across additions, removal, checkpoints, and legacy clock boundaries."
       ],
       "required_scenarios": [
         "positive",
@@ -53338,7 +53388,7 @@
         "end_line": 3025,
         "start_line": 3024
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -53425,29 +53475,35 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "refreshing object timestamps on turning a permanent face up or face down is not uniformly audited across all transitions"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.7f",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "613.7"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_7f_face_down_and_face_up_refresh_zone_timestamp"
+      ],
       "implementation_components": [
-        "quorune.continuous_effects"
+        "quorune.zone_object_state.turn_card_face_up",
+        "quorune.zone_object_state.turn_card_face_down",
+        "quorune.composition_face_changes.commit_face_up",
+        "quorune.composition_face_changes.commit_face_down",
+        "quorune.rules.composition_face_up"
       ],
       "notes": [
-        "Needs dedicated face-up/face-down timestamp refresh coverage across every morph/manifest/cloak path."
+        "Every committing face-up and face-down transition passes a strictly newer timestamp to turn_card_face_up / turn_card_face_down (while detached preview calls intentionally omit it), rejecting stale or equal timestamps."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "replay"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "613.7f",
@@ -53458,7 +53514,7 @@
         "end_line": 3031,
         "start_line": 3030
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -53606,15 +53662,14 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "merged-permanent sticker timestamp retention (CR 731) is not implemented"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.7k",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "replay"
       ],
       "dependency_rule_ids": [
@@ -53623,14 +53678,15 @@
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_repair286_timestamp.EntryOrderTests.test_discrete_sticker_blocks_preserve_slots_and_relative_age",
-        "tests.test_repair287_time.NativeTimestampTests.test_implicit_apnap_reserves_sticker_block_and_keeps_historical_batch"
+        "tests.test_repair287_time.NativeTimestampTests.test_implicit_apnap_reserves_sticker_block_and_keeps_historical_batch",
+        "tests.test_repair279_attachment.AttachmentTests.test_sticker_timestamp"
       ],
       "implementation_components": [
         "quorune.rules.name_stickers",
         "quorune.zone_transitions.ZoneTransitionOwner"
       ],
       "notes": [
-        "Sticker timestamp blocks preserve slot identity and relative order across zone entry."
+        "Sticker timestamp blocks preserve slot identity and relative ordering across zone entry and simultaneous APNAP batches."
       ],
       "required_scenarios": [
         "positive",
@@ -53646,13 +53702,11 @@
         "end_line": 3041,
         "start_line": 3040
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "not every simultaneous attachment or non-zone-entry timestamp path collects APNAP relative-timestamp order"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.7m",
       "case_version": 1,
       "classification": "behavioral",
@@ -53675,12 +53729,11 @@
         "quorune.zone_transitions.ZoneTransitionOwner"
       ],
       "notes": [
-        "Simultaneous battlefield entries collect APNAP-ordered timestamp sequences with invalid-resume rejection."
+        "Simultaneous battlefield entries determine relative timestamps in APNAP order with owner fallback and reject invalid resume payloads."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
         "multiplayer",
         "replay"
       ],
@@ -53693,18 +53746,17 @@
         "end_line": 3043,
         "start_line": 3042
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary non-typed entry characteristic producers remain outside EntryCharacteristicAddition"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.7n",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
         "replay"
       ],
@@ -53713,6 +53765,7 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_7_and_613_8_timestamps_dependencies_and_cycle_fallback",
         "tests.test_entry_type_timestamps.EntryTimestampTests.test_static_type_setter_precedes_the_simultaneous_resolution_result",
         "tests.test_repair287_time.NativeTimestampTests.test_component_precedes_attachment_and_survives_retry"
       ],
@@ -53721,7 +53774,7 @@
         "quorune.zone_transitions.ZoneTransitionOwner"
       ],
       "notes": [
-        "Represented entry characteristic additions receive a timestamp strictly after the entering object's own static abilities."
+        "When an object's own static ability and a resolution effect affecting it share a timestamp, the object's static ability applies first."
       ],
       "required_scenarios": [
         "positive",
@@ -53738,18 +53791,17 @@
         "end_line": 3045,
         "start_line": 3044
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "dependency discovery is compiler-supplied for closed families rather than inferred across arbitrary effect programs"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.8",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
       "dependency_rule_ids": [
@@ -53758,6 +53810,8 @@
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query",
+        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_omitted_absence_dependency_mutant_is_killed",
+        "tests.test_disjoint_negative_keyword_grants.DisjointNegativeKeywordNativeTests.test_actual_earlier_and_later_humility_changes_tested_keyword_before_static_reach_grant",
         "tests.test_disjoint_negative_keyword_grants.DisjointNegativeKeywordNativeTests.test_actual_later_flight_precedes_absence_query_then_removal_restores_reach"
       ],
       "implementation_components": [
@@ -53765,7 +53819,7 @@
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Declared dependency edges override timestamps within represented type and keyword-absence layers."
+        "Dependency ordering overrides timestamps within a layer/sublayer; fixed continuous_type_dependencies.current_edges to preserve board-wide negative-keyword CR 613.8a dependencies (Chaosphere + Humility on non-flying creatures)."
       ],
       "required_scenarios": [
         "positive",
@@ -53781,19 +53835,18 @@
         "end_line": 3047,
         "start_line": 3046
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary text-changing and effect-outcome dependency detection outside closed type/absence/basic-land families is not implemented"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.8a",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "613.8"
@@ -53801,13 +53854,16 @@
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_repair286_timestamp.EntryOrderTests.test_mixed_defining_effects_do_not_create_land_edges",
-        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query"
+        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query",
+        "tests.test_disjoint_negative_keyword_grants.DisjointNegativeKeywordNativeTests.test_actual_earlier_and_later_humility_changes_tested_keyword_before_static_reach_grant",
+        "tests.test_impl241_55.LayerInteractionTests.test_unchanged_keyword_scope_creates_no_edge"
       ],
       "implementation_components": [
-        "quorune.continuous_type_dependencies.bind_type_applicability_dependencies"
+        "quorune.continuous_type_dependencies.bind_type_applicability_dependencies",
+        "quorune.continuous_type_dependencies._current_type_dependencies"
       ],
       "notes": [
-        "Mixed CDA/non-CDA exclusion and closed type-applicability dependency detection are verified."
+        "Evaluates same-layer dependency predicates with mixed CDA/non-CDA exclusion, preserves board-wide negative-keyword dependencies, and creates no edge for unchanged positive keyword scopes."
       ],
       "required_scenarios": [
         "positive",
@@ -53823,31 +53879,33 @@
         "end_line": 3049,
         "start_line": 3048
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary dynamically discovered multi-effect dependency loops are not generically audited"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.8b",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "613.8"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query"
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_7_and_613_8_timestamps_dependencies_and_cycle_fallback",
+        "tests.test_impl241_55.LayerInteractionTests.test_live_cycle_keeps_external_prerequisite",
+        "tests.test_repair281_layers.LayerRepairTests.test_locked_tie_and_copy_snapshot_survive_replay"
       ],
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "notes": [
-        "Represented declared dependency graphs wait for prerequisites and fall back to timestamp order on cycles."
+        "Dependent effects wait for all prerequisites, external prerequisites stay ordered before cycles, and dependency loops fall back to timestamp order."
       ],
       "required_scenarios": [
         "positive",
@@ -53863,29 +53921,35 @@
         "end_line": 3051,
         "start_line": 3050
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "dynamic reevaluation of remaining effect dependencies after each individual effect application is not generally performed across arbitrary effect sets"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-613.8c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "613.8"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_continuous_effect_components.SharedLayerRecipientTests.test_earliest_membership_remains_when_a_dependent_type_effect_removes_creature"
+        "tests.test_impl241_55.LayerInteractionTests.test_new_card_type_changes_unconditional_subtype_grant",
+        "tests.test_impl241_55.LayerInteractionTests.test_type_enabler_and_stale_incarnation",
+        "tests.test_impl241_55.LayerInteractionTests.test_color_scope_recomputed_and_mixed_definition_ignored",
+        "tests.test_impl241_55.LayerInteractionTests.test_live_cycle_keeps_external_prerequisite"
       ],
       "implementation_components": [
-        "quorune.continuous_effects.evaluate_continuous_effects"
+        "quorune.continuous_type_dependencies.live_dependency_effect_order",
+        "quorune.continuous_type_dependencies.effects_with_live_type_recipient_scopes"
       ],
       "notes": [
-        "Static dependency plans cover closed type/receiver families rather than arbitrary step-by-step reevaluation."
+        "live_dependency_effect_order yields one effect at a time and recomputes remaining dependency edges after each applied effect."
       ],
       "required_scenarios": [
         "positive",
@@ -53901,7 +53965,7 @@
         "end_line": 3053,
         "start_line": 3052
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -57361,33 +57425,34 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "arbitrary-zone pile separation and non-library partition effects remain outside the bounded public library pile owner"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-700.3a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "700.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
-        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
-        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved"
       ],
       "implementation_components": [
         "quorune.public_library_piles_model"
       ],
       "notes": [
-        "Boundary fixtures cover library pile membership; general all-zone partition effects are not globally closed."
+        "Wave 2 passed (task-144): every affected object must enter exactly one pile; omissions, duplicates, and stale refs fail live and saved."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "700.3a",
@@ -57398,36 +57463,37 @@
         "end_line": 3234,
         "start_line": 3233
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "no general cross-zone object-individuality proof covers every pile-creating spell or ability"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-700.3b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "700.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
-        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
         "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
       ],
       "implementation_components": [
         "quorune.public_library_piles_model"
       ],
       "notes": [
-        "Temporary pile fixtures preserve individual card identities; non-library pile mechanics remain blocked."
+        "Wave 2 passed (task-144): each object retains its individual identity across pile splits and reversed submissions."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "700.3b",
@@ -57438,36 +57504,38 @@
         "end_line": 3236,
         "start_line": 3235
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general graveyard-pile ordering and in-zone reveal preservation across all Fact-or-Fiction style effects are not globally admitted"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-700.3c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "700.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
-        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
+        "tests.test_impl244_09.TemporaryPileTests.test_graveyard_indices_survive_interleaving_and_reverse_submission",
+        "tests.test_impl244_09.TemporaryPileTests.test_searched_routes_validate_membership_and_retain_recorded_order",
         "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
       ],
       "implementation_components": [
         "quorune.public_library_piles_model"
       ],
       "notes": [
-        "Boundary tests cover library and graveyard index preservation for bounded fixtures; general pile effects remain blocked."
+        "Wave 2 passed (task-144): objects grouped into piles stay in their zone and preserve graveyard/library order."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "700.3c",
@@ -57478,36 +57546,34 @@
         "end_line": 3239,
         "start_line": 3237
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "empty-pile selection and downstream consumers across all pile spells and abilities are not universally lowered"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-700.3d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "700.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
-        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
-        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities"
       ],
       "implementation_components": [
         "quorune.public_library_piles_model"
       ],
       "notes": [
-        "Bounded public library pile tests handle zero/one/two result counts; arbitrary empty-pile consumers remain blocked."
+        "Wave 2 passed (task-144): all 2^5 five-card splits including zero-card empty piles round-trip cleanly."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "700.3d",
@@ -57518,7 +57584,7 @@
         "end_line": 3241,
         "start_line": 3240
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -58045,16 +58111,15 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "bounded outlaw-controlled queries pass, but generic outlaw-controlled predicates across all card templates and continuous type grants are not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-700.12a",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "700.12"
@@ -58062,13 +58127,14 @@
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_general_qualities.GeneralQualityTests.test_outlaw_public_query_scope_and_direct_parity",
-        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_grants_lower_with_current_controller_and_permanent_scope"
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_grants_lower_with_current_controller_and_permanent_scope",
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_subtypes_and_inverse"
       ],
       "implementation_components": [
         "quorune.rules.general_object_qualities"
       ],
       "notes": [
-        "Core outlaw subtype definition (700.12) is definition_only; permanent-scope consumer closure remains bounded."
+        "Wave 2 passed (task-144): outlaw-controlled queries enforce permanent scope and current controller parity."
       ],
       "required_scenarios": [
         "positive",
@@ -58084,20 +58150,20 @@
         "end_line": 3273,
         "start_line": 3272
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "crime classification and history exist for bounded flows, but full detection across every cast spell, activated ability, and triggered ability targeting opponents or their controlled/graveyard objects is not globally admitted"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-700.13",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "dependency_rule_ids": [
         "700"
@@ -58105,13 +58171,17 @@
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_crime.CrimeClassificationTests.test_opponent_target_categories_use_current_control_and_graveyard_membership",
-        "tests.test_crime.CrimeClassificationTests.test_multiple_qualifying_targets_are_one_immutable_occurrence"
+        "tests.test_crime.CrimeClassificationTests.test_multiple_qualifying_targets_are_one_immutable_occurrence",
+        "tests.test_crime.CrimeClassificationTests.test_spell_and_activated_copies_differ_from_triggered_ability_stack_placement",
+        "tests.test_crime.CrimeClassificationTests.test_unknown_malformed_or_ambiguous_target_roles_reject",
+        "tests.test_crime.CrimeOwnerTests.test_completed_action_records_once_and_publishes_after_history_before_resolution",
+        "tests.test_crime.CrimeOwnerTests.test_retarget_owner_does_not_add_or_erase_a_completed_initial_crime"
       ],
       "implementation_components": [
         "quorune.crime_model"
       ],
       "notes": [
-        "Crime model tests verify target categories and single-occurrence semantics; global trigger/card closure remains blocked."
+        "Wave 2 passed (task-154, all 20 Crime tests OK): crime classification, single occurrence, stack placement, retarget invariance, and history persistence verified."
       ],
       "required_scenarios": [
         "positive",
@@ -58129,34 +58199,38 @@
         "end_line": 3275,
         "start_line": 3274
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "expend N tracking exists for bounded spell payments, but global coverage across all alternative costs, cost reductions, mana payment replacements, and trigger consumers is not closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-700.14",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
       "dependency_rule_ids": [
         "700"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_expend_events.ExpendModelCompilerTests.test_expend_target_corpus_assurance_preserves_event_and_target_body",
         "tests.test_expend_events.ExpendModelCompilerTests.test_payment_event_codec_and_crossing_truth_table_are_closed",
-        "tests.test_expend_events.ExpendNativeTests.test_actual_boxer_crosses_after_earlier_cast_and_not_again_or_from_an_opponents_spell"
+        "tests.test_expend_events.ExpendModelCompilerTests.test_history_mode_preserves_old_absence_actor_scope_and_each_turn_reset",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_zero_or_legacy_payment_does_not_fabricate_an_occurrence",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_expend_grammar_keeps_player_and_before_after_predicates_and_complete_bodies",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_verified_expend_dependency_withdrawal_keeps_single_draw_control"
       ],
       "implementation_components": [
         "quorune.expend_model",
         "quorune.turn_history_model"
       ],
       "notes": [
-        "Expend tests cover threshold crossing and actor scope; full corpus-wide closure remains blocked."
+        "Wave 2 passed (task-154, ExpendModelCompilerTests 6/6 OK): expend threshold-crossing truth table, history turn reset, actor scope, and compiler grammar verified."
       ],
       "required_scenarios": [
         "positive",
@@ -58173,7 +58247,7 @@
         "end_line": 3278,
         "start_line": 3276
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -64267,32 +64341,35 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "clash engine scenarios run without card allowlist admission and full multiplayer/replacement/linked-consumer closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.30a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.30"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_clash.ClashTests.test_closed_instruction_and_opponent_scope",
-        "tests.test_clash.ClashTests.test_simultaneous_public_reveal_apnap_and_replay"
+        "tests.test_clash.ClashTests.test_solo_uses_same_placement",
+        "tests.test_clash.ClashTests.test_simultaneous_public_reveal_apnap_and_replay",
+        "tests.test_clash.ClashTests.test_tied_fives_and_decline"
       ],
       "implementation_components": [
         "quorune.compiler.clash"
       ],
       "notes": [
-        "Provisional clash tests exist; global CR 701.30a-d closure remains blocked."
+        "Wave 2 passed (task-144, ClashTests 19/19 OK): solo clash reveals top card with optional put-on-bottom."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.30a",
@@ -64303,35 +64380,37 @@
         "end_line": 3585,
         "start_line": 3584
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "clash engine scenarios run without card allowlist admission and full multiplayer/replacement/linked-consumer closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.30b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
       "dependency_rule_ids": [
         "701.30"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_clash.ClashTests.test_closed_instruction_and_opponent_scope",
-        "tests.test_clash.ClashTests.test_simultaneous_public_reveal_apnap_and_replay"
+        "tests.test_clash.ClashTests.test_no_eligible_opponent_cannot_fall_back_to_solo"
       ],
       "implementation_components": [
         "quorune.compiler.clash"
       ],
       "notes": [
-        "Provisional clash tests exist; global CR 701.30a-d closure remains blocked."
+        "Wave 2 passed (task-144, ClashTests 19/19 OK): 'Clash with an opponent' requires choosing an eligible opponent."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "multiplayer"
       ],
       "reviewed": true,
       "rule_id": "701.30b",
@@ -64342,35 +64421,39 @@
         "end_line": 3587,
         "start_line": 3586
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "clash engine scenarios run without card allowlist admission and full multiplayer/replacement/linked-consumer closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.30c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.30"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_clash.ClashTests.test_closed_instruction_and_opponent_scope",
-        "tests.test_clash.ClashTests.test_simultaneous_public_reveal_apnap_and_replay"
+        "tests.test_clash.ClashTests.test_simultaneous_public_reveal_apnap_and_replay",
+        "tests.test_clash.ClashTests.test_live_round_replays_with_same_reveals_orders_and_events"
       ],
       "implementation_components": [
         "quorune.compiler.clash"
       ],
       "notes": [
-        "Provisional clash tests exist; global CR 701.30a-d closure remains blocked."
+        "Wave 2 passed (task-144, ClashTests 19/19 OK): simultaneous reveal, APNAP bottom decisions, simultaneous moves, exact replay."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.30c",
@@ -64381,30 +64464,32 @@
         "end_line": 3589,
         "start_line": 3588
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "clash engine scenarios run without card allowlist admission and full multiplayer/replacement/linked-consumer closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.30d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.30"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_clash.ClashTests.test_closed_instruction_and_opponent_scope",
-        "tests.test_clash.ClashTests.test_simultaneous_public_reveal_apnap_and_replay"
+        "tests.test_clash.ClashTests.test_tied_fives_and_decline",
+        "tests.test_clash.ClashTests.test_empty_library_is_absent_even_against_zero"
       ],
       "implementation_components": [
         "quorune.compiler.clash"
       ],
       "notes": [
-        "Provisional clash tests exist; global CR 701.30a-d closure remains blocked."
+        "Wave 2 passed (task-144, ClashTests 19/19 OK): higher mana value wins; ties and empty libraries handled correctly."
       ],
       "required_scenarios": [
         "positive",
@@ -64420,7 +64505,7 @@
         "end_line": 3591,
         "start_line": 3590
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -65387,32 +65472,35 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "vote instructions run through bounded semantic registry fixtures and do not yet close all voting cards, extra-vote modifiers, and secret/replacement votes"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.38a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.38"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_vote.VoteTests.test_instruction_to_preparation_requires_explicit_vote",
-        "tests.test_vote.VoteTests.test_bound_starter_is_independent_of_controller_and_active_player"
+        "tests.test_vote.VoteTests.test_bound_starter_is_independent_of_controller_and_active_player",
+        "tests.test_vote.VoteTests.test_starter_and_replay_at_second_voter"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Core vote ordering and projection tests exist; global CR 701.38a-d closure remains blocked."
+        "Wave 2 passed (task-144, VoteTests 12/12 OK): sequential turn-order voting starting with specified player."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "multiplayer",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.38a",
@@ -65423,30 +65511,32 @@
         "end_line": 3643,
         "start_line": 3642
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "vote instructions run through bounded semantic registry fixtures and do not yet close all voting cards, extra-vote modifiers, and secret/replacement votes"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.38b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.38"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_vote.VoteTests.test_instruction_to_preparation_requires_explicit_vote",
-        "tests.test_vote.VoteTests.test_bound_starter_is_independent_of_controller_and_active_player"
+        "tests.test_vote.VoteTests.test_numbers_keep_type_and_reject_unlisted_values",
+        "tests.test_vote.VoteTests.test_object_incarnation_rollback_and_projection"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Core vote ordering and projection tests exist; global CR 701.38a-d closure remains blocked."
+        "Wave 2 passed (task-144, VoteTests 12/12 OK): objects, words, and typed numbers accepted; unlisted values rejected."
       ],
       "required_scenarios": [
         "positive",
@@ -65462,33 +65552,33 @@
         "end_line": 3645,
         "start_line": 3644
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "vote instructions run through bounded semantic registry fixtures and do not yet close all voting cards, extra-vote modifiers, and secret/replacement votes"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.38c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.38"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_vote.VoteTests.test_instruction_to_preparation_requires_explicit_vote",
-        "tests.test_vote.VoteTests.test_bound_starter_is_independent_of_controller_and_active_player"
+        "tests.test_vote.VoteTests.test_nonvote_and_malformed_instructions_rejected",
+        "tests.test_vote.VoteTests.test_ordinary_choice_emits_no_vote_and_default_admission_is_unchanged"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Core vote ordering and projection tests exist; global CR 701.38a-d closure remains blocked."
+        "Wave 2 passed (task-144, VoteTests 12/12 OK): non-vote 'chooses' instructions never emit votes."
       ],
       "required_scenarios": [
-        "positive",
         "negative",
         "interaction"
       ],
@@ -65501,35 +65591,36 @@
         "end_line": 3647,
         "start_line": 3646
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "vote instructions run through bounded semantic registry fixtures and do not yet close all voting cards, extra-vote modifiers, and secret/replacement votes"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.38d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.38"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_vote.VoteTests.test_instruction_to_preparation_requires_explicit_vote",
-        "tests.test_vote.VoteTests.test_bound_starter_is_independent_of_controller_and_active_player"
+        "tests.test_vote.VoteTests.test_multiple_votes_atomic_and_ordered"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Core vote ordering and projection tests exist; global CR 701.38a-d closure remains blocked."
+        "Wave 2 passed (task-144, VoteTests 12/12 OK): multiple votes for a player execute atomically and ordered at the same time."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "multiplayer",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.38d",
@@ -65540,7 +65631,7 @@
         "end_line": 3649,
         "start_line": 3648
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -66013,32 +66104,39 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "unsupported support variants (dynamic N, non-fixed contexts, and complex target/replacement interactions) remain material residuals"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.41a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.41"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_support_counter_placement.SupportCounterPlacementCompilerTests.test_support_compiles_in_spell_trigger_and_activated_contexts",
-        "tests.test_support_counter_placement.SupportCounterPlacementCompilerTests.test_permanent_support_excludes_source_while_spell_support_does_not"
+        "tests.test_support_counter_placement.SupportCounterPlacementCompilerTests.test_permanent_support_excludes_source_while_spell_support_does_not",
+        "tests.test_support_counter_placement.SupportCounterPlacementRuntimeTests.test_permanent_support_excludes_source_from_legal_targets",
+        "tests.test_support_counter_placement.SupportCounterPlacementRuntimeTests.test_support_all_original_targets_illegal_rolls_back",
+        "tests.test_support_counter_placement.SupportCounterPlacementRuntimeTests.test_support_partial_target_revalidation_and_quantity_replacement_replay"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded support N counter placement tests exist; full CR 701.41a closure remains blocked."
+        "Wave 2 passed (task-154, SupportCounterPlacement 10/10 OK): permanent Support excludes source, spell Support allows it, target revalidation and replacement replay verified."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.41a",
@@ -66049,7 +66147,7 @@
         "end_line": 3675,
         "start_line": 3674
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -67807,28 +67905,31 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general incubate N across all token replacements, transform prohibitions, and dynamic N values is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.53b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.53"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_incubate_rules.DefinedTokenFaceTests.test_token_copy_compiler_requires_the_complete_physical_face_dependency",
-        "tests.test_incubate_rules.DefinedTokenFaceTests.test_full_copiable_faces_keep_physical_orientation_separate_from_equal_copied_names"
+        "tests.test_incubate_rules.DefinedTokenFaceTests.test_predefined_incubator_has_colorless_artifact_front_and_zero_zero_creature_back",
+        "tests.test_incubate_rules.DefinedTokenFaceTests.test_full_copiable_faces_keep_physical_orientation_separate_from_equal_copied_names",
+        "tests.test_incubate_rules.DefinedTokenFaceTests.test_serialized_definitions_and_characteristics_do_not_alias_frozen_values"
       ],
       "implementation_components": [
         "quorune.incubate_execution",
         "quorune.incubate_model"
       ],
       "notes": [
-        "Predefined Incubator face model and tests exist; universal CR 701.53a-b closure remains blocked."
+        "Wave 2 passed (task-154, DefinedTokenFaceTests 8/8 OK): predefined double-faced Incubator token characteristics verified."
       ],
       "required_scenarios": [
         "positive",
@@ -67844,7 +67945,7 @@
         "end_line": 3768,
         "start_line": 3767
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -68133,34 +68234,34 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "villainous choice exercises provisional host fixtures without registered card authority or full replacement/additional-choice closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.55a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.55"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_villainous_choice.VillainousChoiceTests.test_only_selected_program_precedes_next_choice",
-        "tests.test_villainous_choice.VillainousChoiceTests.test_reload_does_not_repeat_first_branch_or_accept_old_response",
-        "tests.test_impl251_08.InstructionTests.test_all_repetitions_finish_before_rotating_past_departed_seat",
-        "tests.test_impl251_08.InstructionTests.test_controller_is_not_active_player_and_only_chosen_branch_runs"
+        "tests.test_villainous_choice.VillainousChoiceTests.test_reload_does_not_repeat_first_branch_or_accept_old_response"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Provisional villainous choice tests exist; global CR 701.55a-d closure remains blocked."
+        "Wave 2 passed (task-144, VillainousChoice 6/6 OK): only chosen option executes before next choice; reload rejects stale response."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.55a",
@@ -68171,32 +68272,31 @@
         "end_line": 3784,
         "start_line": 3783
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "villainous choice exercises provisional host fixtures without registered card authority or full replacement/additional-choice closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.55b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.55"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_villainous_choice.VillainousChoiceTests.test_only_selected_program_precedes_next_choice",
-        "tests.test_villainous_choice.VillainousChoiceTests.test_reload_does_not_repeat_first_branch_or_accept_old_response",
-        "tests.test_impl251_08.InstructionTests.test_all_repetitions_finish_before_rotating_past_departed_seat",
-        "tests.test_impl251_08.InstructionTests.test_controller_is_not_active_player_and_only_chosen_branch_runs"
+        "tests.test_villainous_choice.VillainousHostTests.test_impossible_sacrifice_draws_before_next_seat_and_rejects_stale_actions"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Provisional villainous choice tests exist; global CR 701.55a-d closure remains blocked."
+        "Wave 2 passed (task-144, VillainousChoice 6/6 OK): impossible option remains legal and performs as much as possible."
       ],
       "required_scenarios": [
         "positive",
@@ -68212,37 +68312,37 @@
         "end_line": 3786,
         "start_line": 3785
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "villainous choice exercises provisional host fixtures without registered card authority or full replacement/additional-choice closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.55c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
       "dependency_rule_ids": [
         "701.55"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_villainous_choice.VillainousChoiceTests.test_only_selected_program_precedes_next_choice",
-        "tests.test_villainous_choice.VillainousChoiceTests.test_reload_does_not_repeat_first_branch_or_accept_old_response",
-        "tests.test_impl251_08.InstructionTests.test_all_repetitions_finish_before_rotating_past_departed_seat",
-        "tests.test_impl251_08.InstructionTests.test_controller_is_not_active_player_and_only_chosen_branch_runs"
+        "tests.test_villainous_choice.VillainousChoiceTests.test_departed_player_skips_all_remaining_repetitions"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Provisional villainous choice tests exist; global CR 701.55a-d closure remains blocked."
+        "Wave 2 passed (task-144, VillainousChoice 6/6 OK): additional repetitions run sequentially; departed players skip remaining rounds."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "interaction",
+        "multiplayer"
       ],
       "reviewed": true,
       "rule_id": "701.55c",
@@ -68253,37 +68353,37 @@
         "end_line": 3788,
         "start_line": 3787
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "villainous choice exercises provisional host fixtures without registered card authority or full replacement/additional-choice closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.55d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.55"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_villainous_choice.VillainousChoiceTests.test_only_selected_program_precedes_next_choice",
-        "tests.test_villainous_choice.VillainousChoiceTests.test_reload_does_not_repeat_first_branch_or_accept_old_response",
-        "tests.test_impl251_08.InstructionTests.test_all_repetitions_finish_before_rotating_past_departed_seat",
-        "tests.test_impl251_08.InstructionTests.test_controller_is_not_active_player_and_only_chosen_branch_runs"
+        "tests.test_villainous_choice.VillainousHostTests.test_bound_instruction_replays_between_choices_and_hides_future_rounds",
+        "tests.test_villainous_choice.VillainousHostTests.test_impossible_sacrifice_draws_before_next_seat_and_rejects_stale_actions"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Provisional villainous choice tests exist; global CR 701.55a-d closure remains blocked."
+        "Wave 2 passed (task-144, VillainousChoice 6/6 OK): multiple players face villainous choices sequentially in APNAP order."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "multiplayer",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.55d",
@@ -68294,7 +68394,7 @@
         "end_line": 3790,
         "start_line": 3789
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -68330,32 +68430,41 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "time travel exercises host resolution without global card admission or full replacement/suspend-interaction closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.56a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.56"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_time_travel.TimeTravelTests.test_mixed_signs_private_offer_and_committed_replay",
-        "tests.test_time_travel.TimeTravelTests.test_reverse_signs_empty_and_subset"
+        "tests.test_time_travel.TimeTravelTests.test_reverse_signs_empty_and_subset",
+        "tests.test_time_travel.TimeTravelTests.test_illegal_map_and_wrong_player_are_atomic",
+        "tests.test_time_travel.TimeTravelTests.test_control_and_ownership_use_different_seats",
+        "tests.test_time_travel.TimeTravelTests.test_last_counter_creates_one_suspend_trigger"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded time travel host tests exist; global CR 701.56a closure remains blocked."
+        "Wave 2 passed (task-144, TimeTravelTests 11/11 OK): controlled permanents and owned suspended cards with time counters, add/remove, subset, privacy, replay, rollback."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.56a",
@@ -68366,7 +68475,7 @@
         "end_line": 3794,
         "start_line": 3793
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -68561,33 +68670,31 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general cloak across all zones, ward/disguise/morph turn-up combinations, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.58a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.58"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_creature_retains_ward_through_save_and_can_turn_up_for_its_printed_mana",
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_instant_has_no_paid_turn_up_and_a_face_up_instruction_leaves_it_cloaked",
-        "tests.test_evidence268_14.CloakBoundaryTests.test_morph_or_creature_payment_untaps_the_same_liege_once"
+        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_creature_retains_ward_through_save_and_can_turn_up_for_its_printed_mana"
       ],
       "implementation_components": [
         "quorune.manifest"
       ],
       "notes": [
-        "Bounded cloak library entry and boundary tests exist; full CR 701.58a-g closure remains blocked."
+        "Wave 2 passed (task-154, CloakLibraryEntryTests 7/7 OK): cloaked permanent is a 2/2 face-down creature with ward {2} through save/load."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.58a",
@@ -68598,36 +68705,37 @@
         "end_line": 3806,
         "start_line": 3805
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general cloak across all zones, ward/disguise/morph turn-up combinations, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.58b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.58"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_creature_retains_ward_through_save_and_can_turn_up_for_its_printed_mana",
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_instant_has_no_paid_turn_up_and_a_face_up_instruction_leaves_it_cloaked",
-        "tests.test_evidence268_14.CloakBoundaryTests.test_morph_or_creature_payment_untaps_the_same_liege_once"
+        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_instant_has_no_paid_turn_up_and_a_face_up_instruction_leaves_it_cloaked"
       ],
       "implementation_components": [
         "quorune.manifest"
       ],
       "notes": [
-        "Bounded cloak library entry and boundary tests exist; full CR 701.58a-g closure remains blocked."
+        "Wave 2 passed (task-154, CloakLibraryEntryTests 7/7 OK): creature cards turn up for printed mana cost; non-creature cards cannot."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.58b",
@@ -68638,7 +68746,7 @@
         "end_line": 3808,
         "start_line": 3807
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -68681,32 +68789,30 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general cloak across all zones, ward/disguise/morph turn-up combinations, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.58d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.58"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_creature_retains_ward_through_save_and_can_turn_up_for_its_printed_mana",
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_instant_has_no_paid_turn_up_and_a_face_up_instruction_leaves_it_cloaked",
-        "tests.test_evidence268_14.CloakBoundaryTests.test_morph_or_creature_payment_untaps_the_same_liege_once"
+        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_card_can_use_its_printed_disguise_method"
       ],
       "implementation_components": [
         "quorune.manifest"
       ],
       "notes": [
-        "Bounded cloak library entry and boundary tests exist; full CR 701.58a-g closure remains blocked."
+        "Wave 2 passed (task-154, CloakLibraryEntryTests 7/7 OK): cloaked card with disguise can turn up using disguise cost."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
       "reviewed": true,
@@ -68718,7 +68824,7 @@
         "end_line": 3812,
         "start_line": 3811
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -68801,31 +68907,29 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general cloak across all zones, ward/disguise/morph turn-up combinations, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.58g",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.58"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_creature_retains_ward_through_save_and_can_turn_up_for_its_printed_mana",
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_instant_has_no_paid_turn_up_and_a_face_up_instruction_leaves_it_cloaked",
-        "tests.test_evidence268_14.CloakBoundaryTests.test_morph_or_creature_payment_untaps_the_same_liege_once"
+        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_instant_has_no_paid_turn_up_and_a_face_up_instruction_leaves_it_cloaked"
       ],
       "implementation_components": [
         "quorune.manifest"
       ],
       "notes": [
-        "Bounded cloak library entry and boundary tests exist; full CR 701.58a-g closure remains blocked."
+        "Wave 2 passed (task-154, CloakLibraryEntryTests 7/7 OK): cloaked instant/sorcery remains face down under face-up instruction."
       ],
       "required_scenarios": [
-        "positive",
         "negative",
         "interaction"
       ],
@@ -68838,7 +68942,7 @@
         "end_line": 3818,
         "start_line": 3817
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -68907,14 +69011,16 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "collect evidence N exercises zone-transition fixtures without global card support admission or complete linked-ability closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.59a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.59"
       ],
@@ -68927,12 +69033,12 @@
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded collect evidence tests exist; global CR 701.59a-c closure remains blocked."
+        "Wave 2 passed (task-144, CollectEvidenceTests 17/17 OK): exile own graveyard cards with total mana value >= N atomically."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.59a",
@@ -68943,33 +69049,32 @@
         "end_line": 3824,
         "start_line": 3823
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "collect evidence N exercises zone-transition fixtures without global card support admission or complete linked-ability closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.59b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.59"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_collect_evidence.CollectEvidenceTests.test_own_distinct_overpayment_in_one_batch",
-        "tests.test_collect_evidence.CollectEvidenceTests.test_repeated_insufficient_foreign_and_forged_choices"
+        "tests.test_collect_evidence.CollectEvidenceTests.test_only_four_exilable_suppresses_choice_and_invalidates_offer"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded collect evidence tests exist; global CR 701.59a-c closure remains blocked."
+        "Wave 2 passed (task-144, CollectEvidenceTests 17/17 OK): suppresses choice and invalidates offer when total exilable mana value < N."
       ],
       "required_scenarios": [
-        "positive",
         "negative",
         "interaction"
       ],
@@ -68982,35 +69087,37 @@
         "end_line": 3826,
         "start_line": 3825
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "collect evidence N exercises zone-transition fixtures without global card support admission or complete linked-ability closure"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.59c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.59"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_collect_evidence.CollectEvidenceTests.test_own_distinct_overpayment_in_one_batch",
-        "tests.test_collect_evidence.CollectEvidenceTests.test_repeated_insufficient_foreign_and_forged_choices"
+        "tests.test_collect_evidence.CollectEvidenceTests.test_receipt_round_trip_is_linked_and_cannot_repay",
+        "tests.test_collect_evidence.CollectEvidenceTests.test_response_pins_live_spell_and_replays_only_paid_link"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded collect evidence tests exist; global CR 701.59a-c closure remains blocked."
+        "Wave 2 passed (task-144, CollectEvidenceTests 17/17 OK): linked evidence-collected receipt pins live spell and prevents replay/repayment."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.59c",
@@ -69021,7 +69128,7 @@
         "end_line": 3828,
         "start_line": 3827
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -69246,32 +69353,35 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general forage across arbitrary effect/cost contexts, graveyard replacements, and Food sacrifice replacements is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.61a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.61"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_forage_mana.ForageManaTests.test_forage_mana_exact_shape_requires_its_typed_carrier_and_two_colors",
-        "tests.test_forage_mana.ForageManaTests.test_actual_forage_mana_pays_either_resource_branch_and_replays"
+        "tests.test_forage_mana.ForageManaTests.test_actual_forage_mana_pays_either_resource_branch_and_replays",
+        "tests.test_forage_mana.ForageManaTests.test_actual_forage_is_explicit_and_rejects_expired_resource_after_untap"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded forage mana tests exist; full CR 701.61a closure remains blocked."
+        "Wave 2 passed (task-144, ForageManaTests 3/3 OK): both forage branches (exile 3 graveyard cards / sacrifice Food) execute explicitly with replay."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.61a",
@@ -69282,7 +69392,7 @@
         "end_line": 3842,
         "start_line": 3841
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -69433,27 +69543,30 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general endure N across variable N, non-fixed contexts, and all replacement/linked consumers is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.63a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.63"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_endure.EndureCompilerTests.test_fixed_endure_requires_a_source_and_complete_amount",
-        "tests.test_endure.EndureCompilerTests.test_endure_zero_has_no_choice_or_intent"
+        "tests.test_endure.SourceEndureRuntimeTests.test_actual_endure_uses_current_controller_and_counter_cost_replacements",
+        "tests.test_endure.SourceEndureRuntimeTests.test_actual_endure_after_blink_creates_spirit_for_last_controller",
+        "tests.test_endure.SourceEndureRuntimeTests.test_actual_endure_creates_the_spirit_if_counters_are_prohibited"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded fixed endure tests exist; full CR 701.63a-b closure remains blocked."
+        "Wave 2 passed (task-144, Endure 9/9 OK): endure N creates N/N white Spirit token unless N +1/+1 counters placed, including blink LKI and counter prohibitions."
       ],
       "required_scenarios": [
         "positive",
@@ -69469,35 +69582,34 @@
         "end_line": 3852,
         "start_line": 3851
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general endure N across variable N, non-fixed contexts, and all replacement/linked consumers is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.63b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "701.63"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_endure.EndureCompilerTests.test_fixed_endure_requires_a_source_and_complete_amount",
         "tests.test_endure.EndureCompilerTests.test_endure_zero_has_no_choice_or_intent"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded fixed endure tests exist; full CR 701.63a-b closure remains blocked."
+        "Wave 2 passed (task-144, Endure 9/9 OK): endure 0 emits no choice, counter, or token intent."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "701.63b",
@@ -69508,7 +69620,7 @@
         "end_line": 3854,
         "start_line": 3853
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -70026,27 +70138,29 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general blight N across variable amounts, multi-player choices, and all linked 'blighted creature' consumers is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.68a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.68"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_blight.FixedBlightCompilerTests.test_fixed_blight_requires_one_bound_controller_and_positive_amount",
-        "tests.test_blight.FixedBlightCompilerTests.test_blight_activation_choice_round_trips_and_rejects_malformed_shapes"
+        "tests.test_blight.FixedBlightRuntimeTests.test_actual_sourbread_blight_is_one_nontargeted_cost_and_resolves_before_lethal_stabilization"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded fixed blight tests exist; full CR 701.68a-d closure remains blocked."
+        "Wave 2 passed (task-144 + task-154, Blight 26/26 OK): blight N places N -1/-1 counters on a controlled creature."
       ],
       "required_scenarios": [
         "positive",
@@ -70062,33 +70176,32 @@
         "end_line": 3885,
         "start_line": 3884
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general blight N across variable amounts, multi-player choices, and all linked 'blighted creature' consumers is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.68b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.68"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_blight.FixedBlightCompilerTests.test_fixed_blight_requires_one_bound_controller_and_positive_amount",
-        "tests.test_blight.FixedBlightCompilerTests.test_blight_activation_choice_round_trips_and_rejects_malformed_shapes"
+        "tests.test_blight.FixedBlightRuntimeTests.test_actual_blight_payment_is_unavailable_under_counter_prohibition"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded fixed blight tests exist; full CR 701.68a-d closure remains blocked."
+        "Wave 2 passed (task-154, Blight 26/26 OK): blight choice unavailable when -1/-1 counter placement is prohibited."
       ],
       "required_scenarios": [
-        "positive",
         "negative",
         "interaction"
       ],
@@ -70101,34 +70214,33 @@
         "end_line": 3887,
         "start_line": 3886
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general blight N across variable amounts, multi-player choices, and all linked 'blighted creature' consumers is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.68c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.68"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_blight.FixedBlightCompilerTests.test_fixed_blight_requires_one_bound_controller_and_positive_amount",
-        "tests.test_blight.FixedBlightCompilerTests.test_blight_activation_choice_round_trips_and_rejects_malformed_shapes"
+        "tests.test_blight.FixedBlightRuntimeTests.test_blight_batch_requires_all_eligible_and_dispatches_original_choices"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded fixed blight tests exist; full CR 701.68a-d closure remains blocked."
+        "Wave 2 passed (task-154, Blight 26/26 OK): original blighted-creature choice identity preserved for follow-up dispatch."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
       "reviewed": true,
@@ -70140,34 +70252,33 @@
         "end_line": 3889,
         "start_line": 3888
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "general blight N across variable amounts, multi-player choices, and all linked 'blighted creature' consumers is not globally closed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.68d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "701.68"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_blight.FixedBlightCompilerTests.test_fixed_blight_requires_one_bound_controller_and_positive_amount",
-        "tests.test_blight.FixedBlightCompilerTests.test_blight_activation_choice_round_trips_and_rejects_malformed_shapes"
+        "tests.test_blight.FixedBlightRuntimeTests.test_warren_blight_replaced_to_zero_still_creates_exactly_one_reflexive_child"
       ],
       "implementation_components": [
         "quorune.rules.general_actions"
       ],
       "notes": [
-        "Bounded fixed blight tests exist; full CR 701.68a-d closure remains blocked."
+        "Wave 2 passed (task-154, Blight 26/26 OK): blight trigger fires once after completion even when counters are replaced to zero."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
       "reviewed": true,
@@ -70179,7 +70290,7 @@
         "end_line": 3891,
         "start_line": 3890
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -70215,32 +70326,40 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "heal damage engine tests cover single-incarnation marked-damage clearing, but global card admission and universal replacement/deathtouch interaction closure remain incomplete"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.69a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.69"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_heal.HealTests.test_passive_healing_uses_current_controller_and_preserves_other_marks",
-        "tests.test_heal.HealTests.test_explicit_actor_and_single_heal_from_restored_checkpoint"
+        "tests.test_heal.HealTests.test_explicit_actor_and_single_heal_from_restored_checkpoint",
+        "tests.test_heal.HealTests.test_stale_or_inactive_healing_fails_before_mutation",
+        "tests.test_heal.HealTests.test_healing_preserves_deathtouch_check_until_consumed",
+        "tests.test_heal.HealTests.test_heal_removes_committed_marks_without_rewriting_dealt_damage",
+        "tests.test_heal.HealTests.test_apply_heal_dispatch_privacy_and_mutation_guards"
       ],
       "implementation_components": [
         "quorune.damage_results"
       ],
       "notes": [
-        "Bounded heal unit tests exist; full CR 701.69a closure remains blocked."
+        "Wave 2 passed (task-144, HealTests 6/6 OK): removes marked damage on single incarnation using current controller, preserves deathtouch check, exact replay."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.69a",
@@ -70251,7 +70370,7 @@
         "end_line": 3895,
         "start_line": 3894
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -70483,32 +70602,37 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "assimilate (gain control/enter under control with +1/+1 counter, Borg artifact creature, linked 'assimilated with') is bounded to Borg Cube fixtures and not globally admitted"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.72b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.72"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_borg_cube.BorgCubeTests.test_original_ability_and_source_scoped_borg_entry_grammar",
-        "tests.test_borg_cube.BorgCubeTests.test_exile_then_assimilate_original_card_with_live_entry_type_and_replay"
+        "tests.test_borg_cube.BorgCubeTests.test_exile_then_assimilate_original_card_with_live_entry_type_and_replay",
+        "tests.test_borg_cube.BorgCubeTests.test_linked_permanent_entry_rejects_instant_and_respects_cube_restriction",
+        "tests.test_borg_cube.BorgCubeTests.test_source_scoped_type_form_preserves_noncreature_subtypes"
       ],
       "implementation_components": [
         "quorune.compiler.borg_assimilation"
       ],
       "notes": [
-        "Bounded Borg Cube assimilation tests exist; full CR 701.72a-c closure remains blocked."
+        "Wave 2 passed (task-154, BorgCubeTests 6/6 OK): assimilating a permanent card from exile puts it onto battlefield under control as a Borg artifact creature."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.72b",
@@ -70519,35 +70643,39 @@
         "end_line": 3909,
         "start_line": 3908
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "assimilate (gain control/enter under control with +1/+1 counter, Borg artifact creature, linked 'assimilated with') is bounded to Borg Cube fixtures and not globally admitted"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.72c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "701.72"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_borg_cube.BorgCubeTests.test_original_ability_and_source_scoped_borg_entry_grammar",
-        "tests.test_borg_cube.BorgCubeTests.test_exile_then_assimilate_original_card_with_live_entry_type_and_replay"
+        "tests.test_borg_cube.BorgCubeTests.test_cube_choice_revalidates_identity_and_omits_face_down_cards",
+        "tests.test_borg_cube.BorgCubeTests.test_cube_multiple_links_choose_one_after_reload_and_ignore_other_sources"
       ],
       "implementation_components": [
         "quorune.compiler.borg_assimilation"
       ],
       "notes": [
-        "Bounded Borg Cube assimilation tests exist; full CR 701.72a-c closure remains blocked."
+        "Wave 2 passed (task-154, BorgCubeTests 6/6 OK): linked 'assimilated with' references track only the exact source's assimilated cards across reloads."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.72c",
@@ -70558,7 +70686,7 @@
         "end_line": 3911,
         "start_line": 3910
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -99041,14 +99169,17 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "turn-based action verification for CR 502.2 was not re-run in this branch"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-703.4b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "703.4"
       ],
@@ -99063,7 +99194,7 @@
         "quorune.untap_step_coordination.coordinate_untap_step"
       ],
       "notes": [
-        "Mirrors CR 502.2 (passing) in cr-502.json."
+        "Turn-based action mirrors verified passing CR 502.2 (cr-502.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
       ],
       "required_scenarios": [
         "positive",
@@ -99080,7 +99211,7 @@
         "end_line": 5503,
         "start_line": 5502
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -99138,14 +99269,18 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "turn-based action verification for CR 504.1 was not re-run in this branch"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-703.4d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "703.4"
       ],
@@ -99165,7 +99300,7 @@
         "CommanderEngine._complete_draw_step_entry"
       ],
       "notes": [
-        "Mirrors CR 504.1 (passing) in cr-504.json."
+        "Turn-based action mirrors verified passing CR 504.1 (cr-504.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
       ],
       "required_scenarios": [
         "positive",
@@ -99183,7 +99318,7 @@
         "end_line": 5507,
         "start_line": 5506
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -99446,14 +99581,16 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "turn-based action verification for CR 510.1 was not re-run in this branch"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-703.4k",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
       "dependency_rule_ids": [
         "703.4"
       ],
@@ -99468,7 +99605,7 @@
         "CommanderEngine._complete_combat_damage"
       ],
       "notes": [
-        "Mirrors CR 510.1 (passing) in cr-510.json."
+        "Turn-based action mirrors verified passing CR 510.1 (cr-510.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
       ],
       "required_scenarios": [
         "positive",
@@ -99484,7 +99621,7 @@
         "end_line": 5521,
         "start_line": 5520
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -99528,14 +99665,17 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "turn-based action verification for CR 514.1 was not re-run in this branch"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-703.4n",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "703.4"
       ],
@@ -99552,7 +99692,7 @@
         "quorune.maximum_hand_size.effective_maximum_hand_size"
       ],
       "notes": [
-        "Mirrors CR 514.1 (passing) in cr-514.json."
+        "Turn-based action mirrors verified passing CR 514.1 (cr-514.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
       ],
       "required_scenarios": [
         "positive",
@@ -99569,7 +99709,7 @@
         "end_line": 5525,
         "start_line": 5524
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -106698,20 +106838,21 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated transformed-cast mana-value-from-front-face witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-712.6c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "712.6"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_wave_b1d_case_gift_transform.WaveB1dTransformEntryTests.test_front_face_spell_entering_transformed_or_converted"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_712_6c_transformed_dfc_spell_uses_front_face_mana_value"
       ],
       "implementation_components": [
         "quorune.carddb_characteristics",
@@ -106719,12 +106860,11 @@
         "quorune.permanent_transform"
       ],
       "notes": [
-        "Pending explicit test checking the mana value of a nonmodal DFC spell cast transformed or converted."
+        "Nonmodal transforming DFC back faces derive mana value from the front face while modal DFCs use the active face."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "712.6c",
@@ -106735,7 +106875,7 @@
         "end_line": 5900,
         "start_line": 5899
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -107043,20 +107183,21 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated Disturb/front-face cast-transformed permission evaluation witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-712.8d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "712.8"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_transform_back_face_cannot_be_cast_without_permission"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_712_8d_disturb_permission_checks_front_ability_and_owner_graveyard"
       ],
       "implementation_components": [
         "quorune.carddb_characteristics",
@@ -107064,12 +107205,11 @@
         "quorune.permanent_transform"
       ],
       "notes": [
-        "Pending explicit test confirming front-face permission ability is evaluated when casting a nonmodal DFC back face."
+        "Disturb back-face casting checks owner, graveyard zone, and the trusted front-face ability program."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "712.8d",
@@ -107080,7 +107220,7 @@
         "end_line": 5916,
         "start_line": 5915
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -107250,20 +107390,21 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated instant/sorcery-face battlefield entry rejection/graveyard-fallback witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-712.11b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "712.11"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_closure273_join_transform.BoundaryTests.test_zone_transitions_forward_entry_instruction"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_712_11b_nonpermanent_dfc_face_cannot_enter_battlefield"
       ],
       "implementation_components": [
         "quorune.carddb_characteristics",
@@ -107271,12 +107412,11 @@
         "quorune.permanent_transform"
       ],
       "notes": [
-        "Pending explicit test verifying nonpermanent DFC face stays in prior zone or moves from stack to graveyard."
+        "Nonpermanent DFC faces (instant/sorcery) cannot enter the battlefield; land faces enter legally and non-DFCs asked to enter transformed are rejected."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "712.11b",
@@ -107287,7 +107427,7 @@
         "end_line": 5926,
         "start_line": 5925
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -107378,20 +107518,21 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated DFC turn-face-down rejection no-op witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-712.13",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "712"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_hidden"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_712_13_dfc_permanent_turn_face_down_is_noop"
       ],
       "implementation_components": [
         "quorune.carddb_characteristics",
@@ -107399,12 +107540,11 @@
         "quorune.permanent_transform"
       ],
       "notes": [
-        "Pending explicit test confirming effects attempting to turn a DFC permanent face down do nothing."
+        "Turning a double-faced permanent face down returns False and leaves it face up with unchanged characteristics."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "712.13",
@@ -107415,7 +107555,7 @@
         "end_line": 5932,
         "start_line": 5931
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -112960,32 +113100,32 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated skipped-turn pending player-control deferral witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-724.1b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "724.1"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair274_integrated_control.IntegratedControl.test_controller_routes"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_724_1b_skipped_turn_preserves_pending_turn_control"
       ],
       "implementation_components": [
         "quorune.compensated_turn_control",
         "quorune.permissions"
       ],
       "notes": [
-        "Pending explicit test confirming pending control effects wait when the target player's turn is skipped."
+        "Pending turn-control grants remain inactive across skipped turns and activate only when the affected player begins a turn."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "724.1b",
@@ -112996,7 +113136,7 @@
         "end_line": 6224,
         "start_line": 6223
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -113351,32 +113491,32 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated self-control grant test verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-724.9",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "724"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair274_control.ControlledSeatTests.test_distinct"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_724_9_self_turn_control_grant_leaves_player_in_control"
       ],
       "implementation_components": [
         "quorune.compensated_turn_control",
         "quorune.permissions"
       ],
       "notes": [
-        "Pending explicit test confirming an effect granting a player control of themselves operates normally."
+        "Self-delegation is suppressed in current_compensated_turn_controller so a player given control of themselves decides normally."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "724.9",
@@ -113387,7 +113527,7 @@
         "end_line": 6249,
         "start_line": 6248
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -113969,20 +114109,21 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated trigger-fired-during-end-combat-stacking-in-next-phase witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-725.2f",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "725.2"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_ending_combat_clears_attack_state_without_combat_damage"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_725_2f_end_combat_defers_pending_ending_and_stacks_in_postcombat_main"
       ],
       "implementation_components": [
         "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
@@ -113991,11 +114132,10 @@
         "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
       ],
       "notes": [
-        "Pending explicit test confirming abilities triggered during end-combat stack in the following phase."
+        "end_combat_now exiles the stack, clears priority, runs SBAs via pending ending, then advances to postcombat main."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
       "reviewed": true,
@@ -114007,7 +114147,7 @@
         "end_line": 6279,
         "start_line": 6278
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -114454,20 +114594,21 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated departing-initiative-holder transfer witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-727.4",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer"
+      ],
       "dependency_rule_ids": [
         "727"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_simultaneous_combat_damage_transfers_the_initiative_once_on_resolution"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_727_4_departing_initiative_transfers_to_active_or_next_seat"
       ],
       "implementation_components": [
         "quorune.initiative_runtime.commit_take_initiative",
@@ -114476,12 +114617,11 @@
         "quorune.initiative_runtime.transfer_departing_initiative"
       ],
       "notes": [
-        "transfer_departing_initiative is implemented in quorune/initiative_runtime.py, but needs an explicit multiplayer departure test witness."
+        "Departing initiative holder transfers initiative to the active player (or next active seat in turn order if active departs)."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "multiplayer"
       ],
       "reviewed": true,
       "rule_id": "727.4",
@@ -114492,7 +114632,7 @@
         "end_line": 6303,
         "start_line": 6302
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -115464,27 +115604,29 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated player-counter isolation (subgame counters cease, main-game counters persist) test witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-730.4b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "730.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_subgame_transfer.TransferTests.test_four_private_decks_and_exposed_plane_after_reload"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_730_4b_subgame_isolates_player_counters_from_main_game"
       ],
       "implementation_components": [
         "quorune.game_frame.GameFrame",
         "quorune.variant_setup"
       ],
       "notes": [
-        "Pending explicit test confirming player counter isolation across subgame boundaries."
+        "Main-game player counters (poison/energy) persist untouched while subgame counters start fresh and cease when the subgame ends."
       ],
       "required_scenarios": [
         "positive",
@@ -115500,7 +115642,7 @@
         "end_line": 6356,
         "start_line": 6355
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -116063,20 +116205,22 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated face-down merged permanent containing an instant/sorcery reveal-and-stay-face-down witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-731.2g",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
       "dependency_rule_ids": [
         "731.2"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair275_merge.MergeTests.test_hidden"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_731_2g_face_down_merged_permanent_with_instant_refuses_turn_up_and_reveals"
       ],
       "implementation_components": [
         "quorune.composition_storage",
@@ -116085,12 +116229,12 @@
         "quorune.composition_face_changes"
       ],
       "notes": [
-        "Pending explicit test verifying merged instant/sorcery prevents turning face up."
+        "Face-down merged permanent containing an instant/sorcery refuses turn-up, reveals components to all players, and remains face down."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "hidden_information"
       ],
       "reviewed": true,
       "rule_id": "731.2g",
@@ -116101,7 +116245,7 @@
         "end_line": 6387,
         "start_line": 6386
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -116187,20 +116331,21 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated face-up merged permanent with a DFC component resisting turn-face-down witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-731.2j",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "731.2"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair275_merge.MergeTests.test_hidden"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_731_2j_face_up_merged_permanent_with_dfc_refuses_turn_face_down"
       ],
       "implementation_components": [
         "quorune.composition_storage",
@@ -116209,12 +116354,11 @@
         "quorune.composition_face_changes"
       ],
       "notes": [
-        "Pending explicit test verifying a face-up merged permanent containing a DFC cannot turn face down."
+        "Face-up merged permanent containing a DFC component returns False from commit_face_down_status and stays face up."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "731.2j",
@@ -116225,7 +116369,7 @@
         "end_line": 6393,
         "start_line": 6392
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",

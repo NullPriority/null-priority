@@ -231,6 +231,6 @@ class HandSizeAdjustmentTests(unittest.TestCase):
     def test_full_original_compiler_and_current_adjustment_query_omissions_are_killed(self):
         method='test_actual_gnat_miser_changes_only_opponents_and_forces_exact_private_cleanup'
         for owner,omission in (('quorune.compiler.closed_static_nodes.no_maximum_hand_size_node',lambda **kwargs:None),
-                ('quorune.maximum_hand_size.current_hand_size_adjustments',lambda *a:())):
+                ('quorune.maximum_hand_size._current_hand_size_rules',lambda *a:())):
             with patch(owner,omission):
                 with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
