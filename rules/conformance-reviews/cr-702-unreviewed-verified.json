@@ -8234,6 +8234,98 @@
       "notes": [
         "Verified live: activation commit calls begin_activation_usage before payment/nested events, recording per-seat last_exhaust_begun_turn checked by exhaust_begun_this_turn."
       ]
+    },
+    {
+      "rule_id": "702.5c",
+      "rule_text_sha256": "7150cdd32433f61e95fd2c70dc2ceaedf3dba5db94b85bd0facf663bd7e61bf5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.aura.runtime.compiled_enchant_specs",
+        "quorune.aura.runtime.legal_aura_target_refs_for_specs",
+        "quorune.aura.runtime.simple_aura_attachment_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w3_fortify_enchant.RulesB5W3FortifyEnchantTests.test_b5w3_enchant_702_5c_multiple_enchant_conjunction"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B5-w3 live-verified: Aura runtime enforces the order-preserving intersection of multiple independent Enchant specs on both candidate lookup and live attachment legality."
+      ]
+    },
+    {
+      "rule_id": "702.67a",
+      "rule_text_sha256": "537b60cd418d3c7c850c20cbba5a82cfd92ef3c4379af557ca3574796703c7c2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments.FortifyAbility",
+        "quorune.attachments.fortify_abilities_from_lines",
+        "quorune.attachments.fortify_attachment_allowed",
+        "quorune.attachments.commit_fortify_attachment",
+        "quorune.rules.attachment_actions.fixed_fortify_ability_spec"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w3_fortify_enchant.RulesB5W3FortifyEnchantTests.test_b5w3_fortify_702_67a_702_67c_parses_multiple_independent_instances",
+        "tests.test_rules_b5w3_fortify_enchant.RulesB5W3FortifyEnchantTests.test_b5w3_fortify_301_6_702_67a_attaches_only_to_controlled_land"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B5-w3 live-verified: Fortify activated ability parses cost, sorcery-only timing, and controlled-land target schema, commits reciprocal attachment with timestamp update, and rejects non-land, opponent land, and non-controller activations."
+      ]
+    },
+    {
+      "rule_id": "702.67c",
+      "rule_text_sha256": "7855893e5c82cfe7f8c470563e386704877f7da791d531b71e699aa7ab727fde",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments.FortifyAbility",
+        "quorune.attachments.fortify_abilities_from_lines"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w3_fortify_enchant.RulesB5W3FortifyEnchantTests.test_b5w3_fortify_702_67a_702_67c_parses_multiple_independent_instances"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B5-w3 live-verified: multiple Fortify lines on one permanent each produce an independent FortifyAbility with a distinct ability_id and cost_text."
+      ]
     }
   ]
 }

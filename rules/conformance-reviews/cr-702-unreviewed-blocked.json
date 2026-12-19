@@ -59,24 +59,6 @@
       ]
     },
     {
-      "rule_id": "702.5c",
-      "rule_text_sha256": "7150cdd32433f61e95fd2c70dc2ceaedf3dba5db94b85bd0facf663bd7e61bf5",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "multiple_enchant_conjunction_unverified"
-      ],
-      "notes": [
-        "Conjunction of multiple independent enchant abilities on one Aura lacks full executable scenario coverage."
-      ]
-    },
-    {
       "rule_id": "702.16i",
       "rule_text_sha256": "bba846a814670fedb62375b53f81c0aba0e1cde082b3645a0729e10130f0f7d2",
       "classification": "behavioral",
@@ -200,42 +182,6 @@
       ],
       "notes": [
         "Rule 702.65a (702.65 (Aura Swap)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.67a",
-      "rule_text_sha256": "537b60cd418d3c7c850c20cbba5a82cfd92ef3c4379af557ca3574796703c7c2",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_67a_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.67a (702.67 (Fortify)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.67c",
-      "rule_text_sha256": "7855893e5c82cfe7f8c470563e386704877f7da791d531b71e699aa7ab727fde",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_67c_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.67c (702.67 (Fortify)) has no verified executable conformance test covering this exact rule."
       ]
     },
     {

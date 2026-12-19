@@ -421,14 +421,20 @@
       "rule_id": "301.6",
       "rule_text_sha256": "efe9fdfdfa12c1190cc90d543ba1ee7c7bed032dbe219bef605aa2ccbb82b934",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.attachments.attach_objects"
+        "quorune.attachments.attach_objects",
+        "quorune.attachments.attachment_source_allowed",
+        "quorune.attachments.artifact_recipient_types",
+        "quorune.attachments.fortify_attachment_allowed",
+        "quorune.attachments.commit_fortify_attachment"
       ],
       "executable_test_ids": [
-        "tests.test_attachment_transition.AttachmentEffectTests.test_equipment_timestamp_and_fortification_recipient"
+        "tests.test_attachment_transition.AttachmentEffectTests.test_equipment_timestamp_and_fortification_recipient",
+        "tests.test_rules_b5w3_fortify_enchant.RulesB5W3FortifyEnchantTests.test_b5w3_fortify_301_6_702_67a_attaches_only_to_controlled_land",
+        "tests.test_rules_b5w3_fortify_enchant.RulesB5W3FortifyEnchantTests.test_b5w3_fortification_301_6_creature_cannot_remain_attached"
       ],
       "required_scenarios": [
         "positive",
@@ -436,13 +442,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete Fortify keyword activation and Fortification-creature-not-land attachment lifecycle are not fully implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Fortification land-recipient attachment is recognized at the transition layer, but full CR 702.67 Fortify coverage remains incomplete."
+        "B5-w3 live-verified: Fortification attaches only to lands, rejects non-lands and opponent lands while preserving prior relation, rejects creature+Fortification attachments, and SBA detaches a Fortification that becomes a creature."
       ]
     },
     {
