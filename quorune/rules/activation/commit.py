@@ -1347,9 +1347,19 @@ def _commit_activation_costs_and_stack(
 
     from contextlib import nullcontext
     from ...mana_activation import pending_mana_ability
+    from ..casting.commit import active_process_draw_hold, process_draw_hold_scope
 
     guard = pending_mana_ability(host, source, ability.ability_id) if ability.mana_ability else nullcontext()
-    with guard:
+    draw_guard = (
+        nullcontext()
+        if ability.mana_ability and active_process_draw_hold() is not None
+        else process_draw_hold_scope(
+            host,
+            process_kind="activate",
+            process_id=f"activate:{proposal.fingerprint}",
+        )
+    )
+    with guard, draw_guard:
         return _pay_and_publish_activation(
             host, proposal, response, source, ability, mana_option, original, loyalty_payment, program,
             creature_activation, source_logical_object_id, mana_supertypes, source_was_treasure,
