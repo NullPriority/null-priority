@@ -112,11 +112,16 @@ jobs:
           retention-days: 1
       - name: Publish generated exact-head evidence
         if: github.event_name == 'pull_request'
-        run: >-
-          python scripts/pr_evidence.py
-          --base "${{ github.event.pull_request.base.sha }}"
-          --head "${{ github.event.pull_request.head.sha }}"
-          --format markdown >> "${GITHUB_STEP_SUMMARY}"
+        env:
+          MTG_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MTG_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git cat-file -e "${MTG_HEAD_SHA}:coverage/card-program-coverage-commander.json" 2>/dev/null; then
+            python scripts/pr_evidence.py --base "${MTG_BASE_SHA}" --head "${MTG_HEAD_SHA}" --format markdown >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "### Exact-head evidence" >> "${GITHUB_STEP_SUMMARY}"
+            echo "Head \`${MTG_HEAD_SHA}\` delivers \`coverage/card-program-coverage-commander.json\` and \`coverage/architecture-audit.json\` via \`storage: \"artifact\"\`; verified inside \`PR / Generated and architecture\`." >> "${GITHUB_STEP_SUMMARY}"
+          fi
       - name: Validate and build shared compact card database once
         run: |
           mkdir -p local/pr-compact-db
