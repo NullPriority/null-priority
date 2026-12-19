@@ -338,6 +338,20 @@ def damage_player_discard_result(binding, body: str):
         discard = {"op": WHOLE_HAND_DISCARD_OPERATION, "actor": "$controller", "players": [player]}
         return ("damaged-opponent-whole-hand-discard-v1", (discard,), None,
                 (WHOLE_HAND_DISCARD_MECHANIC, "cr-402-hand")), False
+    if (binding.event.value == "damage.dealt.self" and binding.variant == "source_combat_damage_player"
+            and binding.active_zone == "battlefield" and body == binding.body
+            and match["body"].casefold() == "that many cards."):
+        base = fixed_controller_discard_effect_template("Discard a card.")
+        if base is None:
+            return None
+        effect = deepcopy(dict(base.effects[0]))
+        effect["players"] = [player]
+        effect["count"] = "$context.amount"
+        effect["prompt"] = "Choose cards to discard."
+        return (
+            "combat-damage-player-discard-amount-v1", (effect,), None,
+            (*base.mechanics, FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC),
+        ), False
     instruction = "Discard " + match["body"]
     template = fixed_controller_discard_effect_template(instruction)
     if template is not None and template.count <= 3:
