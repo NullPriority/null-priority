@@ -712,15 +712,21 @@
       "rule_id": "603.6c",
       "rule_text_sha256": "bc98ffbf46456bd9a68f3bbb5bfbf0297d0a4144ba8620220f79f3aa57880c10",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._move_cards_simultaneously",
-        "CommanderEngine._dispatch_semantic_event"
+        "quorune.zone_trigger_events.normalized_zone_trigger_events",
+        "quorune.zone_trigger_processing.dispatch_zone_change_occurrence",
+        "quorune.player_result_events.prepare_player_elimination_departures",
+        "quorune.player_result_events.publish_player_elimination_events",
+        "quorune.rules.sacrifice_battlefield_return.SacrificedCardArrival"
       ],
       "executable_test_ids": [
-        "tests.test_oracle_ir.OracleIRTests.test_self_dies_trigger_uses_last_known_controller"
+        "tests.test_rules_b14w8_603.B14w8ZoneTriggerModelTests.test_603_6c_non_battlefield_departure_never_emits_ltb",
+        "tests.test_rules_b14w8_603.B14w8LiveZoneTriggerTests.test_603_6c_graveyard_departure_does_not_trigger_ltb_observer",
+        "tests.test_rules_b1w12_603_701.B1w12TriggerAndPlayTests.test_b1w12_603_6c_phased_in_owner_departure_triggers_ltb_not_phased_out",
+        "tests.test_rules_b1w12_603_701.B1w12TriggerAndPlayTests.test_b1w12_603_6c_from_anywhere_not_ltb_and_first_destination_only"
       ],
       "required_scenarios": [
         "positive",
@@ -730,14 +736,15 @@
         "hidden_information"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information"
       ],
-      "blockers": [
-        "phased-in permanents leaving with an owner and all from-anywhere distinctions are not generically compiled",
-        "first-destination-only object finding is not universal"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented dies and self-leaves events capture pre-move controller and zone."
+        "B1w12 (CR 603.6c): verified live across all 5 required scenarios: (1) battlefield-to-another-zone emits permanent.leave with pre-move timing/controller while non-battlefield departures never emit LTB; (2) in a 4-player game, phased-in permanents owned by a departing player trigger permanent.leave (from='battlefield', to='outside', not graveyard) while phased-out permanents do not; (3) from-anywhere graveyard triggers (card.enter_graveyard) use post-event timing ('after') and never look back as LTB on self-departure; (4) first-destination-only arrival handles (SacrificedCardArrival) bind exact logical_object_id and first public zone, rejecting leave-and-return; (5) hidden library moves withhold card refs from opponents."
       ]
     },
     {

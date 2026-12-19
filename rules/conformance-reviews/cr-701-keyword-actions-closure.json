@@ -913,54 +913,62 @@
       "rule_id": "701.18b",
       "rule_text_sha256": "fdf9a4a854f565cf88d6f28de5f06299c002a66a76fd7bccf2bdb3f2bf6aad88",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.semantic_runtime.action_permissions.LibraryTopActionHandler",
+        "quorune.semantic_runtime.linked_exile_play.controller_linked_exile_play_permissions",
         "quorune.engine"
       ],
       "executable_test_ids": [
         "tests.test_evidence268_12.ActionBoundaryTests.test_land_and_spell_cannot_trade_actions_or_bypass_stack_and_quota",
-        "tests.test_evidence268_12.ActionBoundaryTests.test_repeated_orientation_instructions_and_exiled_subject"
+        "tests.test_rules_b1w12_603_701.B1w12TriggerAndPlayTests.test_b1w12_701_18b_play_card_offers_land_or_cast_from_hand_and_library_top"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general 'play a land' / 'play a card' / 'play with' continuous permissions across all zones, timing rules, and replacement effects are not universally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Standard land play and bounded cast-from-exile permissions exist; universal CR 701.18a-c closure remains blocked."
+        "B1w12 (CR 701.18b): verified live from both hand and top-of-library play permissions (Generic Library Action Permission): lands are offered exclusively as play-land (bypasses stack, consumes land quota, replays cleanly), nonland spells are offered exclusively as cast (uses stack, preserves land quota), and cross-actions are rejected with unchanged authoritative state hash."
       ]
     },
     {
       "rule_id": "701.18c",
       "rule_text_sha256": "ebdc3d24536149d839907f0b86256af57126162b83599dff795f520b4904b523",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine"
+        "quorune.semantic_runtime.action_permissions.LIBRARY_TOP_VISIBILITY_HANDLER_ID",
+        "quorune.semantic_runtime.hand_visibility.StaticHandVisibilityHandler",
+        "quorune.semantic_runtime.hand_visibility.hand_card_is_known_to"
       ],
       "executable_test_ids": [
-        "tests.test_evidence268_12.ActionBoundaryTests.test_land_and_spell_cannot_trade_actions_or_bypass_stack_and_quota",
-        "tests.test_evidence268_12.ActionBoundaryTests.test_repeated_orientation_instructions_and_exiled_subject"
+        "tests.test_rules_b1w12_603_701.B1w12TriggerAndPlayTests.test_b1w12_701_18c_play_with_top_card_revealed_applies_live_and_stops_on_departure",
+        "tests.test_rules_b1w12_603_701.B1w12TriggerAndPlayTests.test_b1w12_701_18c_play_with_hands_revealed_respects_scope_and_removal"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general 'play a land' / 'play a card' / 'play with' continuous permissions across all zones, timing rules, and replacement effects are not universally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Standard land play and bounded cast-from-exile permissions exist; universal CR 701.18a-c closure remains blocked."
+        "B1w12 (CR 701.18c): verified live for both 'play with the top card of their libraries revealed' (Generic Library Reveal Permission) and 'play with their hands revealed' (Telepathy): continuous game-state modification applies dynamically as top cards/hands change across all seats and spectators, preserves scope (controller's own hand remains private under Telepathy), and stops exposing cards immediately when the source permanent leaves the battlefield."
       ]
     },
     {
