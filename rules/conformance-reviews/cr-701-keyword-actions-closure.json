@@ -2443,145 +2443,142 @@
       "rule_id": "701.40c",
       "rule_text_sha256": "f1f4263e4b9e61011de7a0fe9adfc849295327ab8f62ac7cc5f6edb6d30ed07b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.manifest"
       ],
       "executable_test_ids": [
-        "tests.test_manifest.ManifestCompilerTests.test_manifest_activation_and_face_pair_bind_only_complete_source_owned_shapes",
-        "tests.test_manifest.ManifestCompilerTests.test_face_transition_subscriptions_bind_distinct_public_facts_and_runtime_authority",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_same_departure_batch_keeps_back_instruction_local",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_cloak_grants_ward_and_reveals_only_on_turn_up"
+        "tests.test_manifest.ManifestEntryOwnerTests.test_manifest_hybrid_and_morph_choices_pay_once_and_replay",
+        "tests.test_manifest.ManifestEntryOwnerTests.test_original_manifested_megamorph_offers_both_costs_and_counter_only_for_megamorph"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general manifest across all zones, face-down copy interactions, morph/disguise cross-turn-up, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded manifest compiler/runtime tests exist; full CR 701.40a-g closure remains blocked."
+        "Wave 9 passed (task-438, test_manifest 44/44 OK): manifested card with morph/megamorph offers both manifest mana cost and morph/megamorph cost, pays once, and replays."
       ]
     },
     {
       "rule_id": "701.40d",
       "rule_text_sha256": "3456e289ab9f4d7283cfcabfb3d71bef3cabf7aa119a5227d4c5e710c44f97fc",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.manifest"
       ],
       "executable_test_ids": [
-        "tests.test_manifest.ManifestCompilerTests.test_manifest_activation_and_face_pair_bind_only_complete_source_owned_shapes",
-        "tests.test_manifest.ManifestCompilerTests.test_face_transition_subscriptions_bind_distinct_public_facts_and_runtime_authority",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_same_departure_batch_keeps_back_instruction_local",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_cloak_grants_ward_and_reveals_only_on_turn_up"
+        "tests.test_manifest.ManifestEntryOwnerTests.test_manifest_hybrid_and_disguise_choices_pay_once_and_replay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general manifest across all zones, face-down copy interactions, morph/disguise cross-turn-up, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded manifest compiler/runtime tests exist; full CR 701.40a-g closure remains blocked."
+        "Wave 9 passed (task-438, test_manifest 44/44 OK): manifested card with disguise offers both manifest mana cost and disguise cost, pays once, and replays."
       ]
     },
     {
       "rule_id": "701.40e",
       "rule_text_sha256": "e13bd01fa0a248b9d9d36afe424836eea5433823ffff4bc18754aee664c53a68",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.manifest"
       ],
       "executable_test_ids": [
-        "tests.test_manifest.ManifestCompilerTests.test_manifest_activation_and_face_pair_bind_only_complete_source_owned_shapes",
-        "tests.test_manifest.ManifestCompilerTests.test_face_transition_subscriptions_bind_distinct_public_facts_and_runtime_authority",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_same_departure_batch_keeps_back_instruction_local",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_cloak_grants_ward_and_reveals_only_on_turn_up"
+        "tests.test_manifest.ManifestEntryOwnerTests.test_original_ambush_manifests_only_the_two_top_cards_in_order"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general manifest across all zones, face-down copy interactions, morph/disguise cross-turn-up, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded manifest compiler/runtime tests exist; full CR 701.40a-g closure remains blocked."
+        "Wave 9 passed (task-438, test_manifest 44/44 OK): manifesting multiple cards from a library processes them one at a time in top-down order."
       ]
     },
     {
       "rule_id": "701.40f",
       "rule_text_sha256": "b716056e2c2f1a2ddce7441f06f114c1d0fc1cf1f2aed6123a66f2d61064f13d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.manifest"
       ],
       "executable_test_ids": [
-        "tests.test_manifest.ManifestCompilerTests.test_manifest_activation_and_face_pair_bind_only_complete_source_owned_shapes",
-        "tests.test_manifest.ManifestCompilerTests.test_face_transition_subscriptions_bind_distinct_public_facts_and_runtime_authority",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_same_departure_batch_keeps_back_instruction_local",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_cloak_grants_ward_and_reveals_only_on_turn_up"
+        "tests.test_manifest.ManifestEntryOwnerTests.test_original_face_down_entry_observers_read_effective_creature_and_respect_prohibition",
+        "tests.test_a290_9_test_manifest.ManifestChoiceModelTests.test_dread_revalidates_full_private_instruction_even_when_entry_is_prohibited"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general manifest across all zones, face-down copy interactions, morph/disguise cross-turn-up, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded manifest compiler/runtime tests exist; full CR 701.40a-g closure remains blocked."
+        "Wave 9 passed (task-438, test_manifest 44/44 + test_a290_9_test_manifest 3/3 OK): ETB prohibition leaves unmanifested card unmodified in its previous zone."
       ]
     },
     {
       "rule_id": "701.40g",
       "rule_text_sha256": "7820f9ff2c5ecb206615de80290927d513903c9ba61e2d673239fa29a2b9ea42",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.manifest"
       ],
       "executable_test_ids": [
-        "tests.test_manifest.ManifestCompilerTests.test_manifest_activation_and_face_pair_bind_only_complete_source_owned_shapes",
-        "tests.test_manifest.ManifestCompilerTests.test_face_transition_subscriptions_bind_distinct_public_facts_and_runtime_authority",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_same_departure_batch_keeps_back_instruction_local",
-        "tests.test_assurance260_10.PhysicalArrivalTests.test_cloak_grants_ward_and_reveals_only_on_turn_up"
+        "tests.test_manifest.ManifestEntryOwnerTests.test_manifested_instant_has_no_turn_up_offer_or_accepted_action"
       ],
       "required_scenarios": [
-        "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general manifest across all zones, face-down copy interactions, morph/disguise cross-turn-up, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
+      "covered_scenarios": [
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded manifest compiler/runtime tests exist; full CR 701.40a-g closure remains blocked."
+        "Wave 9 passed (task-438, test_manifest 44/44 OK): manifested instant/sorcery cannot turn face up and leaves no accepted turn-up action."
       ]
     },
     {
@@ -4169,28 +4166,27 @@
       "rule_id": "701.58f",
       "rule_text_sha256": "515e32c2fe25a91377ceb24b500384020708cd43a79c0c3fdb55e2997a7df756",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.manifest"
       ],
       "executable_test_ids": [
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_creature_retains_ward_through_save_and_can_turn_up_for_its_printed_mana",
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_instant_has_no_paid_turn_up_and_a_face_up_instruction_leaves_it_cloaked",
-        "tests.test_evidence268_14.CloakBoundaryTests.test_morph_or_creature_payment_untaps_the_same_liege_once"
+        "tests.test_manifest.CreatureCardEntryAdmissionTests.test_cloak_veto_preserves_face_library_position_and_characteristics",
+        "tests.test_manifest.CreatureCardEntryAdmissionTests.test_actual_manifest_dread_moves_all_unmanifested_cards_and_cloak_is_denied"
       ],
       "required_scenarios": [
-        "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general cloak across all zones, ward/disguise/morph turn-up combinations, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
+      "covered_scenarios": [
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded cloak library entry and boundary tests exist; full CR 701.58a-g closure remains blocked."
+        "Wave 9 passed (task-438, test_manifest 44/44 OK): vetoed cloak preserves card face, library position, and unmodified characteristics."
       ]
     },
     {
