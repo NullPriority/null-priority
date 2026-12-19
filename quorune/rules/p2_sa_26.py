@@ -33,9 +33,13 @@ Note: Scryfall ``rulings`` table has 0 rows for all 6 cards in ``candidate287``.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import (
+    card_types as _card_types,
+    is_instant_or_sorcery as _is_instant_or_sorcery,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Namor, Atlantean King",
@@ -71,30 +75,8 @@ POWER_PACK_CAPABILITY = (
 )
 
 
-def _normalize_types(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _card_types(card: Mapping[str, Any]) -> frozenset[str]:
-    card_types = card.get("card_types")
-    if isinstance(card_types, (list, tuple, set, frozenset)):
-        return _normalize_types(card_types)
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_types(left.split())
-
-
 def _is_creature_card(card: Mapping[str, Any]) -> bool:
     return "creature" in _card_types(card)
-
-
-def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:
-    types = _card_types(card)
-    return "instant" in types or "sorcery" in types
 
 
 # ---------------------------------------------------------------------------

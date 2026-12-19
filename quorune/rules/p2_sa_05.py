@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
+from .p2_common import split_type_line as _split_type_line
 
 # Canonical card names
 HUGH_NAME = "Hugh, First of Many"
@@ -145,18 +146,6 @@ def plan_hugh_replicate_copies(
         times_paid=times_paid,
         copy_refs=copies,
     )
-
-
-def _split_type_line(type_line: str) -> tuple[frozenset[str], frozenset[str]]:
-    if "—" in type_line:
-        left, right = type_line.split("—", 1)
-    elif "-" in type_line:
-        left, right = type_line.split("-", 1)
-    else:
-        left, right = type_line, ""
-    left_tokens = frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
-    right_tokens = frozenset(tok.strip().casefold() for tok in right.split() if tok.strip())
-    return left_tokens, right_tokens
 
 
 def is_historic_object(type_line: str) -> bool:

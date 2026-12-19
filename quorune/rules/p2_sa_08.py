@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import primary_types as _primary_types
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Queen's Diamond",
@@ -78,11 +79,6 @@ def _make_klingon_warrior_token(
     if attacking_opponent is not None:
         token["attacking"] = attacking_opponent
     return token
-
-
-def _primary_types(type_line: str) -> frozenset[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
 
 
 def _normalize_str_tuple(values: Iterable[str]) -> tuple[str, ...]:

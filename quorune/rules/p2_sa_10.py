@@ -11,10 +11,11 @@ Cards covered:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
+from .p2_common import card_subtypes as _card_subtypes, card_types as _card_types
 
 FAMILY_CARDS: tuple[str, ...] = (
     "The Promise of Kahless",
@@ -39,42 +40,6 @@ USS_ENTERPRISE_C_CAPABILITY = (
 )
 
 _KLINGON_OR_WARRIOR = frozenset({"klingon", "warrior"})
-
-
-def _normalize_subtypes(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _normalize_types(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _card_subtypes(card: Mapping[str, Any]) -> frozenset[str]:
-    subtypes = card.get("subtypes")
-    if isinstance(subtypes, (list, tuple, set, frozenset)):
-        return _normalize_subtypes(subtypes)
-    type_line = str(card.get("type_line") or "")
-    for sep in ("—", "-"):
-        if sep in type_line:
-            return _normalize_subtypes(type_line.split(sep, 1)[1].split())
-    return frozenset()
-
-
-def _card_types(card: Mapping[str, Any]) -> frozenset[str]:
-    card_types = card.get("card_types")
-    if isinstance(card_types, (list, tuple, set, frozenset)):
-        return _normalize_types(card_types)
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_types(left.split())
 
 
 def is_klingon_or_warrior(card: Mapping[str, Any]) -> bool:

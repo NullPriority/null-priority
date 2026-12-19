@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import card_types as _primary_types
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Command Chair",
@@ -113,15 +114,6 @@ class EnsignKimResult:
     counters_added: int
     effective_entering_power: int | None = None
     effective_ensign_power: int | None = None
-
-
-def _primary_types(card: Mapping[str, Any]) -> frozenset[str]:
-    raw_types = card.get("types")
-    if isinstance(raw_types, (list, tuple, set, frozenset)):
-        return frozenset(str(t).strip().casefold() for t in raw_types if str(t).strip())
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
 
 
 def effective_mana_value_x_zero(card: Mapping[str, Any]) -> int:

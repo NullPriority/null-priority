@@ -11,10 +11,15 @@ Cards covered:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
+from .p2_common import (
+    PERMANENT_TYPES as _PERMANENT_TYPES,
+    card_subtypes as _card_subtypes,
+    normalize_tokens as _normalize_tokens,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Fatehold Charm",
@@ -38,9 +43,6 @@ NISSA_LEYLINE_CAPABILITY = (
     "trigger.landfall.draw_first_time_reveal_creature_to_battlefield"
 )
 
-_PERMANENT_TYPES = frozenset(
-    {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
-)
 
 JACE_TOKEN_SPEC: dict[str, Any] = {
     "name": "Jace",
@@ -71,14 +73,6 @@ GINGERBRUTE_TOKEN_SPEC: dict[str, Any] = {
 }
 
 
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
 def _card_supertypes_and_types(card: Mapping[str, Any]) -> frozenset[str]:
     raw = card.get("card_types")
     if isinstance(raw, (list, tuple, set, frozenset)):
@@ -91,17 +85,6 @@ def _card_supertypes_and_types(card: Mapping[str, Any]) -> frozenset[str]:
     if isinstance(supers, (list, tuple, set, frozenset)):
         types.update(_normalize_tokens(supers))
     return frozenset(types)
-
-
-def _card_subtypes(card: Mapping[str, Any]) -> frozenset[str]:
-    raw = card.get("subtypes")
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        return _normalize_tokens(raw)
-    type_line = str(card.get("type_line") or "")
-    for sep in ("—", "-"):
-        if sep in type_line:
-            return _normalize_tokens(type_line.split(sep, 1)[1].split())
-    return frozenset()
 
 
 def _is_creature_card(card: Mapping[str, Any]) -> bool:

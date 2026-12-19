@@ -14,6 +14,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import (
+    card_subtypes as _card_subtypes,
+    card_types as _card_types,
+    is_creature,
+    normalize_tokens as _normalize_tokens,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Batroc the Leaper",
@@ -49,34 +55,6 @@ DAMOCLES_BASE_VILLAINOUS_CHOICE_CAPABILITY = (
 _MTG_COLORS = frozenset({"W", "U", "B", "R", "G"})
 
 
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _card_subtypes(card: Mapping[str, Any]) -> frozenset[str]:
-    subtypes = card.get("subtypes")
-    if isinstance(subtypes, (list, tuple, set, frozenset)):
-        return _normalize_tokens(subtypes)
-    type_line = str(card.get("type_line") or "")
-    for sep in ("—", "-"):
-        if sep in type_line:
-            return _normalize_tokens(type_line.split(sep, 1)[1].split())
-    return frozenset()
-
-
-def _card_types(card: Mapping[str, Any]) -> frozenset[str]:
-    card_types = card.get("card_types")
-    if isinstance(card_types, (list, tuple, set, frozenset)):
-        return _normalize_tokens(card_types)
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_tokens(left.split())
-
-
 def is_hero(card: Mapping[str, Any]) -> bool:
     """Return True if ``card`` has the Hero subtype."""
     return "hero" in _card_subtypes(card)
@@ -85,11 +63,6 @@ def is_hero(card: Mapping[str, Any]) -> bool:
 def is_kree(card: Mapping[str, Any]) -> bool:
     """Return True if ``card`` has the Kree subtype."""
     return "kree" in _card_subtypes(card)
-
-
-def is_creature(card: Mapping[str, Any]) -> bool:
-    """Return True if ``card`` has the Creature card type."""
-    return "creature" in _card_types(card)
 
 
 def is_nonland_permanent(card: Mapping[str, Any]) -> bool:

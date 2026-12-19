@@ -23,6 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import primary_types as _primary_types
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Lorehold Archivist",
@@ -43,11 +44,6 @@ CARD_ORACLE_IDS: dict[str, str] = {
     "Prismari Pianist": "f58117e4-ba85-41b8-8fd5-4245716a84dc",
     "Quintorius, Loremaster": "c3d38129-b955-4fb5-8486-095f918935b9",
 }
-
-
-def _primary_types(type_line: str) -> frozenset[str]:
-    left = str(type_line).split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
 
 
 def _is_artifact_or_creature(type_line: str) -> bool:

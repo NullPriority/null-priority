@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import card_subtypes as _card_subtypes, card_types as _card_types
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Lathiel, the Bounteous Dawn",
@@ -42,34 +43,6 @@ ANCESTRAL_COMMUNION_CAPABILITY = (
 BARON_STRUCKER_CAPABILITY = (
     "trigger.etb.other_villain_optional_connive_once_each_turn"
 )
-
-
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _card_types(card: Mapping[str, Any]) -> frozenset[str]:
-    explicit = card.get("card_types")
-    if isinstance(explicit, (list, tuple, set, frozenset)):
-        return _normalize_tokens(explicit)
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_tokens(left.split())
-
-
-def _card_subtypes(card: Mapping[str, Any]) -> frozenset[str]:
-    explicit = card.get("subtypes")
-    if isinstance(explicit, (list, tuple, set, frozenset)):
-        return _normalize_tokens(explicit)
-    type_line = str(card.get("type_line") or "")
-    for sep in ("—", "-"):
-        if sep in type_line:
-            return _normalize_tokens(type_line.split(sep, 1)[1].split())
-    return frozenset()
 
 
 # ---------------------------------------------------------------------------

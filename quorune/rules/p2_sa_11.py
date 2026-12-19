@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import card_subtypes as _card_subtypes, card_types as _card_types
 
 FAMILY_CARDS: tuple[str, ...] = (
     "U.S.S. Farragut, Bold Explorer",
@@ -50,34 +51,6 @@ VOX_CAPABILITY = (
 WORLD_AT_WAR_CAPABILITY = (
     "spell.extra_combat_and_main_after_second_main_delayed_untap_attackers"
 )
-
-
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _card_types(card: Mapping[str, Any]) -> frozenset[str]:
-    card_types = card.get("card_types")
-    if isinstance(card_types, (list, tuple, set, frozenset)):
-        return _normalize_tokens(card_types)
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_tokens(left.split())
-
-
-def _card_subtypes(card: Mapping[str, Any]) -> frozenset[str]:
-    subtypes = card.get("subtypes")
-    if isinstance(subtypes, (list, tuple, set, frozenset)):
-        return _normalize_tokens(subtypes)
-    type_line = str(card.get("type_line") or "")
-    for sep in ("—", "-"):
-        if sep in type_line:
-            return _normalize_tokens(type_line.split(sep, 1)[1].split())
-    return frozenset()
 
 
 def is_creature_card(card: Mapping[str, Any]) -> bool:

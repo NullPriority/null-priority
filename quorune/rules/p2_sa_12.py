@@ -13,9 +13,10 @@ Already-``exact`` cards left untouched by this wave:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import has_subtype, is_creature
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Cemetery Recruitment",
@@ -46,44 +47,6 @@ SARKHAN_DRAGON_ETB_CAPABILITY = (
 GODDRIC_FIREBREATHING_ABILITY = (
     "{R}: Dragons you control get +1/+0 until end of turn."
 )
-
-
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _card_types(card: Mapping[str, Any]) -> frozenset[str]:
-    raw_types = card.get("card_types")
-    if isinstance(raw_types, (list, tuple, set, frozenset)):
-        return _normalize_tokens(raw_types)
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_tokens(left.split())
-
-
-def _card_subtypes(card: Mapping[str, Any]) -> frozenset[str]:
-    raw_subtypes = card.get("subtypes")
-    if isinstance(raw_subtypes, (list, tuple, set, frozenset)):
-        return _normalize_tokens(raw_subtypes)
-    type_line = str(card.get("type_line") or "")
-    for sep in ("—", "-"):
-        if sep in type_line:
-            return _normalize_tokens(type_line.split(sep, 1)[1].split())
-    return frozenset()
-
-
-def has_subtype(card: Mapping[str, Any], subtype: str) -> bool:
-    """Return True if ``card`` has the given subtype."""
-    return subtype.strip().casefold() in _card_subtypes(card)
-
-
-def is_creature(card: Mapping[str, Any]) -> bool:
-    """Return True if ``card`` has the creature card type."""
-    return "creature" in _card_types(card)
 
 
 # ---------------------------------------------------------------------------

@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+from .p2_common import is_creature as _is_creature
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Soothsaying",
@@ -48,27 +49,6 @@ GRUFF_TRIPLETS_CAPABILITY = (
 SECTORS: tuple[str, ...] = ("alpha", "beta", "gamma")
 _SECTOR_SET = frozenset(SECTORS)
 _VALID_COLORS = frozenset({"W", "U", "B", "R", "G"})
-
-
-def _normalize_types(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _card_types(card: Mapping[str, Any]) -> frozenset[str]:
-    card_types = card.get("card_types")
-    if isinstance(card_types, (list, tuple, set, frozenset)):
-        return _normalize_types(card_types)
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_types(left.split())
-
-
-def _is_creature(card: Mapping[str, Any]) -> bool:
-    return "creature" in _card_types(card)
 
 
 def _has_space_sculptor(card: Mapping[str, Any]) -> bool:

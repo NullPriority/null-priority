@@ -29,6 +29,11 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import (
+    card_subtypes as _card_subtypes,
+    card_types as _card_types,
+    normalize_tokens as _normalize_tokens,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Silver Surfer, Galactus's Herald",
@@ -58,38 +63,6 @@ SUPERIOR_FOES_IMPULSE_CAPABILITY = (
 FANTASTICAR_ANIMATE_CAPABILITY = (
     "trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot"
 )
-
-
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _split_type_line(type_line: str) -> tuple[frozenset[str], frozenset[str]]:
-    if "—" in type_line:
-        left, right = type_line.split("—", 1)
-    elif "-" in type_line:
-        left, right = type_line.split("-", 1)
-    else:
-        left, right = type_line, ""
-    return _normalize_tokens(left.split()), _normalize_tokens(right.split())
-
-
-def _card_types(obj: Mapping[str, Any]) -> frozenset[str]:
-    raw_types = obj.get("card_types")
-    if isinstance(raw_types, (list, tuple, set, frozenset)):
-        return _normalize_tokens(raw_types)
-    return _split_type_line(str(obj.get("type_line") or ""))[0]
-
-
-def _card_subtypes(obj: Mapping[str, Any]) -> frozenset[str]:
-    raw_subtypes = obj.get("subtypes")
-    if isinstance(raw_subtypes, (list, tuple, set, frozenset)):
-        return _normalize_tokens(raw_subtypes)
-    return _split_type_line(str(obj.get("type_line") or ""))[1]
 
 
 def _remaining_end_steps_until_next_turn(controller: str, active_player: str) -> int:
