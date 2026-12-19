@@ -155,7 +155,9 @@ def _cascade_source_mana_value(item: StackItem) -> float:
 
 
 _WINDOW = "cascade_action_fingerprint"
+_EXILE_RESUME = "cascade_exile_resume_fingerprint"
 _ACTION_OPERATION = "selection.nontarget.cascade-action.v1"
+_EXILE_OPERATION = "selection.nontarget.cascade-exile-replacement.v1"
 _ACTION_KIND = "selection.cascade_action"
 
 
@@ -339,9 +341,162 @@ def _offer_action(host: CascadeHost, item: StackItem, window: CascadeWindow) -> 
     return True
 
 
+def _exile_replacement_selection(
+    item: StackItem,
+    card: ExiledObjectIdentity,
+    exiled: tuple[ExiledObjectIdentity, ...],
+    selections: tuple[Any, ...],
+    required: Any,
+    revision: int,
+) -> SelectionContinuation:
+    return SelectionContinuation(
+        contract=SelectionContract.NONTARGET_CHOICE,
+        operation_id=_EXILE_OPERATION,
+        actor=required.pending.choice.chooser,
+        stack_ref=item.ref,
+        state_revision=revision,
+        payload=FrozenMap({
+            "stack_id": item.stack_id,
+            "instance": item.context["cascade_instance"],
+            "maximum": _cascade_source_mana_value(item),
+            "card": card.to_dict(),
+            "exiled": [identity.to_dict() for identity in exiled],
+            "replacement_selections": [thaw_value(value) for value in selections],
+            "replacement_batch": required.batch.to_dict(),
+            "replacement_effects": [effect.to_dict() for effect in required.effects],
+        }),
+    )
+
+
+def _validate_paused_library_card(
+    host: CascadeHost,
+    controller: str,
+    expected: ExiledObjectIdentity,
+) -> CardInstance:
+    library = host.state.players[controller].zones["library"]
+    if not library or library[-1] != expected.object_id:
+        raise GameRuleError("Cascade library top changed before replacement resume")
+    card = host.state.cards.get(expected.object_id)
+    if (card is None or card.zone != "library" or card.owner != controller
+            or not card.is_card_object or card.ref != expected.ref
+            or card.logical_object_id != expected.logical_object_id):
+        raise GameRuleError("Cascade library card identity changed before replacement resume")
+    return card
+
+
+def _offer_exile_replacement(
+    host: CascadeHost,
+    item: StackItem,
+    card: CardInstance,
+    exiled: tuple[ExiledObjectIdentity, ...],
+    selections: tuple[Any, ...],
+    required: Any,
+) -> None:
+    from .replacement.ordering import replacement_choice_payload
+
+    if _WINDOW in item.context:
+        raise GameRuleError("Cascade cannot pause for exile replacement after exile ended")
+    chooser = required.pending.choice.chooser
+    if chooser not in host.active_seats:
+        raise GameRuleError("Cascade replacement chooser is not active")
+    paused_card = ExiledObjectIdentity(card.object_id, card.ref, card.logical_object_id)
+    selection = _exile_replacement_selection(
+        item, paused_card, exiled, selections, required, host.state.revision,
+    )
+    payload = replacement_choice_payload(required.pending, required.effects)
+    host.permissions.issue(
+        kind=_ACTION_KIND,
+        role="pilot",
+        actors=[chooser],
+        allowed_actions=["choose"],
+        payload_by_actor={chooser: payload},
+        continuation={"selection": selection.to_dict()},
+    )
+    item.context[_EXILE_RESUME] = selection.fingerprint
+
+
+def _complete_cascade_exile_replacement(host: CascadeHost, decision: Any) -> None:
+    from .replacement.ordering import next_batch_replacement_choice, replacement_choice_payload
+    from .replacement_decisions import _bind_entry_card_name_choice, _replacement_selection
+    from .replacement_effects import ReplacementEffect, ReplacementEffectError, ReplacementEventBatch
+
+    if (decision.kind != _ACTION_KIND or decision.role != "pilot" or decision.simultaneous
+            or host.state.pending_decision is not None or not host.state.stack):
+        raise GameRuleError("Cascade exile replacement is not resolving")
+    item = host.state.stack[-1]
+    if (item.semantic_key != CASCADE_SEMANTIC_KEY or item.controller not in host.active_seats
+            or _EXILE_RESUME not in item.context or _WINDOW in item.context
+            or not isinstance(decision.continuation, dict)
+            or set(decision.continuation) != {"selection"}
+            or type(decision.created_revision) is not int
+            or decision.created_revision + 1 != host.state.revision
+            or len(decision.actors) != 1):
+        raise GameRuleError("Cascade exile replacement trigger or state changed")
+    actor = decision.actors[0]
+    if actor not in host.active_seats or set(decision.responses) != {actor}:
+        raise GameRuleError("Cascade exile replacement actor changed")
+    try:
+        selection = decode_selection_continuation(
+            decision.continuation,
+            expected_contract=SelectionContract.NONTARGET_CHOICE,
+            expected_operation_id=_EXILE_OPERATION,
+        )
+        if (selection.fingerprint != item.context[_EXILE_RESUME]
+                or selection.actor != actor
+                or selection.stack_ref != item.ref
+                or selection.state_revision != decision.created_revision):
+            raise GameRuleError("Cascade exile replacement receipt changed")
+        payload = thaw_value(selection.payload)
+        source_mana_value = _cascade_source_mana_value(item)
+        if (payload["stack_id"] != item.stack_id
+                or payload["instance"] != item.context["cascade_instance"]
+                or payload["maximum"] != source_mana_value):
+            raise GameRuleError("Cascade exile replacement trigger identity changed")
+        paused_card = ExiledObjectIdentity.from_dict(payload["card"])
+        exiled = tuple(ExiledObjectIdentity.from_dict(row) for row in payload["exiled"])
+        if (len({entry.object_id for entry in exiled}) != len(exiled)
+                or len({entry.ref for entry in exiled}) != len(exiled)
+                or len({entry.logical_object_id for entry in exiled}) != len(exiled)):
+            raise GameRuleError("Cascade exile replacement has duplicate exiled cards")
+        prior_raw = payload["replacement_selections"]
+        if not isinstance(prior_raw, list):
+            raise GameRuleError("Cascade exile replacement selections are malformed")
+        prior_selections = tuple(prior_raw)
+        batch = ReplacementEventBatch.from_dict(payload["replacement_batch"])
+        effects = tuple(ReplacementEffect.from_dict(row) for row in payload["replacement_effects"])
+    except (ValueError, KeyError, TypeError, IndexError, ReplacementEffectError) as exc:
+        raise GameRuleError("Malformed Cascade exile replacement receipt") from exc
+    pending = next_batch_replacement_choice(batch, effects)
+    if pending is None or pending.choice.chooser != actor:
+        raise GameRuleError("Cascade exile replacement choice is stale")
+    expected_payload = replacement_choice_payload(pending, effects)
+    if decision.payload_by_actor != {actor: expected_payload}:
+        raise GameRuleError("Cascade exile replacement prompt changed")
+    response = decision.responses[actor]
+    if not isinstance(response, dict) or response.get("action", "choose") != "choose":
+        raise GameRuleError("Malformed Cascade exile replacement response")
+    selected = _replacement_selection(response, pending, error_type=GameRuleError)
+    selected = _bind_entry_card_name_choice(host, effects, response, selected, error_type=GameRuleError)
+    _validate_paused_library_card(host, item.controller, paused_card)
+    # Prevent nested callbacks from replaying a consumed continuation.
+    item.context[_EXILE_RESUME] = "committing"
+    _continue_exile_loop(
+        host,
+        item,
+        exiled=list(exiled),
+        source_mana_value=source_mana_value,
+        pending_card=paused_card,
+        pending_selections=(*prior_selections, selected),
+    )
+
+
 def complete_cascade_action(host: CascadeHost, decision: Any) -> None:
     """Resume a closed decision exactly once, without exiling another card."""
 
+    raw_selection = decision.continuation.get("selection") if isinstance(decision.continuation, dict) else None
+    if isinstance(raw_selection, dict) and raw_selection.get("operation_id") == _EXILE_OPERATION:
+        _complete_cascade_exile_replacement(host, decision)
+        return
     if (decision.kind != _ACTION_KIND or decision.role != "pilot" or decision.simultaneous
             or host.state.pending_decision is not None or not host.state.stack):
         raise GameRuleError("Cascade action is not resolving")
@@ -398,12 +553,90 @@ def complete_cascade_action(host: CascadeHost, decision: Any) -> None:
     _finish_window(host, item, window)
 
 
+def _card_is_cascade_eligible(
+    host: CascadeHost,
+    card: CardInstance,
+    source_mana_value: float,
+) -> bool:
+    record = host.card_record(card)
+    if record is None:
+        raise StateInvariantError("Cascade exiled an unregistered card")
+    front_type_line = (
+        str(record.faces[0].get("type_line") or "")
+        if record.faces
+        else record.type_line
+    )
+    return (
+        not type_line_has_card_type(front_type_line, "land")
+        and float(record.mana_value) < source_mana_value
+    )
+
+
+def _continue_exile_loop(
+    host: CascadeHost,
+    item: StackItem,
+    *,
+    exiled: list[ExiledObjectIdentity],
+    source_mana_value: float,
+    pending_card: ExiledObjectIdentity | None = None,
+    pending_selections: tuple[Any, ...] = (),
+) -> None:
+    from .replacement.ordering import ReplacementChoiceRequired
+
+    library = host.state.players[item.controller].zones["library"]
+    eligible: ExiledObjectIdentity | None = None
+    resuming = pending_card is not None
+    while library:
+        if resuming:
+            card = _validate_paused_library_card(host, item.controller, pending_card)
+            selections = pending_selections
+            resuming = False
+            pending_card = None
+            pending_selections = ()
+        else:
+            card = host.state.cards[library[-1]]
+            if card.owner != item.controller or not card.is_card_object:
+                raise StateInvariantError(
+                    "Cascade requires an owned physical card in the controller's library"
+                )
+            selections = ()
+        try:
+            host.move_card(
+                card.object_id,
+                "exile",
+                reason="Cascade",
+                reveal_to=host.seats,
+                semantic_events=True,
+                replacement_selections=selections,
+            )
+        except ReplacementChoiceRequired as required:
+            _offer_exile_replacement(host, item, card, tuple(exiled), selections, required)
+            return
+        if card.zone != "exile":
+            if library and library[-1] == card.object_id:
+                break
+            continue
+        exiled.append(ExiledObjectIdentity(card.object_id, card.ref, card.logical_object_id))
+        if _card_is_cascade_eligible(host, card, source_mana_value):
+            eligible = exiled[-1]
+            break
+    item.context.pop(_EXILE_RESUME, None)
+    # A replacement may have moved an earlier exile while we continued
+    # searching. It was exiled but can no longer be selected or cleaned up.
+    live = tuple(identity for identity in exiled
+                 if identity.matches_exiled_card(host.state.cards.get(identity.object_id)))
+    window = CascadeWindow(item.controller, item.ref, live, eligible)
+    if not _offer_action(host, item, window):
+        _finish_window(host, item, window)
+
+
 def begin_cascade_resolution(host: CascadeHost, item: StackItem) -> None:
     """Exile to the first eligible nonland, then cast or random-bottom atomically."""
 
     if item.semantic_key != CASCADE_SEMANTIC_KEY:
         raise StateInvariantError("Cascade owner received another stack item")
-    if (_WINDOW in item.context or host.state.pending_decision is not None
+    if (_WINDOW in item.context or _EXILE_RESUME in item.context
+            or host.state.pending_decision is not None
             or not host.state.stack or host.state.stack[-1] is not item):
         raise GameRuleError("Cascade trigger is stale or already resolving")
     if item.controller not in host.active_seats:
@@ -416,46 +649,12 @@ def begin_cascade_resolution(host: CascadeHost, item: StackItem) -> None:
         )
         return
     source_mana_value = _cascade_source_mana_value(item)
-    library = host.state.players[item.controller].zones["library"]
-    exiled: list[ExiledObjectIdentity] = []
-    eligible: ExiledObjectIdentity | None = None
-    while library:
-        card = host.state.cards[library[-1]]
-        if card.owner != item.controller or not card.is_card_object:
-            raise StateInvariantError(
-                "Cascade requires an owned physical card in the controller's library"
-            )
-        host.move_card(
-            card.object_id,
-            "exile",
-            reason="Cascade",
-            reveal_to=host.seats,
-            semantic_events=True,
-        )
-        if card.zone != "exile":
-            continue
-        exiled.append(ExiledObjectIdentity(card.object_id, card.ref, card.logical_object_id))
-        record = host.card_record(card)
-        if record is None:
-            raise StateInvariantError("Cascade exiled an unregistered card")
-        front_type_line = (
-            str(record.faces[0].get("type_line") or "")
-            if record.faces
-            else record.type_line
-        )
-        if (
-            not type_line_has_card_type(front_type_line, "land")
-            and float(record.mana_value) < source_mana_value
-        ):
-            eligible = exiled[-1]
-            break
-    # A replacement may have moved an earlier exile while we continued
-    # searching. It was exiled but can no longer be selected or cleaned up.
-    live = tuple(identity for identity in exiled
-                 if identity.matches_exiled_card(host.state.cards.get(identity.object_id)))
-    window = CascadeWindow(item.controller, item.ref, live, eligible)
-    if not _offer_action(host, item, window):
-        _finish_window(host, item, window)
+    _continue_exile_loop(
+        host,
+        item,
+        exiled=[],
+        source_mana_value=source_mana_value,
+    )
 
 
 def _finish_window(host: CascadeHost, item: StackItem, window: CascadeWindow) -> None:
@@ -463,7 +662,8 @@ def _finish_window(host: CascadeHost, item: StackItem, window: CascadeWindow) ->
     # or discharging the parent. Neither may run on a different trigger.
     if (not host.state.stack or host.state.stack[-1] is not item
             or window.trigger_ref != item.ref or window.controller != item.controller
-            or host.state.pending_decision is not None or _WINDOW in item.context):
+            or host.state.pending_decision is not None
+            or _WINDOW in item.context or _EXILE_RESUME in item.context):
         raise GameRuleError("Cascade parent changed during resolution")
     # A card moved by an intervening effect is neither a cast candidate nor
     # cleanup material, even if it returned to exile as a new incarnation.
