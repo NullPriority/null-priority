@@ -289,36 +289,8 @@
       "rule_id": "704.6a",
       "rule_text_sha256": "232a71b2908b2e02912903947e5831308321526ed0823cb7da4120b70eb17af4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
-      "reviewed": true,
-      "implementation_components": [
-        "quorune.state_based_actions.player_loss_seats",
-        "quorune.team.GiantLimits"
-      ],
-      "executable_test_ids": [
-        "tests.test_repair280_team.TeamOpening.test_repair280_team_TeamOpening_limits",
-        "tests.test_closure273_final_team.TeamCommit.test_coalition"
-      ],
-      "required_scenarios": [
-        "positive",
-        "negative",
-        "interaction"
-      ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated end-to-end 2HG team loss witness at 0 or less life verified in this review."
-      ],
-      "notes": [
-        "GiantLimits and team-pooled life checks exist in state_based_actions and team.py, but end-to-end 2HG SBA loss execution lacks a direct witness here."
-      ]
-    },
-    {
-      "rule_id": "704.6b",
-      "rule_text_sha256": "370d25eeb06dda5ca57f9725b7db928c3e87419c77b44fefcf7e16dcc961c3ff",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.state_based_actions.player_loss_seats",
@@ -326,19 +298,51 @@
         "quorune.team.TeamLedger"
       ],
       "executable_test_ids": [
-        "tests.test_repair280_team.TeamOpening.test_repair280_team_TeamOpening_limits"
+        "tests.test_rules_tail_wave4.RulesCr511And704Wave4Tests.test_cr704_6a_two_headed_giant_team_loses_at_zero_or_less_life"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated end-to-end 2HG team loss witness at 15 or more poison counters verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "GiantLimits.poison_to_lose=15 and shared poison_members pooling exist, but end-to-end 2HG poison SBA loss lacks a direct witness here."
+        "Promoted wave4: Two-Headed Giant teams survive at life 1 and lose both teammates simultaneously at 0 or negative life."
+      ]
+    },
+    {
+      "rule_id": "704.6b",
+      "rule_text_sha256": "370d25eeb06dda5ca57f9725b7db928c3e87419c77b44fefcf7e16dcc961c3ff",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.team.GiantLimits",
+        "quorune.team.TeamLedger"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_tail_wave4.RulesCr511And704Wave4Tests.test_cr704_6b_two_headed_giant_team_loses_at_fifteen_or_more_poison"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted wave4: Two-Headed Giant teams survive at 14 poison and lose both teammates simultaneously at 15 or more poison."
       ]
     },
     {
