@@ -23,6 +23,9 @@ from .reanimation_followup import (
 
 EXILE_FIELD = "linked_combat_graveyard_exile"
 REANIMATE_FIELD = "counter_put_linked_exile_reanimate"
+CHOICE_FIELD = "linked_exile_reanimate_choice"
+CHOICE_CANDIDATES = "linked_exile_reanimate_candidates"
+COMMIT_FIELD = "linked_exile_reanimate_commit"
 EXILE_TEMPLATE = "beginning-combat-linked-graveyard-exile-v1"
 REANIMATE_TEMPLATE = "counter-put-linked-exile-reanimate-finality-haste-sac-v1"
 ABILITY_PAIR = "linked-combat-graveyard-exile-reanimate"
@@ -217,20 +220,42 @@ def bind_counter_put_linked_exile_reanimate(host, item, effects) -> list[dict] |
     if not candidates:
         return []
     candidates.sort(key=lambda c: c.ref)
-    chosen = candidates[0]
+    if len(candidates) == 1:
+        _reanimate_linked_creature(
+            host,
+            actor=item.controller,
+            stack_ref=item.ref,
+            label=item.label or "Emperor of Bones",
+            chosen=candidates[0],
+            source_oid=source_oid,
+            source_logical=source_logical,
+        )
+        return []
+    return [{
+        "op": "choose_objects",
+        CHOICE_FIELD: 1,
+        CHOICE_CANDIDATES: {c.ref: [c.object_id, c.logical_object_id] for c in candidates},
+        "source_object_id": source_oid,
+        "source_logical_object_id": source_logical,
+        "stack_ref": item.ref,
+        "label": item.label or "Emperor of Bones",
+    }]
+
+
+def _reanimate_linked_creature(host, *, actor, stack_ref, label, chosen, source_oid, source_logical):
     previous_zcc = chosen.zone_change_counter
-    entry_counters = (EffectEntryCounter("finality", 1, item.controller, item.ref, "122.6a"),)
+    entry_counters = (EffectEntryCounter("finality", 1, actor, stack_ref, "122.6a"),)
     ZoneTransitionOwner(host).move_cards_simultaneously(
         [(chosen.object_id, "battlefield")],
-        reason=f"{item.label or 'Emperor of Bones'} puts linked exiled creature onto battlefield",
-        destination_controllers={chosen.object_id: item.controller},
-        putting_players={chosen.object_id: item.controller},
+        reason=f"{label} puts linked exiled creature onto battlefield",
+        destination_controllers={chosen.object_id: actor},
+        putting_players={chosen.object_id: actor},
         effect_entry_counters={chosen.object_id: entry_counters},
     )
     entered = host.state.cards.get(chosen.object_id)
     source_card = host.state.cards.get(source_oid) if isinstance(source_oid, str) else None
     source_ref = ResolutionEffectSource(
-        stack_ref=item.ref,
+        stack_ref=stack_ref,
         object_id=source_oid if isinstance(source_oid, str) and source_oid and source_logical else None,
         logical_object_id=source_logical if isinstance(source_oid, str) and source_oid and source_logical else None,
         card_ref=source_card.ref if source_card is not None else None,
@@ -239,8 +264,40 @@ def bind_counter_put_linked_exile_reanimate(host, item, effects) -> list[dict] |
         host,
         entered,
         previous_zone_counter=previous_zcc,
-        actor=item.controller,
+        actor=actor,
         source=source_ref,
         followup=_FOLLOWUP,
     )
-    return []
+    return entered
+
+
+def apply_linked_exile_reanimate(host, effect, *, actor, reason):
+    oid = effect.get("object_id")
+    loid = effect.get("logical_object_id")
+    source_oid = effect.get("source_object_id")
+    source_logical = effect.get("source_logical_object_id")
+    stack_ref = effect.get("stack_ref")
+    label = str(effect.get("label") or reason or "Emperor of Bones")
+    if (
+        type(oid) is not str or not oid
+        or type(loid) is not str or not loid
+        or type(source_logical) is not str or not source_logical
+        or type(stack_ref) is not str or not stack_ref
+    ):
+        raise GameRuleError("Linked exile reanimation lost its chosen card identity")
+    card = host.state.cards.get(oid)
+    if (
+        card is None
+        or card.zone != "exile"
+        or card.logical_object_id != loid
+        or card.face_down or card.is_token or card.is_spell_copy
+        or not card_has_current_exile_link(card, source_incarnation=source_logical, ability_pair=ABILITY_PAIR)
+    ):
+        raise GameRuleError("The chosen linked exiled creature is no longer available")
+    types, _, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+    if "creature" not in types:
+        raise GameRuleError("The chosen linked exiled card is not a creature")
+    return _reanimate_linked_creature(
+        host, actor=actor, stack_ref=stack_ref, label=label,
+        chosen=card, source_oid=source_oid, source_logical=source_logical,
+    )

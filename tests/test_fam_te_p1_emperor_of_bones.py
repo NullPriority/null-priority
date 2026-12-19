@@ -265,3 +265,76 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
             authoritative_state_hash(engine.state),
             authoritative_state_hash(self.replay(game, load=True).state),
         )
+
+    def test_emperor_of_bones_prompts_player_choice_when_multiple_linked_creatures_and_replays(self):
+        record = self.db.lookup("Emperor of Bones", fuzzy=False)
+        game = self.session(20261902)
+        engine = game.engine
+        register_generated_programs(
+            self.db, engine.semantics, (record,),
+            capability_registry=self.registry, capability_profile="commander_review",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+        )
+        emperor = self.add(engine, "Emperor of Bones", seat="A", zone="battlefield", ref="EMP")
+        gy_first = self.add(engine, "Generic Bound Body", seat="B", zone="graveyard", ref="GY-1")
+        gy_second = self.add(engine, "Generic Bound Body", seat="C", zone="graveyard", ref="GY-2")
+
+        reanim_prog = next(
+            p for p in engine.semantics.programs_for_oracle(record.oracle_id)
+            if p.event == rules.REANIMATE_EVENT
+        )
+
+        # Exile both creatures through the real beginning-of-combat linked trigger.
+        for target in (gy_first, gy_second):
+            self.prepare(game, active="A")
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
+            engine.state.priority_player = None
+            engine.state.stack.clear()
+            engine.state.phase_index = TURN_STEPS.index(("combat", "beginning_combat"))
+            engine._enter_step()
+            engine.pump()
+            decision = engine.state.pending_decision
+            self.assertIsNotNone(decision)
+            self.assertEqual("semantic.target", decision.kind)
+            res = game.act(game.pending_principals()[0], {"action_id": "choose", "targets": [target.ref]})
+            self.assertTrue(res.ok, res.summary)
+            self.checkpoint(game)
+            self.resolve(game)
+            self.assertEqual("exile", engine.state.cards[target.object_id].zone)
+
+        # Putting a +1/+1 counter on Emperor with 2 linked exiled creatures MUST prompt semantic.choice.
+        place_counters_on_refs(
+            engine, actor="A", object_refs=(emperor.ref,),
+            counter_name="+1/+1", amount=1, reason="test counter multi", source_ref=emperor.ref,
+        )
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        engine.state.priority_player = None
+        engine._grant_priority("A")
+        engine.pump()
+        self.assertEqual(1, len([i for i in engine.state.stack if i.semantic_key == reanim_prog.key]))
+        self.checkpoint(game)
+        decision = self.resolve(game)
+        self.assertIsNotNone(decision, "expected semantic.choice when 2 linked creatures are exiled")
+        self.assertEqual("semantic.choice", decision.kind)
+        payload = decision.payload_by_actor.get("A", {})
+        schema = payload["legal_actions"][0]["choice_schema"]
+        self.assertEqual(["GY-1", "GY-2"], sorted(schema["legal_refs"]))
+
+        # Controller explicitly chooses the 2nd linked exiled creature (GY-2).
+        res = game.act(game.pending_principals()[0], {"action_id": "choose", "objects": ["GY-2"]})
+        self.assertTrue(res.ok, res.summary)
+        self.resolve(game)
+
+        self.assertEqual("exile", engine.state.cards[gy_first.object_id].zone)
+        chosen = engine.state.cards[gy_second.object_id]
+        self.assertEqual("battlefield", chosen.zone)
+        self.assertEqual("A", chosen.controller)
+        self.assertEqual(1, chosen.counters.get("finality", 0))
+        self.assertIn("Haste", engine._effective_card_data(chosen).get("keywords", ()))
+        self.assertEqual(
+            authoritative_state_hash(engine.state),
+            authoritative_state_hash(self.replay(game, load=True).state),
+        )

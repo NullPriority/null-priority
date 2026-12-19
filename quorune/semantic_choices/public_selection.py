@@ -258,6 +258,10 @@ class PublicObjectChoiceHandler:
             from .meld_partner import prepare_meld_partner
 
             return prepare_meld_partner(effect, context)
+        if "linked_exile_reanimate_choice" in effect:
+            from .linked_exile_counter_reanimate import prepare_linked_exile_reanimate
+
+            return prepare_linked_exile_reanimate(effect, context)
         if "_committed_token_sweep" in effect:
             from .token_sweep import prepare_token_sweep
 
@@ -411,6 +415,10 @@ class PublicObjectChoiceHandler:
             from .meld_partner import complete_meld_partner
 
             return complete_meld_partner(continuation, response, query)
+        if "linked_exile_reanimate_choice" in effect:
+            from .linked_exile_counter_reanimate import complete_linked_exile_reanimate
+
+            return complete_linked_exile_reanimate(continuation, response, query)
         if "_committed_token_sweep" in effect:
             from .token_sweep import complete_token_sweep
 
