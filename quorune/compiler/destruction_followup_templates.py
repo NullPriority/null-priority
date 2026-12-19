@@ -197,6 +197,28 @@ def _optional_graveyard_controller_tokens(text):
             (*mechanics, *token.mechanics, FIXED_OPTIONAL_EFFECT_MECHANIC))
 
 
+def _optional_legendary_junk_token(text):
+    expected = "destroy up to one target legendary permanent. that permanent's controller creates a junk token."
+    if " ".join(text.split()).casefold().replace("’", "'") != expected:
+        return None
+    from ..rules.announced_destruction_controller_tokens import optional_legendary_junk_token_dependencies
+    from .fixed_homogeneous_target_sets import fixed_homogeneous_target_set_effect_template
+    from .token_templates import fixed_token_creation_effect_template
+
+    selection = fixed_homogeneous_target_set_effect_template("Destroy up to one target legendary permanent.")
+    token = fixed_token_creation_effect_template("Create a Junk token.")
+    if selection is None or token is None:
+        return None
+    _, _, schema, mechanics = selection.compiled()
+    try:
+        effect = AnnouncedDestructionControllerTokens(token.effect, schema_version=3).effect()
+        optional_legendary_junk_token_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return ("destroy-optional-legendary-controller-junk-v1", (effect,), schema,
+            (*mechanics, *token.mechanics, DESTRUCTION_RESULT_MECHANIC))
+
+
 def _nonbasic_target_untap(text, compile_literal):
     if " ".join(text.split()).casefold() != "destroy target land. if that land was nonbasic, untap this creature.":
         return None
@@ -324,6 +346,8 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
         return untap
     if optional := _optional_graveyard_controller_tokens(normalized):
         return optional
+    if junk := _optional_legendary_junk_token(normalized):
+        return junk
     if not normalized.casefold().startswith("destroy "):
         return None
     if "died this way" in normalized.casefold():

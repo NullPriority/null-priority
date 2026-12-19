@@ -581,6 +581,8 @@ def _destroy_target_set_with_followup(sink, intent):
         record_graveyard_outcomes=intent.followup.requires_graveyard,
     )
     committed = result.died_object_ids if intent.followup.requires_graveyard else result.destroyed_object_ids
+    if intent.followup.uses_targeted_controllers:
+        return intent.followup.from_committed_controllers(card.controller for card in originals)
     return intent.followup.from_committed_controllers(
         controllers[object_id] for object_id in committed if object_id in controllers
     )

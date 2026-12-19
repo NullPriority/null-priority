@@ -22,6 +22,7 @@ _LEGACY_RESTRICTIONS = frozenset(
         "artifact_spell_or_ability",
         "artifact_spell_only",
         "creature_spell_only",
+        "devoid_spell_only",
         "legendary_spell_uncounterable",
         "nonartifact_spell_prohibited",
     }
