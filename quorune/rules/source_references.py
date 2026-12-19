@@ -10,6 +10,7 @@ residuals.
 """
 
 from dataclasses import dataclass
+from functools import lru_cache
 import re
 
 from ..util import normalize_card_name
@@ -71,6 +72,46 @@ def source_self_permanent_pattern() -> str:
     return '(?:' + '|'.join(re.escape(value) for value in _SOURCE_SELF_PERMANENT_TYPES) + ')'
 
 
+_TITLE_SOURCE_RE = re.compile(
+    r"(?P<leading>.+?)\s+(?:the|of)\s+(?P<title>\S(?:.*\S)?)",
+    re.IGNORECASE,
+)
+_TWO_WORD_SOURCE_RE = re.compile(r"(?P<leading>\S+)\s+(?P<title>\S+)")
+
+
+@lru_cache(maxsize=1024)
+def _parse_source_reference_fields(card_name: str) -> tuple[str, str | None, tuple[str, ...]]:
+    full_name = " ".join(card_name.split())
+    if not full_name:
+        raise SourceReferenceError("Source name must be nonempty")
+    normalized_full = normalize_card_name(full_name)
+    if not normalized_full:
+        raise SourceReferenceError("Source name must be nonempty")
+
+    shortened_name: str | None = None
+    normalized_names = [normalized_full]
+    if "," in full_name:
+        leading, suffix = full_name.split(",", 1)
+        leading = leading.strip()
+        if not leading or not suffix.strip():
+            raise SourceReferenceError("Malformed comma-qualified source name")
+        normalized_leading = normalize_card_name(leading)
+        if normalized_leading and normalized_leading != normalized_full:
+            shortened_name = leading
+            normalized_names.append(normalized_leading)
+    else:
+        title = _TITLE_SOURCE_RE.fullmatch(full_name)
+        two_word = _TWO_WORD_SOURCE_RE.fullmatch(full_name) if title is None else None
+        bounded = title or two_word
+        if bounded is not None:
+            leading = bounded.group("leading").strip()
+            normalized_leading = normalize_card_name(leading)
+            if normalized_leading and normalized_leading != normalized_full:
+                shortened_name = leading
+                normalized_names.append(normalized_leading)
+    return full_name, shortened_name, tuple(normalized_names)
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class SourceReferenceSpec:
     """Immutable full and bounded-shortened names for one source object."""
@@ -83,47 +124,11 @@ class SourceReferenceSpec:
     def __init__(self, card_name: str):
         if type(card_name) is not str:
             raise SourceReferenceError("Source name must be a string")
-        full_name = " ".join(card_name.split())
-        if not full_name:
-            raise SourceReferenceError("Source name must be nonempty")
-        normalized_full = normalize_card_name(full_name)
-        if not normalized_full:
-            raise SourceReferenceError("Source name must be nonempty")
-
-        shortened_name: str | None = None
-        normalized_names = [normalized_full]
-        if "," in full_name:
-            leading, suffix = full_name.split(",", 1)
-            leading = leading.strip()
-            if not leading or not suffix.strip():
-                raise SourceReferenceError("Malformed comma-qualified source name")
-            normalized_leading = normalize_card_name(leading)
-            if normalized_leading and normalized_leading != normalized_full:
-                shortened_name = leading
-                normalized_names.append(normalized_leading)
-        else:
-            title = re.fullmatch(
-                r"(?P<leading>.+?)\s+(?:the|of)\s+"
-                r"(?P<title>\S(?:.*\S)?)",
-                full_name,
-                re.IGNORECASE,
-            )
-            two_word = re.fullmatch(
-                r"(?P<leading>\S+)\s+(?P<title>\S+)",
-                full_name,
-            )
-            bounded = title or two_word
-            if bounded is not None:
-                leading = bounded.group("leading").strip()
-                normalized_leading = normalize_card_name(leading)
-                if normalized_leading and normalized_leading != normalized_full:
-                    shortened_name = leading
-                    normalized_names.append(normalized_leading)
-
+        full_name, shortened_name, normalized_names = _parse_source_reference_fields(card_name)
         object.__setattr__(self, "schema_version", SOURCE_REFERENCE_SCHEMA_VERSION)
         object.__setattr__(self, "full_name", full_name)
         object.__setattr__(self, "shortened_name", shortened_name)
-        object.__setattr__(self, "normalized_names", tuple(normalized_names))
+        object.__setattr__(self, "normalized_names", normalized_names)
 
     @property
     def display_names(self) -> tuple[str, ...]:
