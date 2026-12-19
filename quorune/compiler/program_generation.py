@@ -1524,7 +1524,8 @@ def register_generated_programs(
             for provisional in provisional_programs
         )
         retire_reviewed_programs(record,runtime_programs,registry,
-            capability_registry=capability_registry,capability_profile=capability_profile)
+            capability_registry=capability_registry,capability_profile=capability_profile,
+            oracle_ir=ir)
         for provisional, program in zip(
             provisional_programs,
             runtime_programs,
