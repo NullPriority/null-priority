@@ -78,15 +78,15 @@
       "rule_id": "111.12",
       "rule_text_sha256": "7820590db7f1a8b7cd590fc02bfe89d9c7ef241a346a23d7b673b4db72abfb9a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": ["quorune.compiler.token_templates.fixed_token_creation_effect_template", "quorune.selection.targeting.TargetSelectionOwnerMixin", "quorune.token_creation.create_tokens"],
-      "executable_test_ids": ["tests.test_fixed_token_production.FixedTokenProductionTests.test_token_production_grammar_and_capability_mutants_fail_closed", "tests.test_fixed_token_production.FixedTokenProductionTests.test_copy_and_delayed_tokens_revalidate_and_replay"],
+      "executable_test_ids": ["tests.test_fixed_token_production.FixedTokenProductionTests.test_token_production_grammar_and_capability_mutants_fail_closed", "tests.test_fixed_token_production.FixedTokenProductionTests.test_copy_and_delayed_tokens_revalidate_and_replay", "tests.test_impl247_16.TokenEligibilityTests.test_native_absence_corruption_and_retained_snapshot_are_distinct"],
       "required_scenarios": ["positive", "negative", "interaction", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["source-LKI and nontarget copy instructions remain outside the fixed targeted-copy grammar", "modified, linked, multiple-target, and zone-relative copy-token instructions remain material residuals"],
-      "notes": ["A missing or new target incarnation creates no token; one current legal target uses the existing copiable-values and replacement-aware token owners."]
+      "blockers": [],
+      "notes": ["A missing or new target incarnation creates no token; a retained last-known-information snapshot and one current legal target use the existing copiable-values and replacement-aware token owners."]
     }
   ]
 }
