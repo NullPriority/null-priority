@@ -999,21 +999,32 @@ def _absence_query_count_condition(
     normalized: str,
 ) -> FixedPublicStateConditionSpec | None:
     controlled = re.fullmatch(r"you control no (?P<subject>.+)", normalized)
+    negated = re.fullmatch(
+        r"you don['’]t control (?:a|an) (?P<subject>.+)",
+        normalized,
+        re.IGNORECASE,
+    )
     opponents = re.fullmatch(
         r"(?:your opponents control no|no opponent controls (?:a|an)?) "
         r"(?P<subject>.+)",
         normalized,
     )
-    match = controlled or opponents
+    match = controlled or negated or opponents
     if match is None:
         return None
     subject = match.group("subject")
-    parsed = fixed_characteristic_battlefield_query_subject(
-        f"{subject} you control"
-    )
-    if parsed is None or parsed[0] != "source_controller" or parsed[2]:
-        return None
-    query = parsed[1]
+    if negated is not None:
+        parsed_negated = _controller_condition_query(subject)
+        if parsed_negated is None or parsed_negated[1]:
+            return None
+        query = parsed_negated[0]
+    else:
+        parsed = fixed_characteristic_battlefield_query_subject(
+            f"{subject} you control"
+        )
+        if parsed is None or parsed[0] != "source_controller" or parsed[2]:
+            return None
+        query = parsed[1]
     if query.keywords_all or query.keywords_none:
         return None
     return _query_count_condition(
@@ -1021,7 +1032,7 @@ def _absence_query_count_condition(
         amount=0,
         scope=(
             CharacteristicQuantityScope.CONTROLLER_ZONE
-            if controlled is not None
+            if (controlled is not None or negated is not None)
             else CharacteristicQuantityScope.OPPONENT_ZONES
         ),
         query=query,
