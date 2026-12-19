@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 603 — Handling Triggered Abilities",
+  "family": "CR 603 \u2014 Handling Triggered Abilities",
   "cases": [
     {
       "rule_id": "603",
@@ -361,7 +361,8 @@
         "tests.test_limited_event_triggers.OptionalResultTriggerRuntimeTests.test_terrasymbiosis_impossible_draw_keeps_the_use_available",
         "tests.test_limited_event_triggers.OptionalResultTriggerRuntimeTests.test_ondu_spiritdancer_uses_only_one_pending_enchantment_copy_and_replays",
         "tests.test_limited_event_triggers.OptionalResultTriggerRuntimeTests.test_cosmic_crucible_checks_event_spell_and_shares_pending_use",
-        "tests.test_limited_event_triggers.OptionalResultTriggerRuntimeTests.test_irreverent_gremlin_declines_then_discards_only_once"
+        "tests.test_limited_event_triggers.OptionalResultTriggerRuntimeTests.test_irreverent_gremlin_declines_then_discards_only_once",
+        "tests.test_limited_event_triggers.OptionalResultTriggerRuntimeTests.test_pantlaza_reads_live_toughness_and_reuses_turn_allowance"
       ],
       "required_scenarios": [
         "positive",
@@ -377,7 +378,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Wave B2 (CR 603/607 promotion): optional_result_once_per_turn tracks per-controller taken-action history across turns, resets on new incarnation, allows declining or impossible actions without consuming the allowance, and replays cleanly (verified live GREEN). Note: Pantlaza test separately hits an unrelated exiling_controller kwarg merge issue in commit_single_zone_move."
+        "Wave B2/B7-w3 (CR 603.2h): optional_result_once_per_turn tracks per-controller taken-action history across turns, resets on new incarnation, allows declining or impossible actions without consuming the allowance, and replays cleanly. Pantlaza live toughness and turn-allowance reuse test verified GREEN after B7-w2 exiling_controller fix (1/1 OK)."
       ]
     },
     {
