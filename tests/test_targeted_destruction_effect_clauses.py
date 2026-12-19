@@ -726,6 +726,66 @@ class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(40, game.state.players["A"].life)
                 self.replay(game, load=True)
 
+    def test_prw2_attached_destruction_regeneration_prohibition(self):
+        from quorune.attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
+        from quorune.rules.destruction_regeneration_capability_shapes import (
+            targeted_destruction_node_capabilities,
+        )
+
+        ref = AttachmentReferenceSpec(AttachmentReferenceKind.ENCHANTED, "creature").to_dict()
+        ordinary = ({"op": "destroy", "card": ref},)
+        prohibited = ({"op": "destroy", "card": ref, "regeneration_prohibited": True},)
+
+        self.assertEqual(
+            ("permanent.destroy.effect", "attachment.reference.current_or_lki"),
+            targeted_destruction_node_capabilities(
+                effects=ordinary, target_schema=None, mechanic_ids=("destroy",),
+            ),
+        )
+        self.assertEqual(
+            (
+                "permanent.destroy.effect",
+                "attachment.reference.current_or_lki",
+                "permanent.destroy.regeneration_prohibition",
+            ),
+            targeted_destruction_node_capabilities(
+                effects=prohibited,
+                target_schema=None,
+                mechanic_ids=("destroy", "regeneration-prohibition"),
+            ),
+        )
+        # Equipped sibling (Wooden Stake) works identically.
+        equip_ref = AttachmentReferenceSpec(AttachmentReferenceKind.EQUIPPED, "creature").to_dict()
+        self.assertEqual(
+            (
+                "permanent.destroy.effect",
+                "attachment.reference.current_or_lki",
+                "permanent.destroy.regeneration_prohibition",
+            ),
+            targeted_destruction_node_capabilities(
+                effects=({"op": "destroy", "card": equip_ref, "regeneration_prohibited": True},),
+                target_schema=None,
+                mechanic_ids=("destroy", "regeneration-prohibition"),
+            ),
+        )
+        # Fail-closed boundaries: mechanic/field mismatches, non-True values, extra fields, malformed ref.
+        for effects, mechanics in (
+            (prohibited, ("destroy",)),
+            (ordinary, ("destroy", "regeneration-prohibition")),
+            (({"op": "destroy", "card": ref, "regeneration_prohibited": False},), ("destroy",)),
+            (({"op": "destroy", "card": ref, "regeneration_prohibited": False},), ("destroy", "regeneration-prohibition")),
+            (({"op": "destroy", "card": ref, "regeneration_prohibited": 1},), ("destroy", "regeneration-prohibition")),
+            (({"op": "destroy", "card": ref, "regeneration_prohibited": True, "extra": 1},), ("destroy", "regeneration-prohibition")),
+            (({"op": "destroy", "card": {"kind": "bogus"}, "regeneration_prohibited": True},), ("destroy", "regeneration-prohibition")),
+        ):
+            with self.subTest(effects=effects, mechanics=mechanics):
+                self.assertEqual(
+                    (),
+                    targeted_destruction_node_capabilities(
+                        effects=effects, target_schema=None, mechanic_ids=mechanics,
+                    ),
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
