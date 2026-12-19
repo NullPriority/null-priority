@@ -18,6 +18,7 @@ card family in:
   ``quorune.semantic_runtime.color_set_mana_abilities`` (CR 400.7g / 400.7h)
 """
 
+import copy
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -27,6 +28,10 @@ from ..stack_resolution_authority_model import (
     PERMANENT_ENTRY_IDENTITY_VERSION,
     permanent_entry_counter,
 )
+
+STATIC_ABILITY_GRANTED_FIELD = "static_ability_granted_v1"
+STATIC_ABILITY_CONTINUATION_FIELD = "static_ability_continuation_v1"
+CAST_COST_PROVENANCE_FIELD = "cast_cost_provenance_v1"
 
 _NON_HAND_CAST_ORIGINS = frozenset({"graveyard", "exile", "library", "command", "outside"})
 _PUBLIC_ZONES = frozenset({"battlefield", "graveyard", "exile", "stack", "command"})
@@ -111,6 +116,39 @@ class ContinuationBinding:
             and logical_object_id == self.destination_logical_object_id
         )
 
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "object_id": self.object_id,
+            "origin_zone": self.origin_zone,
+            "destination_zone": self.destination_zone,
+            "origin_logical_object_id": self.origin_logical_object_id,
+            "destination_logical_object_id": self.destination_logical_object_id,
+            "rule_id": self.rule_id,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> ContinuationBinding:
+        fields = {
+            "object_id",
+            "origin_zone",
+            "destination_zone",
+            "origin_logical_object_id",
+            "destination_logical_object_id",
+            "rule_id",
+        }
+        if not isinstance(value, Mapping) or set(value) != fields:
+            raise ObjectContinuationError("ContinuationBinding requires a closed schema")
+        if any(type(value[key]) is not str or not value[key] for key in fields):
+            raise ObjectContinuationError("ContinuationBinding fields must be non-empty strings")
+        return cls(
+            object_id=value["object_id"],
+            origin_zone=value["origin_zone"],
+            destination_zone=value["destination_zone"],
+            origin_logical_object_id=value["origin_logical_object_id"],
+            destination_logical_object_id=value["destination_logical_object_id"],
+            rule_id=value["rule_id"],
+        )
+
 
 def _require_stack_to_battlefield(
     *,
@@ -161,6 +199,31 @@ class StaticGrantedAbility:
     def functions_on_battlefield(self) -> bool:
         return not self.applies_zones or "battlefield" in self.applies_zones
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "effect_id": self.effect_id,
+            "source_ref": self.source_ref,
+            "ability_key": self.ability_key,
+            "applies_zones": list(self.applies_zones),
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> StaticGrantedAbility:
+        fields = {"effect_id", "source_ref", "ability_key", "applies_zones"}
+        if not isinstance(value, Mapping) or set(value) != fields:
+            raise ObjectContinuationError("StaticGrantedAbility requires a closed schema")
+        zones = value["applies_zones"]
+        if not isinstance(zones, (list, tuple)) or any(type(z) is not str or not z for z in zones):
+            raise ObjectContinuationError("StaticGrantedAbility.applies_zones must be strings")
+        if any(type(value[k]) is not str or not value[k] for k in ("effect_id", "source_ref", "ability_key")):
+            raise ObjectContinuationError("StaticGrantedAbility fields must be non-empty strings")
+        return cls(
+            effect_id=value["effect_id"],
+            source_ref=value["source_ref"],
+            ability_key=value["ability_key"],
+            applies_zones=tuple(zones),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class StaticAbilityContinuation:
@@ -168,6 +231,35 @@ class StaticAbilityContinuation:
 
     binding: ContinuationBinding
     abilities: tuple[StaticGrantedAbility, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": 1,
+            "binding": self.binding.to_dict(),
+            "abilities": [ability.to_dict() for ability in self.abilities],
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> StaticAbilityContinuation:
+        if (
+            not isinstance(value, Mapping)
+            or set(value) != {"schema_version", "binding", "abilities"}
+            or type(value["schema_version"]) is not int
+            or value["schema_version"] != 1
+        ):
+            raise ObjectContinuationError("StaticAbilityContinuation requires a closed schema")
+        raw_abilities = value["abilities"]
+        if not isinstance(raw_abilities, (list, tuple)) or not raw_abilities:
+            raise ObjectContinuationError("StaticAbilityContinuation requires non-empty abilities")
+        binding = ContinuationBinding.from_dict(value["binding"])
+        if binding.rule_id != "400.7b":
+            raise ObjectContinuationError("StaticAbilityContinuation requires rule_id '400.7b'")
+        abilities = tuple(StaticGrantedAbility.from_dict(item) for item in raw_abilities)
+        if any(not ability.functions_on_battlefield() for ability in abilities):
+            raise ObjectContinuationError(
+                "StaticAbilityContinuation can retain only battlefield-functioning abilities"
+            )
+        return cls(binding=binding, abilities=abilities)
 
 
 def carry_static_granted_abilities(
@@ -389,6 +481,89 @@ class CastCostProvenance:
                 "Cast cost provenance does not match the current object incarnation"
             )
         return self.treasure_mana_spent > 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": 1,
+            "binding": self.binding.to_dict(),
+            "caster": self.caster,
+            "cast_origin": self.cast_origin,
+            "origin_owner": self.origin_owner,
+            "stack_ref": self.stack_ref,
+            "declared_costs": [[key, copy.deepcopy(val)] for key, val in self.declared_costs],
+            "mana_spent_by_type": {key: amount for key, amount in self.mana_spent_by_type},
+            "treasure_mana_spent": self.treasure_mana_spent,
+            "is_spell_copy": self.is_spell_copy,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> CastCostProvenance:
+        fields = {
+            "schema_version",
+            "binding",
+            "caster",
+            "cast_origin",
+            "origin_owner",
+            "stack_ref",
+            "declared_costs",
+            "mana_spent_by_type",
+            "treasure_mana_spent",
+            "is_spell_copy",
+        }
+        if (
+            not isinstance(value, Mapping)
+            or set(value) != fields
+            or type(value["schema_version"]) is not int
+            or value["schema_version"] != 1
+        ):
+            raise ObjectContinuationError("CastCostProvenance requires a closed schema")
+        binding = ContinuationBinding.from_dict(value["binding"])
+        if binding.rule_id != "400.7d":
+            raise ObjectContinuationError("CastCostProvenance requires rule_id '400.7d'")
+        for key in ("caster", "cast_origin", "origin_owner", "stack_ref"):
+            if type(value[key]) is not str:
+                raise ObjectContinuationError(f"CastCostProvenance.{key} must be a string")
+        raw_declared = value["declared_costs"]
+        if not isinstance(raw_declared, (list, tuple)):
+            raise ObjectContinuationError("CastCostProvenance.declared_costs must be a sequence")
+        declared_items: list[tuple[str, Any]] = []
+        seen_keys: set[str] = set()
+        for pair in raw_declared:
+            if (
+                not isinstance(pair, (list, tuple))
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or not pair[0]
+                or pair[0] in seen_keys
+            ):
+                raise ObjectContinuationError("CastCostProvenance.declared_costs entries are malformed")
+            seen_keys.add(pair[0])
+            declared_items.append((pair[0], copy.deepcopy(pair[1])))
+        if type(value["is_spell_copy"]) is not bool:
+            raise ObjectContinuationError("CastCostProvenance.is_spell_copy must be a bool")
+        treasure = value["treasure_mana_spent"]
+        if type(treasure) is not int or treasure < 0:
+            raise ObjectContinuationError("treasure_mana_spent must be a non-negative int")
+        raw_mana = value["mana_spent_by_type"]
+        if not isinstance(raw_mana, Mapping):
+            raise ObjectContinuationError("CastCostProvenance.mana_spent_by_type must be a mapping")
+        normalized_mana = _normalize_mana_spent(raw_mana)
+        if value["is_spell_copy"] and (normalized_mana or treasure):
+            raise ObjectContinuationError("Spell copies cannot retain paid mana or Treasure mana provenance")
+        total_mana = sum(amount for _, amount in normalized_mana)
+        if treasure > total_mana and normalized_mana:
+            raise ObjectContinuationError("treasure_mana_spent cannot exceed total mana spent")
+        return cls(
+            binding=binding,
+            caster=value["caster"],
+            cast_origin=value["cast_origin"],
+            origin_owner=value["origin_owner"],
+            stack_ref=value["stack_ref"],
+            declared_costs=tuple(declared_items),
+            mana_spent_by_type=normalized_mana,
+            treasure_mana_spent=treasure,
+            is_spell_copy=value["is_spell_copy"],
+        )
 
 
 def carry_cast_cost_provenance(
@@ -632,6 +807,9 @@ def carry_land_play_permission_to_battlefield(
 
 
 __all__ = [
+    "CAST_COST_PROVENANCE_FIELD",
+    "STATIC_ABILITY_CONTINUATION_FIELD",
+    "STATIC_ABILITY_GRANTED_FIELD",
     "CastCostProvenance",
     "CastPermissionContinuation",
     "ContinuationBinding",
