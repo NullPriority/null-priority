@@ -435,6 +435,21 @@ def event_outcome_runtime_dependencies(program):
     from .airbend_target_announcement import target_announcement_airbend_program_dependencies
     if dependencies := target_announcement_airbend_program_dependencies(program):
         return dependencies
+    from .legend_of_yangchen import (
+        YANGCHEN_CH1_OPERATION,
+        airbend_other_nonland_program_dependencies,
+        yangchen_ch1_dependencies,
+        yangchen_ch2_program_dependencies,
+    )
+    if dependencies := airbend_other_nonland_program_dependencies(program):
+        return dependencies
+    if dependencies := yangchen_ch2_program_dependencies(program):
+        return dependencies
+    if any(effect.get("op") == YANGCHEN_CH1_OPERATION for effect in getattr(program, "effects", ())):
+        required = yangchen_ch1_dependencies(program.effects, program.target_schema)
+        if not required:
+            raise ValueError("Yangchen chapter I requires its exact APNAP exile choice")
+        return required
     from .attack_trigger_copy import program_dependencies as attack_copy_dependencies
 
     if dependencies := attack_copy_dependencies(program):

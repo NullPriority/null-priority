@@ -1086,6 +1086,12 @@ def _apply_exile_all(
     )
     if uses_target_announcement_airbend(effect):
         return apply_target_announcement_airbend(host, effect, actor=actor, reason=reason)
+    from ..rules.legend_of_yangchen import (
+        apply_airbend_other_nonland,
+        uses_airbend_other_nonland,
+    )
+    if uses_airbend_other_nonland(effect):
+        return apply_airbend_other_nonland(host, effect, actor=actor, reason=reason)
     specification = dict(effect.get("filter") or {})
     specification.setdefault("zones", ["battlefield"])
     specification.setdefault("categories", ["permanent"])

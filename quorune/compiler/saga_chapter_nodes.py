@@ -290,6 +290,10 @@ def ordinary_saga_chapter_nodes(
         bounded = _goad_and_hand_count_chapter(parsed)
         if bounded is not None:
             template, effects, target_schema, mechanics = bounded
+        else:
+            from ..rules.legend_of_yangchen import yangchen_chapter_template
+            if yangchen := yangchen_chapter_template(chapter_body):
+                template, effects, target_schema, mechanics = yangchen
     recognized = printed_saga and chapter_set_closed and template is not None
     dependencies = (
         "cr-603-handling-triggered-abilities",

@@ -170,6 +170,7 @@ from .targeted_graveyard_exile import TargetedGraveyardExileChoiceHandler
 from .qualified_library_cast import QualifiedLibraryCastChoice
 from .optional_entry_tap_proliferate import OptionalEntryTapProliferateChoice
 from .keep_permanents_by_type import KeepPermanentsByTypeHandler
+from .yangchen_chapter_one import YangchenChapterOneHandler
 
 
 def round_source(query, stack, controller, program):
@@ -404,6 +405,7 @@ def _selection_and_replacement_handlers():
         VoyageExileChoiceHandler(),
         *AMASS_CHOICE_HANDLERS,
         KeepPermanentsByTypeHandler(),
+        YangchenChapterOneHandler(),
         *APNAP_COMMIT_CHOICE_HANDLERS,
         ChosenAttackTurnHandler(),
         *MADNESS_CHOICE_HANDLERS,

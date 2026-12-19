@@ -1486,6 +1486,21 @@ def capability_covered_mechanics(
     )
     if ANNOUNCED_X_DECAYED_CAPABILITY in supplied:
         covered.add(ANNOUNCED_X_DECAYED_MECHANIC)
+    from .legend_of_yangchen import (
+        AIRBEND_OTHER_NONLAND_CAPABILITY,
+        AIRBEND_OTHER_NONLAND_MECHANIC,
+        YANGCHEN_CH1_CAPABILITY,
+        YANGCHEN_CH1_MECHANIC,
+        YANGCHEN_CH2_CAPABILITY,
+        YANGCHEN_CH2_MECHANIC,
+    )
+    for cap, mech in (
+        (YANGCHEN_CH1_CAPABILITY, YANGCHEN_CH1_MECHANIC),
+        (YANGCHEN_CH2_CAPABILITY, YANGCHEN_CH2_MECHANIC),
+        (AIRBEND_OTHER_NONLAND_CAPABILITY, AIRBEND_OTHER_NONLAND_MECHANIC),
+    ):
+        if cap in supplied:
+            covered.add(mech)
     if "continuous.characteristics.changeling" in supplied:
         covered.add("changeling")
     if 'permanent.transform.face_change' in supplied:
