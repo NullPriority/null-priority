@@ -489,6 +489,7 @@ _AUXILIARY_MECHANICS = frozenset(
         "cr-603-handling-triggered-abilities",
         "exhaust",
         "fixed-typed-event-effect-trigger",
+        "fixed-exploit-result",
         "fixed-delayed-token-creation",
         "fixed-token-copy",
         FIXED_TOKEN_PRODUCTION_MECHANIC_ID,

@@ -197,6 +197,19 @@ def fixed_effect_payment_template(
                 return None
             declined = True
         cost = fixed_effect_payment_spec(match["cost"], allow_source_sacrifice=True, allow_hybrid_mana=not declined)
+        if (cost is None and not declined and source_is_permanent is True
+                and re.fullmatch(r"remove (?:a|an) .+? counter from it", match["cost"], re.I)):
+            from .source_self_effect_templates import normalized_source_result_body
+            normalized_body = normalized_source_result_body(match["body"].strip())
+            if normalized_body is not None:
+                cost = fixed_effect_payment_spec(
+                    re.sub(r" from it$", " from this creature", match["cost"], flags=re.I),
+                    allow_source_sacrifice=True,
+                )
+                if cost is not None:
+                    match = re.fullmatch(
+                        _PAYMENT, f"You may {match['cost']}. If you do, {normalized_body}",
+                    ) or match
         if cost is None and not declined:
             from _quorune_rules_native import FixedEffectPaymentModel
 

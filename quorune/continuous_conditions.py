@@ -96,6 +96,7 @@ class FixedPublicStateConditionKind(StrEnum):
     CONTROLLER_LIFE_AT_LEAST = "controller_life_at_least"
     CONTROLLER_LIFE_AT_MOST = "controller_life_at_most"
     OPPONENT_LIFE_AT_MOST = "opponent_life_at_most"
+    CONTROLLER_MORE_LIFE_THAN_OPPONENT = "controller_more_life_than_opponent"
     OPPONENT_POISON_COUNTER_AT_LEAST = "opponent_poison_counter_at_least"
     CONTROLLER_IS_MONARCH = "controller_is_monarch"
     CONTROLLER_HAS_CITYS_BLESSING = 'controller_has_citys_blessing'
@@ -906,6 +907,7 @@ class FixedPublicStateConditionSpec:
             FixedPublicStateConditionKind.CONTROLLER_IS_MONARCH,
             FixedPublicStateConditionKind.CONTROLLER_HAS_CITYS_BLESSING,
             FixedPublicStateConditionKind.CONTROLLER_MAX_SPEED,
+            FixedPublicStateConditionKind.CONTROLLER_MORE_LIFE_THAN_OPPONENT,
             FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS,
         }
         if (
@@ -952,6 +954,11 @@ class FixedPublicStateConditionSpec:
         if self.kind is FixedPublicStateConditionKind.OPPONENT_LIFE_AT_MOST:
             return any(
                 life <= int(self.amount)
+                for life in snapshot.opponent_life_totals
+            )
+        if self.kind is FixedPublicStateConditionKind.CONTROLLER_MORE_LIFE_THAN_OPPONENT:
+            return any(
+                snapshot.controller_life > life
                 for life in snapshot.opponent_life_totals
             )
         if (

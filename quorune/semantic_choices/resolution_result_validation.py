@@ -48,6 +48,15 @@ def validate_resolution_result_children(effect, effects, otherwise, context):
             if effect.get("schema_version") == GRAVEYARD_REANIMATION_COPY_VERSION and child.get("op") == "offer_optional_effect":
                 # Its complete optional self-copy child was decoded by the cast-origin validator.
                 continue
+            if (child.get("op") == "offer_optional_effect"
+                    and effect.get("schema_version", 1) == 1
+                    and child.get("player") == context.actor
+                    and isinstance(child.get("effects"), (list, tuple))):
+                from ..rules.optional_draw_discard import optional_draw_discard_is_closed
+                if optional_draw_discard_is_closed(child["effects"], player=context.actor):
+                    for inner in child["effects"]:
+                        _represented_effect(inner, actor=context.actor, query=context.query)
+                    continue
             try:
                 if controlled_creature_counter_choice_dependencies(child):
                     continue

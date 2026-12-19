@@ -281,7 +281,7 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
             return ("combat-damaged-creature-counter-v1", (damaged_creature_counter_effect(counter),),
                     None, ("cr-122-counters",)), True
         if (body == binding.body
-                and re.fullmatch(r"destroy that creature\. it can['’]t be regenerated\.", " ".join(body.split()), re.I)
+                and re.fullmatch(r"destroy that creature\. (?:it|the creature) can['’]t be regenerated\.", " ".join(body.split()), re.I)
                 and (is_source_combat_damage_to_creature(binding.event_condition)
                      or is_combat_damage_to_creature_by_subtype(binding.event_condition))):
             return (

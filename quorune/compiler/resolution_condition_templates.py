@@ -42,6 +42,11 @@ _DRAW_TAPPED_LAND_REPEAT = re.compile(
 _ATTACK_HISTORY_DRAW_DISCARD = re.compile(
     r"(?P<draw>Draw (?:a card|two cards)\.) Then discard a card unless you attacked this turn\.", re.I,
 )
+_LOSE_LIFE_UNLESS_CONTROL = re.compile(
+    r"^(?P<prefix>.+?\. )?You lose (?P<amount>[1-9][0-9]*) life unless you control "
+    r"(?:an?|any) (?P<subtype>[A-Za-z][A-Za-z-]*)\.$",
+    re.I,
+)
 BLOCKER_PROTECTION_TEMPLATE = "fixed-blocker-requirement-and-protection-v1"
 
 
@@ -400,6 +405,42 @@ def _subtype_pump_cantrip_template(text):
     return None
 
 
+def _conditional_optional_draw_discard_template(text: str, *, source_name: str, compile_component: Callable):
+    match = re.fullmatch(
+        r"If (?P<condition>[^,]+), "
+        r"(?P<body>you may draw (?:a|one|two|three|[1-3]) cards?\. "
+        r"If you do, discard (?:a|one|two|three|[1-3]) cards?\.)",
+        text, re.I,
+    )
+    if match is None:
+        return None
+    condition = fixed_public_state_condition(match["condition"], source_name=source_name)
+    if condition is None or not resolution_condition_is_closed(condition):
+        return None
+    conditional = compile_component(match["body"])
+    if (conditional[0] is None or not conditional[1] or conditional[2] is not None
+            or not resolution_result_is_fixed(conditional[1], conditional[3])):
+        return None
+    wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION,
+        "player": "$controller",
+        "condition": condition.to_dict(),
+        "effects": deepcopy(list(conditional[1])),
+        "mechanic_ids": list(conditional[3]),
+        "prefix_mechanic_ids": [],
+    }
+    try:
+        validate_resolution_condition_instruction(wrapper)
+    except (TypeError, ValueError):
+        return None
+    return (
+        "fixed-resolution-public-condition-v1",
+        (wrapper,),
+        None,
+        tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *conditional[3]))),
+    )
+
+
 def resolution_condition_template(
     text: str,
     *,
@@ -427,9 +468,20 @@ def resolution_condition_template(
     from ..native_rules import native
 
     normalized = re.sub(r"^[A-Z][A-Za-z' ]{0,80} — ", "", text.strip())
+    if loot := _conditional_optional_draw_discard_template(
+        normalized, source_name=source_name, compile_component=compile_component,
+    ):
+        return loot
     mastery = native.is_spell_mastery_fixed_mana_text(normalized)
     if attack_discard := _ATTACK_HISTORY_DRAW_DISCARD.fullmatch(normalized):
         normalized = f"{attack_discard['draw']} If you haven't attacked this turn, discard a card."
+    if unless_control := _LOSE_LIFE_UNLESS_CONTROL.fullmatch(normalized):
+        from ..creature_subtypes import canonical_creature_subtype
+        if canonical_creature_subtype(unless_control["subtype"]) is not None:
+            normalized = (
+                f"{unless_control['prefix'] or ''}If you control no {unless_control['subtype']}, "
+                f"you lose {unless_control['amount']} life."
+            )
     if ordinal := _second_ability_draw_template(normalized, compile_component):
         return ordinal
     from .public_self_replacement_templates import fixed_public_self_replacement_template

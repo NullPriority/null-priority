@@ -20,6 +20,10 @@ def _self_reduction_target_schema(subject):
     if subject == 'attacking or tapped creature':
         creature = direct_permanent_target_spec('target creature')
         return {**creature.to_target_schema(), 'combat_state': 'attacking_or_tapped'}
+    if subject == 'tapped permanent':
+        from ..object_predicate import PermanentStatePredicateSpec
+        return {'zones': ['battlefield'], 'categories': ['permanent'], 'count': 1,
+                'state_predicate': PermanentStatePredicateSpec(tapped=True).to_dict()}
     direct=direct_permanent_target_spec('target '+subject)
     if direct is not None:return direct.to_target_schema()
     graveyard=re.fullmatch(r'creature card with mana value [0-9]+ or less',subject,re.I)

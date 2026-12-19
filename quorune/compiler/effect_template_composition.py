@@ -275,6 +275,11 @@ def reviewed_contextual_effect_template(
         from .mana_value_destruction import mana_value_destruction_template
         mana_value=mana_value_destruction_template(body,source_name=card_name,cast_x_available=cast_x_available)
         if mana_value is not None:return mana_value
+        if source_context.get("source_is_permanent") and "except for " in body.casefold():
+            from .destruction_templates import destruction_effect_template
+            excluded = destruction_effect_template(body, source_name=card_name)
+            if excluded is not None:
+                return excluded.compiled()
         if controlled_restraint := controlled_source_untap_restraint_template(body, source_context=source_context, card_name=card_name):
             return controlled_restraint
         duration = match_tapped_source_duration(body, card_name=card_name, source_context=source_context)

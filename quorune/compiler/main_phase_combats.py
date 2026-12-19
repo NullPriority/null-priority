@@ -15,13 +15,18 @@ _TEMPLATE = f"{MAIN_COMBAT_MECHANIC}-v1"
 def controlled_attacker_combat_template(text):
     route = native.main_phase_combat_material_version(" ".join(text.casefold().replace("’", "'").split()))
     if route == MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS.value:
-        mechanic = CONTROLLED_ATTACKERS_MECHANIC
+        mechanics = (CONTROLLED_ATTACKERS_MECHANIC,)
+        template_id = f"{CONTROLLED_ATTACKERS_MECHANIC}-v1"
     elif route == MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP.value:
-        mechanic = ENTRY_NEXT_ATTACK_UNTAP_MECHANIC
+        mechanics = (ENTRY_NEXT_ATTACK_UNTAP_MECHANIC,)
+        template_id = f"{ENTRY_NEXT_ATTACK_UNTAP_MECHANIC}-v1"
+    elif route == MainPhaseCombatInstruction.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP.value:
+        mechanics = ()
+        template_id = f"{IMMEDIATE_COMBAT_MECHANIC}-v1"
     else:
         return None
     effect = main_phase_combat_effect(MainPhaseCombatInstruction(route))
-    return f"{mechanic}-v1", (effect,), None, (mechanic,)
+    return template_id, (effect,), None, mechanics
 
 
 def own_main_combat_after_entry_untap_template(body):

@@ -1325,6 +1325,10 @@ def _legacy_public_state_condition(
             ),
             amount=int(life.group("amount")),
         )
+    if lower == "you have more life than an opponent":
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.CONTROLLER_MORE_LIFE_THAN_OPPONENT,
+        )
     opponent_life = re.fullmatch(
         r"an opponent has (?P<amount>[0-9]+) or less life",
         lower,
