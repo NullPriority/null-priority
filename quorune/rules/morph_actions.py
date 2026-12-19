@@ -361,6 +361,19 @@ def commit_turn_face_up(
     if type(ref) is not str or not ref:
         reject_fixed_special_action_x(response)
         raise GameRuleError("Turn-face-up actions require a card ref")
+    # CR 107.3d / 702.37f: variable-{X} turn-face-up costs require resolving the
+    # face-down permanent's spec, so reject injected X before _resolve_object
+    # whenever the seat controls no face-down battlefield permanent at all.
+    if "x" in response or "x_value" in response:
+        cards = getattr(getattr(host, "state", None), "cards", None)
+        if isinstance(cards, Mapping) and not any(
+            getattr(candidate, "zone", None) == "battlefield"
+            and getattr(candidate, "controller", None) == seat
+            and bool(getattr(candidate, "face_down", False))
+            and not bool(getattr(candidate, "phased_out", False))
+            for candidate in cards.values()
+        ):
+            reject_fixed_special_action_x(response)
     card = host._resolve_object(
         seat,
         ref,
