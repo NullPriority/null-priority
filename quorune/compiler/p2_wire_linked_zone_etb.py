@@ -32,9 +32,9 @@ from ..rules.p2_linked_zone_etb import (
     demanding_dragon_target_schema,
     opportunistic_dragon_target_schema,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, build_face_handler, normalize_line, rewrite_residual_nodes
 
 
 _SHARED_TRIGGER_DEPS: tuple[str, ...] = (
@@ -326,7 +326,28 @@ _CARD_SPECS: dict[str, _WiredCardSpec] = {
 
 
 def _normalize_line(value: str) -> str:
-    return " ".join(value.split()).casefold()
+    return normalize_line(value)
+
+
+def _node_specs_for(spec: _WiredCardSpec) -> tuple[NodeWireSpec, ...]:
+    return tuple(
+        NodeWireSpec(
+            kind="triggered_ability",
+            active_zone="battlefield",
+            event=trig.event,
+            expected_event=trig.event,
+            event_condition={"field": "source", "op": "is", "value": "self"},
+            template_id=trig.template_id,
+            effects=(dict(trig.effect_spec),),
+            capability_deps=spec.dependencies,
+            reason=trig.reason,
+            mechanics=trig.mechanics,
+            target_schema=trig.target_schema,
+            node_index=spec.prefix_exact_count + offset,
+            exact_material=trig.expected_text,
+        )
+        for offset, trig in enumerate(spec.triggers)
+    )
 
 
 def _compile_spec_faces(
@@ -337,111 +358,24 @@ def _compile_spec_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != spec.face_name:
-            updated.append(face)
-            continue
-        nodes = list(face.nodes)
-        if len(nodes) != spec.expected_node_count:
-            updated.append(face)
-            continue
-        prefix = nodes[: spec.prefix_exact_count]
-        if any(node.residual_ids or not node.exact for node in prefix):
-            updated.append(face)
-            continue
-
-        tail = nodes[spec.prefix_exact_count :]
-        if len(tail) != len(spec.triggers):
-            updated.append(face)
-            continue
-        if any(
-            _normalize_line(material_line_for(node.text)) != _normalize_line(trig.expected_text)
-            or node.event != trig.event
-            for node, trig in zip(tail, spec.triggers)
-        ):
-            updated.append(face)
-            continue
-
-        gate = explicit_capabilities_gate(
-            spec.dependencies,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        residuals: list[Any] = []
-        new_tail: list[OracleNode] = []
-        for node, trig in zip(tail, spec.triggers):
-            span = SourceSpan(node.span.start, node.span.end, node.span.line)
-            text = face.oracle_text[span.start : span.end]
-            blocked = (
-                (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=text,
-                        span=span,
-                        reason=trig.reason,
-                        blockers=gate.blockers,
-                    ),
-                )
-                if gate.blockers
-                else ()
-            )
-            new_tail.append(
-                OracleNode(
-                    node_id=node.node_id,
-                    kind="triggered_ability",
-                    text=text,
-                    span=span,
-                    active_zone="battlefield",
-                    event=trig.event,
-                    event_condition={"field": "source", "op": "is", "value": "self"},
-                    # Dedicated p2_linked_zone_etb runtime handler; not a generic SemanticProgram op.
-                    lowerable=False,
-                    exact=not blocked,
-                    template_id=trig.template_id,
-                    target_schema=dict(trig.target_schema) if trig.target_schema is not None else None,
-                    effects=(dict(trig.effect_spec),),
-                    mechanics=trig.mechanics,
-                    residual_ids=blocked,
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure else (),
-                    capability_profile=closure.profile if closure else None,
-                    capability_fingerprint=closure.fingerprint if closure else None,
-                )
-            )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(*prefix, *new_tail),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name=spec.face_name,
+        node_specs=_node_specs_for(spec),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        expected_node_count=spec.expected_node_count,
+        require_siblings_exact=True,
+    )
 
 
 def _make_handler(spec: _WiredCardSpec) -> P2FaceHandler:
-    def _compile(
-        faces: Sequence[OracleFaceIR],
-        *,
-        material_line_for: Any,
-        capability_registry: Any,
-        capability_profile: str,
-    ) -> tuple[OracleFaceIR, ...]:
-        return _compile_spec_faces(
-            spec,
-            faces,
-            material_line_for=material_line_for,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-
-    return P2FaceHandler(
-        face_names=frozenset({spec.face_name}),
-        compile_fn=_compile,
+    return build_face_handler(
+        spec.face_name,
+        _node_specs_for(spec),
+        expected_node_count=spec.expected_node_count,
+        require_siblings_exact=True,
         required_capabilities=spec.dependencies,
     )
 

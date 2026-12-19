@@ -24,6 +24,7 @@ from typing import Any
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import normalize_line
 
 # Card names
 SUFFER_THE_PAST_NAME = "Suffer the Past"
@@ -121,7 +122,7 @@ _SUMMONERS_SENDING_TEXT = (
 
 
 def _norm(text: str, material_line_for: Any) -> str:
-    return " ".join(material_line_for(text).split()).casefold()
+    return normalize_line(material_line_for(text))
 
 
 def _kept_residuals_for_nodes(face: OracleFaceIR, replaced_indices: set[int]) -> list[Any]:

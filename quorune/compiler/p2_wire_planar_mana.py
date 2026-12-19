@@ -19,9 +19,9 @@ from ..rules.p2_planar_mana import (
     is_extra_planar_die_ignore_one_clause,
     is_roll_planar_die_clause,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, build_face_handler, rewrite_residual_nodes
 
 FRACTURED_POWERSTONE_NAME = "Fractured Powerstone"
 ICHOR_ELIXIR_NAME = "Ichor Elixir"
@@ -49,6 +49,62 @@ ICHOR_ELIXIR_EFFECT = {
 }
 
 
+def _match_fractured_powerstone(node: OracleNode, material_line_for: Any) -> bool:
+    if node.kind != "activated_ability" or ":" not in node.text:
+        return False
+    effect_part = material_line_for(node.text.split(":", 1)[1].strip())
+    return is_roll_planar_die_clause(effect_part)
+
+
+def _match_ichor_elixir(node: OracleNode, material_line_for: Any) -> bool:
+    if node.kind != "replacement_effect":
+        return False
+    return is_extra_planar_die_ignore_one_clause(material_line_for(node.text))
+
+
+_FRACTURED_POWERSTONE_SPECS: tuple[NodeWireSpec, ...] = (
+    NodeWireSpec(
+        kind="activated_ability",
+        active_zone="battlefield",
+        event=None,
+        template_id=FRACTURED_POWERSTONE_TEMPLATE_ID,
+        effects=(FRACTURED_POWERSTONE_EFFECT,),
+        capability_deps=FRACTURED_POWERSTONE_DEPS,
+        mechanics=(
+            "planar-die-activated-sorcery-roll",
+            "cr-602-activating-abilities",
+            "cr-901-9-planar-die",
+        ),
+        reason=(
+            "Fractured Powerstone requires trusted sorcery-speed planar die "
+            "activation support."
+        ),
+        matcher=_match_fractured_powerstone,
+    ),
+)
+
+_ICHOR_ELIXIR_SPECS: tuple[NodeWireSpec, ...] = (
+    NodeWireSpec(
+        kind="replacement_effect",
+        active_zone="battlefield",
+        event=None,
+        template_id=ICHOR_ELIXIR_TEMPLATE_ID,
+        effects=(ICHOR_ELIXIR_EFFECT,),
+        capability_deps=ICHOR_ELIXIR_DEPS,
+        mechanics=(
+            "planar-die-extra-roll-ignore-one",
+            "cr-614-replacement-effects",
+            "cr-901-9-planar-die",
+        ),
+        reason=(
+            "Ichor Elixir requires trusted planar die extra-roll-and-ignore-one "
+            "replacement support."
+        ),
+        matcher=_match_ichor_elixir,
+    ),
+)
+
+
 def _compile_fractured_powerstone_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -56,90 +112,14 @@ def _compile_fractured_powerstone_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != FRACTURED_POWERSTONE_NAME:
-            updated.append(face)
-            continue
-
-        new_nodes: list[OracleNode] = []
-        dropped_residuals: set[str] = set()
-        new_residuals = list(face.residuals)
-        changed = False
-
-        for node in face.nodes:
-            if node.kind == "activated_ability" and not node.exact and ":" in node.text:
-                effect_part = material_line_for(node.text.split(":", 1)[1].strip())
-                if is_roll_planar_die_clause(effect_part):
-                    gate = explicit_capabilities_gate(
-                        FRACTURED_POWERSTONE_DEPS,
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                    closure = gate.closure
-                    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-                    text = face.oracle_text[span.start:span.end]
-                    dropped_residuals.update(node.residual_ids)
-                    blocked = (
-                        (
-                            append_residual(
-                                new_residuals,
-                                kind="dependency_contract",
-                                text=text,
-                                span=span,
-                                reason=(
-                                    "Fractured Powerstone requires trusted sorcery-speed planar die "
-                                    "activation support."
-                                ),
-                                blockers=gate.blockers,
-                            ),
-                        )
-                        if gate.blockers
-                        else ()
-                    )
-                    new_nodes.append(
-                        OracleNode(
-                            node_id=node.node_id,
-                            kind="activated_ability",
-                            text=text,
-                            span=span,
-                            active_zone="battlefield",
-                            event=None,
-                            lowerable=False,
-                            exact=not blocked,
-                            template_id=FRACTURED_POWERSTONE_TEMPLATE_ID,
-                            effects=(dict(FRACTURED_POWERSTONE_EFFECT),),
-                            mechanics=(
-                                "planar-die-activated-sorcery-roll",
-                                "cr-602-activating-abilities",
-                                "cr-901-9-planar-die",
-                            ),
-                            residual_ids=blocked,
-                            capability_dependencies=tuple(sorted(gate.capabilities)),
-                            capability_closure=closure.reachable if closure else (),
-                            capability_profile=closure.profile if closure else None,
-                            capability_fingerprint=closure.fingerprint if closure else None,
-                        )
-                    )
-                    changed = True
-                    continue
-            new_nodes.append(node)
-
-        if not changed:
-            updated.append(face)
-            continue
-
-        kept_residuals = tuple(r for r in new_residuals if r.residual_id not in dropped_residuals)
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=kept_residuals,
-            )
-        )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name=FRACTURED_POWERSTONE_NAME,
+        node_specs=_FRACTURED_POWERSTONE_SPECS,
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
 
 
 def _compile_ichor_elixir_faces(
@@ -149,103 +129,19 @@ def _compile_ichor_elixir_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != ICHOR_ELIXIR_NAME:
-            updated.append(face)
-            continue
-
-        new_nodes: list[OracleNode] = []
-        dropped_residuals: set[str] = set()
-        new_residuals = list(face.residuals)
-        changed = False
-
-        for node in face.nodes:
-            if node.kind == "replacement_effect" and not node.exact:
-                clause = material_line_for(node.text)
-                if is_extra_planar_die_ignore_one_clause(clause):
-                    gate = explicit_capabilities_gate(
-                        ICHOR_ELIXIR_DEPS,
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                    closure = gate.closure
-                    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-                    text = face.oracle_text[span.start:span.end]
-                    dropped_residuals.update(node.residual_ids)
-                    blocked = (
-                        (
-                            append_residual(
-                                new_residuals,
-                                kind="dependency_contract",
-                                text=text,
-                                span=span,
-                                reason=(
-                                    "Ichor Elixir requires trusted planar die extra-roll-and-ignore-one "
-                                    "replacement support."
-                                ),
-                                blockers=gate.blockers,
-                            ),
-                        )
-                        if gate.blockers
-                        else ()
-                    )
-                    new_nodes.append(
-                        OracleNode(
-                            node_id=node.node_id,
-                            kind="replacement_effect",
-                            text=text,
-                            span=span,
-                            active_zone="battlefield",
-                            event=None,
-                            lowerable=False,
-                            exact=not blocked,
-                            template_id=ICHOR_ELIXIR_TEMPLATE_ID,
-                            effects=(dict(ICHOR_ELIXIR_EFFECT),),
-                            mechanics=(
-                                "planar-die-extra-roll-ignore-one",
-                                "cr-614-replacement-effects",
-                                "cr-901-9-planar-die",
-                            ),
-                            residual_ids=blocked,
-                            capability_dependencies=tuple(sorted(gate.capabilities)),
-                            capability_closure=closure.reachable if closure else (),
-                            capability_profile=closure.profile if closure else None,
-                            capability_fingerprint=closure.fingerprint if closure else None,
-                        )
-                    )
-                    changed = True
-                    continue
-            new_nodes.append(node)
-
-        if not changed:
-            updated.append(face)
-            continue
-
-        kept_residuals = tuple(r for r in new_residuals if r.residual_id not in dropped_residuals)
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=kept_residuals,
-            )
-        )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name=ICHOR_ELIXIR_NAME,
+        node_specs=_ICHOR_ELIXIR_SPECS,
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
 
 
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        face_names=frozenset({FRACTURED_POWERSTONE_NAME}),
-        compile_fn=_compile_fractured_powerstone_faces,
-        required_capabilities=FRACTURED_POWERSTONE_DEPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({ICHOR_ELIXIR_NAME}),
-        compile_fn=_compile_ichor_elixir_faces,
-        required_capabilities=ICHOR_ELIXIR_DEPS,
-    ),
+    build_face_handler(FRACTURED_POWERSTONE_NAME, _FRACTURED_POWERSTONE_SPECS),
+    build_face_handler(ICHOR_ELIXIR_NAME, _ICHOR_ELIXIR_SPECS),
 )
 
 __all__ = [

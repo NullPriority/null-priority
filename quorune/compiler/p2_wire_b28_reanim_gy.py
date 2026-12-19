@@ -26,6 +26,7 @@ from typing import Any
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import normalize_line
 
 CAP_CAULDRON_OF_SOULS = "activation.grant_persist.any_number_target_creatures_eot"
 CAP_DIABOLIC_SERVITUDE = "enchantment.linked_reanimate_dies_exile_bounce_ltb_exile"
@@ -81,7 +82,7 @@ _HAVENGUL_LICH_LINE = (
 
 
 def _norm_line(material_line_for: Any, text: str) -> str:
-    return " ".join(material_line_for(text).split())
+    return normalize_line(material_line_for(text))
 
 
 def _wire_node(

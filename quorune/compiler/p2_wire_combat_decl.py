@@ -25,9 +25,9 @@ from ..rules.p2_combat_decl import (
     CAPABILITY_ODRIC_BLOCK_CHOICE,
     CAPABILITY_SABIN_BLITZ_GY,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 GOBLIN_SPYMASTER_NAME = "Goblin Spymaster"
 ODRIC_MASTER_TACTICIAN_NAME = "Odric, Master Tactician"
@@ -114,7 +114,7 @@ _LOCKE_LINE = (
 
 
 def _norm(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return normalize_line(text)
 
 
 def _rewrite_residual_nodes(
@@ -127,87 +127,32 @@ def _rewrite_residual_nodes(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != face_name or len(nodes) != expected_node_count:
-            updated.append(face)
-            continue
-        # Preserve already-exact nodes and abort cleanly if any untouched node is unexpectedly blocked.
-        if any(nodes[i].residual_ids for i in range(expected_node_count) if i not in specs_by_index):
-            updated.append(face)
-            continue
-        # Verify expected oracle text prefixes match before lowering.
-        matched = True
-        for idx, spec in specs_by_index.items():
-            line = _norm(material_line_for(nodes[idx].text))
-            if spec.expected_prefix and not line.startswith(_norm(spec.expected_prefix)):
-                matched = False
-                break
-        if not matched:
-            updated.append(face)
-            continue
-
-        residuals: list[Any] = []
-        new_nodes: list[OracleNode] = []
-        for idx, node in enumerate(nodes):
-            spec = specs_by_index.get(idx)
-            if spec is None:
-                new_nodes.append(node)
-                continue
-            gate = explicit_capabilities_gate(
-                spec.dependencies,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-            closure = gate.closure
-            span = SourceSpan(node.span.start, node.span.end, node.span.line)
-            text = face.oracle_text[span.start:span.end]
-            blocked = (
-                (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=text,
-                        span=span,
-                        reason=spec.reason,
-                        blockers=gate.blockers,
-                    ),
-                )
-                if gate.blockers
-                else ()
-            )
-            new_nodes.append(
-                OracleNode(
-                    node_id=node.node_id,
-                    kind=spec.kind,
-                    text=text,
-                    span=span,
-                    active_zone=spec.active_zone,
-                    event=spec.event,
-                    event_condition=spec.event_condition,
-                    lowerable=False,
-                    exact=not blocked,
-                    template_id=spec.template_id,
-                    effects=(dict(spec.effect),),
-                    mechanics=spec.mechanics,
-                    residual_ids=blocked,
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure else (),
-                    capability_profile=closure.profile if closure else None,
-                    capability_fingerprint=closure.fingerprint if closure else None,
-                )
-            )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
+    node_specs = [
+        NodeWireSpec(
+            kind=spec.kind,
+            active_zone=spec.active_zone,
+            event=spec.event,
+            event_condition=spec.event_condition,
+            template_id=spec.template_id,
+            effects=(dict(spec.effect),),
+            capability_deps=spec.dependencies,
+            reason=spec.reason,
+            mechanics=spec.mechanics,
+            node_index=idx,
+            startswith=spec.expected_prefix or None,
         )
-    return tuple(updated)
+        for idx, spec in specs_by_index.items()
+    ]
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=node_specs,
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        expected_node_count=expected_node_count,
+        require_siblings_exact=True,
+    )
 
 
 def compile_goblin_spymaster_faces(

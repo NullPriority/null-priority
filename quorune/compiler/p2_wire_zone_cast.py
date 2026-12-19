@@ -23,9 +23,9 @@ from ..rules.p2_zone_cast import (
     TRANSPOSE_NAME,
     ULTIMATE_MAGIC_METEOR_NAME,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 CAPABILITY_FLAMERUSH_COPY_ATTACK = "trigger.attack.copy_attacking_creature_exile_eoc"
 CAPABILITY_PHTHISIS_DESTROY_PT_LOSS = (
@@ -91,7 +91,7 @@ class _ZoneCastNodeSpec:
 
 
 def _norm(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return normalize_line(text)
 
 
 def _rewrite_first_node(
@@ -103,74 +103,29 @@ def _rewrite_first_node(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != face_name or len(nodes) != 2:
-            updated.append(face)
-            continue
-        # Keep already-exact fixed-public-cast-lifecycle-v1 node untouched; abort if blocked.
-        if nodes[1].residual_ids or not nodes[1].exact:
-            updated.append(face)
-            continue
-        node0 = nodes[0]
-        if _norm(material_line_for(node0.text)) != _norm(spec.expected_text):
-            updated.append(face)
-            continue
-
-        gate = explicit_capabilities_gate(
-            spec.dependencies,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span = SourceSpan(node0.span.start, node0.span.end, node0.span.line)
-        text = face.oracle_text[span.start:span.end]
-        residuals: list[Any] = []
-        blocked = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=text,
-                    span=span,
-                    reason=spec.reason,
-                    blockers=gate.blockers,
-                ),
-            )
-            if gate.blockers
-            else ()
-        )
-        wired_node = OracleNode(
-            node_id=node0.node_id,
-            kind=spec.kind,
-            text=text,
-            span=span,
-            active_zone=spec.active_zone,
-            event=spec.event,
-            event_condition=spec.event_condition,
-            # Dedicated card-family effect lowering; not a generic SemanticProgram op.
-            lowerable=False,
-            exact=not blocked,
-            template_id=spec.template_id,
-            effects=(dict(spec.effect),),
-            mechanics=spec.mechanics,
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(wired_node, nodes[1]),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    wire_spec = NodeWireSpec(
+        kind=spec.kind,
+        active_zone=spec.active_zone,
+        event=spec.event,
+        event_condition=spec.event_condition,
+        template_id=spec.template_id,
+        effects=(dict(spec.effect),),
+        capability_deps=spec.dependencies,
+        reason=spec.reason,
+        mechanics=spec.mechanics,
+        node_index=0,
+        exact_material=spec.expected_text,
+    )
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=(wire_spec,),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        expected_node_count=2,
+        require_siblings_exact=True,
+    )
 
 
 def compile_flamerush_rider_faces(

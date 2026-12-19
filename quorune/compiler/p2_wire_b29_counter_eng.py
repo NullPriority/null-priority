@@ -22,6 +22,7 @@ from typing import Any
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import normalize_line
 
 MARKER_FIELD = "p2_b29_counter_eng_version"
 
@@ -105,7 +106,7 @@ WIRED_CAPABILITIES: tuple[str, ...] = (
 
 
 def _normalize_line(material_line_for: Any, text: str) -> str:
-    return " ".join(material_line_for(text).split()).casefold()
+    return normalize_line(material_line_for(text))
 
 
 def _keep_untouched_residuals(

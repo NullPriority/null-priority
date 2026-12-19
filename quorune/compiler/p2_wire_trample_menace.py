@@ -46,6 +46,7 @@ from ..rules.p2_trample_menace import (
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import normalize_line
 
 SOURCE = "p2_wire_trample_menace"
 
@@ -189,7 +190,7 @@ ANIKTHEA_TEXT = (
 
 
 def _normalize_line(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return normalize_line(text)
 
 
 def _replace_node_range(

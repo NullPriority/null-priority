@@ -26,6 +26,7 @@ from ..rules import p2_b27_morph_disguise as _rules
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import normalize_line
 
 YEDORA_NAME = "Yedora, Grave Gardener"
 HOODED_HYDRA_NAME = "Hooded Hydra"
@@ -106,7 +107,7 @@ CLAY_GOLEM_MONSTROSITY_TEXT = (
 
 
 def _norm_line(material_line_for: Any, text: str) -> str:
-    return " ".join(material_line_for(text).split()).casefold()
+    return normalize_line(material_line_for(text))
 
 
 def _node_span_and_text(face: OracleFaceIR, node: OracleNode) -> tuple[SourceSpan, str]:

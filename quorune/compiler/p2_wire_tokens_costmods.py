@@ -18,9 +18,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 # Card names
 COBRA_TRAP_NAME = "Cobra Trap"
@@ -85,77 +85,7 @@ _ADVANCED_RECONSTRUCTION_L1_TEXT = (
 
 
 def _norm(text: str, material_line_for: Any) -> str:
-    return " ".join(material_line_for(text).split()).casefold()
-
-
-def _kept_residuals_for_nodes(face: OracleFaceIR, replaced_indices: set[int]) -> list[Any]:
-    removed_ids = {
-        rid
-        for idx, node in enumerate(face.nodes)
-        if idx in replaced_indices
-        for rid in node.residual_ids
-    }
-    return [r for r in face.residuals if r.residual_id not in removed_ids]
-
-
-def _wire_node(
-    *,
-    face: OracleFaceIR,
-    node: OracleNode,
-    residuals: list[Any],
-    capability: str,
-    capability_registry: Any,
-    capability_profile: str,
-    kind: str,
-    event: str,
-    template_id: str,
-    effect_op: str,
-    mechanics: tuple[str, ...],
-    reason: str,
-    active_zone: str = "battlefield",
-    event_condition: dict[str, Any] | None = None,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        (capability,),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start : span.end]
-    blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
-    return OracleNode(
-        node_id=node.node_id,
-        kind=kind,
-        text=text,
-        span=span,
-        active_zone=active_zone,
-        event=event,
-        event_condition=event_condition,
-        lowerable=False,
-        exact=not blocked,
-        template_id=template_id,
-        effects=({"op": effect_op, "version": 1},),
-        mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=tuple(sorted(gate.capabilities)),
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
-    )
+    return normalize_line(material_line_for(text))
 
 
 def _replace_single_node(
@@ -178,44 +108,28 @@ def _replace_single_node(
     active_zone: str = "battlefield",
     event_condition: dict[str, Any] | None = None,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    norm_expected = _norm(expected_text, material_line_for)
-    for face in faces:
-        if face.face_name != face_name or len(face.nodes) != expected_node_count:
-            updated.append(face)
-            continue
-        if _norm(face.nodes[target_index].text, material_line_for) != norm_expected:
-            updated.append(face)
-            continue
-        residuals = _kept_residuals_for_nodes(face, {target_index})
-        wired = _wire_node(
-            face=face,
-            node=face.nodes[target_index],
-            residuals=residuals,
-            capability=capability,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-            kind=kind,
-            event=event,
-            template_id=template_id,
-            effect_op=effect_op,
-            mechanics=mechanics,
-            reason=reason,
-            active_zone=active_zone,
-            event_condition=event_condition,
-        )
-        new_nodes = list(face.nodes)
-        new_nodes[target_index] = wired
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    spec = NodeWireSpec(
+        kind=kind,
+        active_zone=active_zone,
+        event=event,
+        template_id=template_id,
+        effects=({"op": effect_op, "version": 1},),
+        capability_deps=(capability,),
+        reason=reason,
+        mechanics=mechanics,
+        node_index=target_index,
+        exact_material=expected_text,
+        event_condition=event_condition,
+    )
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=(spec,),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        expected_node_count=expected_node_count,
+    )
 
 
 def compile_cobra_trap_faces(

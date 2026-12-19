@@ -28,9 +28,9 @@ from ..rules.p2_b36 import (
     CAPABILITY_LOAMCRAFTER_REFLEXIVE_REGROW,
     CAPABILITY_LOAMING_SHAMAN_SHUFFLE,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 _MARKER_FIELD = "p2_b36_version"
 
@@ -107,82 +107,7 @@ _LOAMING_SHAMAN_TEXT = (
 
 
 def _norm_text(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
-    line = material_line_for(node.text)
-    target = _norm_text(expected_text)
-    return _norm_text(line) == target or _norm_text(node.text) == target
-
-
-def _wired_node(
-    *,
-    face: OracleFaceIR,
-    node: OracleNode,
-    residuals: list[Any],
-    kind: str,
-    event: str,
-    active_zone: str,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    capability_registry: Any,
-    capability_profile: str,
-    cost: dict[str, Any] | None = None,
-    target_schema: dict[str, Any] | None = None,
-    event_condition: dict[str, Any] | None = None,
-    effect_extra: dict[str, Any] | None = None,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start : span.end]
-    blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
-    effect_payload: dict[str, Any] = {"op": operation, _MARKER_FIELD: 1}
-    if effect_extra:
-        effect_payload.update(effect_extra)
-    return OracleNode(
-        node_id=node.node_id,
-        kind=kind,
-        text=text,
-        span=span,
-        active_zone=active_zone,
-        event=event,
-        # Dedicated p2-b36 runtime helper; op is not a generic SemanticProgram op.
-        lowerable=False,
-        exact=not blocked,
-        template_id=template_id,
-        cost=cost if cost is not None else node.cost,
-        effects=(effect_payload,),
-        target_schema=target_schema if target_schema is not None else node.target_schema,
-        event_condition=event_condition if event_condition is not None else node.event_condition,
-        mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
-    )
+    return normalize_line(text)
 
 
 def _wire_matching_node(
@@ -203,50 +128,27 @@ def _wire_matching_node(
     capability_profile: str,
     cost: dict[str, Any] | None = None,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != face_name:
-            updated.append(face)
-            continue
-        target_idx: int | None = None
-        for idx, node in enumerate(face.nodes):
-            if not node.exact and _node_matches(node, expected_text, material_line_for):
-                target_idx = idx
-                break
-        if target_idx is None:
-            updated.append(face)
-            continue
-
-        target_node = face.nodes[target_idx]
-        dropped_ids = set(target_node.residual_ids)
-        kept_residuals = [res for res in face.residuals if res.residual_id not in dropped_ids]
-        new_nodes = list(face.nodes)
-        new_nodes[target_idx] = _wired_node(
-            face=face,
-            node=target_node,
-            residuals=kept_residuals,
-            kind=kind,
-            event=event,
-            active_zone=active_zone,
-            template_id=template_id,
-            operation=operation,
-            mechanics=mechanics,
-            required_capabilities=required_capabilities,
-            reason=reason,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-            cost=cost,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(kept_residuals),
-            )
-        )
-    return tuple(updated)
+    spec = NodeWireSpec(
+        kind=kind,
+        active_zone=active_zone,
+        event=event,
+        template_id=template_id,
+        effects=({"op": operation, _MARKER_FIELD: 1},),
+        capability_deps=required_capabilities,
+        reason=reason,
+        mechanics=mechanics,
+        exact_text=expected_text,
+        cost=cost,
+        preserve_fields=frozenset({"cost", "target_schema", "event_condition"}),
+    )
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=(spec,),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
 
 
 def compile_kefka_dancing_mad_faces(
