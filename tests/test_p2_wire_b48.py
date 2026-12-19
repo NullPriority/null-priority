@@ -6,24 +6,23 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b48 import (
-    PRISON_TERM_ETB_MOVE_CAPABILITY,
-    PRISON_TERM_ETB_MOVE_CAPS,
-    WRECK_AND_REBUILD_CAPABILITY,
-    WRECK_AND_REBUILD_CAPS,
-    XYRIS_COMBAT_DAMAGE_DRAW_CAPABILITY,
-    XYRIS_COMBAT_DAMAGE_DRAW_CAPS,
-    XYRIS_EXTRA_DRAW_CAPABILITY,
-    XYRIS_EXTRA_DRAW_CAPS,
-    YUFFIE_ETB_CAPABILITY,
-    YUFFIE_ETB_CAPS,
-    YUNA_DEATH_TRANSFER_CAPABILITY,
-    YUNA_DEATH_TRANSFER_CAPS,
-    YUNA_GRAND_SUMMON_CAPABILITY,
-    YUNA_GRAND_SUMMON_CAPS,
-    ZIMONES_HYPOTHESIS_CAPABILITY,
-    ZIMONES_HYPOTHESIS_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b48 to p2_wire_specs/sb_3.json.
+PRISON_TERM_ETB_MOVE_CAPABILITY = 'trigger.etb.opponent_creature_optional_aura_move'
+PRISON_TERM_ETB_MOVE_CAPS = ('attachment.action.optional_entry_aura_reattachment', 'trigger.etb.opponent_creature_optional_aura_move', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+WRECK_AND_REBUILD_CAPABILITY = 'spell.modal.destroy_artifact_enchantment_or_mill_five_return_land'
+WRECK_AND_REBUILD_CAPS = ('casting.flashback.fixed_mana', 'permanent.destroy.effect', 'spell.modal.destroy_artifact_enchantment_or_mill_five_return_land', 'zone.return.own_graveyard_tapped_land_choice')
+XYRIS_COMBAT_DAMAGE_DRAW_CAPABILITY = 'trigger.combat_damage.mutual_draw_damage'
+XYRIS_COMBAT_DAMAGE_DRAW_CAPS = ('trigger.combat_damage.mutual_draw_damage', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
+XYRIS_EXTRA_DRAW_CAPABILITY = 'trigger.opponent_draw.extra_snake_token'
+XYRIS_EXTRA_DRAW_CAPS = ('token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.opponent_draw.extra_snake_token', 'trigger.placement.apnap')
+YUFFIE_ETB_CAPABILITY = 'trigger.etb.steal_noncreature_artifact_optional_equip'
+YUFFIE_ETB_CAPS = ('attachment.action.optional_equipment_set', 'continuous.control.fixed_resolution', 'trigger.etb.steal_noncreature_artifact_optional_equip', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+YUNA_DEATH_TRANSFER_CAPABILITY = 'trigger.death.transfer_all_counters_as_plus_one'
+YUNA_DEATH_TRANSFER_CAPS = ('counter.producer.departure_snapshot_transfer', 'trigger.death.transfer_all_counters_as_plus_one', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+YUNA_GRAND_SUMMON_CAPABILITY = 'mana.activated.any_color_next_creature_two_counters'
+YUNA_GRAND_SUMMON_CAPS = ('counter.producer.fixed_effect', 'mana.activated.any_color_next_creature_two_counters', 'mana.activated.fixed_output')
+ZIMONES_HYPOTHESIS_CAPABILITY = 'spell.bounce.optional_counter_then_power_parity'
+ZIMONES_HYPOTHESIS_CAPS = ('counter.producer.fixed_effect', 'spell.bounce.optional_counter_then_power_parity', 'zone.move.private_hand_collection')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b48 import (

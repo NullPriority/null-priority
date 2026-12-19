@@ -6,24 +6,23 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b49 import (
-    ABANDONED_SARCOPHAGUS_CAST_CAPABILITY,
-    ABANDONED_SARCOPHAGUS_CAST_CAPS,
-    ABANDONED_SARCOPHAGUS_REPLACEMENT_CAPABILITY,
-    ABANDONED_SARCOPHAGUS_REPLACEMENT_CAPS,
-    ABERRANT_RETURN_CAPABILITY,
-    ABERRANT_RETURN_CAPS,
-    ABSTRACT_PERFORMANCE_CAPABILITY,
-    ABSTRACT_PERFORMANCE_CAPS,
-    ACES_BASEBALL_BAT_CAPABILITY,
-    ACES_BASEBALL_BAT_CAPS,
-    ACE_FEARLESS_REBEL_CAPABILITY,
-    ACE_FEARLESS_REBEL_CAPS,
-    ACOLYTE_HYBRID_CAPABILITY,
-    ACOLYTE_HYBRID_CAPS,
-    ACORN_CATAPULT_CAPABILITY,
-    ACORN_CATAPULT_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b49 to p2_wire_specs/sb_3.json.
+ABANDONED_SARCOPHAGUS_CAST_CAPABILITY = 'static.graveyard.cast_cycling_spells'
+ABANDONED_SARCOPHAGUS_CAST_CAPS = ('activation.cycling.hand', 'activation.typecycling.hand', 'casting.permission.command_owned_graveyard', 'static.graveyard.cast_cycling_spells')
+ABANDONED_SARCOPHAGUS_REPLACEMENT_CAPABILITY = 'replacement.graveyard.exile_noncycled_cycling_cards'
+ABANDONED_SARCOPHAGUS_REPLACEMENT_CAPS = ('activation.cycling.hand', 'activation.typecycling.hand', 'replacement.graveyard.exile_noncycled_cycling_cards', 'zone.change.destination_replacement')
+ABERRANT_RETURN_CAPABILITY = 'spell.reanimate.one_to_three_creatures_minus_one_counter'
+ABERRANT_RETURN_CAPS = ('spell.reanimate.one_to_three_creatures_minus_one_counter', 'zone.reanimate.entry_counters', 'zone.reanimate.fixed_target_set')
+ABSTRACT_PERFORMANCE_CAPABILITY = 'spell.library.face_down_face_up_piles_opponent_choice_free_cast'
+ABSTRACT_PERFORMANCE_CAPS = ('casting.permission.one_shot_exile_without_mana', 'library.exile_two_face_down_piles_opponent_choice', 'spell.library.face_down_face_up_piles_opponent_choice_free_cast')
+ACES_BASEBALL_BAT_CAPABILITY = 'static.equipped.attacking_first_strike_dalek_lure'
+ACES_BASEBALL_BAT_CAPS = ('combat.block.requirement_this_combat', 'continuous.attached.fixed_characteristics', 'static.equipped.attacking_first_strike_dalek_lure')
+ACE_FEARLESS_REBEL_CAPABILITY = 'trigger.attack.nitro9_artifact_sac_counter_fight'
+ACE_FEARLESS_REBEL_CAPS = ('trigger.attack.nitro9_artifact_sac_counter_fight', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+ACOLYTE_HYBRID_CAPABILITY = 'trigger.attack.destroy_artifact_controller_draw'
+ACOLYTE_HYBRID_CAPS = ('permanent.destroy.effect', 'trigger.attack.destroy_artifact_controller_draw', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+ACORN_CATAPULT_CAPABILITY = 'activation.damage.any_target_squirrel_token'
+ACORN_CATAPULT_CAPS = ('activation.damage.any_target_squirrel_token', 'token.creation.fixed_definition')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b49 import (
