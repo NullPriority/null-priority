@@ -168,9 +168,9 @@ def _selector_alternatives(
         if len(set(excluded)) == len(excluded) and all(value in _CARD_TYPES for value in excluded):
             return (_query(excluded_types=excluded),)
         return None
-    separators = r",\s*(?:or\s+)?|\s+(?:or|and/or)\s+"
+    separators = r",\s*(?:(?:or|and/or)\s+)?|\s+(?:or|and/or)\s+"
     if allow_and:
-        separators = r",\s*(?:or\s+)?|\s+(?:or|and/or|and)\s+"
+        separators = r",\s*(?:(?:or|and/or|and)\s+)?|\s+(?:or|and/or|and)\s+"
     terms = tuple(
         term for term in re.split(separators, normalized) if term
     )
