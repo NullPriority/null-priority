@@ -710,7 +710,7 @@ def _preflight_aura_token_specs(
         if seal_identity:
             spec["_validated_identity"] = _ValidatedTokenIdentity(
                 None
-                if preview.object_id == "aura-entry-preview" and preview.ref == "aura-entry-preview"
+                if preview.oracle_id == "custom-token:aura-entry-preview"
                 else preview.oracle_id,
                 preview.printed_name,
                 FrozenMap(preview.annotations),
