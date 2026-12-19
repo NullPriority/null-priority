@@ -36,6 +36,7 @@ def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -
             if entry["id"] == demote:
                 entry["status"] = "implemented"
     tpl = next(c for c in raw["capabilities"] if c["id"] == "keyword_action.airbend_creature_set")
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY]
     raw["capabilities"].append({
         **tpl,
         "id": TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY,
@@ -93,8 +94,16 @@ class FamP1MonkGyatsoTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_p1_monk_gyatso_fails_closed_under_default_registry(self):
         rec = self.db.lookup("Monk Gyatso", fuzzy=False)
-        ir = compile_oracle_card(
+        default_ir = compile_oracle_card(
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            rec, capability_registry=stripped, capability_profile="commander_duel",
         )
         self.assertNotEqual("exact", ir.status)
         blockers = {b for r in ir.material_residuals for b in r.blockers}

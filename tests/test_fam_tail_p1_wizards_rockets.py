@@ -31,6 +31,7 @@ from scripts.build_test_database import build_fixture_database
 
 def _extended_registry(default_registry):
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
     raw["capabilities"].append({
         "id": CAPABILITY,
         "version": 1,
@@ -143,7 +144,13 @@ class FamTailP1WizardsRocketsTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_tail_p1_wizards_rockets_default_registry_fails_closed(self):
         rec = self.db.lookup("Wizard's Rockets", fuzzy=False)
-        ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+        default_ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        ir = compile_oracle_card(rec, capability_registry=stripped, capability_profile="commander_review")
         self.assertEqual("partial", ir.status)
         residuals = list(ir.material_residuals)
         self.assertEqual(1, len(residuals))
@@ -151,17 +158,23 @@ class FamTailP1WizardsRocketsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(f"capability:missing:{CAPABILITY}", residuals[0].blockers)
 
         progs = generated_programs(
-            self.db, rec, capability_registry=self.registry,
+            self.db, rec, capability_registry=stripped,
             capability_profile="commander_review", trust_level="trusted",
         )
         self.assertFalse(any(CAPABILITY in p.capability_dependencies for p in progs))
 
-        game = self.session(71300801)
-        game.state.config.semantic_policy = "trusted_only"
-        rockets = self.add(game.engine, "Wizard's Rockets", seat="A", ref="rockets")
-        self.prepare(game, actor="A", active="A")
-        game.state.cards[rockets.object_id].tapped = False
-        self.assertIsNone(self._rockets_offer(game, rockets))
+        saved = self.registry
+        self.registry = stripped
+        try:
+            with patch("quorune.rules.capabilities.load_default_capability_registry", return_value=stripped):
+                game = self.session(71300801)
+                game.state.config.semantic_policy = "trusted_only"
+                rockets = self.add(game.engine, "Wizard's Rockets", seat="A", ref="rockets")
+                self.prepare(game, actor="A", active="A")
+                game.state.cards[rockets.object_id].tapped = False
+                self.assertIsNone(self._rockets_offer(game, rockets))
+        finally:
+            self.registry = saved
 
     def test_fam_tail_p1_wizards_rockets_extended_registry_exact_and_tamper_closed(self):
         rec = self.db.lookup("Wizard's Rockets", fuzzy=False)
