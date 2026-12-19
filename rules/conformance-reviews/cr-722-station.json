@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 722 — Station Cards",
+  "cases": [
+    {
+      "rule_id": "722.1",
+      "rule_text_sha256": "3d116f559134a8a2ee086c3fd86b2a1536064bb1908073310e309d7e386ce264",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.station",
+        "quorune.station_symbol_model",
+        "quorune.rules.station_symbols"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_722"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical striated text-box definition for Station cards."
+      ]
+    },
+    {
+      "rule_id": "722.2a",
+      "rule_text_sha256": "bdf2962a0278763746b917c1c7ad1b8ecb9701da91d9c97481a1337ee1a40c36",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.station",
+        "quorune.station_symbol_model",
+        "quorune.rules.station_symbols"
+      ],
+      "executable_test_ids": [
+        "tests.test_station_symbols.StationSymbolModelTests.test_station_symbols_emit_cumulative_members_and_separate_type_ability_base_layers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "'{N+}[abilities]' grants those abilities while the permanent has N or more charge counters."
+      ]
+    },
+    {
+      "rule_id": "722.2b",
+      "rule_text_sha256": "3384a84eaa46905f4d35d7c03ed46a895dbc09da3430a6318eb500406ce127b7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.station",
+        "quorune.station_symbol_model",
+        "quorune.rules.station_symbols"
+      ],
+      "executable_test_ids": [
+        "tests.test_station_symbols.StationSymbolModelTests.test_station_symbols_emit_cumulative_members_and_separate_type_ability_base_layers",
+        "tests.test_station_symbols.StationSymbolModelTests.test_stat_boxes_remain_bound_to_their_own_thresholds"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "'{N+}[abilities][P/T]' grants abilities and base P/T as a creature at N+ charge counters."
+      ]
+    },
+    {
+      "rule_id": "722.2c",
+      "rule_text_sha256": "0b0622d11a9b26dd3643b0bbc3e3e2d9d6d068534574176a723977e5ba83c4c5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.station",
+        "quorune.station_symbol_model",
+        "quorune.rules.station_symbols"
+      ],
+      "executable_test_ids": [
+        "tests.test_station_charge_boundaries.StationBoundaryTests.test_hand_stack_battlefield_and_return_to_hand_recompute_both_stats"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "In non-battlefield zones, station cards have no power or toughness."
+      ]
+    },
+    {
+      "rule_id": "722.3",
+      "rule_text_sha256": "4ba6b6756fad2d99f97603121738c92ce77feaa563d67e6f72baf4afadc456c0",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.station",
+        "quorune.station_symbol_model",
+        "quorune.rules.station_symbols"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_722",
+        "tests.test_station_symbols.StationSymbolModelTests.test_stat_boxes_remain_bound_to_their_own_thresholds"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "States that text-box striations only demarcate station-symbol associations."
+      ]
+    },
+    {
+      "rule_id": "722.4",
+      "rule_text_sha256": "520c3f35ac24f458ea8d752a9ce4d08c10bb2d577bd4a48aff2675bd1604a165",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.station",
+        "quorune.station_symbol_model",
+        "quorune.rules.station_symbols"
+      ],
+      "executable_test_ids": [
+        "tests.test_station_rules.StationRuntimeTests.test_station_taps_exact_creature_and_places_current_power",
+        "tests.test_station_activation_native.StationActivationNativeTests.test_actual_elevator_preserves_unconditional_mana_and_threshold_color_output"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Non-threshold abilities including station remain active regardless of charge counter count."
+      ]
+    }
+  ]
+}

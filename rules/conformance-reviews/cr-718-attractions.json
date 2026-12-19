@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 718 — Attraction Cards",
+  "cases": [
+    {
+      "rule_id": "718",
+      "rule_text_sha256": "27866f0d8bfd16ec429e395231e3806768cfbbbf2ff8ee2b0c4032978eb7ff42",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_attraction_decks.AttractionSetupTests.test_constructed_checks_all_owners_before_shuffle"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 718 Attraction Cards."
+      ]
+    },
+    {
+      "rule_id": "718.1",
+      "rule_text_sha256": "301920b835dd4a797abb68d2a90fdbf45c0c663bb2ba4daccd40e68d0526bd0c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_attraction_decks.AttractionSetupTests.test_printing_specific_light_intersection"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines Attraction subtype, Astrotorium card back, and printing-specific lit-up numbers."
+      ]
+    },
+    {
+      "rule_id": "718.2",
+      "rule_text_sha256": "88b1d2fc54e1db08890ff83909f004050691db888af4815ac1a6580f1a925675",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_attraction_decks.AttractionSetupTests.test_constructed_checks_all_owners_before_shuffle",
+        "tests.test_attraction_decks.AttractionSetupTests.test_two_private_piles_cut_shuffle_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Attraction decks exist separately in the command zone and are shuffled before the game."
+      ]
+    },
+    {
+      "rule_id": "718.2a",
+      "rule_text_sha256": "61a65fe5fa10f9ef72baa95f6a4070c6c13fdc3ca98d38ff0b9ebe6eb30780c7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_attraction_decks.AttractionSetupTests.test_constructed_checks_all_owners_before_shuffle"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Constructed Attraction decks require at least 10 uniquely named Attractions."
+      ]
+    },
+    {
+      "rule_id": "718.2b",
+      "rule_text_sha256": "2a1dbf477bfd3ce77d52a642bf046056749fa1fb0ad3175ad9b8ed751fa2a324",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_attraction_decks.AttractionSetupTests.test_limited_counts_owned_printings"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Limited Attraction decks require at least 3 owned printings and allow duplicate names."
+      ]
+    },
+    {
+      "rule_id": "718.3",
+      "rule_text_sha256": "b5677cbb225cd2a410638ecb2b0f2563dd389a58d6836443ffd07a5f0d6d69dc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_open_attraction.AttractionStackTests.test_top_entry_once_after_reload",
+        "tests.test_closure273_join_attractions.AttractionJoinTests.test_open"
+      ],
+      "required_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Opening an Attraction puts the top card onto the battlefield from the command zone."
+      ]
+    },
+    {
+      "rule_id": "718.4",
+      "rule_text_sha256": "97367b533f49a863b1176a904b98171f67f75df7c5688ad2cfc53c6f794bbdf7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_open_attraction.AttractionStackTests.test_visit_one_roll_multiple_sources_after_reload",
+        "tests.test_open_attraction.AttractionStackTests.test_explicit_visit_rolls_even_with_no_registered_decks"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Precombat main phase turn-based action rolls to visit Attractions when the player controls any."
+      ]
+    },
+    {
+      "rule_id": "718.5",
+      "rule_text_sha256": "ada3966809ef12bdb0b5ad116dd052cd0b95a083e25a02dc2521f1578adc7314",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_open_attraction.AttractionStackTests.test_visit_one_roll_multiple_sources_after_reload",
+        "tests.test_closure273_join_attractions.AttractionJoinTests.test_unlit_replay",
+        "tests.test_closure273_join_attractions.AttractionJoinTests.test_visit"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Visit abilities trigger when the visit roll matches a lit-up number on the Attraction."
+      ]
+    },
+    {
+      "rule_id": "718.6",
+      "rule_text_sha256": "fa37bf0eeffd2f50ed280bd5ce461f0d6006c85be57219982a8baa615f23142d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair289_attraction.Routes.test_repair289_attraction_Routes_movement"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Astrotorium cards headed to non-battlefield/exile/command zones are repeatedly redirected to the command zone."
+      ]
+    },
+    {
+      "rule_id": "718.6a",
+      "rule_text_sha256": "f14d5c77f767f92ca540c35d5a9ce10c9220e95eb9c38352e13ed1c955a6bb4d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions",
+        "quorune.compiler.attraction_templates",
+        "quorune.semantic_choices.attraction"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair289_attraction.Routes.test_repair289_attraction_Routes_movement",
+        "tests.test_attraction_decks.AttractionSetupTests.test_two_private_piles_cut_shuffle_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Redirected Attractions are tracked face up in the command-zone junkyard pile separate from the Attraction deck."
+      ]
+    }
+  ]
+}

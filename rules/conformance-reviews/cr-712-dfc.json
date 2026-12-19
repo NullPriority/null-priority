@@ -1,0 +1,853 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 712 — Double-Faced Cards",
+  "cases": [
+    {
+      "rule_id": "712.1",
+      "rule_text_sha256": "d60dbd388a7c773380d73d47946ca63a35b060dd6f697463ab11a8b9cc6d8a89",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines double-faced cards and distinguishes nonmodal and modal DFCs from meld cards."
+      ]
+    },
+    {
+      "rule_id": "712.2",
+      "rule_text_sha256": "377cf9774c8bc128bdc2565b672f7997b69cc62a1150f32c91c00ab259137f7c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines nonmodal double-faced cards and their transform/convert abilities."
+      ]
+    },
+    {
+      "rule_id": "712.2a",
+      "rule_text_sha256": "d52f5518e147b076867bf312ded35f33611a290787cc575b6c7a76e4d0ca00dc",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Visual front-face symbol catalog for nonmodal DFCs across Magic releases."
+      ]
+    },
+    {
+      "rule_id": "712.2b",
+      "rule_text_sha256": "5f64164ea9a4783e80699ce0660a440cdb0a6b1ec3e69b7ad704f5b4d00cb906",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Visual back-face symbol catalog for nonmodal DFCs across Magic releases."
+      ]
+    },
+    {
+      "rule_id": "712.2c",
+      "rule_text_sha256": "6a1be212fb3892501deb0878940aaf3fadee7dc6d44803c90275aa20058105ee",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Reminder-text description for gray back-face P/T printed on nonmodal DFC fronts."
+      ]
+    },
+    {
+      "rule_id": "712.3",
+      "rule_text_sha256": "fb23b6fde6fcd9ecc0eb23884d5332258de73859f6ac09651a73a74b6797c197",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines modal double-faced cards."
+      ]
+    },
+    {
+      "rule_id": "712.3a",
+      "rule_text_sha256": "eabf90d6ca4213a0564888801c783c9a4304d61c01816a701202bd3dbd383b7c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Visual front-face symbol description for modal DFCs."
+      ]
+    },
+    {
+      "rule_id": "712.3b",
+      "rule_text_sha256": "dd8c0f88334c17811772f2a404dd3c03b8aa4f5128a9dd6365e5a7e87d9a15d4",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Visual back-face symbol description for modal DFCs."
+      ]
+    },
+    {
+      "rule_id": "712.3c",
+      "rule_text_sha256": "7db5ede745c5e30bae32b1f5ef17e111bba1e6c1fd906f56f2b5af67368e9967",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Reminder-text description for modal DFC hint bars."
+      ]
+    },
+    {
+      "rule_id": "712.4",
+      "rule_text_sha256": "de1bfdf825996bdf094de82f4a726ae544eb6759f1a192185c3323b08b6ceda4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_private_face_inspection.FaceInspectionTests.test_private_double_face_definitions",
+        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_hidden"
+      ],
+      "required_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Players permitted to look at a double-faced card may inspect both faces."
+      ]
+    },
+    {
+      "rule_id": "712.5",
+      "rule_text_sha256": "2e54a6dcad29ad16efd9c135401fc8a0ccc40b70c4aa168bdb16df1393cc44af",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_private_face_inspection.FaceInspectionTests.test_private_double_face_definitions"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Tabletop sleeve/substitute card privacy requirement for DFCs in hidden zones; engine enforces opaque projection."
+      ]
+    },
+    {
+      "rule_id": "712.6",
+      "rule_text_sha256": "5083c0dc76c5e8fcc0357e189538791c8ee9f014977541232f513d56b81702b5",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_original_back_face_retains_front_value_without_front_cost_or_color"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "States that each face of a DFC has its own set of characteristics."
+      ]
+    },
+    {
+      "rule_id": "712.6a",
+      "rule_text_sha256": "a8f040440a62d8c9bcba67c487e20ee9c2d8b59b8c97e862345d912f136d353b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_original_back_face_retains_front_value_without_front_cost_or_color",
+        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_zones"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Outside the battlefield and stack, a DFC has only its front-face characteristics."
+      ]
+    },
+    {
+      "rule_id": "712.6b",
+      "rule_text_sha256": "6176e41e85b6014db1520c5379cc309562b1db01fbcf9e86d39b57c72ee4fc07",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_transform_back_face_cannot_be_cast_without_permission",
+        "tests.test_wave_b1d_case_gift_transform.WaveB1dTransformEntryTests.test_front_face_spell_entering_transformed_or_converted"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Nonmodal DFC spells normally use front face on the stack unless cast transformed/converted."
+      ]
+    },
+    {
+      "rule_id": "712.6c",
+      "rule_text_sha256": "cb9f46a4ccbad69ac77d4dbb3be3cf32302e44ff1d993afb0fecfe96156ac511",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_wave_b1d_case_gift_transform.WaveB1dTransformEntryTests.test_front_face_spell_entering_transformed_or_converted"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated transformed-cast mana-value-from-front-face witness verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test checking the mana value of a nonmodal DFC spell cast transformed or converted."
+      ]
+    },
+    {
+      "rule_id": "712.6d",
+      "rule_text_sha256": "9dcb9bddd7b2161573d19b8062efe1a04ac896b436885240ce4a031607d5a860",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_original_back_face_retains_front_value_without_front_cost_or_color",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_actual_kessig_transform_keeps_one_mana_value",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_actual_eliminate_rejects_transformed_five_mana_creature",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_actual_clone_of_back_face_is_zero_and_eliminate_uses_that_value"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Transformed permanent uses back-face characteristics with front-face mana value; copies of back face have mana value 0."
+      ]
+    },
+    {
+      "rule_id": "712.6e",
+      "rule_text_sha256": "74f7fe5b96e44a1c7cd7c79c88d875422732b5fbebcad3ab13eaea926858ed37",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_modal_faces_and_split_selected_stack_and_prospective_views_keep_their_values",
+        "tests.test_repair287_face.Selection.test_modal_copy_land_sides"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Modal DFC spells and permanents have only the characteristics of the currently up face."
+      ]
+    },
+    {
+      "rule_id": "712.8",
+      "rule_text_sha256": "18da694188d53553a9700439904548c3cf4d0fa1a6fbd677d016b717eb787bea",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_transform_back_face_cannot_be_cast_without_permission",
+        "tests.test_transforming_saga_returns.TransformingSagaNativeTests.test_fresh_front_face_entry_and_owner_return_mutants_are_killed"
+      ],
+      "required_scenarios": [
+        "positive"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [],
+      "notes": [
+        "Double-faced spells are cast with their front face up by default."
+      ]
+    },
+    {
+      "rule_id": "712.8a",
+      "rule_text_sha256": "4feaa09140e3374b2cf4542545ddbf0ae8b0ebc219cf0ebbc3ad5359eef6a8f2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_wave_b1d_case_gift_transform.WaveB1dTransformEntryTests.test_front_face_spell_entering_transformed_or_converted",
+        "tests.test_transform_opponent_designation.TransformOpponentDesignationTests.test_cast_and_entry_with_the_back_face_up_do_not_choose_an_opponent"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Casting a DFC transformed/converted puts it onto the stack with its back face up."
+      ]
+    },
+    {
+      "rule_id": "712.8b",
+      "rule_text_sha256": "63829c2cdd9055fedacb07f9aaab92ae3aaa3cba790de83e7410fa97b63a522b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_modal_faces_and_split_selected_stack_and_prospective_views_keep_their_values",
+        "tests.test_repair287_face.Selection.test_copy_choice_survives_arrival"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Casting a modal DFC selects which face is cast before putting it onto the stack."
+      ]
+    },
+    {
+      "rule_id": "712.8c",
+      "rule_text_sha256": "ce6af39c97e0fcec01609996f8d16ca64d99ed236cb6829b7e01d7f7153f70ea",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_modal_faces_and_split_selected_stack_and_prospective_views_keep_their_values",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_transform_back_face_cannot_be_cast_without_permission"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Only the selected face is evaluated for casting legality and placed onto the stack."
+      ]
+    },
+    {
+      "rule_id": "712.8d",
+      "rule_text_sha256": "4ca25a3aaa9abd373b75166d62a5914ce9fca37f71fd41b26c3431866a4c71bb",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_transform_back_face_cannot_be_cast_without_permission"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated Disturb/front-face cast-transformed permission evaluation witness verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test confirming front-face permission ability is evaluated when casting a nonmodal DFC back face."
+      ]
+    },
+    {
+      "rule_id": "712.9",
+      "rule_text_sha256": "f9a9623c630f29f8ff4301a8377b186d409cce034763c5474f2dc5ff6c0623ba",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair287_face.Selection.test_modal_copy_land_sides",
+        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_land"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Playing a modal DFC as a land chooses a land face and enters with that face up."
+      ]
+    },
+    {
+      "rule_id": "712.10",
+      "rule_text_sha256": "843e3facfa2bfd8adcbaa9f4b20a99c5f3d5adac175a050641fac7d8b3d8b060",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_wave_b1d_case_gift_transform.WaveB1dTransformEntryTests.test_front_face_spell_entering_transformed_or_converted",
+        "tests.test_transforming_saga_returns.TransformingSagaNativeTests.test_actual_borrowed_saga_proliferates_returns_back_and_attacks_with_haste_and_vigilance"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Resolving DFC permanents enter with the same face up that was up on the stack by default."
+      ]
+    },
+    {
+      "rule_id": "712.11",
+      "rule_text_sha256": "ca7898c0afb13e87620f59942968d7c97cfbadb93cc8f48e2b37dce15779a867",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_transforming_saga_returns.TransformingSagaNativeTests.test_fresh_front_face_entry_and_owner_return_mutants_are_killed",
+        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_zones"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "DFCs put onto the battlefield from non-stack zones enter front face up by default."
+      ]
+    },
+    {
+      "rule_id": "712.11a",
+      "rule_text_sha256": "4b4f57471b006f9db6bd8338a70c8f646f4de47bef1ec19a712b989fc044a29a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_join_transform.BoundaryTests.test_zone_transitions_forward_entry_instruction",
+        "tests.test_closure273_join_transform.BoundaryTests.test_engine_move_card_forwards_entry_instruction",
+        "tests.test_transforming_saga_returns.TransformingSagaNativeTests.test_actual_borrowed_saga_proliferates_returns_back_and_attacks_with_haste_and_vigilance"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "DFCs entering transformed/converted enter back face up; non-DFCs remain in their current zone."
+      ]
+    },
+    {
+      "rule_id": "712.11b",
+      "rule_text_sha256": "a2ea855e0351cdc9ac4244cd73b7d8ca0631cedef540d8c6d32e3a45b7a2ac02",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_join_transform.BoundaryTests.test_zone_transitions_forward_entry_instruction"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated instant/sorcery-face battlefield entry rejection/graveyard-fallback witness verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test verifying nonpermanent DFC face stays in prior zone or moves from stack to graveyard."
+      ]
+    },
+    {
+      "rule_id": "712.12",
+      "rule_text_sha256": "4038a625a6992a4472d31ff4158176f0bcb3bb715ad0bd1270c8725c6f2b6096",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform",
+        "quorune.face_down_copy"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_hidden",
+        "tests.test_face_down_copy.FaceDownCopyNativeTests.test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents"
+      ],
+      "required_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Face-down DFCs receive face-down characteristics and remain hidden."
+      ]
+    },
+    {
+      "rule_id": "712.12a",
+      "rule_text_sha256": "b652d1ef1202fa4e5d8515a0620fcedc4b60834e9895c1018e78f9e45ee0d1a6",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_hidden"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated face-down DFC transform-prevention and turn-up-front-face witness verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test confirming a face-down DFC cannot transform and turns up with its front face up."
+      ]
+    },
+    {
+      "rule_id": "712.13",
+      "rule_text_sha256": "9c68ed91bcbbfe0503b0f3207cbf9b66c86535f1b9633fb313c479ec3ccdc9cd",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_hidden"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated DFC turn-face-down rejection no-op witness verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test confirming effects attempting to turn a DFC permanent face down do nothing."
+      ]
+    },
+    {
+      "rule_id": "712.14",
+      "rule_text_sha256": "1c755cd3825b5e0795d5e32a389184f5a356b4ffd021b6dfd8eac72417d2827b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_private_face_inspection.FaceInspectionTests.test_private_double_face_definitions"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Tabletop sleeve/substitute card privacy rule for DFCs exiled face down; engine projects hidden exile state privately."
+      ]
+    },
+    {
+      "rule_id": "712.16",
+      "rule_text_sha256": "f0e2d8a262387b248ecebe393988b8e91cef64f0c3dce6ff6ea205cea734b4b6",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics",
+        "quorune.composition_face_changes",
+        "quorune.permanent_transform"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated choose-a-card-name test picking one DFC face (and rejecting both) verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test verifying card-name choices allow either DFC face name individually."
+      ]
+    }
+  ]
+}

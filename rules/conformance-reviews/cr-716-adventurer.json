@@ -1,0 +1,340 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 716 — Adventurer Cards",
+  "cases": [
+    {
+      "rule_id": "716",
+      "rule_text_sha256": "d5cb5f59057a35de9cd1e9059aea7044103b7b4cb1b4de4a9530ad148c42e081",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_both_printed_faces_and_required_mill_runtime_dependency_are_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 716 Adventurer Cards."
+      ]
+    },
+    {
+      "rule_id": "716.1",
+      "rule_text_sha256": "14ab47e17250e4b1194837278823b0ec471ae4c6b5f4a9c769d9918fdbb1cbbd",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_both_printed_faces_and_required_mill_runtime_dependency_are_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical frame definition of adventurer cards with inset Adventure box."
+      ]
+    },
+    {
+      "rule_id": "716.2",
+      "rule_text_sha256": "d196b49f5e7531a7066786fbd9467ad970099d3616c285f39ec2cac71b8e1eab",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_both_printed_faces_and_required_mill_runtime_dependency_are_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines that the inset frame specifies alternative spell characteristics."
+      ]
+    },
+    {
+      "rule_id": "716.2a",
+      "rule_text_sha256": "7ffb3f6db0c9ed5ab44dec86607d6fcb34d62dc29b8487647bdcbec51e945acb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.CommittedMillAdventuresTests.test_short_mill_returns_only_its_adventures_from_graveyard_or_public_exile",
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_both_printed_faces_and_required_mill_runtime_dependency_are_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Objects 'with an Adventure' are matched regardless of which face is currently active."
+      ]
+    },
+    {
+      "rule_id": "716.2b",
+      "rule_text_sha256": "4703dcbf48b4e36eedc936b783c4e55f1c5182cb23d0ad27d624020b134d8528",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_actual_copied_adventure_uses_its_controller_and_original_countered_has_no_permission",
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_both_printed_faces_and_required_mill_runtime_dependency_are_closed"
+      ],
+      "required_scenarios": [
+        "positive"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [],
+      "notes": [
+        "Alternative Adventure characteristics are part of the object's copiable values."
+      ]
+    },
+    {
+      "rule_id": "716.2c",
+      "rule_text_sha256": "a1324032a86cd430403e023f4e6f77030d0d1bad82ef3e23fb7bc95c81575a4e",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.CommittedMillAdventuresTests.test_complete_original_requires_both_closed_results"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "States that each adventurer card is still only one physical card."
+      ]
+    },
+    {
+      "rule_id": "716.3",
+      "rule_text_sha256": "3a0f079217da599f766303893219a89e1ff76f931457a4dc7457db08fa918ee0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.CommittedMillAdventuresTests.test_complete_original_requires_both_closed_results",
+        "tests.test_committed_mill_adventures.CommittedMillAdventuresTests.test_permanent_face_pays_one_less_and_other_spell_faces_keep_their_cost"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Player chooses whether to play an adventurer card normally or as an Adventure."
+      ]
+    },
+    {
+      "rule_id": "716.3a",
+      "rule_text_sha256": "f1ff0266530abe429f7e5049ddb2879ff1d693b4889077f2479e316e106e98ae",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.CommittedMillAdventuresTests.test_permanent_face_pays_one_less_and_other_spell_faces_keep_their_cost",
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_actual_study_without_eligible_cards_resolves_intrinsic_adventure"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Casting legality evaluates only the alternative Adventure characteristics when cast as an Adventure."
+      ]
+    },
+    {
+      "rule_id": "716.3b",
+      "rule_text_sha256": "600f3b0c4f0d58a100d53a2c5cbd622dca260a54e5a8c64153a8ab2ba9e29c37",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.CommittedMillAdventuresTests.test_permanent_face_pays_one_less_and_other_spell_faces_keep_their_cost",
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_actual_study_without_eligible_cards_resolves_intrinsic_adventure"
+      ],
+      "required_scenarios": [
+        "positive"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [],
+      "notes": [
+        "On the stack as an Adventure, the spell has only its alternative characteristics."
+      ]
+    },
+    {
+      "rule_id": "716.3c",
+      "rule_text_sha256": "b45d70b2c3a7674cf5350f2f5c9705fb4db34d9c8c63a4d03a07c1cd002a1f59",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_actual_copied_adventure_uses_its_controller_and_original_countered_has_no_permission"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Copies of an Adventure spell are also Adventures using the alternative characteristics."
+      ]
+    },
+    {
+      "rule_id": "716.3d",
+      "rule_text_sha256": "90723223e6ddbe50d25277d5913675ddbfb880523fecd29c858b9bd0f891e6d9",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_actual_copied_adventure_uses_its_controller_and_original_countered_has_no_permission",
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_actual_study_without_eligible_cards_resolves_intrinsic_adventure"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Resolving Adventure exiles itself and grants its controller permission to play the normal face from exile."
+      ]
+    },
+    {
+      "rule_id": "716.4",
+      "rule_text_sha256": "961d07d2e55fa89d5113084876782b6794f62755875ae105f4f904947481d728",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.CommittedMillAdventuresTests.test_permanent_face_pays_one_less_and_other_spell_faces_keep_their_cost",
+        "tests.test_committed_mill_adventures.CommittedMillAdventuresTests.test_short_mill_returns_only_its_adventures_from_graveyard_or_public_exile"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Off the stack (or cast normally), an adventurer card has only its normal characteristics."
+      ]
+    },
+    {
+      "rule_id": "716.5",
+      "rule_text_sha256": "611a2b9e6e5538b7af9d66a2190805c74dcf4e4fab08c6b821c4a7726c9d7842",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.adventure",
+        "quorune.compiler.adventure_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_both_printed_faces_and_required_mill_runtime_dependency_are_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated choose-a-card-name test picking an adventurer card's alternative name verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test confirming card-name choices accept an Adventure's alternative name."
+      ]
+    }
+  ]
+}

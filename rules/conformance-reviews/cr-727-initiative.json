@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 727 — The Initiative",
+  "cases": [
+    {
+      "rule_id": "727",
+      "rule_text_sha256": "2221c386216d31b9f4c763ea2868d12d51b25bb22159f50899058a45e7e073e7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.initiative_runtime.commit_take_initiative",
+        "quorune.initiative_runtime.initiative_upkeep_triggers",
+        "quorune.initiative_runtime.initiative_combat_triggers",
+        "quorune.initiative_runtime.transfer_departing_initiative"
+      ],
+      "executable_test_ids": [
+        "tests.test_white_plume_adventurer.WhitePlumeAdventurerTests.test_white_plume_enters_and_takes_initiative_through_the_existing_trigger"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 727 The Initiative."
+      ]
+    },
+    {
+      "rule_id": "727.1",
+      "rule_text_sha256": "00eb8ea6554db6736928a9a163f7d45e01a17d1ebb0094311b1b7c2841d73505",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.initiative_runtime.commit_take_initiative",
+        "quorune.initiative_runtime.initiative_upkeep_triggers",
+        "quorune.initiative_runtime.initiative_combat_triggers",
+        "quorune.initiative_runtime.transfer_departing_initiative"
+      ],
+      "executable_test_ids": [
+        "tests.test_white_plume_adventurer.WhitePlumeAdventurerTests.test_white_plume_enters_and_takes_initiative_through_the_existing_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "The initiative is an absent-until-taken player designation."
+      ]
+    },
+    {
+      "rule_id": "727.2",
+      "rule_text_sha256": "f38a34e7efb018c9b300f5c413492d3f3add9a9427880f96ce90aac4d9fcbf49",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.initiative_runtime.commit_take_initiative",
+        "quorune.initiative_runtime.initiative_upkeep_triggers",
+        "quorune.initiative_runtime.initiative_combat_triggers",
+        "quorune.initiative_runtime.transfer_departing_initiative"
+      ],
+      "executable_test_ids": [
+        "tests.test_white_plume_adventurer.WhitePlumeAdventurerTests.test_white_plume_enters_and_takes_initiative_through_the_existing_trigger",
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_initiative_retake_and_upkeep_advance_the_same_undercity",
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_simultaneous_combat_damage_transfers_the_initiative_once_on_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Inherent sourceless upkeep, combat-damage transfer, and take-the-initiative Undercity venture triggers."
+      ]
+    },
+    {
+      "rule_id": "727.3",
+      "rule_text_sha256": "ed27a8cf1fc8b6da2bb4595fbcfd3f1c5903e88661e715439e61cea91a6f0ba6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.initiative_runtime.commit_take_initiative",
+        "quorune.initiative_runtime.initiative_upkeep_triggers",
+        "quorune.initiative_runtime.initiative_combat_triggers",
+        "quorune.initiative_runtime.transfer_departing_initiative"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_simultaneous_combat_damage_transfers_the_initiative_once_on_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Only one player has the initiative at a time; taking it removes it from the previous holder."
+      ]
+    },
+    {
+      "rule_id": "727.4",
+      "rule_text_sha256": "749bcf6cb88af0035d1ef9fa1369794d25306a15162d6426063dcda8115cd0c2",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.initiative_runtime.commit_take_initiative",
+        "quorune.initiative_runtime.initiative_upkeep_triggers",
+        "quorune.initiative_runtime.initiative_combat_triggers",
+        "quorune.initiative_runtime.transfer_departing_initiative"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_simultaneous_combat_damage_transfers_the_initiative_once_on_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated departing-initiative-holder transfer witness verified in this review."
+      ],
+      "notes": [
+        "transfer_departing_initiative is implemented in quorune/initiative_runtime.py, but needs an explicit multiplayer departure test witness."
+      ]
+    },
+    {
+      "rule_id": "727.5",
+      "rule_text_sha256": "c8c41a33156c6a5587b49eb4dbfeff9f2427b5c76f3b2aa01f50ae90bdd09ec3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.initiative_runtime.commit_take_initiative",
+        "quorune.initiative_runtime.initiative_upkeep_triggers",
+        "quorune.initiative_runtime.initiative_combat_triggers",
+        "quorune.initiative_runtime.transfer_departing_initiative"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_initiative_retake_and_upkeep_advance_the_same_undercity"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Taking the initiative while already holding it ventures into Undercity without creating a second designation."
+      ]
+    }
+  ]
+}
