@@ -4289,27 +4289,31 @@
       "rule_id": "112.1b",
       "rule_text_sha256": "e67e00d1cd88c27d4d6a5a2abcd941a7320af46820d68c8f73bee70d5be5b990",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.casting.proposal",
+        "quorune.engine.CommanderEngine.create_card_copy",
         "quorune.engine.CommanderEngine._cast"
       ],
       "executable_test_ids": [
-        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote"
+        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr112_1b_copy_of_card_cast_is_spell_on_stack"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_112_1b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 112.1b (spell ownership, copying, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified live: casting a card_copy created via create_card_copy produces a spell StackItem backed by the card_copy object on the stack and resolves to the battlefield; direct creation in stack zone fails closed."
       ]
     },
     {
@@ -4349,81 +4353,93 @@
       "rule_id": "112.2a",
       "rule_text_sha256": "3c0a3c54764f6b9d502b47a6aecf5cce0c10e1ff9a449e1bdcf40ac1b8e6893a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.casting.proposal",
+        "quorune.engine.CommanderEngine._create_copy_object",
         "quorune.engine.CommanderEngine._cast"
       ],
       "executable_test_ids": [
-        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote"
+        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr112_2a_copy_of_opponent_card_is_owned_by_copy_creator"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_112_2a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 112.2a (spell ownership, copying, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified live: a card_copy created by player A from player B's card has owner and controller A both before and after casting, while leaving B's original card untouched."
       ]
     },
     {
       "rule_id": "112.3",
       "rule_text_sha256": "ef151f2d80c2a5b117b34c7fd6a6f8e928d3838300363875e0d877c09bf68f41",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.continuous_effect_state.stack_resolution_effects",
         "quorune.rules.casting.proposal",
         "quorune.engine.CommanderEngine._cast"
       ],
       "executable_test_ids": [
-        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote"
+        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr112_3_noncopy_spell_characteristics_follow_layers_on_stack"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_112_3_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 112.3 (spell ownership, copying, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified live: stack_resolution_effects now surfaces explicit stack-scoped resolution ContinuousEffects across layers 4-7 so noncopy spells reflect printed characteristics modified by continuous effects without leaking onto unrelated spells."
       ]
     },
     {
       "rule_id": "112.4",
       "rule_text_sha256": "73344a5cf2fa7ba23de9103ba9718bd34bc4201f7c9823a8dd7574c4c25d2303",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.casting.proposal",
-        "quorune.engine.CommanderEngine._cast"
+        "quorune.continuous_effect_state.stack_resolution_effects",
+        "quorune.continuous_effect_state.expire_zone_departure_effects",
+        "quorune.zone_transitions.ZoneTransitionOwner._advance_resolving_permanent"
       ],
       "executable_test_ids": [
-        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote"
+        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr112_4_permanent_spell_characteristics_carry_over_across_resolution"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_112_4_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 112.4 (spell ownership, copying, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified live: continuous effects modifying a permanent spell on the stack with zones=('battlefield', 'stack') carry over to the resulting permanent on resolution, stack-only effects do not carry over, and countered spells or departing permanents clean up those effects."
       ]
     },
     {

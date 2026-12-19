@@ -243,14 +243,22 @@
       "rule_id": "611.2f",
       "rule_text_sha256": "077b7a05cecc64a49b6da58375d235ce5626d650f9f9b23703bed6a9975f4097",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.casting"
+        "quorune.continuous_effect_state.PendingNextSpellEffect",
+        "quorune.continuous_effect_state.register_pending_next_spell_effect",
+        "quorune.continuous_effect_state.attach_pending_next_spell_effects",
+        "quorune.rules.casting.spell_context.PendingNextSpellReservation",
+        "quorune.rules.casting.commit._prepare_cast_announcement"
       ],
       "executable_test_ids": [
-        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr611_2f_pending_effect_attaches_at_601_2a_and_skips_nonmatching_spells",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr611_2f_failed_cast_does_not_consume_pending_effect_and_cleanup_expires",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr611_2f_pending_effect_round_trips_for_replay",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr611_2f_pending_effect_modifies_live_cast_event_characteristics"
       ],
       "required_scenarios": [
         "positive",
@@ -259,14 +267,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "next-spell delayed characteristic modifications lack a typed pending-effect owner",
-        "the cast pipeline does not generically attach such effects at CR 601.2a"
-      ],
+      "blockers": [],
       "notes": [
-        "This family remains residual and is not lowered as an immediate battlefield characteristic effect."
+        "Typed PendingNextSpellEffect owner registers JSON-serializable delayed next-spell modifications, reserves and attaches them as ContinuousEffects at CR 601.2a before observers and event dispatch, consumes single-use entries only after cast completion, skips nonmatching spells, expires at EOT/next-turn boundaries, and round-trips cleanly for replay."
       ]
     },
     {

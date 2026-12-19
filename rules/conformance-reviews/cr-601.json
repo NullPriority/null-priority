@@ -675,15 +675,20 @@
       "rule_id": "601.4",
       "rule_text_sha256": "3ca9a3fe89e829cc1d8ff4a87abac02a05582aab86ef3bc88fedf006d0119b86",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.rules.casting.proposal.solve_cast_choice_dependencies",
+        "quorune.rules.casting.proposal.offer_choice_dependency_feasible",
         "CommanderEngine._cast_cost_options",
         "CommanderEngine._validate_semantic_targets"
       ],
       "executable_test_ids": [
-        "tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets"
+        "tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr601_4_forward_enabling_cost_option_unlocks_mode_and_proposal",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr601_4_unsatisfied_dependency_fails_closed_without_mutation",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr601_4_offer_filters_unfeasible_dependent_options"
       ],
       "required_scenarios": [
         "positive",
@@ -692,29 +697,34 @@
         "replay"
       ],
       "covered_scenarios": [
-        "interaction"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "later choices cannot generically make an earlier mode, alternate cost, or optional additional cost available",
-        "the casting proposal lacks a dependency solver for mutually enabling choices"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected compiled options can bind a target schema, but the general CR 601.4 dependency exception remains blocked."
+        "Fixed-point CR 601.4 solver validates forward and mutually enabling step-601.2b choice dependencies across modes, alternative costs, and additional costs; infeasible dependent options are filtered from offers and unsatisfied/malformed dependencies fail closed without mutation."
       ]
     },
     {
       "rule_id": "601.5",
       "rule_text_sha256": "f267c1413d832fe4c97f8f2c6f51210fd208ac6e2d8a9029c2242921e83f3203",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.rules.casting.proposal.extract_proposal_cost_object_refs",
+        "quorune.rules.casting.proposal._validate_proposal_object_dependencies_601_5",
         "CommanderEngine._cast_cost_options",
         "CommanderEngine._validate_semantic_targets"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr601_5_cost_object_dependencies_enable_valid_targets_and_divisions",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr601_5_object_dependency_violations_fail_closed",
+        "tests.test_rules_b8w4_casting.RulesB8W4CastingTests.test_b8w4_cr601_5_proposal_validation_via_build_cast_proposal_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -722,13 +732,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "later object choices for costs cannot generically make earlier targets or divisions legal",
-        "proposal-wide object dependency validation is absent"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Unsupported object-dependent casting proposals remain residual."
+        "Proposal-wide CR 601.5 object dependency validation extracts chosen cost objects across additional, exile, tap, convoke, delve, and waterbend payments and enforces disjointness, membership, type, target-count, and power-based division constraints deterministically without state mutation on rejection."
       ]
     },
     {
