@@ -412,6 +412,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (_exact_one_damage_followup_node, True),
         (_most_life_attack_unblockable_node, False),
         (_first_time_target_node, False),
+        (_curse_of_shaken_faith_node, False),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -645,6 +646,72 @@ def _first_time_target_node(*, node_id, line, material_line, span,
         lowerable=True, exact=not blocked, template_id=template_id, effects=(effect,),
         trigger_limit=TriggerLimitSpec().to_dict(),
         mechanics=("cr-603-handling-triggered-abilities", *result_mechanics),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_CURSE_OF_SHAKEN_FAITH = re.compile(
+    r"Whenever enchanted player casts a spell other than the first spell they cast each turn "
+    r"or copies a spell, this Aura deals 2 damage to them\.?",
+    re.IGNORECASE,
+)
+
+
+def _curse_of_shaken_faith_node(*, node_id, line, material_line, span,
+                                capability_registry, capability_profile, residuals):
+    if _CURSE_OF_SHAKEN_FAITH.fullmatch(" ".join(material_line.split())) is None:
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    needs = (
+        "trigger.event.normalized_spell_cast",
+        "trigger.event.normalized_public_action",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "attachment.reference.current_or_lki",
+        "damage.source.stack_current_or_lki",
+        "damage.amount.positive",
+        "damage.result.player_life",
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Enchanted-player repeated cast/copy damage requires spell action and attachment facts",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    condition = {
+        "all": [
+            {"field": "source_attached_player", "op": "eq", "value": "$context.controller"},
+            {
+                "any": [
+                    {"field": "caster_spell_number", "op": "gte", "value": 2},
+                    {"field": "copied_from_stack", "op": "truthy", "value": True},
+                ]
+            },
+        ]
+    }
+    effect = {
+        "op": "damage",
+        "source": "$source",
+        "target": "$context.controller",
+        "target_kind": "player",
+        "exact_damage_recipient_v1": 1,
+        "amount": 2,
+    }
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="spell.cast_or_copy", event_condition=condition, lowerable=True, exact=not blocked,
+        template_id="enchanted-player-repeat-cast-or-copy-damage-v1", effects=(effect,),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),

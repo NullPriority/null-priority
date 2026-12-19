@@ -5655,3 +5655,126 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w11_curse_of_shaken_faith_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.spell_cast_events import SpellCastEvent, SpellCopyEvent
+        from quorune.semantics import SemanticRegistry
+
+        curse_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b100",
+            "name": "Curse of Shaken Faith",
+            "mana_cost": "{1}{R}", "cmc": 2.0,
+            "type_line": "Enchantment \u2014 Aura Curse",
+            "oracle_text": (
+                "Enchant player\n"
+                "Whenever enchanted player casts a spell other than the first spell they cast each turn "
+                "or copies a spell, this Aura deals 2 damage to them."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Enchant"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2021-09-24",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w11.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [curse_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w11.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                curse_orig = local_db.lookup("Curse of Shaken Faith")
+                ir = compile_oracle_card(curse_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, curse_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                for bad in ("3 damage", "second spell"):
+                    bad_text = curse_orig.oracle_text.replace("2 damage" if "3" in bad else "first spell", bad)
+                    self.assertNotEqual("exact", compile_oracle_card(replace(curse_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def dispatch_action(session, ctx):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        eng._dispatch_semantic_event("spell.cast_or_copy", ctx)
+                        eng.pump()
+
+                    s = self.session(371001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (curse_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "B", main_step)
+                    curse = self.add(eng, "Curse of Shaken Faith", seat="A", ref="curse")
+                    curse.attached_to = "player:B"
+                    eng.state.players["B"].attachments.append(curse.object_id)
+
+                    def cast_ctx(seat, num):
+                        return SpellCastEvent(
+                            schema_version=7, card_ref=f"sp-{seat}-{num}",
+                            object_id=f"obj-{seat}-{num}", logical_object_id=f"obj-{seat}-{num}@0",
+                            controller=seat, origin="hand", stack_ref=f"S{seat}{num}",
+                            types=("instant",), mana_value=1.0, owner=seat, active_player="B",
+                            caster_spell_number=num, kicked=False, has_x_cost=False,
+                            has_adventure=False, keywords=(), phase="precombat_main",
+                            targets=(), creature_target_controllers=(), mana_spent_total=1,
+                        ).to_context()
+
+                    def copy_ctx(seat, idx):
+                        return SpellCopyEvent(
+                            card_ref=f"cp-{seat}-{idx}", object_id=f"cobj-{seat}-{idx}",
+                            logical_object_id=f"cobj-{seat}-{idx}@0", controller=seat,
+                            stack_ref=f"C{seat}{idx}", copied_from_stack_ref=f"S{seat}{idx}",
+                            types=("instant",),
+                        ).to_context()
+
+                    life_b = eng.state.players["B"].life
+                    # 1. B's 1st spell -> 0 triggers.
+                    dispatch_action(s, cast_ctx("B", 1))
+                    self.assertEqual([], eng.state.stack)
+                    # 2. C's 2nd spell (not enchanted player) -> 0 triggers.
+                    dispatch_action(s, cast_ctx("C", 2))
+                    self.assertEqual([], eng.state.stack)
+                    # 3. C copies a spell (not enchanted player) -> 0 triggers.
+                    dispatch_action(s, copy_ctx("C", 1))
+                    self.assertEqual([], eng.state.stack)
+
+                    # 4. B's 2nd spell -> triggers -> 2 damage to B!
+                    dispatch_action(s, cast_ctx("B", 2))
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(life_b - 2, eng.state.players["B"].life)
+                    self.replay(s, load=True)
+
+                    # 5. B copies a spell -> triggers -> 2 more damage to B (4 total)!
+                    dispatch_action(s, copy_ctx("B", 1))
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(life_b - 4, eng.state.players["B"].life)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
