@@ -217,17 +217,40 @@
       "rule_id": "406.4",
       "rule_text_sha256": "2bc4716049486b756671f4854b0a356925d4ff20bfd5bb3431f84e78ac8bb26b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.face_down",
-        "StateProjector._zone",
-        "CommanderEngine._target_candidate_rows",
+        "CommanderEngine.begin_exile_pile_choice",
+        "CommanderEngine._complete_exile_pile_choice",
+        "CommanderEngine._dispatch_completed_decision",
+        "CommanderEngine.select_random_from_exile_pile",
+        "CommanderEngine.verify_random_pile_receipt",
+        "CommanderEngine.exile_pile_rng_state",
+        "CommanderEngine.begin_exile_post_payment_reveal",
+        "CommanderEngine.commit_exile_post_payment_reveal",
+        "CommanderEngine.cancel_exile_post_payment_reveal",
+        "StateProjector._exile_piles_summary",
+        "quorune.rules.exile_piles.build_pile_choice_request",
+        "quorune.rules.exile_piles.validate_pile_choice",
+        "quorune.rules.exile_piles.select_random_from_exile_pile",
+        "quorune.rules.exile_piles.verify_random_pile_receipt",
+        "quorune.rules.exile_piles.mark_pending_post_payment_reveal",
+        "quorune.rules.exile_piles.commit_post_payment_reveal",
+        "quorune.rules.exile_piles.cancel_post_payment_reveal",
         "quorune.permissions.CapabilityManager"
       ],
       "executable_test_ids": [
-        "tests.test_exile_rules.ExileRuleTests.test_face_down_exile_piles_and_random_selection_are_not_represented"
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_406_4_pile_choice_persisted_rng_and_post_payment_reveal_lifecycle",
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_406_4_cancel_reveal_and_batch_atomicity_and_inactive_guards",
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_406_4_sequential_rng_advances_and_disambiguates_duplicate_pile_ids",
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_delegated_turn_control_allows_graveyard_order_and_exile_pile_choice",
+        "tests.test_rules_b2w3_exile_proj.RulesB2w3ExilePileProjectionTests.test_projection_exposes_viewer_safe_exile_piles_without_leaking_hidden_refs",
+        "tests.test_rules_b2w3_exile_proj.RulesB2w3ExilePileProjectionTests.test_projection_hides_stale_public_reveal_in_tagged_exile_pile",
+        "tests.test_rules_b5w6_exile_wire.RulesB5w6HostileNegotiationsExileWireTests.test_tags_and_partitions_dual_face_down_piles_in_top_down_order",
+        "tests.test_rules_b5w6_exile_wire.RulesB5w6HostileNegotiationsExileWireTests.test_rng_state_validation_and_replayable_random_selection",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_random_pile_selection_seed_rng_replay_and_order_independence",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_post_cost_payment_reveal_marker_and_rollback"
       ],
       "required_scenarios": [
         "positive",
@@ -238,35 +261,46 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
+        "interaction",
         "multiplayer",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "face_down_exile_pile_identity_missing",
-        "pile_level_selection_schema_missing",
-        "server_random_card_selection_within_pile_missing",
-        "post_cost_payment_reveal_boundary_missing",
-        "face_down_pile_choice_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "The characterization shows two face-down cards as separately referenced public objects with no pile metadata and no ordering or random-selection decision. The required grouping, pile choice, server randomness, and delayed reveal after full payment are therefore explicitly blocked."
-      ]
+        "CR 406.4 face-down exile piles, privacy-safe pile-level choice decisions (exile.pile_choice with duplicate pile_id disambiguation and turn-control delegation), deterministic random selection with checkpoint-persisted RNG state and receipts in state.annotations, and atomic deferred post-payment reveal/cancel boundaries are wired into CommanderEngine and verified end-to-end across 4-player hidden-information projection, rollback, and mid-decision JSON checkpoint replay. Existing characterization test test_face_down_exile_piles_and_random_selection_are_not_represented remains passing for untagged ad-hoc face-down cards."
+      ],
+      "review_file": "rules/conformance-reviews/cr-406.json"
     },
     {
       "rule_id": "406.5",
       "rule_text_sha256": "e51e9e01f6471d048791192952a4e7bf04ea51c4f19bc3b5386a9c2a27c6d9eb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.annotations",
-        "CommanderEngine._temporary_play_permission",
+        "CommanderEngine.move_card",
+        "CommanderEngine._reset_zone_change",
         "CommanderEngine.apply_effect",
-        "DelayedTrigger"
+        "CommanderEngine.tag_exile_provenance",
+        "CommanderEngine.exile_cards_with_provenance",
+        "quorune.rules.exile_piles.ExileProvenanceKind",
+        "quorune.rules.exile_piles.ExilePileKey",
+        "quorune.rules.exile_piles.tag_card_for_exile_pile",
+        "quorune.rules.exile_piles.tag_exile_pile_batch",
+        "quorune.rules.exile_piles.untag_card_from_exile_pile",
+        "quorune.rules.exile_piles.clear_stale_exile_pile_tags",
+        "quorune.rules.exile_piles.partition_exile_piles",
+        "quorune.rules.exile_piles.partition_cross_source_provenance"
       ],
       "executable_test_ids": [
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_406_5_return_instruction_and_own_ability_provenance_and_reexile_cleanup",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_cross_source_provenance_and_return_instruction_partition",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_stale_reexile_and_zone_exit_invalidate_memberships",
+        "tests.test_rules_b5w6_exile_wire.RulesB5w6HostileNegotiationsExileWireTests.test_reexile_invalidates_stale_pile_tag_and_state_hash_is_deterministic",
         "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free",
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_defeated_may_be_declined_after_exile"
       ],
@@ -280,17 +314,15 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "generic_exile_pile_provenance_missing",
-        "multiple_return_instruction_partition_missing",
-        "own_ability_exile_impact_partition_missing",
-        "cross_source_exile_pile_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Exact effects can attach a source-scoped temporary permission or continue a represented Siege action, but exile storage has no generic pile/provenance partition for arbitrary return instructions or abilities that operate from exile."
-      ]
+        "CommanderEngine now supports incarnation-scoped CR 406.5 exile provenance tagging (RETURN_INSTRUCTION, OWN_ABILITY, FACE_DOWN_PILE, LINKED_EXILE, QUALITY_CAST_POOL) across move_card(..., exile_pile=...), apply_effect({'op': 'exile', 'exile_pile': ...}), tag_exile_provenance, and exile_cards_with_provenance. Multiple provenance tags coexist and partition cleanly per source/instruction, untagging one leaves others intact, malformed or non-exile inputs fail closed, _reset_zone_change eagerly prunes stale tags and pending reveals on CR 406.7 re-exile or zone exit, and JSON checkpoint/replay preserves exact tags and authoritative state hashes."
+      ],
+      "review_file": "rules/conformance-reviews/cr-406.json"
     },
     {
       "rule_id": "406.6",
