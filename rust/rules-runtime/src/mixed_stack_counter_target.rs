@@ -5,6 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySlice, PyString, PyTuple};
 
 const INSTANT_SORCERY_OR_TRIGGERED: &str = "instant_sorcery_or_triggered_ability";
+const INSTANT_SORCERY_OR_ABILITY: &str = "instant_sorcery_or_activated_triggered_ability";
 const SPELL_FROM_OUTSIDE_HAND: &str = "spell_from_outside_hand";
 const OTHER_ABILITY: &str = "activated or triggered ability you don't control";
 const STACK_CONTROLLER_OR_CREATURE: &str = "stack_targets_controller_or_controlled_creature_v1";
@@ -313,6 +314,11 @@ const DOMAINS: &[Domain] = &[
         text: "instant spell, sorcery spell, or triggered ability",
         categories: Both,
         filter: Predicate(INSTANT_SORCERY_OR_TRIGGERED),
+    },
+    Domain {
+        text: "instant spell, sorcery spell, activated ability, or triggered ability",
+        categories: Both,
+        filter: Predicate(INSTANT_SORCERY_OR_ABILITY),
     },
 ];
 

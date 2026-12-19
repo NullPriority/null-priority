@@ -70,6 +70,7 @@ class CounterTarget(str, Enum):
     ACTIVATED_ARTIFACT_SOURCE = "activated ability from an artifact source"
     NONCREATURE_ABILITY_SOURCE = "activated or triggered ability from a noncreature source"
     INSTANT_SORCERY_OR_TRIGGERED_ABILITY = "instant spell, sorcery spell, or triggered ability"
+    INSTANT_SORCERY_OR_ABILITY = "instant spell, sorcery spell, activated ability, or triggered ability"
 
 
 @dataclass(frozen=True, slots=True)
