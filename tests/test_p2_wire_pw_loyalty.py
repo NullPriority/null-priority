@@ -171,7 +171,18 @@ def _new_state(seats: tuple[str, ...] = ("A", "B", "C"), *, starting_life: int =
         )
         for seat in seats
     }
-    state = GameState(config=GameConfig(starting_life=starting_life), players=players, active_player=seats[0])
+    state = GameState(
+        game_id="p2-wire-pw-loyalty",
+        config=GameConfig(starting_life=starting_life),
+        players=players,
+        cards={},
+        deck_names={},
+        commander_oracle_ids={},
+        turn_order=list(seats),
+        current_turn=None,
+        last_normal_turn_player=None,
+        active_player=seats[0],
+    )
     state.turn_sequence = 1
     state.phase = "main"
     return state

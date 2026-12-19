@@ -382,7 +382,7 @@ class P2WireB40RulingsTests(unittest.TestCase):
             is_equipped=True,
         )
         self.assertEqual((static["power"], static["toughness"]), (4, 4))
-        self.assertIn("Assassin", static["subtypes"])
+        self.assertIn("assassin", {s.lower() for s in static["subtypes"]})
 
         fish = resolve_reef_worm_zone_change(
             stage=0, from_zone="battlefield", to_zone="graveyard", controller_seat="p1"

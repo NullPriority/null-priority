@@ -332,6 +332,8 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
             zone_timestamp=engine._next_zone_timestamp(),
         )
         engine.state.cards[oid] = card
+        zone_seat = ctrl if zone == "battlefield" else owner
+        engine.state.players[zone_seat].zones[zone].append(card_ref)
         return card
 
     def test_p2_wire_linked_zone_etb_angel_of_serenity_rulings(self) -> None:
@@ -463,7 +465,7 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
             controller="A",
             opponent_sacrifice_choices={
                 "B": (opp_b.ref,),
-                "C": (next(c.ref for c in engine.state.cards.values() if c.owner == "C" and c.name == "Llanowar Elves"),),
+                "C": (next(c.ref for c in engine.state.cards.values() if c.owner == "C" and c.printed_name == "Llanowar Elves"),),
                 "D": (),
             },
         )
@@ -509,7 +511,7 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
                 timestamp=engine._next_zone_timestamp(),
                 operations=(ContinuousOperation(op="set_controller", value="C"),),
                 origin=ContinuousEffectOrigin.RESOLUTION,
-                duration=ContinuousEffectDuration.PERMANENT,
+                duration=ContinuousEffectDuration.UNTIL_END_OF_GAME,
                 locked_objects=(ContinuousObjectIdentity(artifact.object_id, artifact.logical_object_id),),
             ),
         )
