@@ -111,6 +111,7 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.self_death_exile_reflexive import program_dependencies as self_death_exile_reflexive_dependencies
     from ..rules.end_step_total_toughness import program_dependencies as end_step_total_toughness_dependencies
     from ..rules.sacrifice_reveal_creature_demon import program_dependencies as sacrifice_reveal_creature_demon_dependencies
+    from ..rules.end_step_sacrifice_reveal_lesser import program_dependencies as end_step_sacrifice_reveal_lesser_dependencies
     from ..rules.keep_three_sacrifice import keep_three_sacrifice_runtime_dependencies
     from ..rules.counter_marked_keep import keep_counter_runtime_dependencies
     from ..rules.colored_permanent_sacrifice import all_colored_sacrifice_program_dependencies
@@ -179,6 +180,7 @@ def _affected_player_choice_runtime_requirements(program):
         (self_death_exile_reflexive_dependencies, "self_death_exile_reflexive"),
         (end_step_total_toughness_dependencies, "end_step_total_toughness"),
         (sacrifice_reveal_creature_demon_dependencies, "sacrifice_reveal_creature_demon"),
+        (end_step_sacrifice_reveal_lesser_dependencies, "end_step_sacrifice_reveal_lesser"),
         (keep_three_sacrifice_runtime_dependencies, "keep_three_sacrifice"),
         (keep_counter_runtime_dependencies, "counter_marked_keep"),
         (ordered_type_sacrifice_program_dependencies, "ordered_type_sacrifice"),
