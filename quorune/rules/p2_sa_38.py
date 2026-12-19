@@ -37,6 +37,10 @@ import re
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import (
+    card_subtypes as _extract_subtypes,
+    primary_types as _extract_primary_types,
+)
 
 FAMILY_ID = "sa-38"
 SCHEMA_VERSION = 1
@@ -79,21 +83,6 @@ CAPABILITY_HERO_DRAW_X_AND_COPY_TOKEN = (
 )
 
 _MANA_TOKEN_RE = re.compile(r"\{([^}]+)\}")
-
-
-def _extract_primary_types(type_line: str) -> frozenset[str]:
-    left = str(type_line).split("\u2014", 1)[0].split(" - ", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
-
-
-def _extract_subtypes(type_line: str) -> frozenset[str]:
-    if "\u2014" in str(type_line):
-        right = str(type_line).split("\u2014", 1)[1]
-    elif " - " in str(type_line):
-        right = str(type_line).split(" - ", 1)[1]
-    else:
-        return frozenset()
-    return frozenset(tok.strip().casefold() for tok in right.split() if tok.strip())
 
 
 # ---------------------------------------------------------------------------
