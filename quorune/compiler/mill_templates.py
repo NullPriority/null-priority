@@ -257,6 +257,8 @@ def fixed_mill_effect_template(text: str) -> FixedMillEffectTemplate | None:
 __all__ = [
     "fixed_mill_effect_template",
     "FixedMillEffectTemplate",
+    "linked_milled_cards_binding_template",
+    "LinkedMillBindingTemplate",
     "MILL_CAPABILITY_ID",
     "MILL_MECHANIC_ID",
 ]
@@ -335,6 +337,50 @@ def event_recipient_mill_result(binding,body,*,compile_fixed,source_name):
     if attacker_controller:
         mechanics += (ATTACKER_CONTROLLER_MILL_MECHANIC,)
     return ('fixed-event-recipient-mill-v1',({**effect,'player':player},),None,mechanics),False
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedMillBindingTemplate:
+    """CR 701.17c binding linking a follow-up reference to a MillResult."""
+
+    template_id: str
+    binding_key: str
+    public_zones_only: bool = True
+    quantifier: str | None = None
+    effect: Mapping[str, Any] | None = None
+
+
+_LINKED_MILLED_CARD_REF = re.compile(
+    r"(?P<phrase>the cards? milled this way|cards? milled this way|the milled cards?|that milled card|a milled card)",
+    re.IGNORECASE,
+)
+
+
+def linked_milled_cards_binding_template(
+    text: str,
+    *,
+    binding_key: str = "mill_result",
+) -> LinkedMillBindingTemplate | None:
+    """Bind 'cards milled this way' / 'the milled card' phrases to a typed MillResult."""
+    if type(binding_key) is not str or not binding_key:
+        raise ValueError("Linked mill binding requires a non-empty binding_key")
+    match = _LINKED_MILLED_CARD_REF.fullmatch(" ".join(text.strip().split()).rstrip("."))
+    if match is None:
+        return None
+    phrase = match["phrase"].casefold()
+    quantifier = "a" if phrase == "a milled card" else "the"
+    return LinkedMillBindingTemplate(
+        template_id="mill-linked-public-result-binding-v1",
+        binding_key=binding_key,
+        public_zones_only=True,
+        quantifier=quantifier,
+        effect={
+            "op": "resolve_milled_cards",
+            "binding": f"${binding_key}",
+            "public_zones_only": True,
+            "quantifier": quantifier,
+        },
+    )
 
 
 def entry_mill_land_reflexive_template(text):
