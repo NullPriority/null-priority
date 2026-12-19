@@ -334,7 +334,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.splice"
+        "quorune.rules.splice"
       ],
       "executable_test_ids": [
         "tests.test_splice.SpliceRuntimeTests.test_actual_ordered_splice_uses_host_color_and_reveals_only_selected_cards",

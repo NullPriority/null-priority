@@ -749,7 +749,7 @@
       "implementation_components": [
         "quorune.entry_designations.EntryDesignationKind",
         "quorune.chosen_color_mana_runtime.chosen_color_mana_modes",
-        "quorune.rules.chosen_color_mana_abilities",
+        "quorune.chosen_color_mana_abilities",
         "quorune.compiler.chosen_color_event_bindings.chosen_color_event_binding_spec",
         "quorune.rules.chosen_color_events"
       ],

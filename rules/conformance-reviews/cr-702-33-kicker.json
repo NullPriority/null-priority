@@ -207,10 +207,10 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.kicker.PairedManaKickerSpec",
-        "quorune.rules.kicker.KickerReceipt",
-        "quorune.rules.kicker.recheck_source_paired_kicker",
-        "quorune.rules.kicker._matches_printed_kicker"
+        "quorune.paired_kicker.PairedManaKickerSpec",
+        "quorune.compiled_kicker.KickerReceipt",
+        "quorune.rules.paired_kicker_triggers.recheck_source_paired_kicker",
+        "quorune.compiled_kicker._matches_printed_kicker"
       ],
       "executable_test_ids": [
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay",

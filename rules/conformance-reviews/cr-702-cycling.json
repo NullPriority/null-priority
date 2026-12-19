@@ -77,8 +77,8 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.cycling.activated_abilities",
-        "quorune.rules.cycling.activation_actor_allowed"
+        "quorune.rules.activation.query.activated_abilities",
+        "quorune.rules.activation.query.activation_actor_allowed"
       ],
       "executable_test_ids": [
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_changed_cycling_oracle_fails_closed_without_runtime_reparse",

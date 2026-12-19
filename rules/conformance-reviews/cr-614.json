@@ -263,7 +263,7 @@
         "replacement_effects.replacement_choice",
         "quorune.turn_skip_replacements.resume_turn_boundary_skip",
         "quorune.damage.prepare_damage_batch",
-        "quorune.regeneration.destroy_permanent_refs"
+        "quorune.destruction.destroy_permanent_refs"
       ],
       "executable_test_ids": [
         "tests.test_cr614_skip_boundaries.SkipBoundaryTests.test_skip_created_during_draw_waits_and_stale_offer_cannot_spend_it",
