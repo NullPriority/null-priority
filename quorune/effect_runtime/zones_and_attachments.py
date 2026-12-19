@@ -75,6 +75,15 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     from ..rules.nonland_imprint_cost import PAIR as NONLAND_PAIR
 
     op = operation
+    if op == "exile":
+        from ..rules.self_death_exile_reflexive import (
+            FIELD as SELF_DEATH_EXILE_FIELD, apply_self_death_exile_reflexive,
+        )
+
+        if SELF_DEATH_EXILE_FIELD in effect:
+            return apply_self_death_exile_reflexive(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
     if op == "move":
         from ..rules.selected_commander_entry import FIELD, apply_selected_commander_entry
         from ..rules.mixed_owner_library_choice import MOVE_FIELD
