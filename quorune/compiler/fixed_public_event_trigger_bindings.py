@@ -51,7 +51,7 @@ _PUBLIC_DAMAGE_TRIGGER = re.compile(
     r"^When(?:ever)? (?P<subject>"
     r"a creature you control with (?:deathtouch|shadow)|a historic creature you control|"
     r"a creature you control|an artifact creature you control|"
-    r"a [A-Z][A-Za-z'-]* you control|"
+    r"a [A-Z][A-Za-z'-]* you control|an? [A-Z][A-Za-z'-]*|"
     r"[A-Z][A-Za-z', -]+) "
     r"(?P<event>deals combat damage to a player|"
     r"deals combat damage to an opponent|deals damage to a player|"
@@ -1116,6 +1116,13 @@ def _damage_subject_condition(
             controller,
             {"field": "source_subtypes", "op": "contains_any", "value": [subtype]},
         )
+    if subject.startswith(("a ", "an ")) and not subject.endswith(" you control"):
+        subtype = canonical_creature_subtype(subject.split(" ", 1)[1])
+        if subtype is not None:
+            return _all_conditions(
+                {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+                {"field": "source_subtypes", "op": "contains_any", "value": [subtype]},
+            )
     if card_name and subject == " ".join(
         card_name.split(",", 1)[0].casefold().split()
     ):

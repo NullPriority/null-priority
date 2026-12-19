@@ -31,7 +31,7 @@ from ..fixed_damage_set_model import (
     PermanentControllerRelation,
     PermanentDamageGroup,
     PlayerDamageGroup, DEALT_LIFE_GAIN_FIELD, DEALT_LIFE_GAIN_CAPABILITY,
-    TARGETED_DEALT_LIFE_GAIN_VERSION, dealt_life_gain_group_is_closed,
+    TARGETED_DEALT_LIFE_GAIN_VERSION, TargetPlayerDamageGroup, dealt_life_gain_group_is_closed,
 )
 from .permanent_predicate_capability_shapes import (
     direct_permanent_target_schema_is_closed,
@@ -354,8 +354,11 @@ def _fixed_set_damage_capabilities(
     except FixedDamageSetError:
         return ()
     targeted = any(
-        isinstance(group, PermanentDamageGroup)
-        and group.controller_relation is PermanentControllerRelation.TARGET_PLAYER
+        isinstance(group, TargetPlayerDamageGroup)
+        or (
+            isinstance(group, PermanentDamageGroup)
+            and group.controller_relation is PermanentControllerRelation.TARGET_PLAYER
+        )
         for group in spec.groups
     )
     player_targets = (
@@ -378,7 +381,7 @@ def _fixed_set_damage_capabilities(
     if not valid_target or targeted and "cr-115-targets" not in mechanics:
         return ()
     dependencies = {"damage.amount.positive", "damage.batch.fixed_set", "damage.source.stack_current_or_lki"}
-    if any(isinstance(group, PlayerDamageGroup) for group in spec.groups):
+    if any(isinstance(group, (PlayerDamageGroup, TargetPlayerDamageGroup)) for group in spec.groups):
         dependencies.add("damage.result.player_life")
     permanent_groups = tuple(
         group for group in spec.groups if isinstance(group, PermanentDamageGroup)

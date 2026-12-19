@@ -30,6 +30,7 @@ from .fixed_damage_set_model import (
     PermanentDamageGroup,
     PlayerDamageGroup,
     PlayerDamageRelation,
+    TargetPlayerDamageGroup,
     require_nonempty_string,
 )
 from .object_query import ObjectQueryResult
@@ -185,6 +186,17 @@ def snapshot_fixed_damage_set(
             recipients.append(recipient)
 
     for group in spec.groups:
+        if isinstance(group, TargetPlayerDamageGroup):
+            seat = group.target
+            if seat in active and (reached is None or seat in reached):
+                append(
+                    FixedDamageSetRecipient(
+                        kind="player",
+                        ref=seat,
+                        controller=seat,
+                    )
+                )
+            continue
         if isinstance(group, PlayerDamageGroup):
             for seat in (order if reached is None else reached):
                 if (
