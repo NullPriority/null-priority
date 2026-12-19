@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 723 — Preparation cards and linked copies",
+  "family": "CR 723 \u2014 Preparation cards and linked copies",
   "cases": [
     {
       "rule_id": "723",
@@ -286,14 +286,16 @@
       "rule_id": "723.3d",
       "rule_text_sha256": "3b37e2c2e1875520b9d2c99729d2eed59b35f538ef8d64ea1c958f36183990e9",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.preparation._create_prepare_spell_copy",
+        "quorune.preparation.is_prepare_spell",
         "quorune.engine.CommanderEngine._copy_stack_item"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b12w3_isolated.B12w3PrepareSpellCopyTests.test_b12w3_723_3d_copied_prepare_spell_recognized_by_downstream_query",
         "tests.test_preparation.PreparationRuntimeTests.test_stack_copy_keeps_prepare_spell_status_and_source_is_consumed_only_once"
       ],
       "required_scenarios": [
@@ -302,12 +304,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "The spell-copy marker survives and the source is consumed once. Downstream effects recognizing copied prepare spells need an independent witness."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Partial paths are recorded for navigation. No complete behavioral coverage is asserted."
+        "Verified live in B12-w3: added quorune.preparation.is_prepare_spell(host, subject) and proved via Twincast that both the original prepare spell and its stack copy (and copied CardInstance) are recognized as prepare spells for downstream queries, while physical front faces, non-prepare spells, and face-down objects return False; source is unprepared once and replay matches."
       ]
     },
     {

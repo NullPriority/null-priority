@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701 — Keyword actions headings, definitions, and behavioral blockers",
+  "family": "CR 701 \u2014 Keyword actions headings, definitions, and behavioral blockers",
   "cases": [
     {
       "rule_id": "701.1",
@@ -684,21 +684,14 @@
       "rule_id": "701.12e",
       "rule_text_sha256": "e984f890d950b18566fae22905fec5a39d3bca11b28e29479bafa211db63b74a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.control_exchange_model",
-        "quorune.entry_control_exchange_model",
-        "quorune.rules.zone_exchange"
+        "quorune.rules.zone_exchange.ZoneExchangePlan"
       ],
       "executable_test_ids": [
-        "tests.test_impl244_07.ExchangePreflightTests.test_reciprocal_locks_in_both_orders",
-        "tests.test_impl244_07.ExchangePreflightTests.test_redistribution_rejects_only_the_forbidden_assignment",
-        "tests.test_permanent_control_exchange.PermanentControlExchangeTests.test_complete_originals_bind_to_the_closed_control_exchange",
-        "tests.test_permanent_control_exchange.PermanentControlExchangeTests.test_actual_foreign_creatures_exchange_with_one_layer_timestamp",
-        "tests.test_player_life_exchange.PlayerLifeExchangeTests.test_actual_conduit_only_swaps_its_two_distinct_revalidated_players",
-        "tests.test_player_life_exchange.PlayerLifeExchangeTests.test_actual_conduit_cancels_both_requests_for_an_unavailable_gain",
+        "tests.test_rules_b12w3_isolated.B12w3ZoneExchangeAttachmentTests.test_b12w3_701_12e_zone_exchange_transfers_attachment_atomically",
         "tests.test_zone_exchange.ZoneExchangeTests.test_exchange_with_empty_group_rechecks_owners_and_incarnations",
         "tests.test_zone_exchange.ZoneExchangeTests.test_partial_batch_rolls_back_and_empty_hand_receives_library"
       ],
@@ -707,12 +700,14 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general all-or-nothing exchange semantics across permanents, life totals, zones, attached objects, numerical values, and Exchange of Words text boxes are not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Individual exchange fixtures exist; universal CR 701.12a-h closure remains blocked."
+        "Verified live in B12-w3: ZoneExchangePlan.battlefield_pair detaches the outgoing battlefield attachment, moves it to hand, and atomically attaches the incoming card from hand to the same bearer; stale plans, phased-out bearers, and non-Aura aura_swap submissions abort without mutating state."
       ]
     },
     {

@@ -641,24 +641,28 @@
       "rule_id": "700.8d",
       "rule_text_sha256": "81a0f96ff0add55c719752f91367170b937033845c2cb9383e74529975042e73",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.general_object_qualities"
+        "quorune.self_cast_reductions.PartyRoles.choose"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b12w3_isolated.B12w3PartyChooseTests.test_b12w3_700_8d_choose_party_validates_roles_and_incarnations"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Stick Together's explicit choose-a-party player choice is not implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Dedicated choice flow for choosing up to one creature per party type does not exist."
+        "Verified live in B12-w3: PartyRoles.choose(host, seat, choices) validates up to one controlled unphased creature per party role (cleric, rogue, warrior, wizard), omits unfilled roles, rejects duplicate roles/reused creatures/non-creatures/phased-out/opponent creatures/inactive seats/malformed pairs, and returns chosen logical IDs in canonical role order."
       ]
     },
     {
