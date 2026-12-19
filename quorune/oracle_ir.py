@@ -1064,6 +1064,14 @@ def _typed_whole_spell_face(
     )
     if damage_table is not None:
         return damage_table
+    from .compiler.laezels_acrobatics import compile_laezels_acrobatics_face
+
+    acrobatics = compile_laezels_acrobatics_face(
+        face_id=face_id, face_name=face_name or record.name, oracle_text=oracle_text, material_rows=material_rows,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    if acrobatics is not None:
+        return acrobatics
     from .compiler.die_table_spell_faces import compile_die_table_spell_face
     if die_table := compile_die_table_spell_face(
         face_id=face_id, face_name=face_name, oracle_text=oracle_text, material_rows=material_rows,
