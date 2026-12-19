@@ -1128,16 +1128,18 @@ def fixed_cast_lifecycle_subject_replacements(
     cards: Mapping[str, CardInstance],
     object_ids: Sequence[str],
 ) -> tuple[ReplacementEffect, ...]:
-    return tuple(
-        replacement
-        for object_id in object_ids
-        if (
-            replacement := fixed_cast_lifecycle_stack_replacement(
-                cards.get(object_id)
-            )
-        )
-        is not None
-    )
+    from .beam_me_up import beam_me_up_stack_replacement
+
+    replacements: list[ReplacementEffect] = []
+    for object_id in object_ids:
+        card = cards.get(object_id)
+        beam_replacement = beam_me_up_stack_replacement(card)
+        if beam_replacement is not None:
+            replacements.append(beam_replacement)
+        replacement = fixed_cast_lifecycle_stack_replacement(card)
+        if replacement is not None:
+            replacements.append(replacement)
+    return tuple(replacements)
 
 
 def _grant_lifecycle_haste(
