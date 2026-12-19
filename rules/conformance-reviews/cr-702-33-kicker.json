@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.33 — Fixed-mana Kicker and kicked entry",
+  "family": "CR 702.33 \u2014 Fixed-mana Kicker and kicked entry",
   "cases": [
     {
       "rule_id": "702.33",
@@ -167,15 +167,22 @@
       "rule_id": "702.33e",
       "rule_text_sha256": "eb9e726c86e406f55d9047b311dce23ada6ab54acd31609bfdf7b6c81224b7bd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.card_programs.admission.CompleteCardProgramAdmission",
-        "quorune.compiled_kicker.compiled_fixed_mana_kicker_spec"
+        "quorune.compiled_kicker.KickerSource",
+        "quorune.compiled_kicker.KickerReceipt",
+        "quorune.compiled_kicker.compiled_fixed_mana_kicker_spec",
+        "quorune.compiled_kicker._matches_printed_kicker"
       ],
       "executable_test_ids": [
-        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_partial_card_withholds_kicker_option"
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_partial_card_withholds_kicker_option",
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicker_announcement_is_local_to_the_source_and_cancel_safe",
+        "tests.test_closure273_added_kicker.PrintedKickerTests.test_printed_line",
+        "tests.test_repair277_kicker.Contracts.test_repair277_kicker_Contracts_ordinal",
+        "tests.test_rules_b1f4_sunburst_kicker_suspend.B1F4KickerLinkingTests.test_b1f4_702_33e_linked_kicker_receipt_enforces_source_incarnation_and_ability"
       ],
       "required_scenarios": [
         "negative",
@@ -185,12 +192,12 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "kicked triggers, spell riders, dynamic quantities, and broader linked results remain residual"
-      ],
+      "blockers": [],
       "notes": [
         "Complete-card admission prevents a represented cost from exposing an unsupported linked result."
-      ]
+      ],
+      "source_file": "cr-702-33-kicker.json",
+      "evidence": "Verified live in B1-f4: KickerSource and KickerReceipt.linked_to strictly bind single, paired, and multikicker receipts to the source object's physical/logical incarnation, printed oracle_id, ability_id, descriptor fingerprint, and ordinal; KickerSource.from_cast rejects foreign/stale/mixed-schema casts, and CompleteCardProgramAdmission withholds options on partial cards."
     },
     {
       "rule_id": "702.33f",

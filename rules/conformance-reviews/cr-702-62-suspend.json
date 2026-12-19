@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.62 — Fixed ordinary-mana Suspend",
+  "family": "CR 702.62 \u2014 Fixed ordinary-mana Suspend",
   "cases": [
     {
       "rule_id": "702.62",
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_suspend_rules.SuspendCompilerTests.test_fixed_suspend_compiles_to_the_shared_cast_lifecycle"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_suspend_rules.SuspendCompilerTests.test_fixed_suspend_compiles_to_the_shared_cast_lifecycle"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the bounded positive-count ordinary fixed-mana family is owned by casting.lifecycle.fixed_public."]
+      "notes": [
+        "Keyword heading; the bounded positive-count ordinary fixed-mana family is owned by casting.lifecycle.fixed_public."
+      ]
     },
     {
       "rule_id": "702.62a",
@@ -25,54 +31,162 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.suspend.build_suspend_offer", "quorune.suspend.commit_suspend", "quorune.suspend.suspend_upkeep_trigger_items", "quorune.suspend.resolve_suspend_upkeep_trigger", "quorune.suspend.resolve_suspend_cast_trigger", "quorune.selection.exile_cast.OneShotExileCastChoiceOwnerMixin", "quorune.cast_lifecycles.complete_fixed_cast_lifecycle_resolution"],
-      "executable_test_ids": ["tests.test_suspend_rules.SuspendCompilerTests.test_fixed_suspend_compiles_to_the_shared_cast_lifecycle", "tests.test_suspend_rules.SuspendCompilerTests.test_dynamic_modified_and_land_suspend_remain_residual", "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_offer_commit_uses_timing_not_targets_or_printed_cost", "tests.test_suspend_rules.SuspendRuntimeTests.test_upkeep_counter_trigger_countering_and_stale_incarnation", "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_cast_decline_success_haste_and_control_change", "tests.test_suspend_rules.SuspendRuntimeTests.test_targetless_final_cast_and_countered_cast_trigger_remain_exiled", "tests.test_suspend_rules.SuspendRuntimeTests.test_multiple_upkeep_triggers_use_controller_order_and_private_projection", "tests.test_suspend_rules.SuspendRuntimeTests.test_four_player_projection_save_load_and_exact_replay"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["variable counts or costs, hybrid, Phyrexian, snow, nonmana, conditional, qualified, copied, granted, text-changed, duplicate, incomplete-card, inactive-face, and land forms remain unsupported", "external exile-card time-counter removal outside represented typed producers remains unmodeled", "other staged-zone casting lifecycles remain independently unsupported"],
-      "notes": ["The hand action uses current timing but not target availability or printed spell payment, public exile and counter owners commit atomically, both triggers are counterable and incarnation-pinned, and the optional free cast reuses ordinary targets, additional costs, stack construction, and control-duration Haste.", "The fine-grained lifecycle capability is trusted while the aggregate rule remains blocked at the stated exclusions."]
+      "implementation_components": [
+        "quorune.suspend.build_suspend_offer",
+        "quorune.suspend.commit_suspend",
+        "quorune.suspend.suspend_upkeep_trigger_items",
+        "quorune.suspend.resolve_suspend_upkeep_trigger",
+        "quorune.suspend.resolve_suspend_cast_trigger",
+        "quorune.selection.exile_cast.OneShotExileCastChoiceOwnerMixin",
+        "quorune.cast_lifecycles.complete_fixed_cast_lifecycle_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_suspend_rules.SuspendCompilerTests.test_fixed_suspend_compiles_to_the_shared_cast_lifecycle",
+        "tests.test_suspend_rules.SuspendCompilerTests.test_dynamic_modified_and_land_suspend_remain_residual",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_offer_commit_uses_timing_not_targets_or_printed_cost",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_upkeep_counter_trigger_countering_and_stale_incarnation",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_cast_decline_success_haste_and_control_change",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_targetless_final_cast_and_countered_cast_trigger_remain_exiled",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_multiple_upkeep_triggers_use_controller_order_and_private_projection",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_four_player_projection_save_load_and_exact_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [
+        "variable counts or costs, hybrid, Phyrexian, snow, nonmana, conditional, qualified, copied, granted, text-changed, duplicate, incomplete-card, inactive-face, and land forms remain unsupported",
+        "external exile-card time-counter removal outside represented typed producers remains unmodeled",
+        "other staged-zone casting lifecycles remain independently unsupported"
+      ],
+      "notes": [
+        "The hand action uses current timing but not target availability or printed spell payment, public exile and counter owners commit atomically, both triggers are counterable and incarnation-pinned, and the optional free cast reuses ordinary targets, additional costs, stack construction, and control-duration Haste.",
+        "The fine-grained lifecycle capability is trusted while the aggregate rule remains blocked at the stated exclusions."
+      ]
     },
     {
       "rule_id": "702.62b",
       "rule_text_sha256": "cf56ff22c1e29d7f95ca9b7223be26374dcd73341fb44391284b6305295681b1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiled_cast_lifecycles.compiled_fixed_cast_lifecycle_specs", "quorune.suspend.suspend_upkeep_trigger_items"],
-      "executable_test_ids": ["tests.test_suspend_rules.SuspendRuntimeTests.test_current_ability_removal_and_restoration_gate_suspend_lifecycle", "tests.test_suspend_rules.SuspendRuntimeTests.test_upkeep_counter_trigger_countering_and_stale_incarnation"],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["unsupported Suspend declarations and off-boundary exile counter interactions do not receive broader suspended-state trust"],
-      "notes": ["A current capability-closed Suspend component, public exile zone, and positive time-counter count jointly determine the represented suspended state."]
+      "implementation_components": [
+        "quorune.compiled_cast_lifecycles.compiled_fixed_cast_lifecycle_specs",
+        "quorune.suspend.suspended_card_spec",
+        "quorune.suspend.suspend_upkeep_trigger_items"
+      ],
+      "executable_test_ids": [
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_current_ability_removal_and_restoration_gate_suspend_lifecycle",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_upkeep_counter_trigger_countering_and_stale_incarnation",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_hidden_exile_does_not_disclose_or_trigger",
+        "tests.test_suspend_intervening_condition.SuspendInterveningConditionTests.test_pending_upkeep_rechecks_current_ability_before_removal",
+        "tests.test_suspend_intervening_condition.SuspendInterveningConditionTests.test_wrong_upkeep_and_missing_time_are_pure_until_restored",
+        "tests.test_suspend_intervening_condition.SuspendInterveningConditionTests.test_new_exile_with_identical_counters_never_inherits_the_old_upkeep",
+        "tests.test_suspend_intervening_condition.SuspendInterveningConditionTests.test_pending_upkeep_cannot_consume_an_unrelated_counter",
+        "tests.test_suspend_lifecycle_authority.SuspendLifecycleAuthority.test_ambiguous_and_missing_declarations_deny_both_hand_and_exile",
+        "tests.test_suspend_lifecycle_authority.SuspendLifecycleAuthority.test_exile_grant_is_bound_to_the_current_incarnation_and_still_needs_time",
+        "tests.test_rules_b1f4_sunburst_kicker_suspend.B1F4SuspendRulesTests.test_b1f4_702_62b_suspended_predicate_requires_exile_ability_and_positive_time"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "A current capability-closed Suspend component, public exile zone, and positive time-counter count jointly determine the represented suspended state."
+      ],
+      "source_file": "cr-702-62-suspend.json",
+      "evidence": "Verified live in B1-f4: suspended_card_spec enforces all three CR 702.62b requirements (face-up card in exile, current printed or granted Suspend ability, positive integer time counter), respects CR 406.3a hidden exile, rechecks intervening-if on upkeep triggers, ignores unrelated counters, and fails closed on stale incarnations and ambiguous declarations."
     },
     {
       "rule_id": "702.62c",
       "rule_text_sha256": "c7437d35515a4d1974ec39ce72a74bbd64ad525815b0c225ab13fc04861fe1aa",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.cast_timing.cast_timing_is_legal", "quorune.suspend.build_suspend_offer"],
-      "executable_test_ids": ["tests.test_suspend_rules.SuspendRuntimeTests.test_sorcery_timing_flash_partial_stale_and_unpayable_fail_closed", "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_offer_commit_uses_timing_not_targets_or_printed_cost"],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["represented casting prohibitions beyond the current typed timing owner remain unimplemented"],
-      "notes": ["The special action shares ordinary type and compiled Flash timing while deliberately ignoring targets, printed mana payment, and other later casting steps."]
+      "implementation_components": [
+        "quorune.cast_timing.cast_timing_is_legal",
+        "quorune.suspend._suspend_timing_is_legal",
+        "quorune.suspend.build_suspend_offer",
+        "quorune.suspend.commit_suspend"
+      ],
+      "executable_test_ids": [
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_sorcery_timing_flash_partial_stale_and_unpayable_fail_closed",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_offer_commit_uses_timing_not_targets_or_printed_cost",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_checks_prospective_legendary_restriction_before_paying",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_rechecks_active_opponent_cast_prohibition",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_private_offer_rejects_other_seat_before_reading_card",
+        "tests.test_rules_b1f4_sunburst_kicker_suspend.B1F4SuspendRulesTests.test_b1f4_702_62c_special_action_enforces_priority_owner_hand_and_nonland_gate"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "The special action shares ordinary type and compiled Flash timing while deliberately ignoring targets, printed mana payment, and other later casting steps."
+      ],
+      "source_file": "cr-702-62-suspend.json",
+      "evidence": "Verified live in B1-f4: _suspend_timing_is_legal, build_suspend_offer, and commit_suspend enforce priority, owner's hand, nonland prospective type, legendary restriction, static cast prohibitions (including Grand Abolisher \u2014 stale prior blocker resolved), and ordinary/Flash timing while bypassing the stack and ignoring targets and printed mana cost."
     },
     {
       "rule_id": "702.62d",
       "rule_text_sha256": "bf887c8cc6816b3d5f88195a7703fb40b27c4425476a4726cd5bf43e38ea9223",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.selection.exile_cast.OneShotExileCastChoiceOwnerMixin", "quorune.rules.casting.proposal.build_cast_proposal", "quorune.rules.casting.commit.commit_cast"],
-      "executable_test_ids": ["tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_cast_decline_success_haste_and_control_change", "tests.test_suspend_rules.SuspendRuntimeTests.test_noncreature_suspend_spell_does_not_gain_latent_haste", "tests.test_suspend_rules.SuspendRuntimeTests.test_targetless_final_cast_and_countered_cast_trigger_remain_exiled"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["independently unsupported spell bodies and mandatory additional-cost combinations remain fail-closed"],
-      "notes": ["The optional cast ignores normal timing and mana cost, disallows unrelated alternative costs, and otherwise delegates current targets, mandatory additional costs, and stack construction to the canonical casting owner."]
+      "implementation_components": [
+        "quorune.selection.exile_cast.OneShotExileCastChoiceOwnerMixin",
+        "quorune.rules.casting.proposal.build_cast_proposal",
+        "quorune.rules.casting.commit.commit_cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_cast_decline_success_haste_and_control_change",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_noncreature_suspend_spell_does_not_gain_latent_haste",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_targetless_final_cast_and_countered_cast_trigger_remain_exiled",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_mandatory_tax_and_no_second_alternative",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_off_turn_play_ignores_normal_timing_but_rechecks_prohibition",
+        "tests.test_rules_b1f4_sunburst_kicker_suspend.B1F4SuspendRulesTests.test_b1f4_702_62d_without_mana_cost_option_respects_prohibition_and_tax"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The optional cast ignores normal timing and mana cost, disallows unrelated alternative costs, and otherwise delegates current targets, mandatory additional costs, and stack construction to the canonical casting owner."
+      ],
+      "source_file": "cr-702-62-suspend.json",
+      "evidence": "Verified live in B1-f4: OneShotExileCastChoiceOwnerMixin._one_shot_exile_cast_options delegates to _cast_cost_options with force_without_mana_cost=True and ignore_timing=True after _static_cast_rule_state prohibition checks, honoring mandatory additional costs/taxes (Sphere of Resistance), rejecting unrelated alternative costs (normal), and enforcing casting prohibitions (Grand Abolisher)."
     }
   ]
 }
