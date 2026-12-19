@@ -1018,6 +1018,1671 @@
       "capabilities": [],
       "rationale": "The Conspiracy Draft starting configuration is unavailable. Standalone starting values require independent verification.",
       "review": "23989accfc9985c45d69e273edcd129b7cabf4a0d0ea044c4331c32a5581c5a6"
+    },
+    {
+      "rule_id": "311",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "83003ce092252afe7cace946bbdf479a505de7e93418ee07e8e31f96b80c705d"
+    },
+    {
+      "rule_id": "311.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "eb13168a288233ea5c28620b3835d3e64e39429e7b9558d543aec531ffc426a7"
+    },
+    {
+      "rule_id": "311.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "28aa0fae40a86cc9d39616a80fde97b5bde2d1d59eed82dcfe9f37e6b1c8a270"
+    },
+    {
+      "rule_id": "311.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "fff22b99352d8ef557b1115d8609241caa68e3df5aabd3ebcde4e7958b903e25"
+    },
+    {
+      "rule_id": "311.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "2a25a619f83a5e0c544f126529075caeb94f099fa7f0496f33179dd6a6c1cf7a"
+    },
+    {
+      "rule_id": "311.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "fd9cdcd6a556ab52020ac022e689eed670385eb49e7ae95c80e9082ee069d805"
+    },
+    {
+      "rule_id": "311.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "79586c57af4f094bcb614eec60acb8f22f1c19354eb058ff330e890bcb0a0279"
+    },
+    {
+      "rule_id": "311.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "9f50bc53afacb075c727c1a3cde86acd08a693ec0b706535c75d62324c727f64"
+    },
+    {
+      "rule_id": "312",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "b58c6268be94173ef9335141648969a3fef9fce871401b76e44b9d604821b7af"
+    },
+    {
+      "rule_id": "312.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "f92b7c20c26088ab177f63d23f570a75b26fbfb803eed2b7e7eebc0fad2052af"
+    },
+    {
+      "rule_id": "312.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "72e96b58c2d7d1a8d80d1670a51e348c4f01960782e968909857c7a4337c45da"
+    },
+    {
+      "rule_id": "312.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "ca90f7a799157747a990d6d1c972d8220fdbc515016eaed7f6feba8979c12ad9"
+    },
+    {
+      "rule_id": "312.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "660d9dab6b4ed272c9a96d5b31b8b36f14b64805f2cdf5ebb2ad2775c66cf804"
+    },
+    {
+      "rule_id": "312.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "80cdf7dc92c5ca3089dd041258ed102a71b2741ba458315c28e078f959c6eafb"
+    },
+    {
+      "rule_id": "312.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "fbf9220a00b0b92990e0aa83d84af9dbacec8fe366dcdcb736d3e70262d7790c"
+    },
+    {
+      "rule_id": "312.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "289800c6002eae86beaad1bbb3cb4eede86a10b6cdb581b35ce0aeac0052df74"
+    },
+    {
+      "rule_id": "313",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "aa967e5cfd0aa21cae34bcb3bc7d145ac967a03867b76b78c965a27676cf3166"
+    },
+    {
+      "rule_id": "313.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "24bff02b7932867a3b83a37531b06adfdfc87a1f1a3acf935040922b51bc11a7"
+    },
+    {
+      "rule_id": "313.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "add76cd3fcc5d5004f54ed19745503c7dba4f493054363cd6a160c1ef4b34eb6"
+    },
+    {
+      "rule_id": "313.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "d95a857d6724fd4455a52faaa232ad0afba4ef84de3bf5ad683bb7c87b033005"
+    },
+    {
+      "rule_id": "313.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "d4559a2e6bbaa04a203d9c147a0ded2cbfbd10e47a39c1cd801c39f3a89a12cb"
+    },
+    {
+      "rule_id": "313.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "428d31befe6484781bfebec8970735f8e7e0690808afd9ec1a9f91d56d9d123d"
+    },
+    {
+      "rule_id": "313.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "d7871bf03b5736f6342025e2cceeb5f2f2f9ca2cd033d0d0f26054e86efd19cf"
+    },
+    {
+      "rule_id": "313.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "f179097fa3d429d7881a2053d71c2e0338d1a562780ab0b17fb34f089e2eacd8"
+    },
+    {
+      "rule_id": "314",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "e037d73d6f5b9bcf579d9d7f9943788dc5a64fe7716f11b030de1024c7ec1cb7"
+    },
+    {
+      "rule_id": "314.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "98412976a5eca6ad7f6da111b7c78643dbb0c11244e47375cb4f43a808b903b0"
+    },
+    {
+      "rule_id": "314.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "dd9431d17a96c02d582ff2cd2f236e5bec61d4e73d54d416848925f4cc77b791"
+    },
+    {
+      "rule_id": "314.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "e9c34e290f87f26207dd2308b9c3ec4a56e06ca47e7e31853bf71df743f7554e"
+    },
+    {
+      "rule_id": "314.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "3eb4b201dbbb8ad2919d2a53858bd6bfd243c5511df102dd68c601f26a242d48"
+    },
+    {
+      "rule_id": "314.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "3e12aee0e5717f23a75f41ad42d7f60c18052766c04ff9de0c6e618fa110bbdd"
+    },
+    {
+      "rule_id": "314.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "8a65cd4f439263f855e8bbd940cbfca0fff59d1978cbe2e841121e5ba002f098"
+    },
+    {
+      "rule_id": "314.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "02d4165b6ef95b10ce70f554c5411738f140ca8dad96ec81a0567f264b5595b4"
+    },
+    {
+      "rule_id": "315",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "e89606241b8400a9ae75b8d26bd28bfdd7653b68be5891e7564c496cf2ae35af"
+    },
+    {
+      "rule_id": "315.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "e65d1807311272a8a841d6c455d802564d1905efac37a70b863f78e64a603e14"
+    },
+    {
+      "rule_id": "315.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "01778d8bf91766f1bdb95292d637bbe055ab26a44767f98fe8fb43d60c52c594"
+    },
+    {
+      "rule_id": "315.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "14667c5894d329192397a4b3cf4aedf39f8bff66887a2fe5a4ddd176321c2ced"
+    },
+    {
+      "rule_id": "315.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "5b041c82e04b85614606d92ebc5222f2b88ae0c32f66da36761729b7491a69fb"
+    },
+    {
+      "rule_id": "315.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "f7d67832518935eb360a9612597734ce7bfc27d93ebdda67e02755c401d05ca8"
+    },
+    {
+      "rule_id": "315.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "62dfaa80dd22aa1be7ea941e98594fcf001a3282ae25808f35f1cd25442795c1"
+    },
+    {
+      "rule_id": "315.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "9075398b6ad2e320d8a852db8e2ab0c2a15dc9a924e71c1d4fc7207e0940c71e"
+    },
+    {
+      "rule_id": "315.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "cce38fdb8b72142848de8b7445b66616abcbba70e0de01b518390ed94b90e0e9"
+    },
+    {
+      "rule_id": "315.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "d3d8d21127372836176861b498c620e3ae041c7c4e3d978d9e690113ea4ef2a6"
+    },
+    {
+      "rule_id": "801",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "eebc64632d9eb6306ea4b7fbb54954a9fcf0cc9b740b034f89d7ae5d7d4bee24"
+    },
+    {
+      "rule_id": "801.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "3ae3c071ddffa5cf63de0fdf7321bda6af3a27f8a212150c292a17347732ef49"
+    },
+    {
+      "rule_id": "801.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "b3d58c426dd68d6ec0a0b6599e6fa1a0e6b577a5a0d82e362bd42217f10cb09c"
+    },
+    {
+      "rule_id": "801.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "5bb6b31bf802830ad50de4ebdc38126d1e89b147069e5ff2b4e162cdc227ff0d"
+    },
+    {
+      "rule_id": "801.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "98b0dc9fd3186c94fd15f89987498371178c2109348a83e1100613460beabfb3"
+    },
+    {
+      "rule_id": "801.2c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "18c36d50f5c2ccdf43d11d70fa24b5efc8fb7a7a687a8165b5028c72e86523e1"
+    },
+    {
+      "rule_id": "801.2d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "592dc82bbf8ca1a9bddc4559a5b08a17950bb5a917afd5cab7e7cc178b312317"
+    },
+    {
+      "rule_id": "801.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "ff6749d262df0b0150ba3e640d4b23218d8ed849525f313314c93f58541df403"
+    },
+    {
+      "rule_id": "801.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "a1387f7e0fcb524915fc7c5b9ec89ce5407b841437861a0df4bd0b6b32896509"
+    },
+    {
+      "rule_id": "801.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "7d7ea9ba6819f4c73016060c36c9c391f96f9b5af3db175006b76ba0b5c6df38"
+    },
+    {
+      "rule_id": "801.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "35fc5b84aac230d594e070f8dff352375423835ce5c5dadbb5a939f46edf27a0"
+    },
+    {
+      "rule_id": "801.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "c1a61030800df9efc2c8bef8a2e3dd20a3fa4faf2f9ab19c0e03a948318dd02c"
+    },
+    {
+      "rule_id": "801.5c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "6caca1dff5e7999839fff431dd12c646931498711dcc1c641340f9c2e9f83ed2"
+    },
+    {
+      "rule_id": "801.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "0a6a4a7114574046226f6fb7c1b5ad4dcccb9092609d04670a5e64bbb506cbcb"
+    },
+    {
+      "rule_id": "801.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "445bab7344fcfbb3401d410d7de2b59896d1bf64e387956875a9c81abc030ce5"
+    },
+    {
+      "rule_id": "801.7a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "90a668fcb9b897a3ee7c6d6030e2d0e9671fb65db3916cfa72e1c297b570c5d1"
+    },
+    {
+      "rule_id": "801.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "a20d41cbe699eb685a2f001aa3506197f963b877a948069ceb2ecd33dc70776b"
+    },
+    {
+      "rule_id": "801.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "36e2cf91e37699f0c7f97e14b8e32c3c0c9eea937942a54d99b8c078f831e9b2"
+    },
+    {
+      "rule_id": "801.10",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "058adea662ef8079dadf51e9b86bd51e06e494786fa553704dc216af53507b18"
+    },
+    {
+      "rule_id": "801.11",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "dafac7db97ca02353c821d061403cbf0f7dc21db024d6fafc0a2aaef358edd32"
+    },
+    {
+      "rule_id": "801.12",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "7d6d10fe2bda3c924c332357c15bc7e90a8222bca7bf3827d602b046604a4470"
+    },
+    {
+      "rule_id": "801.13",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "a0f0c001d3f55f8be3dc65608a54da88055f0fd54b3af97e6482fc10515aa237"
+    },
+    {
+      "rule_id": "801.13a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "694ae03da5a852c32b8e60d11a4112c13fdebc837bd001928161df68a79f67fc"
+    },
+    {
+      "rule_id": "801.13b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "9220696e5e65d9c6b47c573f98393ae9660dc741e4393747398988d74d0730f1"
+    },
+    {
+      "rule_id": "801.14",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "bd7b4d871a3b04040f7c5e50315e966285a58e3ddfae8d393ad0596e31d89370"
+    },
+    {
+      "rule_id": "801.15",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "4b5217bd92d4424a0a87cef08603fb332850ae88369f90ebe48c566f71f54c40"
+    },
+    {
+      "rule_id": "801.16",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "f78b3741acf5bb3ab76d2be9e762cdaab33888e0a6e68654b7edb2c63309feba"
+    },
+    {
+      "rule_id": "801.17",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "3ee10b1e0fe0d721cd9e71e009cf9c5e7fee6a1245725ba6f63d52c0cf8395c7"
+    },
+    {
+      "rule_id": "801.18",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "655670034d0fa90fb806e582bafa9f73c7504f7780691cc47fe3811393c220d5"
+    },
+    {
+      "rule_id": "803",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All selects the Attack Multiple Players option (CR 802), not Attack Left or Attack Right (CR 806.2b).",
+      "review": "8d61f3c0dbafad39b87216d5ed233e4bbecb25bbdef42bc0b7b650cd9815b626"
+    },
+    {
+      "rule_id": "803.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All selects the Attack Multiple Players option (CR 802), not Attack Left or Attack Right (CR 806.2b).",
+      "review": "b6e062a29dab4381c58b2a0575b78411191c6a113b7987eaee7a34da5c05c05a"
+    },
+    {
+      "rule_id": "803.1a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All selects the Attack Multiple Players option (CR 802), not Attack Left or Attack Right (CR 806.2b).",
+      "review": "8f0e592a75913bc8fc0333385de91322d7020a156c74609f814ef6257afc4d84"
+    },
+    {
+      "rule_id": "803.1b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All selects the Attack Multiple Players option (CR 802), not Attack Left or Attack Right (CR 806.2b).",
+      "review": "893e360aaf1df8d94c16e51727eb2c824fae186caf074fa9456e59455973e126"
+    },
+    {
+      "rule_id": "804",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Deploy Creatures option is not used in the Free-for-All variant (CR 806.2c) and is excluded from standalone Commander.",
+      "review": "64b628b57bfc80448f137a47446d75e67ab43eac6699eace5a670ae5905012d9"
+    },
+    {
+      "rule_id": "804.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Deploy Creatures option is not used in the Free-for-All variant (CR 806.2c) and is excluded from standalone Commander.",
+      "review": "ea176ba91063b6540f47fd9af065b02fbb6b76f9cf2b81e877ce5ebb886a8eed"
+    },
+    {
+      "rule_id": "804.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Deploy Creatures option is not used in the Free-for-All variant (CR 806.2c) and is excluded from standalone Commander.",
+      "review": "c654640e9bef986f4d65ae0978eaa979caed74f0da2fd4d10d7bd946ce0edaeb"
+    },
+    {
+      "rule_id": "805",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "1a8faa0eac09e29e5381d763e936d5c4f724f8511a23ae9083f1a54383d14df7"
+    },
+    {
+      "rule_id": "805.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "73274cb6186551d435d23f9a2b6026ffa30d5541ced92a1aabb89e7bdc4a41df"
+    },
+    {
+      "rule_id": "805.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "f88ecf078aa2cca227eca3c00b396205f0dbb936e00bb8af07201e28490fdf03"
+    },
+    {
+      "rule_id": "805.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "3396cbe9cee4da8f28d03680ad29fee5c1ccac1a527000354652ba16bd01db27"
+    },
+    {
+      "rule_id": "805.3a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "dc064575c87f194bf49f529c4aea25a483caf13d5ec8bc2298420afa9775f5cd"
+    },
+    {
+      "rule_id": "805.3b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "be9baec676b8143761d95b5d20175cf4f83632ba59a141463cba71c897e23b09"
+    },
+    {
+      "rule_id": "805.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "71370ada754e6acfebb5f3632c16a6cfc594a46edfbfcd3c45fbd65ce446a218"
+    },
+    {
+      "rule_id": "805.4a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "331d420b4531f98e9e8dc75320704c756d911f23fdf58f47810c192a643de3b0"
+    },
+    {
+      "rule_id": "805.4b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "836575148654cb3d9436713d3cb834c370952561eb287481238418219dbef688"
+    },
+    {
+      "rule_id": "805.4c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "5fb82fc51dc0249573b964f11d586f3635ff14921898cabe93809ae090740560"
+    },
+    {
+      "rule_id": "805.4d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "afb5023d36ff5d2fe434957613352548b70eea25fd665e8a34a75bc812939c54"
+    },
+    {
+      "rule_id": "805.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "d291c89c41edbfb483b62644c75672b00cee38449e0d21017de5bfa3d059d8b4"
+    },
+    {
+      "rule_id": "805.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "d491afbe0957edb109088d833ab085de821daf833ea2fce85e2e3c80046c076f"
+    },
+    {
+      "rule_id": "805.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "f3bb66ab9313cb2d6ea637919188f9a34ccdd384838ff4d9093f5120e240cb69"
+    },
+    {
+      "rule_id": "805.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "3648231a147d08d4095b50da2f9e2cac393b297aec0447627f1298c7641b59db"
+    },
+    {
+      "rule_id": "805.6a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "464ea27a489eaed761bf31b8cf16b6a884caa6189687631fde2f094b3b134257"
+    },
+    {
+      "rule_id": "805.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "8e0647cc960ddef09399a3b261189b0cdb53e26d6ccbe3f1ef37f4237426246d"
+    },
+    {
+      "rule_id": "805.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "0bcfd7d2e9897b1b163ed9c4bc43740c350deac0f353cfbf14d74659b0d24abc"
+    },
+    {
+      "rule_id": "805.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "a19ead00658c6cc400c01ce313a37b3dcd289930b658bfc2bf0d43bf1db1689d"
+    },
+    {
+      "rule_id": "805.10",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "e8c3d72057edbb195f7ebfd58c4dbf13778b0810ab24761c7d423f65d1d7d8d5"
+    },
+    {
+      "rule_id": "805.10a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "ebab89cad57928a9312fd2941facea8d1bc3a7553dd7c4527fe680c0e7b39df9"
+    },
+    {
+      "rule_id": "805.10b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "d73509d3cb9c09e46ef9108c1142b43f1a9a143454c2c8fbe25494abe4ac3338"
+    },
+    {
+      "rule_id": "805.10c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "da690ce2296a9db3cadbf88fb815718175182579079fc1ae0e80cd5f306b0d87"
+    },
+    {
+      "rule_id": "805.10d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "d14a7d1042bd6f3c8a4fdfe70226358cf7f1bd467be85738400f254fa8248a79"
+    },
+    {
+      "rule_id": "805.10e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "085cbec3ada0e5fc89c6636f476ee43ac74189b3f6cc39d3f3110252f83f02bd"
+    },
+    {
+      "rule_id": "805.10f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "2bfc54185730ec739adcfab1059a3c7858fa77e49adf63f8a22b14ee30c5749b"
+    },
+    {
+      "rule_id": "807",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "12459ae8663224e26d91cf9991fc7f6543092d748dc5ebcfc8e055519d0024ce"
+    },
+    {
+      "rule_id": "807.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "18b59cc90845b3bb5ac562333e2b2976874c02d8768205e7a62de4996266d44c"
+    },
+    {
+      "rule_id": "807.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "a240fd40b6b1bfcc537cc1f2df9e96aa5e51a58331e25d080a0e0342cfb12606"
+    },
+    {
+      "rule_id": "807.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "f828d48e12192dcfad2b9ef7d9e58b6672c0fbee173265796db856dbb89e68d3"
+    },
+    {
+      "rule_id": "807.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "b2571a7be70dc864b8a23717b5b4711edf0138fdc065ae99bf6536448d680c00"
+    },
+    {
+      "rule_id": "807.2c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "cf415d03a44fb28aa302d4bfe2f29956073ff9324c35f4378e55d24fa5ec1f29"
+    },
+    {
+      "rule_id": "807.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "9cd1e2602f6fb521ff73b5b58b3f39f755cf9eb790d2f318eb4c8fbd9c49f197"
+    },
+    {
+      "rule_id": "807.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "bdabba228295913d6aed9d20b655ba449f0381e0714cd4503cebad65d98661d3"
+    },
+    {
+      "rule_id": "807.4a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "31bb233b256b4727bda8eb2b09453bfeb9dba0588d2014ceee69f35f9a30a0d7"
+    },
+    {
+      "rule_id": "807.4b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "78b1e2cde8f374e7174060374a27f9ea8bbe08a231e018f462d184f0d5ad62af"
+    },
+    {
+      "rule_id": "807.4c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "b45c45f44c7ad1a2b6d7c73376e3bf4a3e622560dc92551f1a289e7787d5bd99"
+    },
+    {
+      "rule_id": "807.4d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "a770506a7fe1c14f9f4fb6258e89d35247861fce3988eee8e742d052f03a8ce2"
+    },
+    {
+      "rule_id": "807.4e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "bac59ec739c03a89058480fb36bf9216b1c06803cfe91cc206d3115238cad244"
+    },
+    {
+      "rule_id": "807.4f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "9639e73538e360c82063637793048fce580820825ad549a5a8a683414ce0edc1"
+    },
+    {
+      "rule_id": "807.4g",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "7d6974930bf3fa9de19f0c76b6609c06c8362ef1d22dddc57966ff0667ab0c19"
+    },
+    {
+      "rule_id": "807.4h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "739fd9d436711b7320f47cf2cc47be48488a4afb9de4d203e38d5e52e2f7a1eb"
+    },
+    {
+      "rule_id": "807.4i",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "2d9eed57bb95cf88314ca3663629375e4e51a2fa8c0ffd8092231caf90b3f4f3"
+    },
+    {
+      "rule_id": "807.4j",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "1d7c742381312ca2a9b89572d1c96f03c27c476b1e41c397089d6c1bddb7818d"
+    },
+    {
+      "rule_id": "807.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "c4bbc6ba641ee21cc0a6db6ea524be792b7a9800715099c56d4307f5e0e5e4a9"
+    },
+    {
+      "rule_id": "807.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "fb06b8b891dddd5c4fdb4c31bf961187abfa021777057eba3e45d420cc279d9a"
+    },
+    {
+      "rule_id": "807.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "3eda128d913dc34afa95e38a95da8e31ced8c3cbe8f936e1f73ab209485d6710"
+    },
+    {
+      "rule_id": "808",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "407391788b48302a30b99fd5873874e17eccd2f3171ca6e2017dba97a73f2932"
+    },
+    {
+      "rule_id": "808.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "8a7b58440336a6ec54a4c99107a912dc7d6c5e2ea2907718b9a690aaaa89c1a1"
+    },
+    {
+      "rule_id": "808.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "0dd88f8ca7e21d757321d0986416c542604d0a193e40e654b815013f63316b22"
+    },
+    {
+      "rule_id": "808.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "93900f56ff6ba0da248257d69aa1e104db2555664d86d08a3ed4399a3477d655"
+    },
+    {
+      "rule_id": "808.3a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "e981dcce7ca50acdcc28ec7cf4a1971ae181bc11b3ff8c34e9386b697fa3a4a3"
+    },
+    {
+      "rule_id": "808.3b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "56a14c810d059722190cbb172f40d2688a5ad25254e751af0b77f42fbfef30ba"
+    },
+    {
+      "rule_id": "808.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "63f16fea3aa8696d218dd668597ccb894eec3dff614d8b4b437d1f257ee0a558"
+    },
+    {
+      "rule_id": "808.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "f7ef1ae0174e127d645b0567654489f0ad26e134e866b481e87acdef7d60583e"
+    },
+    {
+      "rule_id": "809",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "be7c802b4972a3ec178fdbd52bcb59858de15025fed6fbe3d36dd68dbceec88f"
+    },
+    {
+      "rule_id": "809.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "cd8dedbef1b142b8333abe21a5a95c721a73cb3ac1b1cee9b68f4f78136b621d"
+    },
+    {
+      "rule_id": "809.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "aff4807a12a96ee23f34d8bbf165c6b36cfc9238aaa878579828b15a2ba89e85"
+    },
+    {
+      "rule_id": "809.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "47d4baaca78b3fcd719748613471fb141c6bc6e61389415516e4c4a3fe96192a"
+    },
+    {
+      "rule_id": "809.3a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "76158310213955b8937327c67bf59887c5b7dae8d4d51aa2d10a75189dbecc12"
+    },
+    {
+      "rule_id": "809.3b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "048e874f67f8721c7f93792853128870373b430f0b789b422c84144f852fb97e"
+    },
+    {
+      "rule_id": "809.3c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "c70d7b23233c4f752fdc9d53c89dca236744386e83619e37c9690d0728d89aae"
+    },
+    {
+      "rule_id": "809.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "e88eb260bad1aadb1397e4994aeb42e399eccab715e4dd5ca9a8f69633673736"
+    },
+    {
+      "rule_id": "809.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "ed6c79c7b2332641188c60058b78aec18f2e8938da16e63c0d0c1b00e320ad67"
+    },
+    {
+      "rule_id": "809.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "16c04d1486f7b1555da9448620b1c24949c38a4d09d7ca38a72c6c4ce25a5860"
+    },
+    {
+      "rule_id": "809.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "3eaf892f6c22c0fe70ffa037dd831d67a9032e2095809fe7e364fda0cb60ff14"
+    },
+    {
+      "rule_id": "809.5c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "2c1edc6a94c991a3afe68b14f7c4881504162d50467af39266d496a8061b3683"
+    },
+    {
+      "rule_id": "809.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "669c880de98e9e75b0f042990df1830f8299d5f8fa475b9f28e65b16c559c787"
+    },
+    {
+      "rule_id": "809.6a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "ca9d4c9d1ed6ee1a0539fe46c545860705c1f2c3e420332e8b8d48d28009227c"
+    },
+    {
+      "rule_id": "809.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "e243771add54bef23b9bd8d175c028b61a76ccfa874fe334e863bc3539bb680b"
+    },
+    {
+      "rule_id": "810",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "31365ce8ed89d47ed02ad95f4980062e830bbaec671f7fac14c6b14fb9698402"
+    },
+    {
+      "rule_id": "810.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "b91fbe56eabb6ab06f58c2117c48cabf60d23ddeff55893f13907aefb4796527"
+    },
+    {
+      "rule_id": "810.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "f61736797ff26b26795f062b5c02dd7286de24de751c5636de774e44a3c7d554"
+    },
+    {
+      "rule_id": "810.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "517f87a9570d62588147849a6b819e089d590016ab7711f75a8dc7807f7ac37b"
+    },
+    {
+      "rule_id": "810.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "4133fa3e0f2baf09a877cf0b5b499e735b32437150da8c30b11b71984170839e"
+    },
+    {
+      "rule_id": "810.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "defc733eca6ac17cc8595e51b7f2427c933c21cc34fe045dd754856ba04c51e2"
+    },
+    {
+      "rule_id": "810.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "8e7e1d3d3bce76e5fd1b37b68f31e69f900892fc368aede7a6b2573f861c505d"
+    },
+    {
+      "rule_id": "810.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "1a036116a97022389f4b8081cba3ec3825c4b31b084897ba45ef4b52eb5fe877"
+    },
+    {
+      "rule_id": "810.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "50fb6909b818bb7df13d8ace7f94466c77c5ce1f942504e0c31acdbd1bffa2b3"
+    },
+    {
+      "rule_id": "810.8a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "c91e757009add0ed0f88901a5a239f2865cfd005857c5b42ed24d6a06b1b122c"
+    },
+    {
+      "rule_id": "810.8b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "4c9212ac7f04311c5e7a1a76424f4047f8bc87522f54e986a525ba53f5fcd548"
+    },
+    {
+      "rule_id": "810.8c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "dd68f0100286a7ed3bfbbd0d5756ea4b79e4058c7239875af27884dcb5f6b1c0"
+    },
+    {
+      "rule_id": "810.8d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "68b7981e91d25d622532afb016f37a4b024f018175646329e3181e7ae8d6c5bf"
+    },
+    {
+      "rule_id": "810.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "0d98121859fefd0a01c77e44411972d2b8b80277bb91096c31b891387b92eb18"
+    },
+    {
+      "rule_id": "810.9a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a30471f23eb945147cb3dbf1b4dbef8c19035380273804df5a5785f8e43eb8f5"
+    },
+    {
+      "rule_id": "810.9b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "cb76553fee0634b036f49c66edabfd6b04bcb49ac058b4212a8efdf347b328af"
+    },
+    {
+      "rule_id": "810.9c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "58b2f0a2896e1dbd5a29726751f09eb08e8513a2e9ba797dcd8919894c48f7ba"
+    },
+    {
+      "rule_id": "810.9d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "4382c9f6af95fb9fd933bf2f84d3ef586a6a95a57fa4ba288fc52f4d53b67493"
+    },
+    {
+      "rule_id": "810.9e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "21ade0853e4d1ab3adaf46a676b377649aae444f7d7ee20cc489f46cbb695995"
+    },
+    {
+      "rule_id": "810.9f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "39c7d9c948e8babf4d8d47d52d7104036eed6d153da61d129da5e0e7f7a97765"
+    },
+    {
+      "rule_id": "810.9g",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "8bac538fd2ab75f3d19df6d569fb44c7cafc87d4d79baf6c208f1bf4b8db5265"
+    },
+    {
+      "rule_id": "810.9h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "fc3f3ad90a3a8167b0ce861187f3c532626ad813012b5d5bc082acbd95efba46"
+    },
+    {
+      "rule_id": "810.10",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "d656e8e6d3122c02d273901188dbe76cb7cb3eab3de4cd3e734cc8aecfdcb331"
+    },
+    {
+      "rule_id": "810.10a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a0de15ef79752af6f564eaebaddb27635f36f596059058ef8c7c786093396da5"
+    },
+    {
+      "rule_id": "810.10b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "80ab243deb4c09cc3b4eb2e5ec423c34a64cd12df95a6ab640dd24b2dc487934"
+    },
+    {
+      "rule_id": "810.10c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a07588ef33ffb216becfbf4d1bc86ae2f06821a9bd30f3af97b4e57f26afe794"
+    },
+    {
+      "rule_id": "810.10d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a6605e6154f403d0d51d2e4b15bd664c01bcc1a94e04731436a6acc066490c16"
+    },
+    {
+      "rule_id": "810.11",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "9a560c78b535e404dc2a50a5f628037966db2100085c49b5e418fa00f43c5084"
+    },
+    {
+      "rule_id": "811",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a2aa3de4fdb8898d2be030a99f5d9ecc89a6b172f28e92c5324539d0bcd21c79"
+    },
+    {
+      "rule_id": "811.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "d6fff540246feae593e4eda32e29a09f9c406af81f0095724044a29514a301d8"
+    },
+    {
+      "rule_id": "811.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "01ab60b087f00e309723710ac5e572e866dac872307dd7a4684fc5dcbd22267f"
+    },
+    {
+      "rule_id": "811.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "4c9b107294e736c0f3c465fc8a266fb22f92c8f6d8511621f809c877d45e4275"
+    },
+    {
+      "rule_id": "811.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "b7f9ca4c514a5f74bf4396d2e1176a5942cb0ad061ab545a3ba3cd0c9ed137d9"
+    },
+    {
+      "rule_id": "811.2c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "3eef826921426c99cbb5999baacbef390455e2ae0c4de5eb9ca6e8608e6f4fcd"
+    },
+    {
+      "rule_id": "811.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "d9b4145a01764e4f737df06b58c94ec16640f2de42184fb2199facccd479a4ee"
+    },
+    {
+      "rule_id": "811.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "6a1e63a317a6ed67238a0f3d39cd12542b1ddebef29ed4ec14fb76bb6ffe72d6"
+    },
+    {
+      "rule_id": "811.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "9c5b1fe9cb268e7b7fd78b8bc90236238c8c5419a1b215fdccffa72aeed2db4e"
     }
   ]
 }
