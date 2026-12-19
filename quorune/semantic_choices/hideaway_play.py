@@ -57,6 +57,7 @@ class HideawayPlayChoiceHandler:
     capability_dependencies: tuple[str, ...] = (HIDEAWAY_PLAY_CAPABILITY,)
     continuation_fields: tuple[str, ...] = ("schema_version", "player", "minimum_power", "turn_condition",
                                           "minimum_opponent_damage_this_turn", "minimum_legendary_creatures",
+                                          "minimum_graveyard_cards",
                                           "spell_pair", "_qualified", "_stack_ref", "_options_fingerprint")
     private_data: tuple[str, ...] = ("current linked face-down exile identities",)
     projected_fields: tuple[str, ...] = ("prompt", "cast_options", "legal_actions.choice_schema.legal_values")

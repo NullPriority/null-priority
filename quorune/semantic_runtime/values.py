@@ -309,10 +309,15 @@ def _resolve_library_bottom_result(host, value, item):
 
 def _bind_condition_cast_fact(host, value, item):
     from ..resolution_conditions import validate_resolution_condition_instruction
+    from ..rules.foretold_spell_conditions import FORETOLD_CAST_VERSION
 
     try:
         validate_resolution_condition_instruction(value)
-        if is_main_phase_cast_replacement(value):
+        if value["schema_version"] == FORETOLD_CAST_VERSION:
+            from ..cast_lifecycles import was_foretold
+
+            fact = was_foretold(item)
+        elif is_main_phase_cast_replacement(value):
             fact = was_cast_during_own_main_phase(item)
         elif value["schema_version"] in CAST_ORIGIN_REPLACEMENT_VERSIONS:
             fact = was_cast_from_origin(item, value["schema_version"])
@@ -680,7 +685,7 @@ def _resolve_effect_mapping(host, value, item):
         return {**value,'controller':resolve_semantic_value(host,value['controller'],item),
             'source':resolve_semantic_value(host,value['source'],item),
             'token':resolve_semantic_value(host,value['token'],item)}
-    if value.get("op") == "apply_if_public_condition" and value.get("schema_version") in {10, 11, *CAST_REPLACEMENT_VERSIONS}:
+    if value.get("op") == "apply_if_public_condition" and value.get("schema_version") in {10, 11, 73, *CAST_REPLACEMENT_VERSIONS}:
         value = _bind_condition_cast_fact(host, value, item)
         if value["schema_version"] in {10, 11}:
             return value

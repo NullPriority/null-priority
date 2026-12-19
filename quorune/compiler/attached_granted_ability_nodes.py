@@ -787,7 +787,10 @@ def _cast_linked_permanent_nodes(
 def _composed_source_trigger_nodes(*, printed_card_types, **scope):
     from .activation_and_death_nodes import activation_or_death_node
     from .experience_results import experience_attack_node
+    from .hideaway_nodes import hideaway_upkeep_mill_play_node
 
+    if trigger := hideaway_upkeep_mill_play_node(**scope):
+        return (trigger,)
     if trigger := activation_or_death_node(**scope):
         return (trigger,)
 

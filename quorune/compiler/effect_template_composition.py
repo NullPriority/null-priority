@@ -672,6 +672,13 @@ def _reviewed_effect_template_composition(
         ))
         if kicked is not None:
             return kicked
+        from ..rules.foretold_spell_conditions import foretold_spell_condition_template
+        foretold = foretold_spell_condition_template(text, compile_component=lambda body: reviewed_effect_template_composition(
+            body, source_name=source_name, compile_atomic=compile_atomic, compile_fixed=compile_fixed,
+            cast_x_available=cast_x_available, forbid_public_x=forbid_public_x, allow_conditions=False,
+        ))
+        if foretold is not None:
+            return foretold
         conditional = resolution_condition_template(
             text, source_name=source_name,
             compile_component=lambda body: reviewed_effect_template_composition(

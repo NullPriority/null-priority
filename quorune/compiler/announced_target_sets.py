@@ -70,8 +70,20 @@ def announced_target_set_effect_template(text: str) -> Any:
     if compiled is None or len(compiled[1]) != 1:
         return None
     effect = compiled[1][0]
-    if (set(effect) != {"op", "card"} or effect.get("card") != "$target.0"
-            or effect.get("op") not in _OPERATION_LIFT):
+    reanimation = (
+        effect.get("op") == "reanimate"
+        and set(effect) == {"op", "card", "controller", "tapped"}
+        and effect.get("controller") == "$controller"
+        and effect.get("tapped") is False
+        and effect.get("card") == "$target.0"
+        and compiled[2].get("owner_relation") == "you"
+        and compiled[2].get("types_any") == ["creature"]
+    )
+    if not reanimation and (
+        set(effect) != {"op", "card"}
+        or effect.get("card") != "$target.0"
+        or effect.get("op") not in _OPERATION_LIFT
+    ):
         return None
     schema = deepcopy(dict(compiled[2]))
     if schema.pop("count", None) != 1:
@@ -84,8 +96,13 @@ def announced_target_set_effect_template(text: str) -> Any:
         schema["same_owner"] = True
     lifted = {"op": _OPERATION_LIFT[effect["op"]], "cards": "$targets",
         "maximum_targets": CastXAmountSpec().to_dict(), "announced_target_count": True}
+    mechanics = (*compiled[3], ANNOUNCED_TARGET_SET_MECHANIC, "cr-115-targets")
+    if reanimation:
+        from .reanimation_templates import FIXED_TARGET_REANIMATION_SET_MECHANIC
+        lifted.update(schema_version=2, battlefield_controller="actor", battlefield_tapped=False)
+        mechanics = (*mechanics, FIXED_TARGET_REANIMATION_SET_MECHANIC)
     return (compiled[0] + "-mana-x-target-set-v1", (lifted,), schema,
-        tuple(dict.fromkeys((*compiled[3], ANNOUNCED_TARGET_SET_MECHANIC, "cr-115-targets"))))
+        tuple(dict.fromkeys(mechanics)))
 
 
 def announced_target_clause_compiler(compile_atomic, *, compile_amount=None):

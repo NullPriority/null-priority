@@ -550,6 +550,9 @@ def _ordinary_resolution_condition_node_capabilities(effects, target_schema, mec
                                 and effect.get("schema_version") == 6 for effect in effects):
         return _independent_paid_mana_results(effects, target_schema, mechanics, cost_schema)
     wrapper = effects[-1]
+    if wrapper.get("schema_version") == 73:
+        from .foretold_spell_conditions import foretold_condition_node_capabilities
+        return foretold_condition_node_capabilities(effects, target_schema, mechanics) if cost_schema is None else ()
     if wrapper.get("schema_version") == CONTROLLED_ARTIFACT_TAP_EXILE_VERSION:
         return _controlled_artifact_tap_exile_capabilities(effects, target_schema, mechanics, cost_schema)
     if wrapper.get("schema_version") == BLOCKER_PROTECTION_CONDITION_VERSION:
@@ -804,6 +807,10 @@ def bound_resolution_condition_runtime_dependencies(program):
     from .paid_alternative_cast_facts import paid_alternative_program_dependencies
     paid_alternative=paid_alternative_program_dependencies(program)
     if paid_alternative:return paid_alternative
+    from .foretold_spell_conditions import foretold_condition_runtime_dependencies
+    foretold_deps = foretold_condition_runtime_dependencies(program)
+    if foretold_deps:
+        return foretold_deps
     if any(effect.get('op') == RESOLUTION_CONDITION_OPERATION and effect.get('schema_version') == 17
            for effect in program.effects):
         from .target_replacements import current_target_replacement_capabilities

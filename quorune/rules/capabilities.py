@@ -1466,6 +1466,9 @@ def capability_covered_mechanics(
     from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC
     if RESOLUTION_CONDITION_CAPABILITY in supplied:
         covered.add(RESOLUTION_CONDITION_MECHANIC)
+    from .foretold_spell_conditions import FORETOLD_CAST_CAPABILITY, FORETOLD_CAST_MECHANIC
+    if FORETOLD_CAST_CAPABILITY in supplied:
+        covered.add(FORETOLD_CAST_MECHANIC)
     if "continuous.characteristics.changeling" in supplied:
         covered.add("changeling")
     if 'permanent.transform.face_change' in supplied:
