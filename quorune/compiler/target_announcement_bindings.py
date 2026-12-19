@@ -54,8 +54,8 @@ def target_announcement_result(binding, body: str, *, card_name: str) -> str:
 
 
 def target_announcement_source_sacrifice(binding, body: str, *, card_name: str):
-    if binding.variant != 'source_target_announcement' or not re.fullmatch(
-        r'sacrifice (?:it|this (?:creature|artifact|enchantment|permanent)|' +
+    if binding.variant not in {'source_target_announcement', 'enchanted_creature_target_announcement'} or not re.fullmatch(
+        r'sacrifice (?:it|this (?:creature|artifact|enchantment|aura|permanent)|' +
         SourceReferenceSpec(card_name).regex_pattern + r')\.?', body, re.I,
     ):
         return None
@@ -97,6 +97,17 @@ def _target_announcement_spec(body, *, condition, source_targeted=False):
 def target_announcement_binding_spec(material_line: str, *, card_name: str | None = None):
     if ' becomes the target of a ' not in material_line.casefold():
         return None
+    enchanted = re.fullmatch(
+        r"(?:When|Whenever) enchanted creature becomes the target of a spell or ability, (?P<body>.+)",
+        material_line, re.I,
+    )
+    if enchanted is not None:
+        return _spec(
+            TARGET_ANNOUNCEMENT_EVENT, 'enchanted_creature_target_announcement', enchanted['body'],
+            'fixed-counter-target-announcement-trigger-v1', 'trigger-event-normalized-target-announcement',
+            condition={'field': 'source_attachment_target_ref', 'op': 'eq', 'value': '$context.card'},
+            capabilities=(TARGET_ANNOUNCEMENT_CAPABILITY, 'attachment.reference.current_or_lki'),
+        )
     match = native_target_occurrence_text(material_line, re)
     if match is None:
         return None

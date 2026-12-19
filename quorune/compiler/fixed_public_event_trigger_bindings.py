@@ -1028,6 +1028,26 @@ def _controlled_entry_spec(
 def _graveyard_departure_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    self_to_hand = re.fullmatch(
+        r"When this card is put into your hand from your graveyard, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if self_to_hand is not None:
+        return _spec(
+            "card.leave_graveyard",
+            "source_card_graveyard_to_hand",
+            self_to_hand.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            active_zone="graveyard",
+            condition=_all_conditions(
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "owner", "op": "eq", "value": "$source.owner"},
+                {"field": "from", "op": "eq", "value": "graveyard"},
+                {"field": "to", "op": "eq", "value": "hand"},
+            ),
+        )
     graveyard_leave = _CREATURE_CARD_LEAVES_GRAVEYARD_TRIGGER.fullmatch(
         material_line
     )

@@ -108,7 +108,7 @@ def _two_sentence_clauses(text: str, *, source_name: str | None = None) -> tuple
             "tap this creature.", "it gains indestructible until end of turn.",
         ):
             return existing[0], "This creature gains indestructible until end of turn."
-        if (re.fullmatch(r"creatures you control get [+-][0-9]+/[+-][0-9]+ until end of turn\.", existing[0], re.I)
+        if (re.fullmatch(r"creatures you control (?:get|gain) [^.]+ until end of turn\.", existing[0], re.I)
                 and existing[1].casefold() == "untap those creatures."):
             return existing[0], "Untap all creatures you control."
         team_followup = re.fullmatch(
