@@ -409,6 +409,8 @@ def effect_node_capabilities(
     from ..semantic_runtime.goad_draw_mana import goad_draw_add_red_node_capabilities
     from ..semantic_runtime.roll_d4_treasure_pass_right import roll_d4_treasures_pass_right_node_capabilities
     from ..semantic_runtime.target_become_prepared import target_become_prepared_node_capabilities
+    from ..semantic_runtime.multi_zone_artifact_copy import multi_zone_artifact_copy_node_capabilities
+    from ..semantic_runtime.ghost_vacuum import ghost_vacuum_node_capabilities
     dependencies.update(random_hand_look_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(announced_unblockable_power2_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(damage_and_draw_x_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
@@ -416,6 +418,8 @@ def effect_node_capabilities(
     dependencies.update(goad_draw_add_red_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(roll_d4_treasures_pass_right_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(target_become_prepared_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(multi_zone_artifact_copy_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(ghost_vacuum_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     if dependencies:
         from .finality_counters import finality_counter_dependencies
         dependencies.update(finality_counter_dependencies(effects))

@@ -418,6 +418,8 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .goad_draw_mana import GoadDrawAddRedHandler
     from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightHandler
     from .target_become_prepared import TargetBecomePreparedHandler
+    from .multi_zone_artifact_copy import MultiZoneArtifactCopyHandler
+    from .ghost_vacuum import ExileGraveyardCardForGhostVacuumHandler, ReturnGhostVacuumCreaturesHandler
     from .private_hand_collections import SelectedHandEntryHandler
     from .distributed_token_creation import DistributedTokenCreationHandler
     from .exile_distributed_copy import DistributedExileCopiesHandler
@@ -443,6 +445,9 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             GoadDrawAddRedHandler(),
             RollD4TreasuresPassRightHandler(),
             TargetBecomePreparedHandler(),
+            MultiZoneArtifactCopyHandler(),
+            ExileGraveyardCardForGhostVacuumHandler(),
+            ReturnGhostVacuumCreaturesHandler(),
             SelectedHandEntryHandler(),
             CreateCompiledEmblemHandler(),
             DistributedTokenCreationHandler(),
