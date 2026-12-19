@@ -1016,6 +1016,14 @@ class TurnStepOwner:
         )
 
     def complete_team_draw_order(self, decision) -> None:
+        if (
+            type(decision.continuation) is dict
+            and decision.continuation.get("kind") == "draw_batch_team_order"
+        ):
+            from .drawing.coordinator import complete_team_draw_batch_order
+
+            complete_team_draw_batch_order(self._host, decision)
+            return
         state = self.state
         if (state.game_over or state.step != "draw" or decision.role != "pilot"
                 or not state.config.auto_draw or decision.kind != "draw.team_order"):
