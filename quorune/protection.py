@@ -50,6 +50,10 @@ class ProtectionQueryHost(Protocol):
 
 
 _protection = native.TypedProtection
+_native_expand_protection_set = getattr(_protection, "expand_protection_set", None)
+_native_each_color_specs = getattr(_protection, "protection_from_each_color_specs", None)
+_native_each_player_specs = getattr(_protection, "protection_from_each_player_specs", None)
+_native_each_verdict = getattr(_protection, "protection_from_each_verdict", None)
 
 
 def source_characteristics_for_ref(host: ProtectionQueryHost, source_ref: str | None) -> Mapping[str, Any] | None:
@@ -89,6 +93,8 @@ def expand_protection_set(values: Iterable[ProtectionSpec]) -> tuple[ProtectionS
 
     Preserves first-seen order and removes exact duplicates.
     """
+    if _native_expand_protection_set is not None:
+        return _native_expand_protection_set(values)
     seen: set[ProtectionSpec] = set()
     expanded: list[ProtectionSpec] = []
     for item in values:
@@ -102,6 +108,8 @@ def expand_protection_set(values: Iterable[ProtectionSpec]) -> tuple[ProtectionS
 
 def protection_from_each_color_specs(*, excluded: Iterable[str] = ()) -> tuple[ProtectionSpec, ...]:
     """CR 702.16i: separate ProtectionSpec abilities for each WUBRG color not in ``excluded``."""
+    if _native_each_color_specs is not None:
+        return _native_each_color_specs(excluded)
     excluded_set = {str(color).upper() for color in excluded}
     return tuple(
         ProtectionSpec(ProtectionQualityKind.COLOR, color)
@@ -112,6 +120,8 @@ def protection_from_each_color_specs(*, excluded: Iterable[str] = ()) -> tuple[P
 
 def protection_from_each_player_specs(seats: Iterable[str]) -> tuple[ProtectionSpec, ...]:
     """CR 702.16i: separate ProtectionSpec abilities for each player seat in ``seats``."""
+    if _native_each_player_specs is not None:
+        return _native_each_player_specs(seats)
     return expand_protection_set(
         ProtectionSpec(ProtectionQualityKind.PLAYER, seat, schema_version=4)
         for seat in seats
@@ -132,6 +142,15 @@ def protection_from_each_verdict(
     Returns BLOCKED if any individual protection ability blocks the source,
     UNRESOLVED if none blocks and at least one is unresolved, else ALLOWED.
     """
+    if _native_each_verdict is not None:
+        return _native_each_verdict(
+            specs,
+            source,
+            retaining_aura,
+            retaining_attachment,
+            simultaneous_sources,
+            source_player,
+        )
     unresolved = False
     for spec in expand_protection_set(specs):
         single = {

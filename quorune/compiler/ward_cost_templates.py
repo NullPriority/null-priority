@@ -21,14 +21,14 @@ _FIXED_GENERIC_WARD = re.compile(
     re.IGNORECASE,
 )
 _FIXED_LIFE_WARD = re.compile(
-    rf"Ward[—-]Pay (?P<amount>{FIXED_COUNT_PATTERN}|\d+) life\.?",
+    rf"Ward[—–-]Pay (?P<amount>{FIXED_COUNT_PATTERN}) life\.?",
     re.IGNORECASE,
 )
 _FIXED_MANA_LIFE_WARD = re.compile(
     rf"Ward[—–-]\s*\{{(?P<generic>[1-9]\d*)\}}, Pay (?P<life>{FIXED_COUNT_PATTERN}) life\.?", re.I,
 )
 _DISCARD_ONE_WARD = re.compile(
-    r"Ward[—-]Discard a card\.?",
+    r"Ward[—–-]Discard a card\.?",
     re.IGNORECASE,
 )
 _RANDOM_DISCARD_WARD = re.compile(
@@ -65,7 +65,7 @@ def _qualified_discard_ward_types(material: str) -> tuple[str, ...] | None:
     return tuple(sorted(raw_types))
 
 
-_FIXED_BLIGHT_WARD = re.compile(r"Ward[—-]Blight (?P<amount>[1-9]\d*)\.?", re.IGNORECASE)
+_FIXED_BLIGHT_WARD = re.compile(r"Ward[—–-]Blight (?P<amount>[1-9]\d*)\.?", re.IGNORECASE)
 
 
 _EXPERIENCE_WARD = re.compile(
@@ -125,24 +125,21 @@ def fixed_ward_spec(text: str) -> WardSpec | None:
 
 
 def quoted_fixed_life_ward_spec(text: str) -> WardSpec | None:
-    """Parse the quoted keyword as an ability instance, with a closed life cost."""
+    """Parse the quoted keyword as an ability instance, with a closed life-only cost."""
     match = re.fullmatch(r'"(?P<ward>Ward[^"]+\.)"', text.strip(), re.I)
     if match is None:
         return None
     spec = fixed_ward_spec(match["ward"])
-    return spec if spec is not None and spec.life_payment is not None else None
-
-
-__all__ = ["fixed_ward_spec", "quoted_fixed_life_ward_spec"]
+    return spec if spec is not None and spec.generic_cost is None and spec.life_payment is not None else None
 
 
 def quoted_other_creature_life_ward(subject: str, text: str):
     """Lower the fixed-life Ward fragment granted to other controlled creatures."""
     if subject.casefold() != "other creatures you control":
         return None
-    quoted = re.fullmatch(r'"(Ward[—-]Pay [^"]+ life\.)"', text, flags=re.IGNORECASE)
+    quoted = re.fullmatch(r'"(Ward[—–-]Pay [^"]+ life\.)"', text, flags=re.IGNORECASE)
     ward = fixed_ward_spec(quoted[1]) if quoted is not None else None
-    if ward is None or ward.life_payment is None:
+    if ward is None or ward.generic_cost is not None or ward.life_payment is None:
         return None
     from ..ability_fragments import ability_fragment_to_dict
 
@@ -150,4 +147,9 @@ def quoted_other_creature_life_ward(subject: str, text: str):
     return granted, ward.capability_id
 
 
-__all__ = ["fixed_ward_spec", "quoted_other_creature_life_ward"]
+__all__ = [
+    "fixed_ward_spec",
+    "is_qualified_ward_clause",
+    "quoted_fixed_life_ward_spec",
+    "quoted_other_creature_life_ward",
+]
