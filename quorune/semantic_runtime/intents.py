@@ -42,6 +42,8 @@ from .turn_graveyard_loss import ScheduleTurnGraveyardLossIntent
 from .goad_draw_mana import GoadDrawAddRedIntent
 from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightIntent
 from .target_become_prepared import TargetBecomePreparedIntent
+from .multi_zone_artifact_copy import MultiZoneArtifactCopyIntent
+from .ghost_vacuum import ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from ..temporary_cast_rule_model import TemporaryCastRestrictionIntent
@@ -1615,6 +1617,9 @@ SemanticIntent: TypeAlias = (
     | GoadDrawAddRedIntent
     | RollD4TreasuresPassRightIntent
     | TargetBecomePreparedIntent
+    | MultiZoneArtifactCopyIntent
+    | ExileGraveyardCardForGhostVacuumIntent
+    | ReturnGhostVacuumCreaturesIntent
     | TargetLandTypeSettingIntent
     | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | NoMaximumForGameIntent

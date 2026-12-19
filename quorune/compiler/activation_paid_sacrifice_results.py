@@ -799,6 +799,14 @@ def _remaining_paid_activation_dependency_gate(scope):
         TARGET_BECOME_PREPARED_CAPABILITY, TARGET_BECOME_PREPARED_MECHANIC,
         target_become_prepared_node_capabilities,
     )
+    from ..semantic_runtime.multi_zone_artifact_copy import (
+        MULTI_ZONE_ARTIFACT_COPY_CAPABILITY, MULTI_ZONE_ARTIFACT_COPY_MECHANIC,
+        multi_zone_artifact_copy_node_capabilities,
+    )
+    from ..semantic_runtime.ghost_vacuum import (
+        GHOST_VACUUM_CAPABILITY, GHOST_VACUUM_EXILE_MECHANIC, GHOST_VACUUM_RETURN_MECHANIC,
+        ghost_vacuum_node_capabilities,
+    )
     for mechanic, cap, resolver in (
         (ANNOUNCED_UNBLOCKABLE_POWER2_MECHANIC, ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY, announced_unblockable_power2_node_capabilities),
         (DAMAGE_AND_DRAW_X_MECHANIC, DAMAGE_AND_DRAW_X_CAPABILITY, damage_and_draw_x_node_capabilities),
@@ -806,6 +814,9 @@ def _remaining_paid_activation_dependency_gate(scope):
         (GOAD_DRAW_ADD_RED_MECHANIC, GOAD_DRAW_ADD_RED_CAPABILITY, goad_draw_add_red_node_capabilities),
         (ROLL_D4_TREASURES_PASS_RIGHT_MECHANIC, ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY, roll_d4_treasures_pass_right_node_capabilities),
         (TARGET_BECOME_PREPARED_MECHANIC, TARGET_BECOME_PREPARED_CAPABILITY, target_become_prepared_node_capabilities),
+        (MULTI_ZONE_ARTIFACT_COPY_MECHANIC, MULTI_ZONE_ARTIFACT_COPY_CAPABILITY, multi_zone_artifact_copy_node_capabilities),
+        (GHOST_VACUUM_EXILE_MECHANIC, GHOST_VACUUM_CAPABILITY, ghost_vacuum_node_capabilities),
+        (GHOST_VACUUM_RETURN_MECHANIC, GHOST_VACUUM_CAPABILITY, ghost_vacuum_node_capabilities),
     ):
         if mechanic in scope["mechanics"]:
             required = resolver(

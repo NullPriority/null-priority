@@ -94,6 +94,9 @@ def finish_contextual_face(context, leveler, oracle_id, face_id, face_name, orac
         registry=capability_registry, profile=capability_profile)
     nodes = paired_linked_exile_characteristics(nodes, residuals, source_name=face_name or oracle_id, face=face_id,
         capability_registry=capability_registry, capability_profile=capability_profile)
+    from ..semantic_runtime.ghost_vacuum import paired_ghost_vacuum_exile
+    nodes = paired_ghost_vacuum_exile(nodes, residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile)
     nodes = paired_linked_color_cast_exile(nodes, residuals, source_name=context.source_name, oracle_id=oracle_id,
         face_id=face_id, source_types=context.single_face_types,
         capability_registry=capability_registry, capability_profile=capability_profile)

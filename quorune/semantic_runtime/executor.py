@@ -75,6 +75,8 @@ from .turn_graveyard_loss import ScheduleTurnGraveyardLossIntent
 from .goad_draw_mana import GoadDrawAddRedIntent
 from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightIntent
 from .target_become_prepared import TargetBecomePreparedIntent
+from .multi_zone_artifact_copy import MultiZoneArtifactCopyIntent
+from .ghost_vacuum import ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from .random_graveyard_returns import execute_random_graveyard_return
@@ -900,7 +902,8 @@ PlayerIntent = (
     | DiscardWholeHandsResultIntent | HandLibraryRedrawIntent | RandomDiscardIntent | RandomGraveyardReturnIntent
     | GraveyardRecyclingIntent | LookRandomHandCardIntent | AnnouncedUnblockablePower2Intent
     | DamageTargetAndControllerDrawXIntent | ScheduleTurnGraveyardLossIntent
-    | GoadDrawAddRedIntent | RollD4TreasuresPassRightIntent | TargetBecomePreparedIntent | FixedSourceSacrificeIntent
+    | GoadDrawAddRedIntent | RollD4TreasuresPassRightIntent | TargetBecomePreparedIntent
+    | MultiZoneArtifactCopyIntent | ExileGraveyardCardForGhostVacuumIntent | ReturnGhostVacuumCreaturesIntent | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | ProhibitLibrarySearchIntent | ScheduleTurnSkipIntent | ScheduleExtraCombatIntent
     | ScheduleAdditionalBeginningIntent | ScheduleAdditionalEndStepIntent | NoMaximumForGameIntent
     | TemporaryProtectedAttackPaymentIntent
@@ -914,6 +917,7 @@ PLAYER_INTENT_TYPES = (
     GraveyardRecyclingIntent, LookRandomHandCardIntent, AnnouncedUnblockablePower2Intent,
     DamageTargetAndControllerDrawXIntent, ScheduleTurnGraveyardLossIntent,
     GoadDrawAddRedIntent, RollD4TreasuresPassRightIntent, TargetBecomePreparedIntent,
+    MultiZoneArtifactCopyIntent, ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent,
     TargetLandTypeSettingIntent, FixedSourceSacrificeIntent,
     TemporaryCastRestrictionIntent, TemporaryDrawRedirectIntent, TargetCombatDamageMultiplierIntent, ScheduleNextDrawResultIntent, ProhibitLibrarySearchIntent, ScheduleTurnSkipIntent, ScheduleExtraCombatIntent, ScheduleAdditionalBeginningIntent, ScheduleAdditionalEndStepIntent, NoMaximumForGameIntent,
     TemporaryProtectedAttackPaymentIntent,
@@ -975,6 +979,15 @@ def _execute_player_intent(
     if isinstance(intent, TargetBecomePreparedIntent):
         from .target_become_prepared import execute_target_become_prepared
         return intent.actor, execute_target_become_prepared(sink, intent)
+    if isinstance(intent, MultiZoneArtifactCopyIntent):
+        from .multi_zone_artifact_copy import execute_multi_zone_artifact_copy
+        return intent.actor, execute_multi_zone_artifact_copy(sink, intent)
+    if isinstance(intent, ExileGraveyardCardForGhostVacuumIntent):
+        from .ghost_vacuum import execute_ghost_vacuum_exile
+        return intent.actor, execute_ghost_vacuum_exile(sink, intent)
+    if isinstance(intent, ReturnGhostVacuumCreaturesIntent):
+        from .ghost_vacuum import execute_ghost_vacuum_return
+        return intent.actor, execute_ghost_vacuum_return(sink, intent)
     if isinstance(intent, TakeInitiativeIntent):
         from ..initiative_runtime import commit_take_initiative
 

@@ -580,6 +580,9 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
     from ..semantic_runtime.target_become_prepared import target_become_prepared_template
     prep = target_become_prepared_template(text)
     if prep is not None:return prep
+    from ..semantic_runtime.multi_zone_artifact_copy import multi_zone_artifact_copy_template
+    mz_copy = multi_zone_artifact_copy_template(text)
+    if mz_copy is not None:return mz_copy
     from .search_allocation_templates import search_allocation_template
     allocation = search_allocation_template(text)
     if allocation is not None:return allocation
@@ -821,6 +824,9 @@ def _source_reference_resolution_template(text, *, card_name, source_is_permanen
         return redirection
     if card_name and (purse := roll_d4_treasures_pass_right_template(text, source_name=card_name)) is not None:
         return purse
+    from ..semantic_runtime.ghost_vacuum import ghost_vacuum_return_template
+    if card_name and (gv := ghost_vacuum_return_template(text, source_name=card_name)) is not None:
+        return gv
     from ..rules.combat_prevention_draw import combat_prevention_draw_grant_template
 
     combat_draw = combat_prevention_draw_grant_template(text)
