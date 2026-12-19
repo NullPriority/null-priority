@@ -94,6 +94,12 @@ def all_player_turn_rule_node_capabilities(*, effects, target_schema, mechanic_i
         except (TypeError, ValueError):
             return ()
         return TURN_LAND_MANA_TRIGGER_DEPENDENCIES
+    if len(effects) == 1 and isinstance(effects[0], Mapping) and effects[0].get("schema_version") == 2:
+        try:
+            decode_controller_turn_hexproof(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return (CONTROLLER_TURN_HEXPROOF_CAPABILITY,)
     try:
         rules = tuple(decode_all_player_turn_rule(effect) for effect in effects)
     except (TypeError, ValueError):
