@@ -40,6 +40,17 @@ HIDEAWAY_DAMAGE_MECHANIC = "linked-hideaway-opponent-damage-play"
 HIDEAWAY_DAMAGE_CAPABILITY = "zone.exile.linked_hideaway_opponent_damage"
 HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE = "hideaway-linked-legendary-creatures-play-v1"
 HIDEAWAY_REQUIRED_LEGENDARY_CREATURES = 4
+HIDEAWAY_GRAVEYARD_TEMPLATE = "hideaway-upkeep-mill-graveyard-play-v1"
+HIDEAWAY_GRAVEYARD_MECHANIC = "linked-hideaway-graveyard-play"
+HIDEAWAY_GRAVEYARD_CAPABILITY = "zone.exile.linked_hideaway_graveyard"
+HIDEAWAY_REQUIRED_GRAVEYARD = 20
+
+
+def hideaway_graveyard_effect(player="$controller"):
+    return {
+        "op": HIDEAWAY_PLAY_OPERATION, "schema_version": 4,
+        "player": player, "minimum_graveyard_cards": HIDEAWAY_REQUIRED_GRAVEYARD,
+    }
 
 
 def hideaway_legendary_creatures_effect(player="$controller"):
@@ -176,6 +187,12 @@ def validate_hideaway_play_effect(value, *, player):
         if (type(player) is not str or not player or type(value.get("schema_version")) is not int
                 or thaw_value(value) != linked_spell_effect(player)):
             raise ValueError("Linked free casts require the original spell pair")
+        return
+    if isinstance(value, Mapping) and "minimum_graveyard_cards" in value:
+        if (type(player) is not str or not player or type(value.get("schema_version")) is not int
+                or type(value["minimum_graveyard_cards"]) is not int
+                or thaw_value(value) != hideaway_graveyard_effect(player)):
+            raise ValueError("Hideaway play requires twenty or more cards in your graveyard")
         return
     if isinstance(value, Mapping) and "minimum_legendary_creatures" in value:
         if (type(player) is not str or not player or type(value.get("schema_version")) is not int

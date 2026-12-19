@@ -92,3 +92,48 @@ def hideaway_keyword_node(*, node_id, line, material_line, span, capability_regi
         capability_profile=closure.profile if closure else None,
         capability_fingerprint=closure.fingerprint if closure else None,
     )
+
+
+_UPKEEP_MILL_PLAY = re.compile(
+    r"At the beginning of your upkeep, you may mill three cards\. "
+    r"Then if there are twenty or more cards in your graveyard, "
+    r"you may play the exiled card without paying its mana cost\.?",
+    re.I,
+)
+
+
+def hideaway_upkeep_mill_play_node(*, node_id, line, material_line, span, capability_registry,
+                                   capability_profile, residuals, **_ignored):
+    from ..hideaway_model import (
+        HIDEAWAY_GRAVEYARD_MECHANIC, HIDEAWAY_GRAVEYARD_TEMPLATE, hideaway_graveyard_effect,
+    )
+    from ..rules.hideaway_play import (
+        HIDEAWAY_GRAVEYARD_CAPABILITIES, _GRAVEYARD_MILL_EFFECT, _GRAVEYARD_UPKEEP_CONDITION,
+    )
+
+    if _UPKEEP_MILL_PLAY.fullmatch(" ".join(material_line.split())) is None:
+        return None
+    gate = explicit_capabilities_gate(
+        HIDEAWAY_GRAVEYARD_CAPABILITIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Hideaway upkeep mill-and-play needs the numbered nonland exile and graveyard-count authorities",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="step.begin", event_condition=_GRAVEYARD_UPKEEP_CONDITION, lowerable=True, exact=not blocked,
+        template_id=HIDEAWAY_GRAVEYARD_TEMPLATE,
+        effects=(_GRAVEYARD_MILL_EFFECT, hideaway_graveyard_effect()),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=(HIDEAWAY_GRAVEYARD_MECHANIC, "cr-603-handling-triggered-abilities", "fixed-optional-effect-choice", "mill"),
+        residual_ids=blocked,
+        capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
