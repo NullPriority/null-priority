@@ -226,13 +226,21 @@ _QUANTITY_PAYMENT_X = re.compile(r"\{X\}, where X is (?P<value>.+)", re.I)
 
 def _controller_payment_operand(text, *, source_name):
     from ..query_effect_amount_model import PublicQueryAmountSpec
-    from ..rules.stack_controller_payment_cost import TARGET_SPELL_TAX_MANA_VALUE
+    from ..rules.stack_controller_payment_cost import (
+        COUNTER_PAYMENT_ONE_PLUS_PARTY, TARGET_SPELL_TAX_MANA_VALUE,
+    )
     from .collection_quantity_templates import public_card_quantity
     from .query_characteristic_templates import query_characteristic_quantity, query_characteristic_value
 
     count = _QUANTITY_PAYMENT_COUNT.fullmatch(text)
     if count is not None:
         subject = count["subject"]
+        if (
+            int(count["base"] or 0) == 1
+            and int(count["multiplier"]) == 1
+            and subject.casefold() == "creature in your party"
+        ):
+            return COUNTER_PAYMENT_ONE_PLUS_PARTY
         quantity = public_card_quantity(query_characteristic_quantity(subject, source_name=source_name), subject)
         if quantity is None:
             return None

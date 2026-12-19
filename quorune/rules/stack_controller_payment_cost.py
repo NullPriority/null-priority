@@ -34,6 +34,7 @@ PROTECTED_TARGET_PAYMENT_FIELD = "target_announcement_payment_scope"
 STACK_CONTROLLER_FOLLOWUP_PAYMENT_CAPABILITY = "stack.counter.payment_followup"
 COUNTER_PAYMENT_FOLLOWUP_FIELD = "counter_payment_followup"
 TARGET_SPELL_TAX_MANA_VALUE = FrozenMap({"kind": "counter_payment_target_mana_value", "schema_version": 1})
+COUNTER_PAYMENT_ONE_PLUS_PARTY = FrozenMap({"kind": "counter_payment_one_plus_party", "schema_version": 1})
 MANA_PAYMENT_KEYS = frozenset({"GENERIC", "W", "U", "B", "R", "G", "C"})
 _PAYMENT_FIELDS = frozenset({"op", "schema_version", "stack", "player", "cost"})
 _CONTINUATION_METADATA = frozenset({"_choice_actor", "_requirements", "_source_ref",
@@ -67,7 +68,7 @@ def _quantity_operand_capabilities(value: Mapping[str, Any]) -> tuple[str, ...]:
                 != ("power", "maximum", "source_controller") or aggregate.query != CONTROLLED_CREATURES_POWER_QUERY):
             raise ValueError("Counter payment requires the controlled creature power aggregate")
         return (SCALAR_AMOUNT_CAPABILITY, *aggregate.capability_dependencies)
-    if value == TARGET_SPELL_TAX_MANA_VALUE and type(value.get("schema_version")) is int:
+    if value in (TARGET_SPELL_TAX_MANA_VALUE, COUNTER_PAYMENT_ONE_PLUS_PARTY) and type(value.get("schema_version")) is int:
         return ()
     raise ValueError("Unsupported controller payment quantity")
 
@@ -397,7 +398,17 @@ def bind_stack_controller_quantity_payment(host, effect, *, resolve):
     if type(payer) is not str or not payer or target is None or target.kind not in {"spell", "spell_copy"} or target.controller != payer:
         raise ValueError("Controller quantity payment requires its current legal spell and payer")
     amount = cost.requirements["GENERIC"]
-    generic = _target_spell_mana_value(host, target) if amount == TARGET_SPELL_TAX_MANA_VALUE else resolve(amount)
+    if amount == TARGET_SPELL_TAX_MANA_VALUE:
+        generic = _target_spell_mana_value(host, target)
+    elif amount == COUNTER_PAYMENT_ONE_PLUS_PARTY:
+        from ..self_cast_reductions import PartyRoles
+
+        controller = resolve("$controller")
+        if type(controller) is not str or not controller:
+            raise ValueError("Party counter payment requires the spell controller")
+        generic = 1 + PartyRoles.for_player(host, controller).size
+    else:
+        generic = resolve(amount)
     if type(generic) is not int or generic < 0:
         raise ValueError("Controller payment requires a known nonnegative integer")
     return {**effect, "schema_version": 2, "stack": target_ref, "player": payer,
