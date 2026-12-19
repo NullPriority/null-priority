@@ -320,7 +320,11 @@ def _fixed_set_damage_capabilities(
     from .combat_player_creature_damage import (
         combat_player_creature_damage_capabilities, uses_combat_player_creature_damage,
     )
+    from .paid_exile_creature_power import is_paid_exile_power_damage, paid_exile_power_damage_capabilities
     from .random_opponent_damage import RANDOM_OPPONENT_DAMAGE_FIELD, random_opponent_damage_capabilities
+
+    if is_paid_exile_power_damage(effect):
+        return paid_exile_power_damage_capabilities(effect, target_schema)
 
     if uses_artifact_arrival_damage(effect):
         return artifact_arrival_damage_capabilities(effect, target_schema, mechanics)
