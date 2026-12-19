@@ -1630,6 +1630,8 @@ HANDLERS = {
     'note': _apply_note,
     'reorder_top': _apply_reorder_top,
     'transform': _apply_transform,
+    **__import__("quorune.rules.ashling_the_limitless", fromlist=("ASHLING_EFFECT_HANDLERS",)).ASHLING_EFFECT_HANDLERS,
+    **__import__("quorune.rules.unbound_flourishing", fromlist=("UNBOUND_FLOURISHING_EFFECT_HANDLERS",)).UNBOUND_FLOURISHING_EFFECT_HANDLERS,
 }
 
 

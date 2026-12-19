@@ -328,3 +328,126 @@ def apply_unbound_flourishing_copy_plan(
         "is_copy": True,
         "retargeted": chosen != existing,
     }
+
+
+def _find_stack_item(host: Any, item_id: str) -> Any | None:
+    for item in getattr(host.state, "stack", ()):
+        if item.stack_id == item_id or item.ref == item_id:
+            return item
+    return None
+
+
+def apply_unbound_flourishing_double_x_effect(
+    host: Any,
+    effect: Mapping[str, Any],
+    *,
+    actor: str,
+    operation: str = DOUBLE_X_OPERATION,
+    reason: str = "Unbound Flourishing double X",
+) -> int:
+    """Execute ``unbound_flourishing_double_x`` on a live permanent spell on the stack.
+
+    Intended 3-line hook in ``quorune/effect_runtime/objects_stack_and_tokens.py``
+    inside ``HANDLERS`` (called by ``execute_intent_plan`` without editing ``engine.py``):
+        from ..rules.unbound_flourishing import UNBOUND_FLOURISHING_EFFECT_HANDLERS
+        HANDLERS.update(UNBOUND_FLOURISHING_EFFECT_HANDLERS)
+    """
+    del reason
+    if operation != DOUBLE_X_OPERATION:
+        raise GameRuleError(f"Unsupported Unbound Flourishing operation {operation!r}")
+    declared_controller = effect.get("controller")
+    if declared_controller is not None and declared_controller != actor:
+        raise GameRuleError("Unbound Flourishing double-X controller does not match actor")
+    target_item_id = effect.get("target_item_id")
+    if not isinstance(target_item_id, str) or not target_item_id:
+        raise GameRuleError("Unbound Flourishing double-X requires target_item_id")
+    item = _find_stack_item(host, target_item_id)
+    if item is None:
+        raise GameRuleError(f"Target spell {target_item_id!r} is no longer on the stack")
+    if item.kind != "spell":
+        raise GameRuleError("Unbound Flourishing double-X only applies to permanent spells")
+    if item.controller != actor:
+        raise GameRuleError("Unbound Flourishing double-X only applies to spells you control")
+    factor = effect.get("factor", 2)
+    if factor != 2:
+        raise GameRuleError("Unbound Flourishing double-X requires factor=2")
+    copies = effect.get("copies", 1)
+    if type(copies) is not int or copies < 0:
+        raise GameRuleError("Unbound Flourishing copy count must be a nonnegative integer")
+    return apply_unbound_flourishing_double_x(item, copies=copies)
+
+
+def apply_unbound_flourishing_copy_x_effect(
+    host: Any,
+    effect: Mapping[str, Any],
+    *,
+    actor: str,
+    operation: str = COPY_X_OPERATION,
+    reason: str = "Unbound Flourishing copy X object",
+) -> Any:
+    """Execute ``unbound_flourishing_copy_x_object`` by pushing a copy onto the stack."""
+    from ..model import StackItem
+
+    del reason
+    if operation != COPY_X_OPERATION:
+        raise GameRuleError(f"Unsupported Unbound Flourishing operation {operation!r}")
+    declared_controller = effect.get("controller")
+    if declared_controller is not None and declared_controller != actor:
+        raise GameRuleError("Unbound Flourishing copy-X controller does not match actor")
+    copied_item_id = effect.get("copied_item_id")
+    if not isinstance(copied_item_id, str) or not copied_item_id:
+        raise GameRuleError("Unbound Flourishing copy-X requires copied_item_id")
+    original = _find_stack_item(host, copied_item_id)
+    if original is None:
+        raise GameRuleError(f"Copied object {copied_item_id!r} is no longer on the stack")
+    if original.kind not in {"spell", "activated_ability"}:
+        raise GameRuleError(
+            "Unbound Flourishing only copies instant/sorcery spells or activated abilities"
+        )
+    if original.controller != actor:
+        raise GameRuleError("Unbound Flourishing only copies spells or abilities you control")
+    new_targets = effect.get("new_targets")
+    plan_payload = {
+        **dict(effect),
+        "controller": actor,
+        "copied_item_id": original.stack_id,
+        "copied_kind": original.kind,
+        "x_value": int(original.x_value or 0),
+        "existing_targets": list(effect.get("existing_targets") or original.targets or ()),
+    }
+    resolved = apply_unbound_flourishing_copy_plan(
+        plan_payload,
+        new_targets=new_targets if new_targets is not None else None,
+    )
+    copy_kind = "spell_copy" if original.kind == "spell" else "activated_ability_copy"
+    ref = host._next_ref("S")
+    copy_context = {
+        **dict(getattr(original, "context", {}) or {}),
+        "is_copy": True,
+        "retargeted": resolved["retargeted"],
+        "copied_from_stack_id": original.stack_id,
+        "op": COPY_X_OPERATION,
+        COPY_MARKER_FIELD: 1,
+    }
+    copy_item = StackItem(
+        stack_id=host._stable_runtime_id("stack", ref),
+        ref=ref,
+        kind=copy_kind,
+        controller=actor,
+        label=f"{original.label} (copy)",
+        source_object_id=original.source_object_id,
+        card_object_id=original.card_object_id,
+        semantic_key=original.semantic_key,
+        targets=list(resolved["targets"]),
+        x_value=original.x_value,
+        visibility=list(original.visibility),
+        context=copy_context,
+    )
+    host.state.stack.append(copy_item)
+    return copy_item
+
+
+UNBOUND_FLOURISHING_EFFECT_HANDLERS: dict[str, Any] = {
+    DOUBLE_X_OPERATION: apply_unbound_flourishing_double_x_effect,
+    COPY_X_OPERATION: apply_unbound_flourishing_copy_x_effect,
+}

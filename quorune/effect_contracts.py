@@ -216,6 +216,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "counter_all_subtype",
                 "create_token",
                 "create_token_batch",
+                "create_token_copy_with_haste_and_delayed_sac_unless_pay",
                 "create_token_if_no_controlled_subtype",
                 "delayed_trigger",
                 "resolve_next_creature_cast_entry_counter",
@@ -233,6 +234,8 @@ EFFECT_FAMILY_CONTRACTS = (
                 "reorder_top",
                 "transform",
                 "turn_face_up",
+                "unbound_flourishing_copy_x_object",
+                "unbound_flourishing_double_x",
                 "phase_out_permanent",
             }
         ),

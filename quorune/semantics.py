@@ -105,6 +105,7 @@ VALID_EFFECT_OPERATIONS = {
     "death_return_with_counter",
     "create_token",
     "create_token_batch",
+    "create_token_copy_with_haste_and_delayed_sac_unless_pay",
     "create_token_if_no_controlled_subtype",
     "create_treasure",
     "create_modified_token_copy",
@@ -226,6 +227,8 @@ VALID_EFFECT_OPERATIONS = {
     "return_transformed",
     "transmute_artifact",
     "transform",
+    "unbound_flourishing_copy_x_object",
+    "unbound_flourishing_double_x",
 }
 
 
