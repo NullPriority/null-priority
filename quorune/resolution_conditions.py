@@ -80,6 +80,23 @@ def _contains_derived_result_value(value: Any) -> bool:
     return False
 
 
+def controller_damage_result_is_fixed(effects, mechanic_ids, *, player="$controller"):
+    """Permit fixed self-attributed damage dealt to the resolving controller."""
+    if tuple(mechanic_ids) != ("cr-120-damage",) or len(effects) != 1:
+        return False
+    damage, = effects
+    source = damage.get("source")
+    amount = damage.get("amount")
+    return (
+        type(source) is str and bool(source)
+        and (source == "$source" if player == "$controller" else not player.startswith("$") and not source.startswith("$"))
+        and type(amount) is int and amount > 0
+        and set(damage) == {"op", "source", "target", "amount"}
+        and damage.get("op") == "damage"
+        and damage.get("target") == player
+    )
+
+
 def resolution_result_is_fixed(effects: Any, mechanic_ids: Any) -> bool:
     """Keep unproved quantities and source bindings outside this fixed slice."""
 
@@ -622,7 +639,10 @@ def validate_resolution_condition_instruction(
         if cast_fact or has_otherwise else resolution_result_is_fixed(nested,effect['mechanic_ids']))
     if not fixed and not (
         not cast_fact and not has_otherwise
-        and spell_mastery_mana_result_is_fixed(condition, nested, effect["mechanic_ids"], player=effect["player"])
+        and (
+            spell_mastery_mana_result_is_fixed(condition, nested, effect["mechanic_ids"], player=effect["player"])
+            or controller_damage_result_is_fixed(nested, effect["mechanic_ids"], player=effect["player"])
+        )
     ):
         raise ValueError("Derived or source-relative results require a separate binding and timing boundary")
     if has_otherwise:

@@ -1109,7 +1109,7 @@ def _fixed_counter_set_subtype_predicates(
 
     raw_subtypes = tuple(
         value.strip()
-        for value in re.split(r",\s*(?:or\s+)?|\s+or\s+", phrase)
+        for value in re.split(r",\s*(?:(?:and/)?or\s+)?|\s+(?:and/)?or\s+", phrase)
         if value.strip()
     )
     if len(raw_subtypes) > 1:

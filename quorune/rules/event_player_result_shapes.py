@@ -764,17 +764,30 @@ def attack_occurrence_controller_runtime_dependencies(program):
     return (*required, QUALIFIED_ATTACK_CAPABILITY, 'trigger.event.normalized_public_action') if required else ()
 
 
+def _blocking_counterpart_event_is_closed(program):
+    return (program.event == 'creature.becomes_blocked_by' and program.active_zone == 'battlefield'
+            and program.target_schema is None and 'one_or_more_event_batch' not in program.coverage)
+
+
 def blocking_controller_runtime_dependencies(program):
-    if not _blocking_controller_event_is_closed(program) or len(program.effects) != 1:
+    from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CAPABILITY
+
+    counterpart = _blocking_counterpart_event_is_closed(program)
+    if not counterpart and (not _blocking_controller_event_is_closed(program) or len(program.effects) != 1):
         return ()
-    effect, = program.effects
+    if counterpart and len(program.effects) not in (1, 2):
+        return ()
+    effect = program.effects[0]
     damage = effect.get('op') == 'damage'
     if (not is_occurrence_controller_reference(effect.get('target' if damage else 'player'))
-        or damage and type(effect.get('amount')) is not int):
+        or damage and (len(program.effects) != 1 or type(effect.get('amount')) is not int)):
         return ()
     mechanics = {EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC} if damage else {EVENT_PLAYER_RESULT_MECHANIC}
     required = fixed_event_player_result_node_capabilities(effects=program.effects, target_schema=None, mechanic_ids=mechanics)
-    return (*required, 'trigger.event.normalized_public_action') if required else ()
+    if not required:
+        return ()
+    extra = (BLOCK_CHARACTERISTIC_CAPABILITY, 'trigger.event.block_pair_counterpart') if counterpart else ()
+    return (*required, 'trigger.event.normalized_public_action', *extra)
 
 
 def _equipped_combat_hand_count_runtime_dependencies(program):

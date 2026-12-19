@@ -202,6 +202,22 @@ def _blocking_controller_identity(context):
     return blocker.object_id, blocker.logical_object_id
 
 
+def _becomes_blocked_by_controller_identity(context):
+    """Read the blocking creature that participated in the sealed declaration pair."""
+    from .block_transitions import BlockTransitionEvent
+
+    transition = BlockTransitionEvent.from_dict(context.get('block_transition'))
+    participants = {participant.reference: participant for participant in transition.participants}
+    attacker = participants.get(context.get('card'))
+    blocker = participants.get(context.get('blocking_creature'))
+    if attacker is None or blocker is None or not any(
+        row.blocker_object_id == blocker.object_id and row.attacker_object_id == attacker.object_id
+        for row in transition.assignments
+    ):
+        raise ValueError('Blocking counterpart controller information requires the original blocking pair')
+    return blocker.object_id, blocker.logical_object_id
+
+
 def _attacking_controller_identity(context):
     from .attack_transition_model import AttackTransitionEvent
 
@@ -253,14 +269,18 @@ def occurrence_controller_context(host, program, event, context):
             return _damage_dealer_controller_context(host, context, qualified=True)
         if _uses_damage_dealer_controller(program.effects):
             return _damage_dealer_controller_context(host, context)
-    combat_events = {'creature.attacks', 'creature.blocks'}
+    combat_events = {'creature.attacks', 'creature.blocks', 'creature.becomes_blocked_by'}
     if (event not in OCCURRENCE_CONTROLLER_ENTRY_EVENTS | RECEIVED_DAMAGE_EVENTS | combat_events | {COUNTER_PLACEMENT_EVENT}
             or not _uses_occurrence_controller(program.effects)):
         return {}
+    expected_ref = context.get('card')
     if event == 'creature.attacks':
         object_id, identity = _attacking_controller_identity(context)
     elif event == 'creature.blocks':
         object_id, identity = _blocking_controller_identity(context)
+    elif event == 'creature.becomes_blocked_by':
+        object_id, identity = _becomes_blocked_by_controller_identity(context)
+        expected_ref = context.get('blocking_creature')
     elif event in RECEIVED_DAMAGE_EVENTS:
         if (context.get('target_kind') != 'permanent' or 'creature' not in context.get('target_types', ())
                 or type(context.get('amount')) is not int or context['amount'] <= 0):
@@ -277,7 +297,7 @@ def occurrence_controller_context(host, program, event, context):
         identity = context.get('card_object_identity')
         object_id = identity.rpartition('@')[0] if type(identity) is str else ''
     card = host.state.cards.get(object_id) if object_id else None
-    if (card is None or card.zone != 'battlefield' or card.ref != context.get('card')
+    if (card is None or card.zone != 'battlefield' or card.ref != expected_ref
             or card.logical_object_id != identity or event in combat_events and card.phased_out):
         raise ValueError('Occurrence controller information requires the original public permanent')
     return {'card_object_id': object_id, 'card_object_identity': identity}
