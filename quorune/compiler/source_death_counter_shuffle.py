@@ -27,9 +27,32 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
         SOURCE_DEATH_POWER_SEARCH_TEMPLATE, source_death_power_search_spec, source_death_power_search_dependencies,
     )
 
-    from ..rules import source_death_power_rad
+    from ..rules import minus_counter_death, source_death_power_rad
 
     material = " ".join(material_line.split())
+    if minus_counter_death.matches_line(material, card_name=card_name):
+        gate = explicit_capabilities_gate(
+            minus_counter_death.DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        blocked = (append_residual(
+            residuals, kind="dependency_contract", text=line, span=span,
+            reason="Minus-counter death draw/drain requires its LKI counter trigger capability",
+            blockers=gate.blockers,
+        ),) if gate.blockers else ()
+        closure = gate.closure
+        return OracleNode(
+            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+            event="creature.dies.self", event_condition=minus_counter_death.CONDITION,
+            template_id=minus_counter_death.TEMPLATE, effects=minus_counter_death.effects(),
+            mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card", "cr-119-life"),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked,
+            residual_ids=blocked, capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
     if native.native_source_death_power_basic_land_search_text(material):
         search = source_death_power_search_spec()
         template, result = SOURCE_DEATH_POWER_SEARCH_TEMPLATE, search.effect()

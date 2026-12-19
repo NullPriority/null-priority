@@ -190,6 +190,7 @@ def _is_zero_declared_result(host, effect, raw_effect, item):
 
 
 def _bind_original_occurrence_result(host, item, raw_effect):
+    from ..rules.minus_counter_death import FIELD as MINUS_DEATH_RESULT, bind as bind_minus_death
     from ..rules.source_death_power_rad import FIELD as DEATH_POWER_RAD, bind as bind_death_power_rad
     from ..rules.cast_x_reveal_creatures import OPERATION as CAST_X_REVEAL, bind as bind_cast_x_reveal
     from ..rules.opponent_land_prefix import OPERATION as OPPONENT_LAND_PREFIX, bind_opponent_land_prefix
@@ -207,6 +208,8 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         from ..rules.combat_hit_results import FIELD as HIT_FIELD, bind as bind_hit
         if HIT_FIELD in raw_effect:
             return item, bind_hit(host, item, raw_effect)
+        if MINUS_DEATH_RESULT in raw_effect:
+            return item, bind_minus_death(host, item, raw_effect)
         if DEATH_POWER_RAD in raw_effect:
             return item, bind_death_power_rad(host, item, raw_effect)
         from ..rules.cast_x_nonland import OPERATION as CAST_X_NONLAND

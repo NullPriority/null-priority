@@ -158,8 +158,14 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
         EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY, OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY,
     )
     from .granted_death_role_return import GRANTED_DEATH_ROLE_RETURN_CAPABILITY, has_granted_self_death_return
+    from .minus_counter_death import CAPABILITY as MINUS_DEATH_CAPABILITY, capture_death_context as capture_minus_death
     from .revival_return import CAPABILITY as REVIVAL_CAPABILITY, capture_revival_death_count
 
+    minus_death = not permanent_graveyard and event_has_capability_subscriber(
+        host, "creature.dies.self", MINUS_DEATH_CAPABILITY,
+    )
+    if minus_death:
+        context = capture_minus_death(context, occurrence)
     revival = not permanent_graveyard and event_has_capability_subscriber(
         host, "creature.dies.self", REVIVAL_CAPABILITY,
     )
