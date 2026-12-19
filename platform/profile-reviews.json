@@ -3565,6 +3565,33 @@
       "capabilities": [],
       "rationale": "Physical tabletop swap from a face-up substitute card to the real card in public zones; digital hidden-zone projection renders double-faced and meld cards directly without physical card swaps.",
       "review": "9d9bfaf68dead58ea9b5d3ca5a0db690e3762d8506e01e6067df167930e940cd"
+    },
+    {
+      "rule_id": "502.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Applies exclusively to multiplayer games using the shared team turns option (CR 805), which is excluded from standalone Commander. Standalone Commander uses individual turns (two-player or Free-for-All, CR 903.2 / CR 806); CR 502.2 remains in-scope for individual-turn day/night checks.",
+      "review": "ce8ad2c0b822b79886f9916e9f5315eb8713b58f058fca9de93d3c2a5c77c26e"
+    },
+    {
+      "rule_id": "507.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Single-defender choice turn-based action applies only in multiplayer games where the active player's opponents do not all automatically become defending players (e.g., CR 803 Attack Left/Right, CR 809 Emperor). Standalone Commander is two-player or Free-for-All with Attack Multiple Players (CR 903.2 / CR 802.2), where all opponents automatically become defending players, so this conditional turn-based action never triggers.",
+      "review": "35c227fc6bb35cd76d0ad4aff3c81f8e46d157f648fb8ea43dbf0dccfc3ff6be"
+    },
+    {
+      "rule_id": "703.4h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Turn-based action index entry mirroring CR 507.1; applies only in multiplayer games where the active player's opponents do not all automatically become defending players (e.g., CR 803 Attack Left/Right, CR 809 Emperor). Standalone Commander is two-player or Free-for-All with Attack Multiple Players (CR 903.2 / CR 802.2), so this conditional turn-based action never triggers.",
+      "review": "480270090be1a21babcdfe17a48c66446f0cef55dc1d92a26bf7d9bfa241e3c3"
     }
   ]
 }
