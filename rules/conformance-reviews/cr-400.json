@@ -391,14 +391,19 @@
       "rule_id": "400.7c",
       "rule_text_sha256": "90277894761aee739520e482ebb6ff7b7f302f0b962a07c12777c6ad15a23c35",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.damage_prevention.collect_damage_modifier_effects",
-        "CommanderEngine._reset_zone_change"
+        "quorune.damage_modifier_state.chosen_permanent_successor",
+        "quorune.damage_prevention_creation.pin_chosen_damage_source",
+        "quorune.damage.DamageEvent.semantic_context",
+        "quorune.rules.object_continuation.carry_damage_prevention_bindings"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7c_live_damage_prevention_follows_permanent_spell_successor_only",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7c_damage_prevention_reuses_chosen_permanent_successor",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_chosen_source_predicate_rejects_unowned_fields_v3_and_v4",
         "tests.test_rules_primitives.ReplacementOrderingTests.test_prevention_never_prevents_more_than_remaining_damage"
       ],
       "required_scenarios": [
@@ -407,28 +412,33 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "permanent_spell_damage_prevention_continuation_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Typed damage-prevention primitives exist, but prevention tied to damage from a permanent spell does not continue onto the permanent through a generic identity relationship."
+        "Promoted B5-w8: live damage-prevention shields pinned to a permanent spell on the stack (snapshot_version=4) bind both origin|stack and chosen_permanent_successor|battlefield, prevent damage dealt by the immediate resolved permanent incarnation via prepare_damage_batch/commit_prepared_damage_batch, and fail closed after graveyard departure and re-entry."
       ]
     },
     {
       "rule_id": "400.7d",
       "rule_text_sha256": "60c9cb9e1ad56c71a8f3d1d94ef5722e8c924a12547c1bc2b121e4264fe5a464",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "StackItem.context",
-        "CardInstance.annotations",
-        "CommanderEngine._cast"
+        "quorune.rules.object_continuation.CastCostProvenance",
+        "quorune.rules.object_continuation.carry_cast_cost_provenance",
+        "quorune.zone_object_state.mark_resolving_cast_facts",
+        "quorune.zone_object_state.reset_card_after_zone_change",
+        "quorune.zone_transitions.ZoneTransitionOwner._rebind_cast_cost_provenance",
+        "quorune.zone_transitions.ZoneTransitionOwner._advance_resolving_permanent"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7d_cast_cost_provenance_retains_on_entry_drops_on_departure_and_copy_excludes_mana",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7d_cast_cost_and_spent_mana_provenance_positive_copy_and_reset",
         "tests.test_casting_spells_rules.CastingSpellRuleTests.test_mana_abilities_run_after_cost_choice_and_before_payment"
       ],
       "required_scenarios": [
@@ -437,13 +447,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete_cast_cost_and_spent_mana_provenance_not_retained_on_permanent"
-      ],
+      "blockers": [],
       "notes": [
-        "The stack item records selected cost options and payments are authoritative, but complete paid-cost and spent-mana provenance is not transferred to the permanent for later ability queries."
+        "Promoted B5-w8: mark_resolving_cast_facts records CastCostProvenance (declared costs, concrete mana spent by type, Treasure mana spent, cast origin, caster, owner, stack ref), ZoneTransitionOwner._advance_resolving_permanent rebinds it to the exact destination logical incarnation using state.permanent_entry_identity_version, reset_card_after_zone_change retains it only on stack_to_battlefield and drops it on departure/counter/bounce, and spell copies exclude paid mana and Treasure mana."
       ]
     },
     {
