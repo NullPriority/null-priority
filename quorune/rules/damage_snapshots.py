@@ -82,23 +82,45 @@ def source_snapshot(
         ),
         None,
     )
+    via_stack_ability_source = False
     if source is None:
         stack_item = next(
             (
                 item
                 for item in host.state.stack
-                if item.ref == source_ref and item.card_object_id
+                if item.ref == source_ref
             ),
             None,
         )
         if stack_item is not None:
-            source = host.state.cards.get(stack_item.card_object_id)
+            if stack_item.card_object_id:
+                source = host.state.cards.get(stack_item.card_object_id)
+            elif stack_item.source_object_id:
+                candidate = host.state.cards.get(stack_item.source_object_id)
+                expected_logical = (getattr(stack_item, "context", None) or {}).get(
+                    "source_logical_object_id"
+                )
+                if candidate is not None and (
+                    expected_logical is None
+                    or candidate.logical_object_id == expected_logical
+                ):
+                    source = candidate
+                    via_stack_ability_source = True
+            if source is None:
+                from .stack_damage_sources import SOURCE_DAMAGE_CONTEXT
+
+                captured = (getattr(stack_item, "context", None) or {}).get(
+                    SOURCE_DAMAGE_CONTEXT
+                )
+                if captured is not None:
+                    return DamageSourceSnapshot.from_dict(captured)
     if source is None:
-        # Direct low-level effect calls and legacy checkpoints may not carry a
-        # card handle. Keep their deterministic identity while withholding all
-        # source characteristics; ordinary compiled damage always supplies the
-        # exact source. This compatibility source does not claim CR 120.2
-        # coverage for arbitrary off-battlefield objects.
+        # Compatibility fallback for direct low-level effect calls and legacy
+        # checkpoints that carry neither a live card handle nor a stack item
+        # with physical/LKI source provenance. Deterministic identity is
+        # preserved while withholding all source characteristics
+        # (characteristics_known == False); authoritative callers such as
+        # damage_prevention_creation reject "unrepresented:" sources.
         ref = str(source_ref or f"legacy-effect:{controller}")
         return DamageSourceSnapshot(
             ref=ref,
@@ -143,7 +165,7 @@ def source_snapshot(
         ),
         owner=source.owner,
         zone=source.zone,
-        oracle_id=source.oracle_id,
+        oracle_id=None if (via_stack_ability_source and getattr(source, "face_down", False)) else source.oracle_id,
         commander_designation_id=source.commander_designation_id,
         types=tuple(sorted(card_types)),
         subtypes=tuple(sorted(subtypes)),

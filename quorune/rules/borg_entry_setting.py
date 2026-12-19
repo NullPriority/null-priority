@@ -36,14 +36,49 @@ def plan_entry(plan,setting):
     payload=FrozenMap({**event.payload,FIELD:setting.to_dict()})
     return replace(plan,prepared_replacement=replace(plan.prepared_replacement,event=replace(event,payload=payload)))
 
+def borg_type_operations():
+    return (
+        ContinuousOperation('add_types', ('Artifact', 'Creature'), field='card_types'),
+        ContinuousOperation('set_creature_subtypes', ('borg',)),
+    )
+
+
+def _commit_borg_type_effect(host, card, *, effect_id, source_ref):
+    effect = ContinuousEffect(
+        effect_id=effect_id,
+        source_id=source_ref,
+        layer=Layer.TYPE,
+        sublayer='4',
+        timestamp=entry_clock(host, card) + 1,
+        operations=borg_type_operations(),
+        origin=ContinuousEffectOrigin.RESOLUTION,
+        duration=ContinuousEffectDuration.ZONE_OBJECT,
+        applies=ObjectQuerySpec(zones=('battlefield',)),
+        locked_objects=(ContinuousObjectIdentity(card.object_id, card.logical_object_id),),
+    )
+    commit_entry_effects(host, (effect,))
+    return effect
+
+
 def commit_entry(host,card,event):
     setting = entry_type_setting(event)
     if not isinstance(setting, BorgEntrySetting):
         return
-    operations=(ContinuousOperation('add_types',('Artifact','Creature'),field='card_types'),
-                ContinuousOperation('set_creature_subtypes',('borg',)))
-    effect=ContinuousEffect(effect_id=f'assimilation:{setting.source_ref}:{card.logical_object_id}',source_id=setting.source_ref,
-        layer=Layer.TYPE,sublayer='4',timestamp=entry_clock(host, card) + 1,operations=operations,
-        origin=ContinuousEffectOrigin.RESOLUTION,duration=ContinuousEffectDuration.ZONE_OBJECT,
-        applies=ObjectQuerySpec(zones=('battlefield',)),locked_objects=(ContinuousObjectIdentity(card.object_id,card.logical_object_id),))
-    commit_entry_effects(host, (effect,))
+    _commit_borg_type_effect(
+        host,
+        card,
+        effect_id=f'assimilation:{setting.source_ref}:{card.logical_object_id}',
+        source_ref=setting.source_ref,
+    )
+
+
+def commit_permanent_type_change(host, card, source_ref):
+    """Apply CR 701.72a Layer 4 Borg artifact creature type change in place."""
+    setting = BorgEntrySetting(source_ref)
+    clock = entry_clock(host, card)
+    return _commit_borg_type_effect(
+        host,
+        card,
+        effect_id=f'assimilation:permanent:{setting.source_ref}:{card.logical_object_id}:{clock + 1}',
+        source_ref=setting.source_ref,
+    )
