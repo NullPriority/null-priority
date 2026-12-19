@@ -65,6 +65,29 @@ def _source_counter_and_self_prevention_clauses(text, compile_clause, source_nam
     )
 
 
+def _source_counter_and_source_action_clauses(text, compile_clause, source_name):
+    match = re.fullmatch(
+        r"Put (?P<count>a|one|two|three|four|[1-9][0-9]*) "
+        r"(?P<counter>[+-]\d+/[+-]\d+) (?P<noun>counters?) on (?P<source>.+?)\. "
+        r"(?:It|He|She|They) (?P<action>(?:deals|fights) [^.]+\.)",
+        " ".join(text.strip().split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+
+    subject = match["source"].strip()
+    if subject.casefold() != "this creature" and not (
+        source_name and SourceReferenceSpec(source_name).matches(subject)
+    ):
+        return None
+    return (
+        compile_clause(f"Put {match['count']} {match['counter']} {match['noun']} on this creature."),
+        compile_clause(f"This creature {match['action']}"),
+    )
+
+
 def _source_and_subtype_hand_pump_clauses(text, compile_clause, source_name):
     normalized = " ".join(text.casefold().split())
     if not source_name or " you control each get +x/+x " not in normalized:
@@ -293,6 +316,7 @@ def fixed_effect_clause_sequence_template(
     compiled = (_fixed_upkeep_payment_clauses(text, compile_clause)
                 or _optional_controlled_token_copy_clauses(text, compile_clause)
                 or _source_counter_and_self_prevention_clauses(text, compile_clause, source_name)
+                or _source_counter_and_source_action_clauses(text, compile_clause, source_name)
                 or _source_and_subtype_hand_pump_clauses(text, compile_amount_clause or compile_clause, source_name))
     if paired_block:
         compiled = (compile_clause(paired_block[1] + "."), compile_clause("Target creature must be blocked this turn if able."))

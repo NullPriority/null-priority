@@ -428,17 +428,18 @@ def _source_or_attachment_owner_move(
 ) -> FixedOwnerZoneMoveTemplate | None:
     normalized = " ".join(text.strip().split())
     attachment = re.fullmatch(
-        r"(?P<verb>Return|Put|Shuffle) enchanted creature "
+        r"(?:(?P<verb>Return|Put|Shuffle) enchanted creature "
         r"(?:(?:to|on) (?:the )?top of its owner['’]s library|"
         r"to its owner['’]s hand|into its owner['’]s library "
-        r"(?P<ordinal>third) from the top|into its owner['’]s library)\.?",
+        r"(?P<ordinal>third) from the top|into its owner['’]s library)|"
+        r"Enchanted creature['’]s owner (?P<owner_verb>shuffles) it into their library)\.?",
         normalized,
         re.IGNORECASE,
     )
     if attachment is not None:
         if source_attachment_relation is not AttachmentReferenceKind.ENCHANTED:
             return None
-        verb = attachment.group("verb").casefold()
+        verb = (attachment.group("verb") or "shuffle").casefold()
         destination = "hand" if verb == "return" else "library"
         shuffle = verb == "shuffle"
         position: str | int | None = (
