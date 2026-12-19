@@ -467,6 +467,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     CONTROLLER_PRIVATE_TOP_EXILE_MECHANIC: (CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY,),
     'source-entry-cast-condition':('trigger.condition.source_entry_cast',),
     'source-entry-paid-color':('casting.payment.mana_unit_counts',),
+    'source-entry-paid-treasure':('trigger.condition.cast_paid_with_treasure_mana',),
     'source-entry-sacrifice-unless-paid':('casting.payment.mana_unit_counts', 'trigger.condition.source_entry_cast'),
     'source-entry-cast-hand-condition':('trigger.condition.source_entry_cast_hand',),
     'fixed-target-reanimation-set':('zone.reanimate.fixed_target_set',),

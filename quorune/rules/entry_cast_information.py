@@ -208,7 +208,7 @@ def information_for_committed_entry(host, card, departure):
 
 
 def source_entry_cast_value(host,context,*,controller,source,origin=None,any_caster=False,spent_color=None,
-                            minimum_other_creatures=None):
+                            paid_treasure=False,minimum_other_creatures=None):
     info=EntryCastInformation.from_dict(context.get(SOURCE_ENTRY_CAST_INFORMATION_FIELD))
     if controller not in host.state.players or info.cast is not None and (
             info.cast.caster not in host.state.players or info.cast.origin_owner not in host.state.players):
@@ -216,6 +216,12 @@ def source_entry_cast_value(host,context,*,controller,source,origin=None,any_cas
     if any_caster:
         if info.source != source or origin is not None:
             raise ValueError("An any-caster entry requires its exact original cast receipt")
+        if paid_treasure:
+            if info.cast is None:
+                return False
+            from ..turn_history import permanent_entry_treasure_mana_spent
+
+            return permanent_entry_treasure_mana_spent(host.state, source.logical_object_id) is not None
         if spent_color is not None:
             return info.was_paid_with(spent_color, source=source)
         return info.cast is not None
@@ -272,6 +278,7 @@ def entry_condition_actual(host, field, condition, *, source, context):
         return source_entry_cast_value(host, context, controller=source.controller,
             source=ContinuousObjectIdentity(source.object_id, source.logical_object_id),
             spent_color=condition.get("spent_color"),
+            paid_treasure=condition.get("paid_treasure") is True,
             minimum_other_creatures=condition.get("minimum_other_creatures"),
             origin=condition.get('origin'), any_caster=condition.get('caster')=='any')
     except (ValueError, TypeError, KeyError) as exc:

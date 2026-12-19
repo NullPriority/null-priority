@@ -42,6 +42,14 @@ def treasure_cast_dependencies(program, subscriptions=None):
     if not (is_draw_loss or CAPABILITY in program.capability_dependencies
             or native.paid_cast_mentions_field(program.event_condition, FIELD)):
         return ()
+    from ..source_entry_cast_information import PAID_TREASURE_CONDITION_MECHANIC
+    if (
+        not is_draw_loss
+        and program.event == "permanent.enter.self"
+        and PAID_TREASURE_CONDITION_MECHANIC in getattr(program, "coverage", ())
+        and not native.paid_cast_mentions_field(program.event_condition, FIELD)
+    ):
+        return ()
     mechanics = DRAW_LOSS_MECHANICS if is_draw_loss else MECHANICS
     if not native.paid_cast_common_scope(
         program, subscriptions is not None,

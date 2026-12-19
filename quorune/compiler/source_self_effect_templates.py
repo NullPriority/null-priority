@@ -318,6 +318,14 @@ def _entry_cast_guard(body):
     paid = re.fullmatch(r"if \{([WUBRGC])\} was spent to cast it, (.+)", body.strip(), re.I)
     if paid:
         return paid[2], source_entry_cast_condition(any_caster=True, spent_color=paid[1].upper()), None
+    treasure_paid = re.fullmatch(
+        r"if mana from a treasure was spent to cast it, (.+)", body.strip(), re.I,
+    )
+    if treasure_paid:
+        tail = re.sub(
+            r"^(you draw a card) and you (lose \d+ life\.)$", r"\1 and \2", treasure_paid[1], flags=re.I,
+        )
+        return tail, source_entry_cast_condition(any_caster=True, paid_treasure=True), None
     guard=re.fullmatch(r'if you cast it(?P<origin> from your hand)?, (?P<body>.+)',body.strip(),re.I)
     if guard is not None:
         body = guard['body']
@@ -336,7 +344,10 @@ def _entry_cast_guard(body):
 
 def _entry_condition_mechanics(mechanics, condition):
     from ..source_entry_cast_information import (
-        PAID_COLOR_CONDITION_MECHANIC, SOURCE_ENTRY_CAST_MECHANIC, SOURCE_ENTRY_CAST_HAND_MECHANIC,
+        PAID_COLOR_CONDITION_MECHANIC,
+        PAID_TREASURE_CONDITION_MECHANIC,
+        SOURCE_ENTRY_CAST_MECHANIC,
+        SOURCE_ENTRY_CAST_HAND_MECHANIC,
     )
 
     if condition is None:
@@ -344,6 +355,8 @@ def _entry_condition_mechanics(mechanics, condition):
     mechanics = tuple(dict.fromkeys((*mechanics, SOURCE_ENTRY_CAST_MECHANIC)))
     if "spent_color" in condition:
         mechanics = (*mechanics, PAID_COLOR_CONDITION_MECHANIC)
+    if condition.get("paid_treasure") is True:
+        mechanics = (*mechanics, PAID_TREASURE_CONDITION_MECHANIC)
     if condition.get("origin") == "hand":
         mechanics = (*mechanics, SOURCE_ENTRY_CAST_HAND_MECHANIC)
     return mechanics
