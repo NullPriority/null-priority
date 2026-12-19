@@ -33,6 +33,22 @@ SHARE_THE_SPOILS_ABILITY_PAIR = "share-the-spoils:exile-and-play"
 SHARE_THE_SPOILS_CAPABILITY = "zone.exile.shared_play_any_color_with_refill"
 SHARE_THE_SPOILS_HANDLER_ID = "permission.action.share-the-spoils.v1"
 SHARE_THE_SPOILS_TEMPLATE_ID = "enchantment-share-the-spoils-v1"
+SHARE_THE_SPOILS_TRIGGER_TEXT = (
+    "When this enchantment enters and whenever an opponent loses the game, "
+    "exile the top card of each player's library."
+)
+SHARE_THE_SPOILS_STATIC_TEXT = (
+    "During each player's turn, that player may play a land or cast a spell "
+    "from among cards exiled with this enchantment, and they may spend mana "
+    "as though it were mana of any color to cast that spell. When they do, "
+    "exile the top card of their library."
+)
+DEPENDENCIES = (
+    SHARE_THE_SPOILS_CAPABILITY,
+    "zone.exile.linked_ability_pair",
+    "trigger.event.normalized_zone_change",
+    "trigger.placement.apnap",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,7 +260,115 @@ def share_the_spoils_hook_spec() -> dict[str, str]:
     }
 
 
+def compile_share_the_spoils_faces(
+    faces: tuple[Any, ...],
+    *,
+    material_line_for: Any,
+    capability_registry: Any,
+    capability_profile: str,
+) -> tuple[Any, ...]:
+    """Lower Share the Spoils nodes under strict capability gating."""
+    from ..compiler.dependency_gate import explicit_capabilities_gate
+    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+
+    updated = []
+    for face in faces:
+        nodes = list(face.nodes)
+        if face.face_name != SHARE_THE_SPOILS_NAME or len(nodes) != 2:
+            updated.append(face)
+            continue
+        line0 = " ".join(material_line_for(nodes[0].text).split())
+        line1 = " ".join(material_line_for(nodes[1].text).split())
+        if (
+            line0.casefold() != SHARE_THE_SPOILS_TRIGGER_TEXT.casefold()
+            or line1.casefold() != SHARE_THE_SPOILS_STATIC_TEXT.casefold()
+        ):
+            updated.append(face)
+            continue
+
+        residuals: list[Any] = []
+        gate = explicit_capabilities_gate(
+            DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        closure = gate.closure
+        span0 = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
+        text0 = face.oracle_text[span0.start:span0.end]
+        blocked0 = (
+            append_residual(
+                residuals,
+                kind="dependency_contract",
+                text=text0,
+                span=span0,
+                reason="Share the Spoils requires shared linked-exile play/cast and refill authority.",
+                blockers=gate.blockers,
+            ),
+        ) if gate.blockers else ()
+        span1 = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
+        text1 = face.oracle_text[span1.start:span1.end]
+        blocked1 = (
+            append_residual(
+                residuals,
+                kind="dependency_contract",
+                text=text1,
+                span=span1,
+                reason="Share the Spoils requires shared linked-exile play/cast with any-color mana and refill authority.",
+                blockers=gate.blockers,
+            ),
+        ) if gate.blockers else ()
+        node0 = OracleNode(
+            node_id=nodes[0].node_id,
+            kind="triggered_ability",
+            text=text0,
+            span=span0,
+            active_zone="battlefield",
+            event="permanent.enter.self_or_opponent_loses",
+            # Runtime op is not registered as a generic SemanticProgram handler.
+            lowerable=False,
+            exact=not blocked0,
+            template_id="share-the-spoils-exile-each-v1",
+            effects=({"op": "share_the_spoils_exile_each_top", "schema_version": 1},),
+            mechanics=("share-the-spoils-exile", "cr-607-linked-abilities", "cr-603-handling-triggered-abilities"),
+            residual_ids=blocked0,
+            capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+        node1 = OracleNode(
+            node_id=nodes[1].node_id,
+            kind="static_ability",
+            text=text1,
+            span=span1,
+            active_zone="battlefield",
+            event="action.permission",
+            # Runtime permission/refill lives in dedicated rule helpers, not SemanticProgram effect lowering.
+            lowerable=False,
+            exact=not blocked1,
+            template_id=SHARE_THE_SPOILS_TEMPLATE_ID,
+            effects=({"op": "share_the_spoils_shared_play_and_refill", "schema_version": 1},),
+            mechanics=("share-the-spoils-shared-play", "cr-607-linked-abilities"),
+            residual_ids=blocked1,
+            capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+        updated.append(
+            OracleFaceIR(
+                face_id=face.face_id,
+                face_name=face.face_name,
+                oracle_text=face.oracle_text,
+                nodes=(node0, node1),
+                residuals=tuple(residuals),
+            )
+        )
+    return tuple(updated)
+
+
 __all__ = [
+    "DEPENDENCIES",
     "SHARE_THE_SPOILS_ABILITY_PAIR",
     "SHARE_THE_SPOILS_CAPABILITY",
     "SHARE_THE_SPOILS_HANDLER_ID",
@@ -253,6 +377,7 @@ __all__ = [
     "SHARE_THE_SPOILS_TEMPLATE_ID",
     "ShareTheSpoilsExileGrant",
     "ShareTheSpoilsSource",
+    "compile_share_the_spoils_faces",
     "exile_top_of_each_players_library",
     "exile_top_of_player_library",
     "find_active_share_the_spoils_sources",

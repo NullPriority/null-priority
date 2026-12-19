@@ -1554,6 +1554,12 @@ def compile_oracle_card(
             for face_id, face_name, type_line, oracle_text, keywords in face_values
         )
     faces=finalize_card_faces(record,faces,material_line_for=_without_parenthetical_reminder,capability_registry=capability_registry,capability_profile=capability_profile)
+    faces = _finalize_p1_w2_card_faces(
+        faces,
+        material_line_for=_without_parenthetical_reminder,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
     oracle_hash = hashlib.sha256(
         record.oracle_text.encode("utf-8")
     ).hexdigest()
@@ -1575,6 +1581,79 @@ def compile_oracle_card(
             stable_json(semantic_payload).encode("utf-8")
         ).hexdigest(),
     )
+
+
+def _finalize_p1_w2_card_faces(
+    faces: tuple[OracleFaceIR, ...],
+    *,
+    material_line_for: Any,
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+) -> tuple[OracleFaceIR, ...]:
+    """Wire reviewed P1-W2 card-specific node lowerings under strict capability gating."""
+    face_names = {face.face_name for face in faces}
+    if not (face_names & _P1_W2_FACE_NAMES):
+        return faces
+    if "Memory Vampire" in face_names:
+        from .rules.memory_vampire import compile_memory_vampire_faces
+        faces = compile_memory_vampire_faces(
+            faces,
+            material_line_for=material_line_for,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+    if "Share the Spoils" in face_names:
+        from .rules.share_the_spoils import compile_share_the_spoils_faces
+        faces = compile_share_the_spoils_faces(
+            faces,
+            material_line_for=material_line_for,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+    if "Fblthp, Lost on the Range" in face_names:
+        from .rules.fblthp_lost_on_the_range import compile_fblthp_faces
+        faces = compile_fblthp_faces(
+            faces,
+            material_line_for=material_line_for,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+    if face_names & {"Invasion of Gobakhan", "Lightshield Array"}:
+        from .rules.invasion_of_gobakhan import compile_invasion_of_gobakhan_faces
+        faces = compile_invasion_of_gobakhan_faces(
+            faces,
+            material_line_for=material_line_for,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+    if "Master Warcraft" in face_names:
+        from .rules.master_warcraft import compile_master_warcraft_faces
+        faces = compile_master_warcraft_faces(
+            faces,
+            material_line_for=material_line_for,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+    if "Possibility Storm" in face_names:
+        from .rules.possibility_storm import compile_possibility_storm_faces
+        faces = compile_possibility_storm_faces(
+            faces,
+            material_line_for=material_line_for,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+    return faces
+
+
+_P1_W2_FACE_NAMES: frozenset[str] = frozenset({
+    "Memory Vampire",
+    "Share the Spoils",
+    "Fblthp, Lost on the Range",
+    "Invasion of Gobakhan",
+    "Lightshield Array",
+    "Master Warcraft",
+    "Possibility Storm",
+})
 
 
 def _is_cr_607_2h_static_node(node: OracleNode) -> bool:

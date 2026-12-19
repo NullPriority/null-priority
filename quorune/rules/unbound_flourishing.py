@@ -35,7 +35,6 @@ DEPENDENCIES = (
     CAPABILITY_COPY_X,
     "trigger.placement.apnap",
     "effect.choice.optional_fixed",
-    "stack.copy_spell_or_ability",
 )
 
 

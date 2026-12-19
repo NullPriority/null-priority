@@ -23,10 +23,14 @@ from ..replacement.immutable import FrozenMap
 OverrideScope = Literal["attack", "block"]
 
 CAPABILITY = "combat.declaration.controller_override_attack_and_block"
-CAST_RESTRICTION_CAPABILITY = "casting.restriction.before_attackers_declared"
+CAST_RESTRICTION_CAPABILITY = "casting.restriction.declare_attackers_window"
 MECHANIC = "master-warcraft-combat-override"
 OPERATION = "grant_combat_controller_override_this_turn"
 RULES_KEY = "combat_controller_overrides_v1"
+
+MASTER_WARCRAFT_NAME = "Master Warcraft"
+ATTACK_OVERRIDE_TEXT = "You choose which creatures attack this turn."
+BLOCK_OVERRIDE_TEXT = "You choose which creatures block this turn and how those creatures block."
 
 DEPENDENCIES = (
     CAPABILITY,
@@ -315,3 +319,127 @@ def effective_block_chooser(state: Any, defender: str) -> str:
     if not candidates:
         return defender
     return max(candidates, key=lambda pair: pair[0])[1]
+
+
+def compile_master_warcraft_faces(
+    faces: tuple[Any, ...],
+    *,
+    material_line_for: Any,
+    capability_registry: Any,
+    capability_profile: str,
+) -> tuple[Any, ...]:
+    """Lower Master Warcraft's attack and block override spell nodes under strict capability gating."""
+    from ..compiler.dependency_gate import explicit_capabilities_gate
+    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+
+    updated = []
+    for face in faces:
+        nodes = list(face.nodes)
+        if face.face_name != MASTER_WARCRAFT_NAME or len(nodes) != 3:
+            updated.append(face)
+            continue
+        if nodes[0].residual_ids:
+            updated.append(face)
+            continue
+        line1 = " ".join(material_line_for(nodes[1].text).split())
+        line2 = " ".join(material_line_for(nodes[2].text).split())
+        if (
+            line1.casefold() != ATTACK_OVERRIDE_TEXT.casefold()
+            or line2.casefold() != BLOCK_OVERRIDE_TEXT.casefold()
+        ):
+            updated.append(face)
+            continue
+
+        residuals: list[Any] = []
+        gate = explicit_capabilities_gate(
+            DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        closure = gate.closure
+        span1 = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
+        text1 = face.oracle_text[span1.start:span1.end]
+        blocked1 = (
+            append_residual(
+                residuals,
+                kind="dependency_contract",
+                text=text1,
+                span=span1,
+                reason="Master Warcraft requires combat attack controller override authority.",
+                blockers=gate.blockers,
+            ),
+        ) if gate.blockers else ()
+        span2 = SourceSpan(nodes[2].span.start, nodes[2].span.end, nodes[2].span.line)
+        text2 = face.oracle_text[span2.start:span2.end]
+        blocked2 = (
+            append_residual(
+                residuals,
+                kind="dependency_contract",
+                text=text2,
+                span=span2,
+                reason="Master Warcraft requires combat block controller override authority.",
+                blockers=gate.blockers,
+            ),
+        ) if gate.blockers else ()
+        node1 = OracleNode(
+            node_id=nodes[1].node_id,
+            kind="spell_ability",
+            text=text1,
+            span=span1,
+            active_zone="stack",
+            event="resolve",
+            # Attack/block override resolution lives in dedicated engine.py / semantic_choices hooks.
+            lowerable=False,
+            exact=not blocked1,
+            template_id="master-warcraft-attack-override-v1",
+            effects=(
+                {
+                    "op": OPERATION,
+                    "schema_version": 1,
+                    "player": "$controller",
+                    "scopes": ["attack"],
+                },
+            ),
+            mechanics=(MECHANIC, "cr-508-1-declare-attackers"),
+            residual_ids=blocked1,
+            capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+        node2 = OracleNode(
+            node_id=nodes[2].node_id,
+            kind="spell_ability",
+            text=text2,
+            span=span2,
+            active_zone="stack",
+            event="resolve",
+            # Attack/block override resolution lives in dedicated engine.py / semantic_choices hooks.
+            lowerable=False,
+            exact=not blocked2,
+            template_id="master-warcraft-block-override-v1",
+            effects=(
+                {
+                    "op": OPERATION,
+                    "schema_version": 1,
+                    "player": "$controller",
+                    "scopes": ["block"],
+                },
+            ),
+            mechanics=(MECHANIC, "cr-509-1-declare-blockers"),
+            residual_ids=blocked2,
+            capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+        updated.append(
+            OracleFaceIR(
+                face_id=face.face_id,
+                face_name=face.face_name,
+                oracle_text=face.oracle_text,
+                nodes=(nodes[0], node1, node2),
+                residuals=tuple(residuals),
+            )
+        )
+    return tuple(updated)

@@ -31,6 +31,13 @@ FBLTHP_TEMPLATE_ID = "creature-fblthp-top-plot-v1"
 FBLTHP_PLOT_AUTHORITY_PREFIX = "fblthp:top-plot:"
 FBLTHP_PLOT_ABILITY_ID = "ab1"
 FBLTHP_PLOT_LINE_INDEX = 0
+FBLTHP_GRANT_PLOT_TEXT = "The top card of your library has plot. The plot cost is equal to its mana cost."
+FBLTHP_ALLOW_PLOT_TEXT = "You may plot nonland cards from the top of your library."
+DEPENDENCIES = (
+    FBLTHP_CAPABILITY,
+    FBLTHP_VISIBILITY_CAPABILITY,
+    "cost.modification.controller_plot_generic",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,7 +217,116 @@ def fblthp_hook_spec() -> dict[str, str]:
     }
 
 
+def compile_fblthp_faces(
+    faces: tuple[Any, ...],
+    *,
+    material_line_for: Any,
+    capability_registry: Any,
+    capability_profile: str,
+) -> tuple[Any, ...]:
+    """Lower Fblthp, Lost on the Range top-plot static nodes under strict capability gating."""
+    from ..compiler.dependency_gate import explicit_capabilities_gate
+    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+
+    updated = []
+    for face in faces:
+        nodes = list(face.nodes)
+        if face.face_name != FBLTHP_NAME or len(nodes) != 4:
+            updated.append(face)
+            continue
+        line2 = " ".join(material_line_for(nodes[2].text).split())
+        line3 = " ".join(material_line_for(nodes[3].text).split())
+        if (
+            line2.casefold() != FBLTHP_GRANT_PLOT_TEXT.casefold()
+            or line3.casefold() != FBLTHP_ALLOW_PLOT_TEXT.casefold()
+        ):
+            updated.append(face)
+            continue
+        if nodes[0].residual_ids or nodes[1].residual_ids:
+            updated.append(face)
+            continue
+
+        residuals: list[Any] = []
+        gate = explicit_capabilities_gate(
+            DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        closure = gate.closure
+        span2 = SourceSpan(nodes[2].span.start, nodes[2].span.end, nodes[2].span.line)
+        text2 = face.oracle_text[span2.start:span2.end]
+        blocked2 = (
+            append_residual(
+                residuals,
+                kind="dependency_contract",
+                text=text2,
+                span=span2,
+                reason="Fblthp requires top-of-library plot grant equal to mana cost.",
+                blockers=gate.blockers,
+            ),
+        ) if gate.blockers else ()
+        span3 = SourceSpan(nodes[3].span.start, nodes[3].span.end, nodes[3].span.line)
+        text3 = face.oracle_text[span3.start:span3.end]
+        blocked3 = (
+            append_residual(
+                residuals,
+                kind="dependency_contract",
+                text=text3,
+                span=span3,
+                reason="Fblthp requires plotting nonland cards from the top of the library.",
+                blockers=gate.blockers,
+            ),
+        ) if gate.blockers else ()
+        node2 = OracleNode(
+            node_id=nodes[2].node_id,
+            kind="static_ability",
+            text=text2,
+            span=span2,
+            active_zone="battlefield",
+            event="characteristics.evaluate",
+            lowerable=True,
+            exact=not blocked2,
+            template_id=f"{FBLTHP_TEMPLATE_ID}-grant",
+            effects=({"op": "grant_library_top_plot_mana_cost", "schema_version": 1},),
+            mechanics=("fblthp-top-plot", "cr-702-170-plot"),
+            residual_ids=blocked2,
+            capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+        node3 = OracleNode(
+            node_id=nodes[3].node_id,
+            kind="static_ability",
+            text=text3,
+            span=span3,
+            active_zone="battlefield",
+            event="action.permission",
+            lowerable=True,
+            exact=not blocked3,
+            template_id=FBLTHP_TEMPLATE_ID,
+            effects=({"op": "allow_library_top_plot_nonland", "schema_version": 1},),
+            mechanics=("fblthp-top-plot", "cr-702-170-plot"),
+            residual_ids=blocked3,
+            capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+        updated.append(
+            OracleFaceIR(
+                face_id=face.face_id,
+                face_name=face.face_name,
+                oracle_text=face.oracle_text,
+                nodes=(nodes[0], nodes[1], node2, node3),
+                residuals=tuple(residuals),
+            )
+        )
+    return tuple(updated)
+
+
 __all__ = [
+    "DEPENDENCIES",
     "FBLTHP_CAPABILITY",
     "FBLTHP_HANDLER_ID",
     "FBLTHP_NAME",
@@ -221,6 +337,7 @@ __all__ = [
     "FBLTHP_VISIBILITY_CAPABILITY",
     "FblthpSource",
     "can_look_at_top_of_library",
+    "compile_fblthp_faces",
     "fblthp_hook_spec",
     "fblthp_plot_cost_requirements",
     "fblthp_top_plot_origin",

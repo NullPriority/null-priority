@@ -48,7 +48,12 @@ DEPENDENCIES = (
     MEMORY_VAMPIRE_CAPABILITY,
     "trigger.event.normalized_public_action",
     "trigger.placement.apnap",
-    "cost.collect_evidence",
+)
+
+MEMORY_VAMPIRE_TRIGGER_TEXT = (
+    "Whenever this creature deals combat damage to a player, any number of target players "
+    "each mill that many cards. Then you may collect evidence 9. When you do, you may cast "
+    "target nonland card from defending player's graveyard without paying its mana cost."
 )
 
 COMMIT_HOOK_SPEC = {
@@ -517,3 +522,91 @@ def mark_memory_vampire_free_cast(
         "evidence_paid": MEMORY_VAMPIRE_EVIDENCE_AMOUNT,
     }
     return True
+
+
+def compile_memory_vampire_faces(
+    faces: Sequence[Any],
+    *,
+    material_line_for: Any,
+    capability_registry: Any,
+    capability_profile: str,
+) -> tuple[Any, ...]:
+    """Lower Memory Vampire's combat-damage trigger node under strict capability gating."""
+    from ..compiler.dependency_gate import explicit_capabilities_gate
+    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+
+    updated = []
+    for face in faces:
+        nodes = list(face.nodes)
+        if face.face_name != MEMORY_VAMPIRE_NAME or len(nodes) != 2:
+            updated.append(face)
+            continue
+        trigger_line = " ".join(material_line_for(nodes[1].text).split())
+        if trigger_line.casefold() != MEMORY_VAMPIRE_TRIGGER_TEXT.casefold():
+            updated.append(face)
+            continue
+        if nodes[0].residual_ids:
+            updated.append(face)
+            continue
+
+        residuals: list[Any] = []
+        gate = explicit_capabilities_gate(
+            DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        closure = gate.closure
+        span = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
+        text = face.oracle_text[span.start:span.end]
+        blocked = (
+            append_residual(
+                residuals,
+                kind="dependency_contract",
+                text=text,
+                span=span,
+                reason=(
+                    "Memory Vampire requires combat-damage mill, collect evidence 9, "
+                    "and reflexive free graveyard cast authority."
+                ),
+                blockers=gate.blockers,
+            ),
+        ) if gate.blockers else ()
+        trigger_node = OracleNode(
+            node_id=nodes[1].node_id,
+            kind="triggered_ability",
+            text=text,
+            span=span,
+            active_zone="battlefield",
+            event="damage.dealt.self",
+            # Dedicated combat-damage StackItem emitter & commit hook; op is not a generic SemanticProgram op.
+            lowerable=False,
+            exact=not blocked,
+            template_id="memory-vampire-combat-damage-v1",
+            effects=(
+                {
+                    "op": MEMORY_VAMPIRE_OPERATION,
+                    "schema_version": 1,
+                    "evidence_amount": MEMORY_VAMPIRE_EVIDENCE_AMOUNT,
+                },
+            ),
+            mechanics=(
+                "memory-vampire-combat-damage",
+                "cr-701-59-collect-evidence",
+                "cr-603-handling-triggered-abilities",
+            ),
+            residual_ids=blocked,
+            capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+        updated.append(
+            OracleFaceIR(
+                face_id=face.face_id,
+                face_name=face.face_name,
+                oracle_text=face.oracle_text,
+                nodes=(nodes[0], trigger_node),
+                residuals=tuple(residuals),
+            )
+        )
+    return tuple(updated)
