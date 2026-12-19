@@ -19,6 +19,12 @@ from ..replacement.immutable import FrozenMap
 
 CAPABILITY = "trigger.cast.nonhand_free_permanent_or_land_entry"
 SOURCE_NAME = "Kellan, the Kid"
+KELLAN_TEMPLATE_ID = "kellan-nonhand-cast-followup-v1"
+KELLAN_TRIGGER_TEXT = (
+    "Whenever you cast a spell from anywhere other than your hand, you may cast a permanent "
+    "spell with equal or lesser mana value from your hand without paying its mana cost. "
+    "If you don't, you may put a land card from your hand onto the battlefield."
+)
 OPTION_FIELD = "kellan_free_permanent_cast"
 MARKER_FIELD = "kellan_nonhand_cast_version"
 OPERATION = "kellan_nonhand_cast_followup"
@@ -405,3 +411,86 @@ def resolve_kellan_choice(
         "card_ref": land.ref,
         "counts_as_land_play": False,
     }
+
+
+def compile_kellan_faces(
+    faces: Iterable[Any],
+    *,
+    material_line_for: Any,
+    capability_registry: Any,
+    capability_profile: str,
+) -> tuple[Any, ...]:
+    """Lower Kellan, the Kid's nonhand-cast trigger node under strict capability gating."""
+    from ..compiler.dependency_gate import explicit_capabilities_gate
+    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+
+    updated = []
+    for face in faces:
+        nodes = list(face.nodes)
+        if face.face_name != SOURCE_NAME or len(nodes) != 2:
+            updated.append(face)
+            continue
+        trigger_line = " ".join(material_line_for(nodes[1].text).split())
+        if trigger_line.casefold() != KELLAN_TRIGGER_TEXT.casefold():
+            updated.append(face)
+            continue
+        if nodes[0].residual_ids:
+            updated.append(face)
+            continue
+
+        residuals: list[Any] = []
+        gate = explicit_capabilities_gate(
+            DEPENDENCIES,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        closure = gate.closure
+        span = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
+        text = face.oracle_text[span.start:span.end]
+        blocked = (
+            append_residual(
+                residuals,
+                kind="dependency_contract",
+                text=text,
+                span=span,
+                reason=(
+                    "Kellan, the Kid requires nonhand spell.cast trigger with free permanent cast "
+                    "or fallback land entry from hand."
+                ),
+                blockers=gate.blockers,
+            ),
+        ) if gate.blockers else ()
+        trigger_node = OracleNode(
+            node_id=nodes[1].node_id,
+            kind="triggered_ability",
+            text=text,
+            span=span,
+            active_zone="battlefield",
+            event="spell.cast",
+            event_condition=event_condition(),
+            # Dedicated nonhand-cast StackItem emitter & commit hook; op is not a generic SemanticProgram op.
+            lowerable=False,
+            exact=not blocked,
+            template_id=KELLAN_TEMPLATE_ID,
+            effects=(effect_spec(),),
+            mechanics=(
+                "kellan-nonhand-cast-followup",
+                "cr-603-handling-triggered-abilities",
+                "cr-118-9-without-paying-mana-cost",
+            ),
+            residual_ids=blocked,
+            capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+        updated.append(
+            OracleFaceIR(
+                face_id=face.face_id,
+                face_name=face.face_name,
+                oracle_text=face.oracle_text,
+                nodes=(nodes[0], trigger_node),
+                residuals=tuple(residuals),
+            )
+        )
+    return tuple(updated)
