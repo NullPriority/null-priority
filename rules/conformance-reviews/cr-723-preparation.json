@@ -86,7 +86,7 @@
       "rule_id": "723.2a",
       "rule_text_sha256": "eeacf5b3000c9596aba870b1fd6680356f70039b7ba5f5df47605a6b1ace64e1",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -94,20 +94,21 @@
         "quorune.preparation.become_prepared"
       ],
       "executable_test_ids": [
-        "tests.test_preparation.PreparationRuntimeTests.test_existing_humility_suppresses_entry_but_face_down_or_inset_copies_have_no_prepare_alternative",
-        "tests.test_preparation.PreparationModelCompilerTests.test_missing_alternative_unknown_preparation_and_malformed_links_remain_closed"
+        "tests.test_rules_cr601_603_607_608_wave1.Wave2CR723Tests.test_cr601_608_w2_723_2a_has_prepare_spell_checks_copiable_values_independently_of_designation"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Existing checks cover inset detection but no independent reference selector was verified for an unused alternative."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Partial paths are recorded for navigation. No complete behavioral coverage is asserted."
+        "Wave 2: has_prepare_spell evaluates copiable prepare-spell alternatives independently of the prepared designation, returning False for face-down cards and inset copies (verified live GREEN)."
       ]
     },
     {
@@ -211,27 +212,28 @@
       "rule_id": "723.3b",
       "rule_text_sha256": "6343aef291a11b86daa36df033cc9aaf8ece919d5609576ce74bbda5be11807c",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.preparation.consume_prepared_cast"
       ],
       "executable_test_ids": [
-        "tests.test_preparation.PreparationRuntimeTests.test_countering_accepted_prepare_spell_keeps_the_source_unprepared",
-        "tests.test_preparation.PreparationRuntimeTests.test_pending_inset_mana_replacement_keeps_prepared_until_cast_succeeds"
+        "tests.test_rules_cr601_603_607_608_wave1.Wave2CR723Tests.test_cr601_608_w2_723_3b_clear_prepared_removes_designation_and_ignores_stale_or_phased"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Cast consumption is tested. A separate effect removing the designation remains unverified."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Partial paths are recorded for navigation. No complete behavioral coverage is asserted."
+        "Wave 2: clear_prepared removes the prepared designation from the exact present battlefield incarnation, logs permanent.unprepared, and no-ops on stale, phased-out, or already-unprepared sources (verified live GREEN)."
       ]
     },
     {

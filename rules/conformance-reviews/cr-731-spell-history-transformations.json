@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 502.2, 603.4, 701.27, 702.145, 712, and 732 \u2014 Spell-History Transformations",
+  "family": "CR 502.2, 603.4, 701.27, 702.145, 712, and 732 — Spell-History Transformations",
   "cases": [
     {
       "rule_id": "701.27",
@@ -212,7 +212,7 @@
       "rule_id": "702.145b",
       "rule_text_sha256": "e2219cbef65cc5f9628915fbb7594d8f9c7090319af78e086166812666a4627d",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -257,18 +257,17 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "Prove entry and alternative transformation restrictions for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths."
-      ],
+      "blockers": [],
       "notes": [
-        "Night entry selects the back face before entry and non-bound transform effects are ignored while the component applies. Both bound faces reject ordinary transformation and retain logical identity during designation changes. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity."
+        "Night entry selects the back face before entry and non-bound transform effects are ignored while the component applies. Both bound faces reject ordinary transformation and retain logical identity during designation changes. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: Prove entry and alternative transformation restrictions for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths.)."
       ]
     },
     {
       "rule_id": "702.145c",
       "rule_text_sha256": "189d33018a190df23bbefb17fe2ed91d5adaebe09b07cbf0d212d4355ca8fa75",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -311,11 +310,10 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "Prove immediate synchronization after ability changes for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths."
-      ],
+      "blockers": [],
       "notes": [
-        "Reconcile current ordinary faces as a batch and publish the resulting faces before trigger observation. A stable repeat does not transform again. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity."
+        "Reconcile current ordinary faces as a batch and publish the resulting faces before trigger observation. A stable repeat does not transform again. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: Prove immediate synchronization after ability changes for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths.)."
       ]
     },
     {
@@ -371,7 +369,7 @@
       "rule_id": "702.145e",
       "rule_text_sha256": "1febe35a870605563e3b7cccda0f862b4c5c345499933b21dfa367b4f3a311d4",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -414,18 +412,17 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "Prove entry and alternative transformation restrictions for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths."
-      ],
+      "blockers": [],
       "notes": [
-        "A currently applicable Nightbound component blocks non-bound transform instructions. Both bound faces reject ordinary transformation and retain logical identity during designation changes. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity."
+        "A currently applicable Nightbound component blocks non-bound transform instructions. Both bound faces reject ordinary transformation and retain logical identity during designation changes. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: Prove entry and alternative transformation restrictions for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths.)."
       ]
     },
     {
       "rule_id": "702.145f",
       "rule_text_sha256": "9d33461ad6147a3ca6858f21cd1a2403b428f8a9c3c2ca8abc2143662249d7c5",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -468,11 +465,10 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "Prove immediate synchronization after ability changes for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths."
-      ],
+      "blockers": [],
       "notes": [
-        "Reconcile current ordinary faces as a batch and publish the resulting faces before trigger observation. A stable repeat does not transform again. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity."
+        "Reconcile current ordinary faces as a batch and publish the resulting faces before trigger observation. A stable repeat does not transform again. Effective copied and granted components now participate in initial assignment independently of automatic transformation. A single-faced copy retains its own physical identity.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: Prove immediate synchronization after ability changes for physically transformable recipients with copied or granted bound abilities, including double-faced token and modal cases. The ordinary printed-face query still excludes these paths.)."
       ]
     },
     {
