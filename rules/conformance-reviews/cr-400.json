@@ -508,15 +508,31 @@
       "rule_id": "400.7f",
       "rule_text_sha256": "2f23f5bcec3c2fa681df5929e85ae2ca88607cbdd1c93394822e6b8362922ec2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._dispatch_zone_change_events",
-        "state_based_actions"
+        "quorune.attachment_source_return.apply_attachment_source_return",
+        "quorune.attachment_source_return.attachment_source_return_context",
+        "quorune.attachment_source_return.bind_attachment_source_return",
+        "quorune.attachment_source_return_model.AttachmentDepartureSource",
+        "quorune.attachment_source_return_model.AttachmentSourceReturnSpec",
+        "quorune.rules.attached_death_reattachment.apply_attached_death_return",
+        "quorune.rules.enchanted_departure_events.enchanted_departure_context",
+        "quorune.rules.object_continuation.match_aura_departure_continuation"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave"
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7f_simultaneous_enchanted_and_aura_graveyard_move",
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7f_sba_detached_aura_graveyard_lookup_and_hidden_rejection",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_cast_originals_return_as_nontarget_aura_or_transformed_creature",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_borrowed_aura_uses_trigger_controller_and_the_printed_graveyard_restriction",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_simultaneous_aura_and_creature_death_returns_the_original_transformed_card",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_return_fault_rolls_back_movement_attachment_and_retries",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_old_trigger_cannot_return_a_recast_aura_after_a_second_death",
+        "tests.test_attachment_source_return.GiftOfImmortalityNativeTests.test_actual_gift_returns_owner_creature_and_borrowed_aura_through_hexproof",
+        "tests.test_attachment_source_return.GiftOfImmortalityNativeTests.test_actual_gift_preserves_simultaneous_death_and_exact_source",
+        "tests.test_attachment_source_return.GiftOfImmortalityNativeTests.test_actual_gift_rejects_blinked_creature_or_graveyard_interference",
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7f_read_only_aura_departure_continuation_verification"
       ],
       "required_scenarios": [
         "positive",
@@ -526,29 +542,36 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "generic_enchanted_permanent_aura_pairing_across_simultaneous_moves_not_implemented",
-        "sba_detached_aura_followup_lookup_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected attachment interactions are compiled, but the complete simultaneous enchanted-permanent/Aura lookup and later unattached-Aura state-action exception are not typed generically."
+        "Verified B8w9: both simultaneous enchanted-permanent + Aura graveyard moves and sequential CR 704.5m SBA unattached Aura graveyard moves bind the Aura's exact first owner-graveyard incarnation (zone_change_counter == battlefield_counter + 1) via AttachmentDepartureSource and match_aura_departure_continuation. Borrowed Auras respect owner graveyard placement and controller/any scopes, hidden/exile/recast destinations fail closed, and fault rollback + replay pass end-to-end across Screams from Within, Ghoulish Impetus, Skin Invasion, and Gift of Immortality."
       ]
     },
     {
       "rule_id": "400.7g",
       "rule_text_sha256": "6a1de1899598d894c69cbe4d842e6e7ad6105416ee1b466848c6604fef9403e7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._compiled_zone_cast_permission",
-        "CommanderEngine._cast"
+        "quorune.rules.casting.flashback_grants.is_flashback_cast_option",
+        "quorune.rules.casting.flashback_grants.granted_flashback_base_options",
+        "quorune.rules.casting.escape_grants.granted_escape_base_options",
+        "quorune.rules.casting.commit.commit_cast",
+        "quorune.zone_object_state.mark_card_flashed_back",
+        "quorune.flashback.flashed_back_subject_replacements",
+        "quorune.cast_lifecycles.fixed_cast_lifecycle_subject_replacements"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_gravecrawler_graveyard_cast_requires_controlled_zombie"
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7g_granted_flashback_exile_continues_on_stack_and_resets_after_departure",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7g_and_400_7h_cast_permission_continuation_to_stack_and_battlefield",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_flashback_is_an_independent_permission_and_preserves_kess_allowance",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_buyback_and_later_discard_do_not_inherit_the_previous_spell_replacement"
       ],
       "required_scenarios": [
         "positive",
@@ -557,29 +580,43 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "generic_granted_cast_ability_continuation_to_stack_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected graveyard cast permissions are validated, but an arbitrary effect-granted cast ability is not retained as an ability of the new stack object."
+        "Verified B8w9: all represented effect-granted cast-enabling abilities (granted Flashback, granted Escape, Harmonize) continue to apply to the new stack object via commit_cast (FLASHBACK_CAST_ANNOTATION / FIXED_CAST_LIFECYCLE_STACK_ANNOTATION). Granted Flashback redirects resolution, counter, and bounce exits from the stack to exile, clears the annotation on departure, and leaves ordinary hand casts unaffected. Unrepresented cast-granting abilities remain rejected fail-closed at compile time."
       ]
     },
     {
       "rule_id": "400.7h",
       "rule_text_sha256": "1448738aab9db7afea1687953a23062bdfafb0abc51979f5767bc5b9ea83fc2f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._compiled_zone_cast_permission",
-        "CommanderEngine._cast",
-        "quorune.engine.CommanderEngine.apply_effect"
+        "quorune.rules.casting.turn_cast_grants.commit_turn_cast_grant_use",
+        "quorune.rules.cast_grant_riders.CastGrantRiderBinding",
+        "quorune.rules.cast_grant_riders.cast_grant_rider_replacements",
+        "quorune.rules.death_exile_life_grant.stage_death_exile_life_on_spell",
+        "quorune.rules.death_exile_life_grant.finalize_death_exile_life_entry",
+        "quorune.rules.death_cast_permissions.qualified_death_entry_counters",
+        "quorune.rules.owned_graveyard_turn_play.GraveyardTurnPlay",
+        "quorune.zone_object_state.mark_cast_grant_rider",
+        "quorune.zone_object_state.reset_card_after_zone_change"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_gravecrawler_graveyard_cast_requires_controlled_zombie"
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7h_cast_grant_riders_bind_to_stack_incarnation_and_drop_on_departure",
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7h_staged_death_exile_life_promotes_on_entry_and_drops_on_counter",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_actual_kess_graveyard_cast_exiles_original_and_spends_its_quota",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_actual_normal_hand_cast_has_no_replacement_and_preserves_kess_use",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_counter_and_source_departure_keep_kess_bound_to_the_original_spell",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_spell_copy_has_no_created_replacement_or_additional_source_use",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_edgar_normal_hand_and_granted_casts_have_distinct_entry_states",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_edgar_departure_does_not_erase_the_artifacts_bound_tapped_entry",
+        "tests.test_fam_static_p1_serra_paragon.FamilyStaticP1SerraParagonTests.test_fam_static_p1_serra_paragon_spell_cast_mv3_and_death_trigger_replay",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7g_and_400_7h_cast_permission_continuation_to_stack_and_battlefield"
       ],
       "required_scenarios": [
         "positive",
@@ -588,28 +625,34 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "cast_permission_effect_cannot_generically_find_new_stack_object"
-      ],
+      "blockers": [],
       "notes": [
-        "The physical card reference remains stable internally, but other clauses of an arbitrary cast-permission effect do not receive a typed continuation to the new stack incarnation."
+        "Verified B8w9: represented nonland cast-permission effects bind follow-up clauses directly to the new stack object's logical_object_id (graveyard_exile and tapped_entry riders via CastGrantRiderBinding, death_exile_life staging via stage_death_exile_life_on_spell + finalize_death_exile_life_entry, and qualified death entry counters). Riders survive granting-source departure, exclude spell copies and stale incarnations, drop cleanly on counter/departure, and replay deterministically."
       ]
     },
     {
       "rule_id": "400.7i",
       "rule_text_sha256": "e004c0d3863e7377ffb00da318ddd0d8c1929399867ace4e883cd4d8c88349f6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._play_land",
-        "CommanderEngine._compiled_land_play_permission"
+        "quorune.rules.source_land_plays.commit_source_land_choice",
+        "quorune.rules.casting.turn_cast_grants.commit_turn_cast_grant_use",
+        "quorune.rules.death_exile_life_grant.grant_death_exile_life_on_permanent",
+        "quorune.rules.death_exile_life_grant.death_exile_life_trigger_item",
+        "quorune.zone_object_state.reset_card_after_zone_change"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_mole_man_plays_graveyard_land_and_moloid_attack_may_mill"
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7i_land_play_permission_binds_death_trigger_and_expires_on_flicker",
+        "tests.test_fam_static_p1_serra_paragon.FamilyStaticP1SerraParagonTests.test_fam_static_p1_serra_paragon_land_play_and_death_trigger_replay",
+        "tests.test_fam_static_p1_serra_paragon.FamilyStaticP1SerraParagonTests.test_fam_static_p1_serra_paragon_negatives_and_non_graveyard_departures",
+        "tests.test_fam_static_p1_serra_paragon.FamilyStaticP1SerraParagonTests.test_fam_static_p1_serra_paragon_lki_removed_from_gy_still_gains_life_replay",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7i_land_play_permission_continuation"
       ],
       "required_scenarios": [
         "positive",
@@ -618,13 +661,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "land_play_permission_effect_cannot_generically_find_new_battlefield_object"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected graveyard land-play permissions work, but other clauses of an arbitrary effect do not receive a typed continuation to the new battlefield incarnation."
+        "Verified B8w9: commit_source_land_choice -> commit_turn_cast_grant_use(..., permanent=played_card) -> grant_death_exile_life_on_permanent binds the follow-up Layer-6 triggered ability to the entered land's new battlefield logical_object_id. It persists after the granting source leaves the battlefield, targets the exact graveyard arrival incarnation on death, clears on flicker/departure, and replays deterministically."
       ]
     },
     {
