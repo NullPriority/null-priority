@@ -8621,6 +8621,130 @@
       "notes": [
         "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers Compleated reducing entering loyalty counters by 2 per Phyrexian mana symbol paid with life (including spillover into bonus counters and clamping at 0), no-op without keyword/life, odd-life rejection, and stale-identity rejection."
       ]
+    },
+    {
+      "rule_id": "702.68a",
+      "rule_text_sha256": "198c2832a325f504c7c3f8c8e4b3edb21eeaba88048081cfb3aa91546d4d8b7c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_event_effect_nodes.FixedKeywordEventEffectSpec",
+        "quorune.compiler.repeated_keyword_event_nodes.repeated_numeric_keyword_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2FrenzyAndPoisonousTests.test_b5w2_702_68a_68b_frenzy_unblocked_trigger_and_multiple_instances",
+        "tests.test_repair289_keywords.KeywordGrantTests.test_independent_grants",
+        "tests.test_wave_b1c_untap_and_keywords.GrantedKeywordEventWaveB1cTests.test_frenzy_and_poisonous_repeated_grants_compile_exact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Cap-Wave9 live-verified: trigger.keyword.frenzy.fixed is registered and trusted in capability-registry.json with all dependencies trusted; Frenzy N triggers on creature.unblocked and gives +N/+0 until end of turn."
+      ]
+    },
+    {
+      "rule_id": "702.68b",
+      "rule_text_sha256": "569cc99d95057b64dfb579766b1fa341213b40c8be44540c3bcbb0b3e56a39a2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_event_effect_nodes.FixedKeywordEventEffectSpec",
+        "quorune.compiler.repeated_keyword_event_nodes.repeated_numeric_keyword_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2FrenzyAndPoisonousTests.test_b5w2_702_68a_68b_frenzy_unblocked_trigger_and_multiple_instances",
+        "tests.test_repair289_keywords.KeywordGrantTests.test_independent_grants",
+        "tests.test_wave_b1c_untap_and_keywords.GrantedKeywordEventWaveB1cTests.test_frenzy_and_poisonous_repeated_grants_compile_exact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Cap-Wave9 live-verified: multiple Frenzy instances compile into distinct trigger nodes with separate handlers and apply cumulatively (+1/+0 then +2/+0 = +3/+0)."
+      ]
+    },
+    {
+      "rule_id": "702.70a",
+      "rule_text_sha256": "eeab3ca8f9c9e87e70b172442756b35213441d2d65f46019c94410137c9bb31b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_event_effect_nodes.FixedKeywordEventEffectSpec",
+        "quorune.compiler.repeated_keyword_event_nodes.repeated_numeric_keyword_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2FrenzyAndPoisonousTests.test_b5w2_702_70a_70b_poisonous_combat_damage_trigger_and_multiple_instances",
+        "tests.test_repair289_keywords.KeywordGrantTests.test_independent_grants",
+        "tests.test_wave_b1c_untap_and_keywords.GrantedKeywordEventWaveB1cTests.test_frenzy_and_poisonous_repeated_grants_compile_exact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Cap-Wave9 live-verified: trigger.keyword.poisonous.fixed is registered and trusted in capability-registry.json with all dependencies trusted; Poisonous N triggers on combat damage to a player and places N poison counters."
+      ]
+    },
+    {
+      "rule_id": "702.70b",
+      "rule_text_sha256": "b143397e582ecb18ccfbab5eb19f434f93c99250e37b9c0693e0347a393cb6a8",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_event_effect_nodes.FixedKeywordEventEffectSpec",
+        "quorune.compiler.repeated_keyword_event_nodes.repeated_numeric_keyword_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2FrenzyAndPoisonousTests.test_b5w2_702_70a_70b_poisonous_combat_damage_trigger_and_multiple_instances",
+        "tests.test_repair289_keywords.KeywordGrantTests.test_independent_grants",
+        "tests.test_wave_b1c_untap_and_keywords.GrantedKeywordEventWaveB1cTests.test_frenzy_and_poisonous_repeated_grants_compile_exact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Cap-Wave9 live-verified: multiple Poisonous instances compile into distinct trigger nodes with separate handlers and independent poison counter amounts."
+      ]
     }
   ]
 }
