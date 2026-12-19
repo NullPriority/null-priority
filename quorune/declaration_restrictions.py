@@ -236,7 +236,7 @@ _SELF_NO_OTHER_CREATURE_EVASION = re.compile(
     r"this creature can't be blocked as long as you control no other creatures\."
 )
 _GLOBAL_SOURCE_CONTROLLER_ATTACK = re.compile(
-    r"creatures(?P<filter> with power \d+ or (?:greater|less)| "
+    r"(?P<subject>creatures|[a-z]+)(?P<filter> with power \d+ or (?:greater|less)| "
     r"with [a-z-]+| without [a-z-]+)? can't attack you"
     r"(?P<planeswalkers> or planeswalkers you control)?\."
 )
@@ -1322,7 +1322,20 @@ def parse_declaration_restriction_line(
 
     match = _GLOBAL_SOURCE_CONTROLLER_ATTACK.fullmatch(line)
     if match:
-        subject = _global_attacker_filter(match.group("filter"))
+        raw_subject = match.group("subject")
+        if raw_subject == "creatures":
+            subject = _global_attacker_filter(match.group("filter"))
+        elif not match.group("filter"):
+            from .creature_subtypes import CREATURE_SUBTYPES
+
+            subtype = _singular_subtype(raw_subject)
+            subject = (
+                DeclarationObjectPredicate(subtypes_any=(subtype,))
+                if subtype.casefold() in CREATURE_SUBTYPES
+                else None
+            )
+        else:
+            subject = None
         if subject is not None:
             return DeclarationRestrictionParse(
                 True,

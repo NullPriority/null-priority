@@ -131,6 +131,43 @@ class Batch1F4Tests(unittest.TestCase):
             },
         )
 
+    def test_global_subtype_attack_prohibition_matches_combat_calligrapher(self) -> None:
+        parsed = parse_declaration_restriction_line(
+            "Inklings can't attack you or planeswalkers you control."
+        )
+        self.assertTrue(parsed.exact)
+        self.assertEqual(parsed.template.template_id, "global-source-controller-attack-v1")
+        self.assertEqual(parsed.template.scope, "global")
+        self.assertEqual(parsed.template.option_relation, "source_controller")
+        self.assertTrue(parsed.template.includes_planeswalkers)
+        self.assertEqual(parsed.template.subject.subtypes_any, ("Inkling",))
+
+        # Generic plural creature subtype works without planeswalkers clause.
+        goblins = parse_declaration_restriction_line("Goblins can't attack you.")
+        self.assertTrue(goblins.exact)
+        self.assertFalse(goblins.template.includes_planeswalkers)
+        self.assertEqual(goblins.template.subject.subtypes_any, ("Goblin",))
+
+        # Negative: non-creature-type nouns and extra filters must fail closed.
+        for rejected in (
+            "Artifacts can't attack you.",
+            "Planeswalkers can't attack you.",
+            "Potatoes can't attack you.",
+            "Inklings with flying can't attack you.",
+        ):
+            with self.subTest(line=rejected):
+                self.assertFalse(parse_declaration_restriction_line(rejected).exact)
+
+        # Combat Calligrapher's static line compiles exact while its attack trigger remains explicit.
+        record = self.db.lookup("Combat Calligrapher")
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        static_nodes = [n for n in ir.faces[0].nodes if n.kind == "static_ability"]
+        self.assertEqual(len(static_nodes), 1)
+        self.assertTrue(static_nodes[0].exact)
+        self.assertEqual(static_nodes[0].template_id, "global-source-controller-attack-v1")
+        self.assertEqual(len(ir.faces[0].residuals), 1)
+        self.assertEqual(ir.faces[0].residuals[0].kind, "trigger")
+
 
 if __name__ == "__main__":
     unittest.main()
