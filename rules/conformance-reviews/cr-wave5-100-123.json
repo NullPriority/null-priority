@@ -1431,27 +1431,35 @@
       "rule_id": "106.7",
       "rule_text_sha256": "9ab326e1fe2be2629661232759577d7d0ad550bff799289988c931b1afbca5ad",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.mana",
         "quorune.mana_restrictions"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+        "tests.test_distinct_and_land_output.DistinctAndLandOutputTests.test_mirror_reads_nonbasic_land_colors_but_not_colorless_or_opposing_lands",
+        "tests.test_distinct_and_land_output.DistinctAndLandOutputTests.test_paid_artifact_requires_two_distinct_colors_and_sacrifices_once",
+        "tests.test_paid_land_potential.PaidLandPotentialTests.test_automatic_payment_charges_one_life_and_ignores_mirrored_tap",
+        "tests.test_paid_land_potential.PaidLandPotentialTests.test_life_price_is_part_of_the_pinned_scope",
+        "tests.test_paid_land_potential.PaidLandPotentialTests.test_paid_land_potential_cost_empty_set_and_replay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_106_7_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 106.7 (mana production, pool, and restriction rules) remains unverified; representative section witness linked."
+        "Verified across all 5 tests in test_distinct_and_land_output + test_paid_land_potential (mana a land could produce, colorless/opposing exclusion, life price, empty set, replay)."
       ]
     },
     {
@@ -2770,27 +2778,33 @@
       "rule_id": "109.2",
       "rule_text_sha256": "840d71a896290b5c5f6f31ef27c3e17bf2e637dee9d519ed35c2a7daffe683a6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.object_query",
+        "quorune.characteristic_evaluation"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_affected_player_discards.ContextDiscardRuntimeTests.test_context_discard_runtime_is_private_principal_correct_and_replays"
+        "tests.test_subtype_union_conditions.SubtypeUnionConditionTests.test_actual_borrowed_vehicle_and_icy_tap_enable_full_graveyard_cast",
+        "tests.test_subtype_union_conditions.SubtypeUnionConditionTests.test_actual_key_untap_revokes_stale_offer_before_acceptance",
+        "tests.test_subtype_union_conditions.SubtypeUnionConditionTests.test_dual_subtype_counts_once_and_kindred_pirate_needs_no_creature_type",
+        "tests.test_subtype_union_conditions.SubtypeUnionConditionTests.test_normal_hand_cast_is_unrestricted_and_mana_sacrifice_cannot_revoke_legal_graveyard_cast",
+        "tests.test_subtype_union_conditions.SubtypeUnionConditionTests.test_untapped_foreign_phased_and_other_zone_objects_do_not_meet_threshold"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_109_2_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 109.2 (object, characteristic, and controller rules) remains unverified; representative section witness linked."
+        "Verified across all 11 tests in test_subtype_union_conditions (unqualified type/subtype descriptions match battlefield permanents only, excluding foreign/phased/other zones)."
       ]
     },
     {
@@ -7116,27 +7130,34 @@
       "rule_id": "118.7a",
       "rule_text_sha256": "16b322a71f1a7aa4134e4c61a3c6c56cff0e87c730c6aaf73118011cfde292c6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.self_cast_reductions"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_next_spell_cost_reductions.NextSpellCostModelTests.test_closed_fixed_and_resolution_locked_amount_grammar",
+        "tests.test_next_spell_cost_reductions.NextSpellCostModelTests.test_preview_preparation_and_committed_cast_consume_only_matching_controller_rules",
+        "tests.test_next_spell_cost_reductions.NextSpellCostNativeTests.test_actual_colored_only_cast_consumes_a_zero_benefit_discount",
+        "tests.test_next_spell_cost_reductions.NextSpellCostNativeTests.test_actual_hardened_reduction_survives_source_and_other_caster_then_is_used_once",
+        "tests.test_next_spell_cost_reductions.NextSpellCostNativeTests.test_actual_kaza_locks_wizard_count_and_retains_it_across_a_nonmatching_cast",
+        "tests.test_next_spell_cost_reductions.NextSpellCostNativeTests.test_actual_unused_discount_expires_through_real_turn_cleanup"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_7a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.7a (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across all 12 tests in test_next_spell_cost_reductions (generic-only mana reductions, colored-only cast, locked count, cleanup expiry, single consumption)."
       ]
     },
     {
