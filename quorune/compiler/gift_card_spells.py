@@ -1,7 +1,9 @@
 """Source-spanned lowering of closed optional Gift spell compositions."""
 
 from ..characteristic_evaluation import type_parts
-from ..gift_card_model import GIFT_CARD_CAPABILITY, GIFT_CARD_COST_FIELD, GIFT_CARD_PRICE, GIFT_CARD_TEMPLATE
+from ..gift_card_model import (
+    GIFT_CARD_CAPABILITY, GIFT_CARD_COST_FIELD, GIFT_CARD_PRICE, GIFT_CARD_TEMPLATE, GiftKind,
+)
 from ..linked_exile_return_model import LINKED_EXILE_RETURN_MECHANIC
 from ..native_rules import native
 from ..rules.all_player_turn_rules import CONTROLLER_TURN_HEXPROOF_CAPABILITY
@@ -175,4 +177,119 @@ def compile_gift_card_face(*, record, face_id, face_name, oracle_text, material_
     return OracleFaceIR(
         face_id=face_id, face_name=face_name, oracle_text=oracle_text,
         nodes=(node,), residuals=tuple(residuals),
+    )
+
+
+# CR 702.174b: On a permanent, the second ability represented by gift is
+# "When this permanent enters, if its gift cost was paid, [effect]."
+PERMANENT_GIFT_ETB_TEMPLATE = "gift-permanent-etb-conditional-v1"
+PERMANENT_GIFT_COST_FIELD = "gift_permanent_promise"
+PERMANENT_GIFT_ETB_CONDITION = {"field": "gift_cost_paid", "op": "truthy", "value": True}
+_PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
+_GIFT_KEYWORD_KINDS: dict[str, GiftKind] = {
+    f"gift {kind.value.casefold()}": kind for kind in GiftKind
+}
+_GIFT_KIND_EFFECT_TEXT: dict[GiftKind, str] = {
+    GiftKind.CARD: "the chosen player draws a card.",
+    GiftKind.FOOD: "the chosen player creates a Food token.",
+    GiftKind.FISH: "the chosen player creates a tapped 1/1 blue Fish creature token.",
+    GiftKind.EXTRA_TURN: "the chosen player takes an extra turn after this one.",
+    GiftKind.TREASURE: "the chosen player creates a Treasure token.",
+    GiftKind.OCTOPUS: "the chosen player creates an 8/8 blue Octopus creature token.",
+}
+
+
+def gift_kind_from_keyword_line(keyword_line: object) -> GiftKind | None:
+    """Parse one closed CR 702.174d-i Gift keyword line, or return None."""
+    if type(keyword_line) is not str:
+        return None
+    normalized = " ".join(keyword_line.casefold().split()).removesuffix(".")
+    return _GIFT_KEYWORD_KINDS.get(normalized)
+
+
+def permanent_gift_etb_effect(kind: GiftKind) -> dict:
+    """Build the closed recipient effect descriptor for a permanent Gift ETB trigger."""
+    from ..fixed_token_production import (
+        fixed_creature_token_characteristics, fixed_ordinary_token_name,
+        food_token_effect, treasure_token_effect,
+    )
+
+    if not isinstance(kind, GiftKind):
+        raise ValueError("Unsupported Gift kind for permanent ETB trigger")
+    recipient = "$gift_recipient"
+    if kind is GiftKind.CARD:
+        return {"op": "draw", "player": recipient, "count": 1, "private": True}
+    if kind is GiftKind.EXTRA_TURN:
+        return {"op": "extra_turn", "player": recipient, "source": "$source"}
+    if kind in (GiftKind.FOOD, GiftKind.TREASURE):
+        token = food_token_effect if kind is GiftKind.FOOD else treasure_token_effect
+        return {**token(1), "controller": recipient}
+    species, size = {GiftKind.FISH: ("Fish", "1"), GiftKind.OCTOPUS: ("Octopus", "8")}[kind]
+    return {
+        "op": "create_token",
+        "controller": recipient,
+        "name": fixed_ordinary_token_name(species),
+        "quantity": 1,
+        **({"tapped": True} if kind is GiftKind.FISH else {}),
+        "characteristics": fixed_creature_token_characteristics(("Creature",), species, ["U"], size, size),
+    }
+
+
+def compile_permanent_gift_etb_trigger_node(
+    *, node_id: str, record, keyword_line: str, span: SourceSpan,
+    capability_registry=None, capability_profile=None, residuals=None,
+) -> OracleNode | None:
+    """Lower the CR 702.174b conditional ETB trigger for a permanent with Gift.
+
+    Returns ``None`` for non-permanent cards or unrecognized Gift keyword lines
+    so callers fail closed instead of inventing unsupported gift abilities.
+    """
+    types, _, _ = type_parts(record.type_line)
+    if not _PERMANENT_TYPES.intersection(types):
+        return None
+    kind = gift_kind_from_keyword_line(keyword_line)
+    if kind is None:
+        return None
+    effect = permanent_gift_etb_effect(kind)
+    text = f"When this permanent enters, if its gift cost was paid, {_GIFT_KIND_EFFECT_TEXT[kind]}"
+    residual_ids: tuple[str, ...] = ()
+    capabilities: tuple[str, ...] = ()
+    closure_reachable: tuple[str, ...] = ()
+    closure_profile: str | None = None
+    closure_fingerprint: str | None = None
+    if capability_registry is not None and capability_profile is not None:
+        gate = explicit_capabilities_gate(
+            (GIFT_CARD_CAPABILITY,),
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        capabilities = gate.capabilities
+        closure_reachable = gate.closure.reachable if gate.closure else ()
+        closure_profile = gate.closure.profile if gate.closure else None
+        closure_fingerprint = gate.closure.fingerprint if gate.closure else None
+        if gate.blockers and residuals is not None:
+            residual_ids = (append_residual(
+                residuals, kind="dependency_contract", text=keyword_line, span=span,
+                reason="Permanent Gift ETB trigger requires trusted Gift casting authority",
+                blockers=gate.blockers,
+            ),)
+    return OracleNode(
+        node_id=node_id,
+        kind="triggered_ability",
+        text=text,
+        span=span,
+        active_zone="battlefield",
+        event="permanent.enter.self",
+        event_condition=dict(PERMANENT_GIFT_ETB_CONDITION),
+        lowerable=True,
+        exact=not residual_ids,
+        template_id=PERMANENT_GIFT_ETB_TEMPLATE,
+        effects=(effect,),
+        mechanics=("gift",),
+        cost={PERMANENT_GIFT_COST_FIELD: {"schema_version": 1, "kind": kind.value}},
+        residual_ids=residual_ids,
+        capability_dependencies=capabilities,
+        capability_closure=closure_reachable,
+        capability_profile=closure_profile,
+        capability_fingerprint=closure_fingerprint,
     )
