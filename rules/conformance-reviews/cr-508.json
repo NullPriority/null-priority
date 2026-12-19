@@ -704,29 +704,35 @@
       "rule_id": "508.3e",
       "rule_text_sha256": "c8863ec530a5ba634a8d0b994413822a50d974390798432324266e0923a80296",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.attack_transition_engine_adapter.commit_engine_attack_declaration",
         "quorune.attack_transition_engine_adapter.attack_transition_stack_items",
-        "quorune.rules.qualified_attacks.attack_characteristic_context",
-        "quorune.rules.attack_batches.seal_attack_declaration"
+        "quorune.rules.attack_batches.direct_player_attack_facts",
+        "quorune.attack_batch_model.DIRECT_PLAYER_ATTACK_EVENT"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_direct_player_attack_facts_group_per_player_and_ignore_permanents",
+        "tests.test_attached_player_attack_tokens.AttachedPlayerAttackTokenNativeTests.test_actual_separate_players_get_one_gold_each_after_curse_departure_and_replay",
+        "tests.test_attached_player_attack_tokens.AttachedPlayerAttackTokenNativeTests.test_actual_permanent_defenders_and_undeclared_attacking_entry_do_not_trigger",
+        "tests.test_attached_player_attack_tokens.AttachedPlayerAttackTokenNativeTests.test_actual_controller_attack_creates_once_and_tapped_gold_pays_native_mana"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "player_attacks_player_trigger_provenance_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Player, planeswalker, and Battle destinations are not distinguished in a generic trigger event.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: player-attacks-player triggers group once per (attacking player, defended player) pair and ignore permanent defenders and undeclared attacking entries."
       ]
     },
     {
@@ -856,58 +862,60 @@
       "rule_id": "508.4c",
       "rule_text_sha256": "44eca6c65c088cdad71819dcbde8ace8d5ab7ff289ea3ee022fb9ed258960d0d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.attacking_card_entry.commit_attacking_entry",
-        "quorune.engine.CommanderEngine._attack_target_details",
-        "quorune.combat_relationship_state.commit_attack_declaration",
-        "quorune.token_creation._prepare_token_objects",
-        "quorune.token_creation._commit_token_specs"
+        "quorune.combat_relationship_state.commit_attack_declaration"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_attacking_entry_bypasses_declaration_constraints",
+        "tests.test_attacking_card_entry.AttackingCardEntryNativeTests.test_captain_keeps_its_hand_private_and_enters_attacking_without_declaring_again"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "entry_attacking_bypass_of_declaration_constraints_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No generic entry-attacking operation exists on which to enforce the declaration-only exception.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: creatures put onto the battlefield attacking bypass attack declaration requirements and restrictions."
       ]
     },
     {
       "rule_id": "508.4d",
       "rule_text_sha256": "c4adca9e87c17f154e234ef43b7fa4a2a6bf7a728bc69e8aec1afcb6a65e2392",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.attacking_card_entry.commit_attacking_entry",
-        "quorune.engine.CommanderEngine._attack_target_details",
-        "quorune.combat_relationship_state.commit_attack_declaration",
-        "quorune.token_creation._prepare_token_objects",
-        "quorune.token_creation._commit_token_specs"
+        "quorune.combat_relationship_state.is_unblocked_attacker_after_declaration",
+        "quorune.combat_relationship_state.commit_blocked_status",
+        "quorune.combat_relationship_state.remove_combat_relationships"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_late_entry_attacker_is_unblocked_until_blocked_status_or_removal"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "late_entry_unblocked_status_lifecycle_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Late entry attacking and explicit becomes-blocked effects are not represented.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: creatures entering attacking during declare blockers (post-declaration), combat damage, or end of combat enter unblocked until made blocked or removed from combat."
       ]
     },
     {
@@ -1064,22 +1072,31 @@
       "rule_id": "508.7b",
       "rule_text_sha256": "672a091bb7282b1edb9469ffdebac48eee4da8cf67922ce9151d85b6bff19ac5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.combat_relationship_state.reselect_attack",
+        "quorune.attack_reselection.commit_reselection"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_reselection_bypasses_declaration_constraints",
+        "tests.test_attack_reselection.ReselectionTests.test_reselection_flash_rollback_and_replay",
+        "tests.test_attack_reselection.ReselectionTests.test_reselection_outside_step_and_stale_identity"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "attack_target_reselection_operation_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "The declaration-constraint exception cannot be enforced without reselection semantics."
+        "Verified live in Wave 8: reselecting an attacker's recipient bypasses declaration requirements and restrictions while enforcing identity, opponent, and reachable-defender validity."
       ]
     },
     {
