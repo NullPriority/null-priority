@@ -1264,6 +1264,7 @@ def special_node_covered_mechanics(supplied):
         'casting.permission.owned_graveyard_until_cleanup_with_exile': 'owned-graveyard-play-exile-turn',
         "casting.flashback.target_printed_mana_until_cleanup": "target-graveyard-printed-flashback",
         "library.exile.each_opponent_top_free_one_turn_play": "each-opponent-top-exile-free-one-turn-play",
+        "trigger.etb.discard_two_draw_two_nonland_elementals": "etb-discard-two-draw-two-nonland-elementals",
         "casting.flashback.graveyard_spell_set_until_cleanup": "graveyard-spell-set-flashback-until-cleanup",
         'casting.permission.owned_graveyard_until_cleanup_with_exile': 'owned-graveyard-play-exile-turn',
         'casting.permission.opponents_graveyard_exile_pool': 'opponents-graveyard-exile-pool-cast',

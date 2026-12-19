@@ -1237,6 +1237,9 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if effect.get("action") == "attack_sacrifice_combat_mana":
             from ..rules.attack_sacrifice_combat_mana import prepare
             return prepare(effect, context)
+        if effect.get("action") == "etb_discard_draw_nonland_tokens":
+            from ..rules.etb_discard_draw_nonland_tokens import prepare
+            return prepare(effect, context)
         if effect.get('schema_version')==13:
             from .optional_sacrifice_stats import prepare_optional_sacrifice_stat_result
             return prepare_optional_sacrifice_stat_result(effect,context)
@@ -1313,6 +1316,9 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
             return complete(continuation, response, query)
         if continuation.effect.get("action") == "attack_sacrifice_combat_mana":
             from ..rules.attack_sacrifice_combat_mana import complete
+            return complete(continuation, response, query)
+        if continuation.effect.get("action") == "etb_discard_draw_nonland_tokens":
+            from ..rules.etb_discard_draw_nonland_tokens import complete
             return complete(continuation, response, query)
         if continuation.effect.get('schema_version')==13:
             from .optional_sacrifice_stats import complete_optional_sacrifice_stat_result
