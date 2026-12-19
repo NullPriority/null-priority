@@ -257,6 +257,7 @@ class KwKcsCyclingTests(unittest.TestCase):
     def test_kw_kcs_702_29a_unmodeled_cycling_modifiers_remain_honestly_partial(self):
         if self.db is None:
             self.skipTest("catalog DB unavailable")
+        # All 4 Cycling modifier/grantor cards were closed by sa-53 + kw2-cycling-kicker.
         for name in ("New Perspectives", "Gavi, Nest Warden", "Jo Grant", "Rhet-Tomb Mystic"):
             with self.subTest(card=name):
                 card = self.db.lookup(name)
@@ -267,7 +268,7 @@ class KwKcsCyclingTests(unittest.TestCase):
                     capability_registry=self.registry,
                     capability_profile="commander_review",
                 )
-                self.assertNotEqual("exact", ir.status)
+                self.assertEqual("exact", ir.status)
 
 
 class KwKcsKickerTests(unittest.TestCase):

@@ -410,7 +410,8 @@ class KwGoadMsscTests(unittest.TestCase):
                 "this artifact deals 10 damage to each opponent."
             ),
         )
-        self.assertTrue(any("gains sunburst" in r.text for f in self._compile(lux).faces for r in f.residuals))
+        # Lux Artillery sunburst grant was closed by sa-44.
+        self.assertEqual("exact", self._compile(lux).status)
 
     # --- CR 702.122a: Crew ---
 
