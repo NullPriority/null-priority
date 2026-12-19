@@ -1384,18 +1384,222 @@ class CommanderEngine(
         library_order: LibraryArrivalOrder | None = None,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         putting_players: Mapping[str, str] | None = None,
+        graveyard_orders: Any | None = None,
+        require_graveyard_order: bool = False,
+        prompt_graveyard_order: bool = False,
     ) -> list[CardInstance]:
         """Compatibility facade for one simultaneous zone transaction."""
+        from .rules.graveyard_arrival_order import GraveyardArrivalChoiceRequired
 
-        return ZoneTransitionOwner(self).move_cards_simultaneously(
+        effective_require = require_graveyard_order or prompt_graveyard_order
+        try:
+            return ZoneTransitionOwner(self).move_cards_simultaneously(
+                changes,
+                reason=reason,
+                log=log,
+                replacement_selections=replacement_selections,
+                transition_kinds=transition_kinds,
+                tapped=tapped,
+                destination_controllers=destination_controllers,
+                library_order=library_order,
+                graveyard_orders=graveyard_orders,
+                require_graveyard_order=effective_require,
+                discard_effect_origin=discard_effect_origin,
+                putting_players=putting_players,
+            )
+        except GraveyardArrivalChoiceRequired as required:
+            if not prompt_graveyard_order or graveyard_orders is not None:
+                raise
+            if self.state.pending_decision is not None:
+                raise GameRuleError(
+                    "Cannot issue a graveyard order choice while another decision is pending"
+                )
+            self._issue_graveyard_arrival_order(
+                required.orders,
+                changes=changes,
+                reason=reason,
+                log=log,
+                replacement_selections=replacement_selections,
+                transition_kinds=transition_kinds,
+                tapped=tapped,
+                destination_controllers=destination_controllers,
+                library_order=library_order,
+                discard_effect_origin=discard_effect_origin,
+                putting_players=putting_players,
+            )
+            return []
+
+    def _issue_graveyard_arrival_order(
+        self,
+        orders: Any,
+        *,
+        changes: Sequence[tuple[str, str]],
+        reason: str,
+        log: bool,
+        replacement_selections: Sequence[str | None | Mapping[str, Any]],
+        transition_kinds: Mapping[str, ZoneTransitionKind] | None,
+        tapped: bool | None,
+        destination_controllers: Mapping[str, str] | None,
+        library_order: LibraryArrivalOrder | None,
+        discard_effect_origin: DiscardEffectOrigin | None,
+        putting_players: Mapping[str, str] | None,
+        prior_move_payload: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Issue one APNAP-ordered, owner-private CR 404.3 ordering choice."""
+        group = orders.current_group
+        if group is None:
+            raise GameRuleError("A pending graveyard order requires a graveyard owner")
+        objects: list[dict[str, str]] = []
+        for ref, identity in group.members:
+            card = self.state.cards.get(identity.object_id)
+            if (
+                card is None
+                or card.ref != ref
+                or card.logical_object_id != identity.logical_object_id
+                or card.owner != group.owner
+            ):
+                raise GameRuleError("A graveyard order member changed before the prompt")
+            objects.append({"id": ref, "name": card.printed_name})
+        if prior_move_payload is not None:
+            move_payload = dict(prior_move_payload)
+        else:
+            move_payload = {
+                "changes": [[oid, dest] for oid, dest in changes],
+                "reason": reason,
+                "log": bool(log),
+                "replacement_selections": copy.deepcopy(list(replacement_selections)),
+                "transition_kinds": (
+                    {oid: kind.value for oid, kind in transition_kinds.items()}
+                    if transition_kinds is not None
+                    else None
+                ),
+                "tapped": tapped,
+                "destination_controllers": (
+                    dict(destination_controllers)
+                    if destination_controllers is not None
+                    else None
+                ),
+                "library_order": (
+                    library_order.to_dict() if library_order is not None else None
+                ),
+                "discard_effect_origin": (
+                    discard_effect_origin.to_dict()
+                    if discard_effect_origin is not None
+                    else None
+                ),
+                "putting_players": (
+                    dict(putting_players) if putting_players is not None else None
+                ),
+            }
+        self.permissions.issue(
+            kind="graveyard.order",
+            role="pilot",
+            actors=[group.owner],
+            allowed_actions=["order"],
+            payload_by_actor={
+                group.owner: {
+                    "prompt": "Order the cards entering your graveyard from bottom to top.",
+                    "owner": group.owner,
+                    "order": "bottom_to_top",
+                    "objects": objects,
+                    "choice_schema": {
+                        "kind": "order",
+                        "field": "cards",
+                        "options": list(group.refs),
+                        "order": "bottom_to_top",
+                    },
+                }
+            },
+            continuation={
+                "graveyard_arrival_orders": orders.to_dict(),
+                "graveyard_arrival_move": move_payload,
+            },
+        )
+
+    def _complete_graveyard_arrival_order(self, decision: Any) -> None:
+        """Record one owner's CR 404.3 order and prompt next owner or commit."""
+        from .discard_effect_origin import DiscardEffectOrigin
+        from .graveyard_arrival_order_model import GraveyardArrivalOrders
+
+        continuation = decision.continuation
+        raw_orders = continuation.get("graveyard_arrival_orders")
+        move_payload = continuation.get("graveyard_arrival_move")
+        if not isinstance(raw_orders, Mapping) or not isinstance(move_payload, Mapping):
+            raise GameRuleError("Graveyard order continuation is malformed")
+        try:
+            orders = GraveyardArrivalOrders.from_dict(raw_orders)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        group = orders.current_group
+        if group is None or decision.actors != [group.owner]:
+            raise GameRuleError("Graveyard order decision actor does not match the owner")
+        response = decision.responses.get(group.owner)
+        if not isinstance(response, Mapping):
+            raise GameRuleError("Missing graveyard order response")
+        raw_cards = response.get("cards")
+        if not isinstance(raw_cards, (list, tuple)) or any(
+            type(ref) is not str for ref in raw_cards
+        ):
+            raise GameRuleError("Graveyard order cards must be a list of card references")
+        try:
+            updated = orders.submit(group.owner, raw_cards)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if updated.current_group is not None:
+            self._issue_graveyard_arrival_order(
+                updated,
+                changes=(),
+                reason="",
+                log=False,
+                replacement_selections=(),
+                transition_kinds=None,
+                tapped=None,
+                destination_controllers=None,
+                library_order=None,
+                discard_effect_origin=None,
+                putting_players=None,
+                prior_move_payload=move_payload,
+            )
+            return
+        raw_changes = move_payload.get("changes")
+        if not isinstance(raw_changes, list) or any(
+            not isinstance(pair, list) or len(pair) != 2 for pair in raw_changes
+        ):
+            raise GameRuleError("Graveyard order move changes are malformed")
+        changes = [(str(oid), str(dest)) for oid, dest in raw_changes]
+        raw_kinds = move_payload.get("transition_kinds")
+        transition_kinds = (
+            {str(oid): ZoneTransitionKind(str(kind)) for oid, kind in raw_kinds.items()}
+            if isinstance(raw_kinds, Mapping)
+            else None
+        )
+        raw_library_order = move_payload.get("library_order")
+        library_order = (
+            LibraryArrivalOrder.from_dict(raw_library_order)
+            if isinstance(raw_library_order, Mapping)
+            else None
+        )
+        raw_origin = move_payload.get("discard_effect_origin")
+        discard_effect_origin = (
+            DiscardEffectOrigin.from_dict(raw_origin)
+            if isinstance(raw_origin, Mapping)
+            else None
+        )
+        ZoneTransitionOwner(self).move_cards_simultaneously(
             changes,
-            reason=reason,
-            log=log,
-            replacement_selections=replacement_selections,
+            reason=str(move_payload.get("reason") or ""),
+            log=bool(move_payload.get("log", False)),
+            replacement_selections=tuple(
+                copy.deepcopy(move_payload.get("replacement_selections") or ())
+            ),
             transition_kinds=transition_kinds,
-            tapped=tapped,destination_controllers=destination_controllers,library_order=library_order,
+            tapped=move_payload.get("tapped"),
+            destination_controllers=move_payload.get("destination_controllers"),
+            library_order=library_order,
+            graveyard_orders=updated,
+            require_graveyard_order=True,
             discard_effect_origin=discard_effect_origin,
-            putting_players=putting_players,
+            putting_players=move_payload.get("putting_players"),
         )
 
     def shuffle_library(
@@ -1558,6 +1762,9 @@ class CommanderEngine(
         if decision.kind == "trigger.nominate":
             from .trigger_targeting import complete_exchange_nomination
             complete_exchange_nomination(self, decision)
+            return
+        if decision.kind == "graveyard.order":
+            self._complete_graveyard_arrival_order(decision)
             return
         from .decision_completion import dispatch_completed_decision
         dispatch_completed_decision(self,decision)
