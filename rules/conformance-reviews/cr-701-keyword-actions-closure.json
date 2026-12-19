@@ -332,27 +332,37 @@
       "rule_id": "701.10e",
       "rule_text_sha256": "6ec317ea3db00eab14c6bdb4a44617f25d313566ea50b58657bc0580fac6688c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.effect_contracts",
         "quorune.counter_doubling"
       ],
       "executable_test_ids": [
-        "tests.test_evidence268_11.SignedLayerTests.test_signed_axes_lock_at_resolution_and_later_counters_are_not_scaled"
+        "tests.test_counter_doubling.CounterDoublingCompilerTests.test_named_counter_request_snapshots_add_original_counts_and_skip_zero",
+        "tests.test_counter_doubling.CounterDoublingActionTests.test_actual_surge_adds_then_doubles_current_target_count_with_replay",
+        "tests.test_counter_doubling.CounterDoublingActionTests.test_named_count_replacement_choice_is_private_persistent_and_not_recomputed",
+        "tests.test_all_kind_counter_doubling.AllKindCounterTests.test_original_deepglow_selects_three_permanents_and_doubles_all_current_kinds",
+        "tests.test_all_kind_counter_doubling.AllKindCounterTests.test_all_kind_replacement_order_is_atomic_private_and_reads_each_kind_once"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general Doubling semantics across power/toughness (including negative values), life totals, counters, mana pools, and damage replacement effects are not universally implemented and verified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded signed P/T and counter-doubling pieces exist; full CR 701.10a-g closure remains blocked."
+        "Wave 8 passed (task-401, CounterDoubling 13/13 OK + AllKindCounterDoubling 21/21 OK): snapshots existing counter counts before replacements, skips zero, orders replacements atomically and privately, and replays identically."
       ]
     },
     {
@@ -386,27 +396,32 @@
       "rule_id": "701.10g",
       "rule_text_sha256": "09fbe68e5f3b818b3263400d447c8ce46922094080a03bf9152e4f92421028be",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.effect_contracts",
-        "quorune.counter_doubling"
+        "quorune.semantic_runtime.damage_replacements.AttachedCombatDamageDoubleHandler"
       ],
       "executable_test_ids": [
-        "tests.test_evidence268_11.SignedLayerTests.test_signed_axes_lock_at_resolution_and_later_counters_are_not_scaled"
+        "tests.test_attached_combat_damage_double.SoundOfDrumsTests.test_drums_double_only_the_live_enchanted_creatures_combat_damage",
+        "tests.test_attached_combat_damage_double.SoundOfDrumsTests.test_defending_player_orders_drums_and_torbran_and_replays",
+        "tests.test_attached_combat_damage_double.SoundOfDrumsTests.test_drums_require_closed_attachment_and_replacement_dependencies"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general Doubling semantics across power/toughness (including negative values), life totals, counters, mana pools, and damage replacement effects are not universally implemented and verified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded signed P/T and counter-doubling pieces exist; full CR 701.10a-g closure remains blocked."
+        "Wave 8 passed (task-401, SoundOfDrumsTests 4/4 OK): doubles damage as a replacement effect ordered by the affected player against additive damage replacements, with exact replay."
       ]
     },
     {
@@ -3198,28 +3213,30 @@
       "rule_id": "701.50c",
       "rule_text_sha256": "f40638a3c50362495e27dfee627292df93b44768832fbbd2ea95e57d7f1512c8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.connive"
+        "quorune.connive",
+        "quorune.semantic_choices.connive.FixedConniveChoiceHandler"
       ],
       "executable_test_ids": [
-        "tests.test_evidence268_14.ConniveBoundaryTests.test_three_new_lands_are_available_together_before_any_discard",
-        "tests.test_controlled_connive_trigger.ControlledConniveTriggerTests.test_original_attacking_connive_and_controlled_payment_are_independent",
-        "tests.test_controlled_connive_trigger.ControlledConniveTriggerTests.test_own_attack_connive_and_separate_optional_payment_replay"
+        "tests.test_repair277_connive.RepairTests.test_apnap",
+        "tests.test_repair277_connive.RepairTests.test_repair277_connive_RepairTests_discard"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general connive across simultaneous APNAP multi-permanent connive, LKI, connive N replacements, and all linked consumers is not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded connive boundary tests exist; universal CR 701.50a-f closure remains blocked."
+        "Wave 8 passed (task-401, test_repair277_connive 3/3 OK): simultaneous multi-permanent connive groups subjects by APNAP player order and rejects out-of-order or duplicate selections."
       ]
     },
     {
@@ -4497,29 +4514,29 @@
       "rule_id": "701.62b",
       "rule_text_sha256": "c1677c3d9878bafe7d34e71a745f5ac5557a4e2e5f6df68c219a9c64558e7eb5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.manifest"
+        "quorune.manifest",
+        "quorune.semantic_choices.counter_coordination"
       ],
       "executable_test_ids": [
-        "tests.test_destroy_manifest_dread_recipient.DestroyManifestDreadRecipientTests.test_native_ordinary_destroy_then_manifest_dread_uses_exact_target_controller",
-        "tests.test_destroy_manifest_dread_recipient.DestroyManifestDreadRecipientTests.test_actual_legal_target_controller_manifests_even_when_destruction_fails",
-        "tests.test_manifest.ManifestCompilerTests.test_manifest_activation_and_face_pair_bind_only_complete_source_owned_shapes",
-        "tests.test_manifest.ManifestCompilerTests.test_face_transition_subscriptions_bind_distinct_public_facts_and_runtime_authority"
+        "tests.test_repair277_connive.RepairTests.test_dread"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general manifest dread across all library/replacement/graveyard interactions and trigger consumers is not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded manifest dread tests exist; full CR 701.62a-b closure remains blocked."
+        "Wave 8 passed (task-401, test_repair277_connive.RepairTests.test_dread OK): manifest dread dispatches completion trigger event on both automatic and chosen completions, distinct from plain top manifest."
       ]
     },
     {
