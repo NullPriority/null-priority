@@ -11,11 +11,17 @@ from .as_unblocked_rule import AsUnblockedAssignmentRule
 from .block_capacity_rule_model import ResolvedBlockCapacityRule
 from .characteristic_read_frames import characteristic_read_method
 from .composition_characteristics import copied_static_component_instances
+from .counter_bound_attack_model import ResolvedCounterBoundAttackRestriction
 from .game_hand_size_model import ResolvedNoMaximumHandSize
 from .next_spell_cost_model import ResolvedNextSpellCostReduction
+from .next_turn_attack_restriction_model import (
+    ResolvedDirectionalAttackRestriction,
+    ResolvedNextTurnAttackRestriction,
+)
+from .protected_attack_payment_model import ResolvedProtectedAttackPayment
 from .rules.linked_entry_opponent import current_linked_entry_opponent
 from .static_player_restriction_model import StaticPlayerRestrictionSpec
-from .temporary_cast_rule_model import ResolvedCastRestriction
+from .temporary_cast_rule_model import ResolvedCastRestriction, ResolvedNextTurnSorceryTiming
 from .toughness_assignment_rule import ResolvedToughnessAssignmentRule
 from quorune.native_rules import translated_wire as _generated_decode
 
@@ -167,6 +173,11 @@ _GAME_RULE_EFFECT_SPEC_TYPES = {
     "player_restriction": StaticPlayerRestrictionSpec,
     "player_turn_rule": ResolvedAllPlayerTurnRule,
     "cast_restriction": ResolvedCastRestriction,
+    "next_turn_sorcery_timing": ResolvedNextTurnSorceryTiming,
+    "next_turn_attack_restriction": ResolvedNextTurnAttackRestriction,
+    "directional_attack_restriction": ResolvedDirectionalAttackRestriction,
+    "counter_bound_attack_restriction": ResolvedCounterBoundAttackRestriction,
+    "protected_attack_payment": ResolvedProtectedAttackPayment,
     "toughness_assignment_rule": ResolvedToughnessAssignmentRule,
     "as_unblocked_rule": AsUnblockedAssignmentRule,
     "block_capacity_rule": ResolvedBlockCapacityRule,
@@ -175,6 +186,11 @@ _GAME_RULE_EFFECT_SPEC_TYPES = {
 _JOURNAL_GAME_RULE_KINDS = (
     (ResolvedAllPlayerTurnRule, "player_turn_rule"),
     (ResolvedCastRestriction, "cast_restriction"),
+    (ResolvedNextTurnSorceryTiming, "next_turn_sorcery_timing"),
+    (ResolvedNextTurnAttackRestriction, "next_turn_attack_restriction"),
+    (ResolvedDirectionalAttackRestriction, "directional_attack_restriction"),
+    (ResolvedCounterBoundAttackRestriction, "counter_bound_attack_restriction"),
+    (ResolvedProtectedAttackPayment, "protected_attack_payment"),
     (ResolvedToughnessAssignmentRule, "toughness_assignment_rule"),
     (AsUnblockedAssignmentRule, "as_unblocked_rule"),
     (ResolvedBlockCapacityRule, "block_capacity_rule"),
