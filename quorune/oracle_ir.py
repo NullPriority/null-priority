@@ -862,7 +862,8 @@ def _trigger_node(
             event = diagnostic_binding.event.value
             event_condition = diagnostic_binding.event_condition
     diagnostic_body = trigger.group("body") if trigger is not None else diagnostic_binding.body if diagnostic_binding is not None else ""
-    event_known = (recognized or diagnostic_binding is not None) and not re.match(r"or\b", diagnostic_body, re.IGNORECASE)
+    trigger_event_known = trigger is not None and (trigger.group("turn") is None or recognized)
+    event_known = (recognized or trigger_event_known or diagnostic_binding is not None) and not re.match(r"or\b", diagnostic_body, re.IGNORECASE)
     dependencies = (
         "cr-603-handling-triggered-abilities",
         *(
