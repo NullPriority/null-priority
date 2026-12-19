@@ -8,8 +8,12 @@ from .morph import (
     FACE_DOWN_METHOD_RUNTIME_EVENTS,
     FixedManaMorphSpec,
     MORPH_CAST_METHOD,
+    VariableXFaceDownMethodSpec,
 )
-from .semantic_runtime.morph import default_fixed_mana_morph_registry
+from .semantic_runtime.morph import (
+    default_fixed_mana_morph_registry,
+    default_variable_x_morph_registry,
+)
 
 
 class CompiledMorphHost(Protocol):
@@ -33,8 +37,8 @@ def compiled_fixed_mana_face_down_method_spec(
     *,
     method: str,
     use_copiable_source: bool = False,
-) -> FixedManaMorphSpec | None:
-    """Return one current trusted fixed-cost face-down method descriptor."""
+) -> FixedManaMorphSpec | VariableXFaceDownMethodSpec | None:
+    """Return one current trusted fixed-cost or variable-{X} face-down method descriptor."""
 
     if method not in FACE_DOWN_CAST_METHODS:
         return None
@@ -56,8 +60,9 @@ def compiled_fixed_mana_face_down_method_spec(
         or not use_copiable_source and card.annotations.get("copy_overrides") is not None
     ):
         return None
-    registry = default_fixed_mana_morph_registry()
-    result: list[FixedManaMorphSpec] = []
+    fixed_registry = default_fixed_mana_morph_registry()
+    variable_x_registry = default_variable_x_morph_registry()
+    result: list[FixedManaMorphSpec | VariableXFaceDownMethodSpec] = []
     for program in host.semantics.runtime_handler_programs_for_oracle(
         record.oracle_id,
         active_zone="all",
@@ -68,9 +73,11 @@ def compiled_fixed_mana_face_down_method_spec(
         if not program_has_complete_card_program_admission(program):
             continue
         for descriptor in program.handlers:
-            if registry.describe(str(descriptor.get("handler_id") or "")) is None:
-                continue
-            result.extend(registry.lower(descriptor, None))
+            handler_id = str(descriptor.get("handler_id") or "")
+            if fixed_registry.describe(handler_id) is not None:
+                result.extend(fixed_registry.lower(descriptor, None))
+            elif variable_x_registry.describe(handler_id) is not None:
+                result.extend(variable_x_registry.lower(descriptor, None))
     return (
         result[0]
         if len(result) == 1 and result[0].method == method
@@ -81,7 +88,7 @@ def compiled_fixed_mana_face_down_method_spec(
 def compiled_fixed_mana_morph_spec(
     host: CompiledMorphHost,
     card: Any,
-) -> FixedManaMorphSpec | None:
+) -> FixedManaMorphSpec | VariableXFaceDownMethodSpec | None:
     return compiled_fixed_mana_face_down_method_spec(
         host,
         card,
