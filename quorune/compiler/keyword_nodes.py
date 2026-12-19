@@ -71,7 +71,7 @@ from .cast_lifecycle_nodes import fixed_cast_lifecycle_keyword_node
 from .public_alternative_cost_nodes import (
     fixed_public_alternative_cost_keyword_node,
 )
-from .echo_nodes import fixed_mana_echo_node
+from .echo_nodes import fixed_mana_echo_node, parse_variable_echo_cost
 from .crew_nodes import ordinary_crew_keyword_node
 from .saddle_nodes import ordinary_saddle_keyword_node
 from .station_nodes import ordinary_station_keyword_node
@@ -273,6 +273,16 @@ def keyword_node_plans(
     if not split_mechanics:
         return (
             KeywordNodePlan(node_id, line, material_line, span, mechanics),
+        )
+    if mechanics == (_ECHO_MECHANIC,) and parse_variable_echo_cost(material_line) is not None:
+        return (
+            KeywordNodePlan(
+                node_id=f"{node_id}:{_ECHO_MECHANIC}",
+                line=line,
+                material_line=material_line,
+                span=span,
+                mechanics=mechanics,
+            ),
         )
 
     occurrence: dict[str, int] = {}
