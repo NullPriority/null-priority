@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any
+from .p2_common import has_subtype as _has_subtype
 
 CAPABILITY_DOCTOR_DOOM = (
     "trigger.discard_land.opponent_life_loss_and_begin_combat_villain_menace_connive"
@@ -63,17 +64,6 @@ def _is_land_type_line(type_line: str) -> bool:
     left = type_line.split("—", 1)[0].split("-", 1)[0]
     tokens = {tok.strip().casefold() for tok in left.split() if tok.strip()}
     return "land" in tokens
-
-
-def _has_subtype(type_line: str, subtype: str) -> bool:
-    if "—" in type_line:
-        right = type_line.split("—", 1)[1]
-    elif "-" in type_line:
-        right = type_line.split("-", 1)[1]
-    else:
-        return False
-    tokens = {tok.strip().casefold() for tok in right.split() if tok.strip()}
-    return subtype.strip().casefold() in tokens
 
 
 # ---------------------------------------------------------------------------

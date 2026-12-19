@@ -25,9 +25,10 @@ Already-``exact`` card (left untouched, no handler registered):
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import normalize_tokens as _normalize_tokens
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Eriette of the Charmed Apple",
@@ -51,14 +52,6 @@ FURYGALE_FLOCKING_CAPABILITY = (
 
 _ATTACHABLE_SUBTYPES = frozenset({"aura", "equipment"})
 _VALID_TEMPEST_VOTES = frozenset({"past", "present"})
-
-
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
 
 
 def _subtypes_from_type_line(type_line: str) -> frozenset[str]:

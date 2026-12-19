@@ -39,6 +39,7 @@ import random
 from typing import Any
 
 from ..util import stable_json_bytes
+from .p2_common import is_land as _is_land, primary_types as _primary_types
 
 FAMILY_ID = "sa-07"
 SCHEMA_VERSION = 1
@@ -131,15 +132,6 @@ P2_SA_07_SPEC_TABLE: dict[str, dict[str, Any]] = {
 def _deterministic_rng(seed_payload: Mapping[str, Any]) -> random.Random:
     digest = hashlib.sha256(stable_json_bytes(seed_payload)).digest()
     return random.Random(int.from_bytes(digest[:8], "big"))
-
-
-def _primary_types(type_line: str) -> frozenset[str]:
-    left = str(type_line or "").split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
-
-
-def _is_land(card: Mapping[str, Any]) -> bool:
-    return "land" in _primary_types(str(card.get("type_line") or ""))
 
 
 def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:

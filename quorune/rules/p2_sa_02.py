@@ -11,9 +11,10 @@ Cards covered:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import normalize_tokens as _normalize_types
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Borg Incursion",
@@ -30,10 +31,6 @@ STARSHIP_ENTERPRISE_NAME = "Starship Enterprise"
 
 def _normalize_text(value: str) -> str:
     return " ".join(value.strip().split())
-
-
-def _normalize_types(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(t.strip().casefold() for t in raw if isinstance(t, str) and t.strip())
 
 
 def count_differently_named_lands(lands: Sequence[Mapping[str, Any]], *, controller: str) -> int:

@@ -28,6 +28,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import normalize_tokens as _normalize_tokens
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Frontline Heroism",
@@ -58,14 +59,6 @@ SAZACAPS_BREW_EFFECT_CAPABILITY = "spell.draw_two_and_gift_pump_two_zero"
 ARMORED_SKYHUNTER_CAPABILITY = (
     "trigger.attack.look_top_six_aura_or_equipment_bf_attach"
 )
-
-
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
 
 
 def _parse_type_line(card: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:

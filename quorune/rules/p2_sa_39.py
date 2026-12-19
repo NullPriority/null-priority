@@ -26,6 +26,7 @@ import re
 from typing import Any
 
 from ..replacement.immutable import FrozenMap
+from .p2_common import PERMANENT_TYPES, normalize_tokens as _normalize_tokens
 
 # ---------------------------------------------------------------------------
 # Card constants & capabilities
@@ -103,16 +104,7 @@ MOLE_MODULE_DEPENDENCIES = (
     "trigger.reflexive.mill_then_land_return",
 )
 
-PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
 _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
-
-
-def _normalize_tokens(values: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in values
-        if isinstance(token, str) and token.strip()
-    )
 
 
 def _extract_primary_types(type_line: str) -> frozenset[str]:

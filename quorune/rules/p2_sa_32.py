@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import is_instant_or_sorcery as _is_instant_or_sorcery
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Augusta, Order Returned",
@@ -219,12 +220,6 @@ class DirgurPrepareResult:
     becomes_prepared: bool
     creates_exile_copy: bool
     resolves_before_spell: bool = True
-
-
-def _is_instant_or_sorcery(type_line: str) -> bool:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    types = {tok.strip().casefold() for tok in left.split() if tok.strip()}
-    return bool(types & {"instant", "sorcery"})
 
 
 def resolve_dirgur_focusmage_prepare_trigger(

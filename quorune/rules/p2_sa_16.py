@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import card_types as _card_types
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Fatespinner",
@@ -38,23 +39,6 @@ FATESPINNER_VALID_CHOICES: tuple[str, ...] = (
     "main_phase",
     "combat_phase",
 )
-
-
-def _normalize_types(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _card_types(card: Mapping[str, Any]) -> frozenset[str]:
-    card_types = card.get("card_types")
-    if isinstance(card_types, (list, tuple, set, frozenset)):
-        return _normalize_types(card_types)
-    type_line = str(card.get("type_line") or "")
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_types(left.split())
 
 
 def _is_nonland_permanent(card: Mapping[str, Any]) -> bool:

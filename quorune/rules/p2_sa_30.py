@@ -27,10 +27,11 @@ Residual cards wired (every pre-existing exact node is preserved untouched):
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import re
 from typing import Any
+from .p2_common import normalize_tokens as _normalize_tokens
 
 FAMILY_CARDS: tuple[str, ...] = (
     "W'Kabi, Shield of the Nation",
@@ -53,14 +54,6 @@ CONSPICUOUS_SNOOP_CAPABILITY = (
 DEN_OF_THE_BUGBEAR_CAPABILITY = (
     "activated.animate_land_goblin_attack_token_tapped_attacking"
 )
-
-
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
 
 
 def _card_types_and_subtypes(card: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:

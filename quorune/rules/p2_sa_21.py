@@ -23,10 +23,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 from typing import Any
 
-from ..util import stable_json_bytes
+from .p2_common import PERMANENT_TYPES, non_empty_str as _non_empty_str, state_replay_hash
 
 FAMILY_ID = "sa-21"
 
@@ -59,22 +58,7 @@ _COLOR_ALIASES: dict[str, str] = {
     "GREEN": "G",
 }
 
-PERMANENT_TYPES: frozenset[str] = frozenset(
-    {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
-)
-
 SILVER_SURFER_HERALD_NAME = "Silver Surfer, Galactus's Herald"
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
-
-
-def _non_empty_str(value: Any, field: str) -> str:
-    if type(value) is not str or not value.strip():
-        raise ValueError(f"{field} must be a non-empty string")
-    return value
 
 
 def _non_negative_int(value: Any, field: str) -> int:

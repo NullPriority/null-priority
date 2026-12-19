@@ -25,9 +25,13 @@ Already-``exact`` card (left untouched, no handler registered):
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .p2_common import (
+    normalize_tokens as _normalize_types,
+    split_type_line as _split_type_line,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Puppet Master, String Puller",
@@ -53,24 +57,6 @@ SHANG_CHI_TENTH_COUNTER_CAPABILITY = "trigger.tenth_plus1_counter.draw_five_gain
 SHE_HULK_BLOCKED_CAPABILITY = (
     "trigger.hero_becomes_blocked.plus1_counters_per_blocker"
 )
-
-
-def _normalize_types(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        token.strip().casefold()
-        for token in raw
-        if isinstance(token, str) and token.strip()
-    )
-
-
-def _split_type_line(type_line: str) -> tuple[frozenset[str], frozenset[str]]:
-    if "—" in type_line:
-        left, right = type_line.split("—", 1)
-    elif "-" in type_line:
-        left, right = type_line.split("-", 1)
-    else:
-        left, right = type_line, ""
-    return _normalize_types(left.split()), _normalize_types(right.split())
 
 
 def _card_types_and_subtypes(card: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:

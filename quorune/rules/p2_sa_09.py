@@ -19,6 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any
+from .p2_common import has_subtype as _has_subtype
 
 # ---------------------------------------------------------------------------
 # Card names, oracle IDs, and capability IDs
@@ -144,17 +145,6 @@ def _is_land_card(card: Any) -> bool:
 
 def _is_artifact(card: Any) -> bool:
     return "artifact" in _extract_primary_types(str(getattr(card, "type_line", "") or ""))
-
-
-def _has_subtype(card: Any, subtype: str) -> bool:
-    raw = str(getattr(card, "type_line", "") or "")
-    parts = raw.split("—", 1)
-    if len(parts) < 2:
-        parts = raw.split("-", 1)
-    if len(parts) < 2:
-        return False
-    target = subtype.casefold()
-    return any(tok.strip().casefold() == target for tok in parts[1].split())
 
 
 def _add_plus_one_counter(card: Any, count: int = 1) -> None:
