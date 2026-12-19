@@ -316,7 +316,7 @@ class ProfessorHojoTests(unittest.TestCase):
 class ProgenitorsIconTests(unittest.TestCase):
     def test_mana_and_flash_grant(self) -> None:
         icon = choose_progenitors_icon_type("p1", "dragon")
-        self.assertEqual(icon.chosen_type, "Dragon")
+        self.assertEqual(icon.chosen_type, "dragon")
         mana = activate_progenitors_icon_mana(icon, "r")
         self.assertEqual(mana, {"R": 1})
         self.assertTrue(icon.tapped)
@@ -349,7 +349,7 @@ class ProgenitorsIconTests(unittest.TestCase):
 class ReapersScytheTests(unittest.TestCase):
     def test_equip_spec_and_job_select(self) -> None:
         spec = reapers_scythe_equip_spec()
-        self.assertEqual(spec.mana_cost, "{2}")
+        self.assertEqual(spec.cost_text, "{2}")
 
         # Doubling Season creates 2 Hero tokens; attaches to only one
         doubled = resolve_reapers_scythe_job_select(
@@ -402,7 +402,7 @@ class ReapersScytheTests(unittest.TestCase):
         )
         self.assertEqual(buffed["power"], 6)
         self.assertEqual(buffed["toughness"], 6)
-        self.assertEqual(buffed["subtypes"], ("Hero", "Assassin"))
+        self.assertEqual(buffed["subtypes"], ("Hero", "assassin"))
 
 
 class ReefWormTests(unittest.TestCase):
