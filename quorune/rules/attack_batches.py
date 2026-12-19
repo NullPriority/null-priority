@@ -839,6 +839,9 @@ def qualified_attack_batch_runtime_dependencies(program):
     from .attack_discard import dependencies as attack_discard_dependencies
     if required := attack_discard_dependencies(program):
         return required
+    from .attack_sacrifice_combat_mana import dependencies as attack_sac_mana_dependencies
+    if required := attack_sac_mana_dependencies(program):
+        return required
     if required := _attacking_opponent_draw_program_dependencies(program):
         return required
     from .attacking_opponent_untap import untap_program_dependencies

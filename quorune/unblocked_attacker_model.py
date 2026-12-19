@@ -37,14 +37,18 @@ class UnblockedAttackerOccurrence:
     logical_object_id:str
     controller:str
     defending_player:str
+    target_is_player: bool = True
 
     def __post_init__(self):
         if any(type(v)is not str or not v for v in (self.reference,self.object_id,self.logical_object_id,self.controller,self.defending_player)):
             raise ValueError('Unblocked occurrence requires exact attacker, controller and defending-player identities')
+        if type(self.target_is_player) is not bool:
+            raise ValueError('Unblocked occurrence target_is_player must be a boolean')
 
     def semantic_context(self):
         return {'card':self.reference,'card_object_id':self.object_id,'card_object_identity':self.logical_object_id,
-            'controller':self.controller,'defending_player':self.defending_player,'types':['creature']}
+            'controller':self.controller,'defending_player':self.defending_player,'types':['creature'],
+            'attack_target_is_player':self.target_is_player}
 
 
 
@@ -62,3 +66,34 @@ def intrinsic_unblocked_condition():
 def unblocked_defender_poison_effect():
     return {"op":"place_player_counters","subjects":"target","counter":"poison",
             "amount":1,"source":"$source","target":"$context.defending_player"}
+
+
+def intrinsic_unblocked_player_condition():
+    return {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+        {"field": "attack_target_is_player", "op": "truthy", "value": True},
+    ]}
+
+
+UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC = "fixed-unblocked-life-one-no-combat-damage"
+UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES = (
+    "combat.damage.participation.strike_steps",
+    "life.change.effect",
+    "life.change.set_total",
+    "trigger.effect.fixed_event",
+    "trigger.event.unblocked_attacker",
+    "trigger.placement.apnap",
+)
+
+
+def unblocked_defender_life_one_no_damage_effects():
+    return (
+        {
+            "op": "set_life_total",
+            "schema_version": 1,
+            "player": "$context.defending_player",
+            "value": {"schema_version": 1, "kind": "fixed", "total": 1},
+        },
+        {"op": "suppress_source_combat_damage", "schema_version": 1},
+    )

@@ -475,6 +475,8 @@ def _domain_capabilities(operation):
         return (f"keyword_action.{operation}",)
     if operation == "end_combat":
         return ("turn.end_combat",)
+    if operation == "suppress_source_combat_damage":
+        return ("combat.damage.participation.strike_steps",)
     if operation == 'grant_opponent_block_control_this_turn':
         from ..rules.opponent_block_control import CAPABILITY
         return (CAPABILITY,)

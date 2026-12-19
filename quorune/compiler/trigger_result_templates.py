@@ -556,6 +556,10 @@ def _bound_payment_result(binding, body, *, card_name, effect_template, source_c
         return shared
     paid_stat = optional_sacrifice_stat_binding_result(binding, body, compile_fixed=lambda text: effect_template(text, card_name=card_name)) if allow_optional else None
     if paid_stat is not None:return paid_stat
+    if allow_optional:
+        from ..rules.attack_sacrifice_combat_mana import compile_result as attack_sac_mana
+        if (ozai_mana := attack_sac_mana(binding, body)) is not None:
+            return ozai_mana
     from .life_gain_counted_results import (
         capped_life_gain_draw_payment, life_gain_counted_counter_payment, life_gain_life_draw_payment,
     )

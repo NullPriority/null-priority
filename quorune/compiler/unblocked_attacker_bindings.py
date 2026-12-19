@@ -4,7 +4,8 @@ from ..rules.source_references import SourceReferenceSpec
 from ..unblocked_attacker_model import (
     UNBLOCKED_ATTACKER_EVENT, UNBLOCKED_ATTACKER_CAPABILITY, UNBLOCKED_ATTACKER_VARIANT,
     UNBLOCKED_PLAYER_ATTACK_EVENT, UNBLOCKED_PLAYER_ATTACK_VARIANT,
-    intrinsic_unblocked_condition, unblocked_player_attack_condition, unblocked_source_control_effects,
+    intrinsic_unblocked_condition, intrinsic_unblocked_player_condition,
+    unblocked_player_attack_condition, unblocked_source_control_effects,
 )
 
 
@@ -20,6 +21,21 @@ def unblocked_attacker_binding_spec(text,*,card_name):
             UNBLOCKED_PLAYER_ATTACK_EVENT, UNBLOCKED_PLAYER_ATTACK_VARIANT, grouped["body"],
             "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
             condition=unblocked_player_attack_condition(), capabilities=(UNBLOCKED_ATTACKER_CAPABILITY,),
+        )
+    player_match = re.fullmatch(
+        r"(?:When|Whenever) (?P<source>.+?) attacks a player and isn[\x27’]t blocked, (?P<body>.+)",
+        text, re.I,
+    )
+    if player_match is not None:
+        if player_match["source"].casefold() != "this creature" and not (
+            card_name and SourceReferenceSpec(card_name).matches(player_match["source"])
+        ):
+            return None
+        from .fixed_public_event_trigger_bindings import _spec
+        return _spec(
+            UNBLOCKED_ATTACKER_EVENT, UNBLOCKED_ATTACKER_VARIANT, player_match["body"],
+            "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
+            condition=intrinsic_unblocked_player_condition(), capabilities=(UNBLOCKED_ATTACKER_CAPABILITY,),
         )
     match=re.fullmatch(r'(?:When|Whenever) (?P<source>.+?) attacks and isn[\x27’]t blocked, (?P<body>.+)',text,re.I)
     if match is None:return None

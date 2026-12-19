@@ -345,6 +345,9 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     if closed_shared_return(program):
         return True
     if is_closed_optional_sacrifice_stat_program(program):return True
+    from ..rules.attack_sacrifice_combat_mana import is_closed_program as is_closed_attack_sac_mana
+    if is_closed_attack_sac_mana(program):
+        return True
     from ..rules.recover import is_closed_recover_program
     if is_closed_recover_program(program):return True
     from ..rules.paradigm import is_closed_paradigm_program
