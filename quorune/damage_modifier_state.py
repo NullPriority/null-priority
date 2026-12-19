@@ -297,7 +297,7 @@ def _validate_chosen_source(source: ChosenDamageSource) -> None:
         raise DamageModifierError(
             "Only incarnation-safe chosen sources carry extended filters"
         )
-    if version == 3:
+    if version in {3, 4}:
         try:
             validate_chosen_damage_source_predicate(source.predicate)
         except ObjectQueryError as exc:
