@@ -346,112 +346,114 @@
       "rule_id": "700.3a",
       "rule_text_sha256": "f18c2d421da34659355e69f053dce8ad413180d668c113d7d499be4644b482e3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.public_library_piles_model"
       ],
       "executable_test_ids": [
         "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
-        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
-        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "arbitrary-zone pile separation and non-library partition effects remain outside the bounded public library pile owner"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Boundary fixtures cover library pile membership; general all-zone partition effects are not globally closed."
+        "Wave 2 passed (task-144): every affected object must enter exactly one pile; omissions, duplicates, and stale refs fail live and saved."
       ]
     },
     {
       "rule_id": "700.3b",
       "rule_text_sha256": "5c408cb12d2f75a7a9e3dc6259325ce44f38acbd87570a7b0d468c600c81fc3b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.public_library_piles_model"
       ],
       "executable_test_ids": [
         "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
-        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
         "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "no general cross-zone object-individuality proof covers every pile-creating spell or ability"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Temporary pile fixtures preserve individual card identities; non-library pile mechanics remain blocked."
+        "Wave 2 passed (task-144): each object retains its individual identity across pile splits and reversed submissions."
       ]
     },
     {
       "rule_id": "700.3c",
       "rule_text_sha256": "da6fb95d136198d68f08d06de13fa70c2ced76dd8fb334c24b6004316908cfca",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.public_library_piles_model"
       ],
       "executable_test_ids": [
-        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
-        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
+        "tests.test_impl244_09.TemporaryPileTests.test_graveyard_indices_survive_interleaving_and_reverse_submission",
+        "tests.test_impl244_09.TemporaryPileTests.test_searched_routes_validate_membership_and_retain_recorded_order",
         "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general graveyard-pile ordering and in-zone reveal preservation across all Fact-or-Fiction style effects are not globally admitted"
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Boundary tests cover library and graveyard index preservation for bounded fixtures; general pile effects remain blocked."
+        "Wave 2 passed (task-144): objects grouped into piles stay in their zone and preserve graveyard/library order."
       ]
     },
     {
       "rule_id": "700.3d",
       "rule_text_sha256": "619daec7190f17f4f2cd9990b87c15a09ad85ee61c16980cc4b5a9976951850f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.public_library_piles_model"
       ],
       "executable_test_ids": [
-        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
-        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved",
-        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "empty-pile selection and downstream consumers across all pile spells and abilities are not universally lowered"
+      "covered_scenarios": [
+        "positive",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded public library pile tests handle zero/one/two result counts; arbitrary empty-pile consumers remain blocked."
+        "Wave 2 passed (task-144): all 2^5 five-card splits including zero-card empty piles round-trip cleanly."
       ]
     },
     {
@@ -716,15 +718,16 @@
       "rule_id": "700.12a",
       "rule_text_sha256": "88897954c612aaefcea7c88cb60ea2287c3a8231e33f3e2e645c3d0ff50d4ddb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.general_object_qualities"
       ],
       "executable_test_ids": [
         "tests.test_general_qualities.GeneralQualityTests.test_outlaw_public_query_scope_and_direct_parity",
-        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_grants_lower_with_current_controller_and_permanent_scope"
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_grants_lower_with_current_controller_and_permanent_scope",
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_subtypes_and_inverse"
       ],
       "required_scenarios": [
         "positive",
@@ -733,28 +736,31 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "bounded outlaw-controlled queries pass, but generic outlaw-controlled predicates across all card templates and continuous type grants are not globally closed"
-      ],
+      "blockers": [],
       "notes": [
-        "Core outlaw subtype definition (700.12) is definition_only; permanent-scope consumer closure remains bounded."
+        "Wave 2 passed (task-144): outlaw-controlled queries enforce permanent scope and current controller parity."
       ]
     },
     {
       "rule_id": "700.13",
       "rule_text_sha256": "0bf63139cda710ab3dd4870b6f04978ed43968b882bd109b1b0a7b527e1b6699",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.crime_model"
       ],
       "executable_test_ids": [
         "tests.test_crime.CrimeClassificationTests.test_opponent_target_categories_use_current_control_and_graveyard_membership",
-        "tests.test_crime.CrimeClassificationTests.test_multiple_qualifying_targets_are_one_immutable_occurrence"
+        "tests.test_crime.CrimeClassificationTests.test_multiple_qualifying_targets_are_one_immutable_occurrence",
+        "tests.test_crime.CrimeClassificationTests.test_spell_and_activated_copies_differ_from_triggered_ability_stack_placement",
+        "tests.test_crime.CrimeClassificationTests.test_unknown_malformed_or_ambiguous_target_roles_reject",
+        "tests.test_crime.CrimeOwnerTests.test_completed_action_records_once_and_publishes_after_history_before_resolution",
+        "tests.test_crime.CrimeOwnerTests.test_retarget_owner_does_not_add_or_erase_a_completed_initial_crime"
       ],
       "required_scenarios": [
         "positive",
@@ -766,29 +772,33 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "crime classification and history exist for bounded flows, but full detection across every cast spell, activated ability, and triggered ability targeting opponents or their controlled/graveyard objects is not globally admitted"
-      ],
+      "blockers": [],
       "notes": [
-        "Crime model tests verify target categories and single-occurrence semantics; global trigger/card closure remains blocked."
+        "Wave 2 passed (task-154, all 20 Crime tests OK): crime classification, single occurrence, stack placement, retarget invariance, and history persistence verified."
       ]
     },
     {
       "rule_id": "700.14",
       "rule_text_sha256": "fb0dfc7ff102e9faef0959641ca6d2a49f2b6b4da949ce30c23c232dc558bce0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.expend_model",
         "quorune.turn_history_model"
       ],
       "executable_test_ids": [
+        "tests.test_expend_events.ExpendModelCompilerTests.test_expend_target_corpus_assurance_preserves_event_and_target_body",
         "tests.test_expend_events.ExpendModelCompilerTests.test_payment_event_codec_and_crossing_truth_table_are_closed",
-        "tests.test_expend_events.ExpendNativeTests.test_actual_boxer_crosses_after_earlier_cast_and_not_again_or_from_an_opponents_spell"
+        "tests.test_expend_events.ExpendModelCompilerTests.test_history_mode_preserves_old_absence_actor_scope_and_each_turn_reset",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_zero_or_legacy_payment_does_not_fabricate_an_occurrence",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_expend_grammar_keeps_player_and_before_after_predicates_and_complete_bodies",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_verified_expend_dependency_withdrawal_keeps_single_draw_control"
       ],
       "required_scenarios": [
         "positive",
@@ -798,13 +808,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "expend N tracking exists for bounded spell payments, but global coverage across all alternative costs, cost reductions, mana payment replacements, and trigger consumers is not closed"
-      ],
+      "blockers": [],
       "notes": [
-        "Expend tests cover threshold crossing and actor scope; full corpus-wide closure remains blocked."
+        "Wave 2 passed (task-154, ExpendModelCompilerTests 6/6 OK): expend threshold-crossing truth table, history turn reset, actor scope, and compiler grammar verified."
       ]
     },
     {

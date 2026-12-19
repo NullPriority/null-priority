@@ -194,8 +194,8 @@
       "rule_id": "703.4b",
       "rule_text_sha256": "89fc45607662426d334dc1dfcf598eb2895d9cf9241329f971f6518c6304bf53",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.day_night.apply_untap_day_night_transition",
@@ -212,12 +212,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "turn-based action verification for CR 502.2 was not re-run in this branch"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Mirrors CR 502.2 (passing) in cr-502.json."
+        "Turn-based action mirrors verified passing CR 502.2 (cr-502.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
       ]
     },
     {
@@ -267,8 +270,8 @@
       "rule_id": "703.4d",
       "rule_text_sha256": "ab0550b5d044be9a78e7b322e30ba65282b0ca0ed5334efe19303d006b2e9c67",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "TURN_STEPS",
@@ -291,12 +294,16 @@
         "multiplayer",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "turn-based action verification for CR 504.1 was not re-run in this branch"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Mirrors CR 504.1 (passing) in cr-504.json."
+        "Turn-based action mirrors verified passing CR 504.1 (cr-504.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
       ]
     },
     {
@@ -395,8 +402,8 @@
       "rule_id": "703.4k",
       "rule_text_sha256": "1e4513b70c2c684707151c4bef0d7cf38af15b5cbbf1aa026ff76205b1bc5655",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._begin_combat_damage",
@@ -412,12 +419,14 @@
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "turn-based action verification for CR 510.1 was not re-run in this branch"
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Mirrors CR 510.1 (passing) in cr-510.json."
+        "Turn-based action mirrors verified passing CR 510.1 (cr-510.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
       ]
     },
     {
@@ -453,8 +462,8 @@
       "rule_id": "703.4n",
       "rule_text_sha256": "648b669293df6c0007cc2f7af4b24ef0490b43108e02055632e2bd786e9dc313",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._enter_step",
@@ -473,12 +482,15 @@
         "hidden_information",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "turn-based action verification for CR 514.1 was not re-run in this branch"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Mirrors CR 514.1 (passing) in cr-514.json."
+        "Turn-based action mirrors verified passing CR 514.1 (cr-514.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
       ]
     },
     {
