@@ -1066,6 +1066,16 @@ def _dispatch_cast_events(
     )
     cast_colors = tuple(effective_spell.get("colors") or ())
     mana_cost = str(effective_spell.get("mana_cost") or "")
+    has_x_cost = "{X}" in mana_cost.upper()
+    from ..spell_cast_events import condition_mentions_first_x_cost_spell
+    recorded_has_x_cost = (
+        True
+        if has_x_cost and any(
+            condition_mentions_first_x_cost_spell(getattr(p, "event_condition", None))
+            for p in host.semantics.programs_for_event("spell.cast")
+        )
+        else None
+    )
     cast_mana_value = mana_value_of_cost(mana_cost, x_value=int(item.x_value or 0))
     host._record_turn_history(
         "spell_cast",
@@ -1077,6 +1087,7 @@ def _dispatch_cast_events(
         spell_colors=(_colors(cast_colors)
                       if getattr(host.state.turn_history, "spell_color_history_version", None) == 1 else None),
         treasure_mana_spent=recorded_treasure_spent,
+        has_x_cost=recorded_has_x_cost,
     )
     from ...spell_cast_names import record_spell_cast_names
 

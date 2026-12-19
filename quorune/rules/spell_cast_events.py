@@ -16,6 +16,37 @@ from ..util import stable_json
 
 
 NO_COLORED_MANA_SPENT_FIELD = "no_colored_mana_spent"
+FIRST_X_COST_SPELL_FIELD = "first_x_cost_spell_this_turn"
+
+
+def condition_mentions_first_x_cost_spell(condition: Any) -> bool:
+    if isinstance(condition, Mapping):
+        if condition.get("field") == FIRST_X_COST_SPELL_FIELD:
+            return True
+        return any(condition_mentions_first_x_cost_spell(child) for child in condition.values())
+    if isinstance(condition, (list, tuple)):
+        return any(condition_mentions_first_x_cost_spell(child) for child in condition)
+    return False
+
+
+def first_x_cost_spell_this_turn_holds(host: Any, condition: Any, context: Mapping[str, Any], *, source: Any) -> bool:
+    from ..turn_history import current_turn_history_events
+
+    if (not isinstance(condition, Mapping)
+            or set(condition) != {"field", "op", "value"}
+            or condition["field"] != FIRST_X_COST_SPELL_FIELD
+            or condition["op"] != "eq"
+            or condition["value"] is not True):
+        raise SpellCastEventError("First X-cost spell condition requires an exact boolean check")
+    if context.get("controller") != source.controller or context.get("has_x_cost") is not True:
+        return False
+    history = host.state.turn_history
+    if history is None:
+        return False
+    events = current_turn_history_events(
+        history, turn_sequence=host.state.turn_sequence, kind="spell_cast",
+    )
+    return sum(1 for ev in events if ev.actor == source.controller and ev.has_x_cost is True) == 1
 SPELL_CAST_KEYWORD_CAPABILITY = "trigger.event.spell_cast_keyword"
 CAST_SPELL_KEYWORDS = frozenset({"flying", "cascade", "infect"})
 SOURCE_KICKED_CAST_CAPABILITY = "trigger.condition.source_spell_kicked"
