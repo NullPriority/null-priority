@@ -1,0 +1,2514 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 300–309 — Card Types",
+  "cases": [
+    {
+      "rule_id": "300.1",
+      "rule_text_sha256": "a34e2b968d4cb992c3bff075f8cc57832694fca02e95450f391a4958a07dc6d0",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPES",
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr_311_3.PrintedFamilyTests.test_complete_type_inventory_without_extending_compiler",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_all_card_types_are_distinct_from_supertypes_and_subtypes"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Enumerates the 15 official card types pinned in CARD_TYPES and distinguished from supertypes and subtypes."
+      ]
+    },
+    {
+      "rule_id": "300.2a",
+      "rule_text_sha256": "7a6d322a8c12fbe49a0a7f42979a31e3e1f2f6efa62b87f38f8163dff0154a89",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "CommanderEngine._play_land",
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_land_creature_is_never_a_spell",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_artifact_land_is_played_without_cast_or_stack"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "An object that is both a land and another card type (Dryad Arbor, Great Furnace) cannot be cast as a spell and is played only as a land without using the stack."
+      ]
+    },
+    {
+      "rule_id": "300.2b",
+      "rule_text_sha256": "78351f1cccde562efa8bfa69cb41883396c172de4b14dbd0f10db00da0016245",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_timing.cast_timing_is_legal",
+        "CommanderEngine._cast",
+        "CommanderEngine._prepare_stack_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_added_timing.TimingTests.test_kindred_needs_a_type_even_when_timing_is_waived",
+        "tests.test_closure273_added_timing.TimingTests.test_kindred_inherits_the_other_type",
+        "tests.test_closure273_added_timing.KindredResolutionTests.test_companion_type_controls_destination_and_replay",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_cast_type_parity_for_kindred_lands_and_dashed_subtypes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Kindred cards without another card type fail closed; kindred cards paired with another card type inherit that companion type for casting timing and resolution destination."
+      ]
+    },
+    {
+      "rule_id": "301",
+      "rule_text_sha256": "314ae71b8c8dc9c952f0ffc58e35e6d9a41b5cf4756471c7cab0c9476cd5d20b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.type_subtype_vocabulary.CARD_TYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.PinnedCardTypeSections.test_section_titles_and_exact_direct_members",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_card_type_heading_and_parent_boundaries"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 301 Artifacts; each behavioral subrule is reviewed separately."
+      ]
+    },
+    {
+      "rule_id": "301.1",
+      "rule_text_sha256": "d536470b592fde9617ce85bb695c386c4f3f213938b164e99276c086f3c1d4fd",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "quorune.cast_timing.cast_timing_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_creature_cast_requires_active_main_empty_stack_and_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
+      ],
+      "notes": [
+        "Artifact cards follow ordinary sorcery-speed hand casting through the shared cast path, matching the CR 310.1 boundary."
+      ]
+    },
+    {
+      "rule_id": "301.2",
+      "rule_text_sha256": "216b462833c13a02c0c707720a4e02a55f7b412c79c6a732804cbf87276f85e2",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._prepare_stack_resolution",
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "complete replacement-effect ordering and continuous effects that can change spell types or controllers are not universally covered"
+      ],
+      "notes": [
+        "Resolving artifact spells enter the battlefield under their controller; full replacement and continuous spell-type/controller interactions remain partial."
+      ]
+    },
+    {
+      "rule_id": "301.3",
+      "rule_text_sha256": "561ec0f1426c833765c1544b5ee31e3f84ed02a47d8789e33b3994a72d8f55b1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES",
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_subtype_boundaries_and_shared_creature_types"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining artifact subtype syntax and referencing CR 205.3g."
+      ]
+    },
+    {
+      "rule_id": "301.4",
+      "rule_text_sha256": "71d77abeefd39924d483296f4f9ecbc36c71bda3b19430845bf17f8f12cf36ca",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_all_card_types_are_distinct_from_supertypes_and_subtypes"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Descriptive rule stating artifacts have no type-specific characteristics and colorlessness is independent of the artifact type."
+      ]
+    },
+    {
+      "rule_id": "301.5",
+      "rule_text_sha256": "57a25aa68df77b25bdd3eece18b56b6088ec14760a3dbfd3305578b0c8879c60",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments.attach_objects",
+        "quorune.state_based_execution.prepare_state_based_pass"
+      ],
+      "executable_test_ids": [
+        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_generic_fixed_equip_activation_attaches_and_applies_characteristics",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_equipment_detaches_from_illegal_or_protected_object"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete attachment legality across arbitrary type-changing, reconfigure, and non-creature-equipment edge cases is not universally audited"
+      ],
+      "notes": [
+        "Represented Equipment attaches only to legal creatures and unattaches via state-based actions when illegal."
+      ]
+    },
+    {
+      "rule_id": "301.5a",
+      "rule_text_sha256": "0ed0cd82aa5c78b9acba589eb0e937f3259552a8a17502f80a7cb5dabc2a67be",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments"
+      ],
+      "executable_test_ids": [
+        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_generic_fixed_equip_activation_attaches_and_applies_characteristics"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining 'equipped creature' and 'equips'."
+      ]
+    },
+    {
+      "rule_id": "301.5b",
+      "rule_text_sha256": "4f6b16d3e1c6c4f7115ab025977aafdef4a7795a1d069e7add4a26c964a1a804",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments.attach_objects",
+        "CommanderEngine._activate_ability"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance260_02.ActivationBoundaries.test_plate_enters_loose_and_equip_checks_control_at_both_ends",
+        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_generic_fixed_equip_activation_attaches_and_applies_characteristics"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "arbitrary spell/ability attach effects and non-closed equip variants remain outside the generic equip grammar"
+      ],
+      "notes": [
+        "Represented Equipment enters unattached and checks creature control both at activation and resolution."
+      ]
+    },
+    {
+      "rule_id": "301.5c",
+      "rule_text_sha256": "42cdffe7344ed8d618603714f9ef7b2d8ced26c263190a9840197f9d83ee7aa3",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_execution.prepare_state_based_pass",
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_equipment_detaches_from_illegal_or_protected_object"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "controller choice when a spell or ability would attach an Equipment to multiple creatures and all reconfigure/type-loss combinations are not generically implemented"
+      ],
+      "notes": [
+        "State-based unattachment from illegal or nonexistent permanents is implemented; multi-creature attachment selection remains incomplete."
+      ]
+    },
+    {
+      "rule_id": "301.5d",
+      "rule_text_sha256": "ee2f37697227639d2bcf335fde6e12db31781c6ce8dd27eab8753df1b3e73f98",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments",
+        "quorune.semantic_runtime.attached_continuous.AttachedFixedCharacteristicsHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attached_granted_activated_ability_is_controlled_by_recipient_controller",
+        "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attachment_controller_cannot_activate_ability_granted_to_opponents_creature"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "generic rules-text grants remain unsupported unless a separate reviewed semantic component owns the granted behavior"
+      ],
+      "notes": [
+        "Equipment controller and equipped creature controller remain separate, and typed granted activated abilities are restricted to the equipped creature's controller."
+      ]
+    },
+    {
+      "rule_id": "301.5e",
+      "rule_text_sha256": "97525a4b2422400bd0691f17bb7e5b90bfc4b990680664d306054cd145ee3b8f",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments.attach_objects",
+        "quorune.token_creation._commit_token_specs"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance260_02.ActivationBoundaries.test_plate_enters_loose_and_equip_checks_control_at_both_ends"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "arbitrary effect-driven Equipment-token and non-Aura attached-entry producers outside closed entry paths are not exhaustively audited"
+      ],
+      "notes": [
+        "Ordinary Equipment enters unattached; full token/effect illegal-target unattached entry coverage remains partial."
+      ]
+    },
+    {
+      "rule_id": "301.5f",
+      "rule_text_sha256": "0499e2898a02f0c5239d408dd15813c8d8a09c6d6eb69bd89d68f9980b0ff41d",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachment_references"
+      ],
+      "executable_test_ids": [
+        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_generic_fixed_equip_activation_attaches_and_applies_characteristics"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "'equipped creature' references on arbitrary non-Equipment permanents are not generically compiled or verified"
+      ],
+      "notes": [
+        "Represented Equipment references bind to the attached creature; arbitrary non-Equipment permanents referring to 'equipped creature' remain unsupported."
+      ]
+    },
+    {
+      "rule_id": "301.6",
+      "rule_text_sha256": "efe9fdfdfa12c1190cc90d543ba1ee7c7bed032dbe219bef605aa2ccbb82b934",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_attachment_transition.AttachmentEffectTests.test_equipment_timestamp_and_fortification_recipient"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "complete Fortify keyword activation and Fortification-creature-not-land attachment lifecycle are not fully implemented"
+      ],
+      "notes": [
+        "Fortification land-recipient attachment is recognized at the transition layer, but full CR 702.67 Fortify coverage remains incomplete."
+      ]
+    },
+    {
+      "rule_id": "301.7",
+      "rule_text_sha256": "135f9ebdf3057c4fc7d15af02b6ef9ade9a0178cd3bc08c2c58c5248c11a39f8",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_subtype_boundaries_and_shared_creature_types"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition introducing the Vehicle artifact subtype and cross-referencing CR 702.122 Crew."
+      ]
+    },
+    {
+      "rule_id": "301.7a",
+      "rule_text_sha256": "f029ed17994404b2fe877d21c932d5d07e29edfc162040290a35e6a6a11a141b",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_off_battlefield_printed_numbers_survive_vehicle_exception"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "arbitrary effect and copy queries inspecting printed power/toughness on noncreature Vehicles are not exhaustively audited"
+      ],
+      "notes": [
+        "Off-battlefield printed numbers survive the Vehicle noncreature exception on tested characteristic paths."
+      ]
+    },
+    {
+      "rule_id": "301.7b",
+      "rule_text_sha256": "17a7721f5460e3ba430a5ae9220bff8dcb3583a37f138d365ae15bdcc0fbb313",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_attached_permanent_modifiers.AttachedPermanentModifierRuntimeTests.test_actual_lightwheel_vehicle_animation_layers_source_departure_and_replay",
+        "tests.test_mixed_permanent_targets.MixedPermanentTargetRuntimeTests.test_suit_up_animates_the_noncreature_vehicle_and_draws_privately",
+        "tests.test_vehicle_and_excluded_color.VehicleAndExcludedColorTests.test_crewed_vehicle_draws_only_on_its_own_combat_hit_to_player_or_planeswalker"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "arbitrary dependency, copy, and CDA interactions when a Vehicle becomes a creature remain incomplete"
+      ],
+      "notes": [
+        "Animated/crewed Vehicles restore printed power/toughness and accept layer-7 modifiers in represented native tests."
+      ]
+    },
+    {
+      "rule_id": "302.1",
+      "rule_text_sha256": "ee1287c78da74c243aa8ae1c142a62fde4533cc73669c9f89ea70b8ce7b930db",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "quorune.cast_timing.cast_timing_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_creature_cast_requires_active_main_empty_stack_and_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
+      ],
+      "notes": [
+        "Ordinary creature casting from hand requires active main phase, empty stack, and priority; full permission/cost exceptions remain partial."
+      ]
+    },
+    {
+      "rule_id": "302.2",
+      "rule_text_sha256": "bf76fdc32a2ff3deb1660311e0c03bd8b9267bfe54af27ee6c93f6f6be53168e",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._prepare_stack_resolution",
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "complete replacement-effect ordering and continuous effects that can change spell types or controllers are not universally covered"
+      ],
+      "notes": [
+        "Resolving creature spells enter the battlefield under their controller; complete replacement and continuous spell-type/controller interactions remain partial."
+      ]
+    },
+    {
+      "rule_id": "302.3",
+      "rule_text_sha256": "eed0f776d0315e8ed2a4c60130f5cdb2159c4741e679e95ce65dc5e419ee033f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES",
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_subtype_boundaries_and_shared_creature_types"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining creature subtype syntax and referencing CR 205.3m."
+      ]
+    },
+    {
+      "rule_id": "302.4",
+      "rule_text_sha256": "36acea75ea44c2783486ddd06d8c422d732d88a25f93a18805af262157dbd6b7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_only_creatures_use_toughness_to_check_marked_damage"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definitional statement that power and toughness are characteristics only creatures have."
+      ]
+    },
+    {
+      "rule_id": "302.4a",
+      "rule_text_sha256": "e1200b940f0f1b9a1cdc617e019c8321e67b305e75ec28950ee75dfd6ed4a0d5",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.damage"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_power_and_lethal_damage_follow_current_characteristics"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definitional statement describing power as combat damage dealt."
+      ]
+    },
+    {
+      "rule_id": "302.4b",
+      "rule_text_sha256": "e02cc1c45f58561b2708e6a7ac242c367753337358affcba7a5a81afc6f1538b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_execution.prepare_state_based_pass"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_only_creatures_use_toughness_to_check_marked_damage"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definitional statement describing toughness as damage needed to destroy a creature."
+      ]
+    },
+    {
+      "rule_id": "302.4c",
+      "rule_text_sha256": "7525b6774ed1a391512b1a04506152099d5adc36ca8422b21c80afaeb48faf8d",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_power_and_lethal_damage_follow_current_characteristics",
+        "tests.test_layer_stats.LayerStatsTests.test_definition_then_setter_ignores_counter_and_switch_in_base_power"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "not every ad hoc static ability has been converted to a declarative continuous effect, and dependency discovery is compiler-supplied rather than inferred for arbitrary programs"
+      ],
+      "notes": [
+        "Power and toughness start from printed values and apply represented CR 613 layers, but general CR 613 completeness remains blocked."
+      ]
+    },
+    {
+      "rule_id": "302.6",
+      "rule_text_sha256": "978ff61bf0ee986749934c1b0685a3f6f8c6faf418a17a366495aed58bd0c4b4",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._issue_attackers",
+        "CommanderEngine._activate_ability"
+      ],
+      "executable_test_ids": [
+        "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_untap_symbol_obeys_summoning_sickness_and_haste",
+        "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_sick_mana_creature_requires_haste_or_as_though_permission",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_haste_attack_permission_uses_current_effective_keywords"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "arbitrary continuous control-change and non-closed 'as though' haste exceptions are not universally audited"
+      ],
+      "notes": [
+        "Summoning sickness governs attacking, {T}, and {Q} activations for represented creatures and haste grants."
+      ]
+    },
+    {
+      "rule_id": "302.7",
+      "rule_text_sha256": "9f4276b1db1f740fb313994bef123271071a0e8f66b51fa85e91996939901520",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.damage.apply_damage_results_to_permanent",
+        "quorune.state_based_execution.prepare_state_based_pass",
+        "CommanderEngine._cleanup_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_marked_damage_survives_type_loss_until_cleanup",
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_cleanup_clears_damage_and_represented_turn_effects_together",
+        "tests.test_damage_result_events.DamageResultEventTests.test_multitype_permanent_receives_every_applicable_result"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "regenerate replacement interactions and arbitrary damage-prevention edge cases remain incomplete"
+      ],
+      "notes": [
+        "Non-wither/non-infect damage is marked, checked as lethal damage via SBA, and cleared during cleanup."
+      ]
+    },
+    {
+      "rule_id": "303",
+      "rule_text_sha256": "c1949802a579f1d318ac96e46bb7202c2ff0ee088ec43831887f2307da208c17",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.type_subtype_vocabulary.CARD_TYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.PinnedCardTypeSections.test_section_titles_and_exact_direct_members",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_card_type_heading_and_parent_boundaries"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 303 Enchantments; each behavioral subrule is reviewed separately."
+      ]
+    },
+    {
+      "rule_id": "303.1",
+      "rule_text_sha256": "4e1d4e018fe008f9220aed8c6a7641bd91d7802461b56a0778c7bbdd0973c280",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "quorune.cast_timing.cast_timing_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl248_16.HandTimingTests.test_enchantment_waits_for_empty_main"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
+      ],
+      "notes": [
+        "Enchantment cards wait for an empty own main phase on the native hand cast path; full permission/cost exceptions remain partial."
+      ]
+    },
+    {
+      "rule_id": "303.2",
+      "rule_text_sha256": "3834b6117d72d76b492061626122717e757988eb3b98ffea0753d0bbec6de82e",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._prepare_stack_resolution",
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "complete replacement-effect ordering and continuous effects that can change spell types or controllers are not universally covered"
+      ],
+      "notes": [
+        "Resolving non-Aura enchantment spells enter under their controller; complete replacement and continuous spell-type/controller interactions remain partial."
+      ]
+    },
+    {
+      "rule_id": "303.3",
+      "rule_text_sha256": "cad6eecc8d4a7e8120ebe8499098694ca7de5ea80d5117c91a1ba33503789d49",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES",
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_distinct_enchantment_subtypes"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining enchantment subtype syntax and referencing CR 205.3h."
+      ]
+    },
+    {
+      "rule_id": "303.4",
+      "rule_text_sha256": "2d3d8ca429e7162fa74af627680f125fd313fc6c44bb3688e57c31735f1e39f8",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.aura.runtime.prepare_aura_entry",
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_nonspell_entry_with_no_legal_object_stays_in_origin_zone",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_unattached_and_illegally_attached_auras_leave"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "player, graveyard-card, compound, and unusual-zone Enchant restrictions remain outside the closed simple-object Aura grammar"
+      ],
+      "notes": [
+        "Introduces Auras; simple battlefield-object Auras are reviewed in cr-303-aura-simple-object.json."
+      ]
+    },
+    {
+      "rule_id": "303.4b",
+      "rule_text_sha256": "26aa8578a50077c3c01765f462011dfa7d8cc7ea278a9263560efd6db9674546",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_unattached_and_illegally_attached_auras_leave"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining 'enchanted' and 'enchants'."
+      ]
+    },
+    {
+      "rule_id": "303.4d",
+      "rule_text_sha256": "9aa90dda52a3191a3844c338508e14ace35be8574669776030236899918391e1",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_execution.prepare_state_based_pass",
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_unattached_and_illegally_attached_auras_leave"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "generic controller choice when an effect would attach an Aura to multiple objects or players and complete Aura-creature SBA interactions are not exhaustively covered"
+      ],
+      "notes": [
+        "Illegal/unattached Auras leave via state-based actions; multi-target attachment choice remains incomplete."
+      ]
+    },
+    {
+      "rule_id": "303.4e",
+      "rule_text_sha256": "f4d4a6e52e90a95492b2829c2acf31c8a30dea9b3b5328af60e227d5bd6c671a",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments",
+        "quorune.semantic_runtime.attached_continuous.AttachedFixedCharacteristicsHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.ZoneBoundaries.test_departing_seat_detaches_borrowed_aura_to_owner",
+        "tests.test_attached_static_characteristics.AttachedQuotedAbilityRuntimeTests.test_attached_granted_activated_ability_is_controlled_by_recipient_controller"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer"
+      ],
+      "blockers": [
+        "generic rules-text grants remain unsupported unless a separate reviewed semantic component owns the granted behavior"
+      ],
+      "notes": [
+        "Aura controller is tracked separately from enchanted object/player controller; arbitrary untyped granted abilities remain residual."
+      ]
+    },
+    {
+      "rule_id": "303.4h",
+      "rule_text_sha256": "b6facc7596ee367ab6739d526f5c42ff30eb9302bc56839dd5703b772ae3277c",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_attachment_transition.AttachmentEffectTests.test_aura_and_nonattachment_rejection_preserve_previous_relation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "unattached-entry behavior for arbitrary non-Aura/Equipment/Fortification permanents pushed by effect-driven attached entries is not exhaustively audited"
+      ],
+      "notes": [
+        "Non-attachment types reject direct attachment transitions without corrupting existing relations."
+      ]
+    },
+    {
+      "rule_id": "303.4i",
+      "rule_text_sha256": "189926e8ebedcac04aea5b8e4a6d92a1c957168b5b58fda16dd488cc0bbedfdb",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.aura.runtime.prepare_aura_entry",
+        "quorune.token_creation._preflight_aura_token_specs"
+      ],
+      "executable_test_ids": [
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_nonspell_entry_with_no_legal_object_stays_in_origin_zone",
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_aura_tokens_preflight_attachment_and_no_legal_object_is_not_created"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "no-entry/graveyard-from-stack/no-token behavior is certified for the closed simple-object Enchant grammar rather than every Enchant shape and producer"
+      ],
+      "notes": [
+        "Represented Auras stay in origin zone and represented Aura tokens are not created when no legal object exists."
+      ]
+    },
+    {
+      "rule_id": "303.4j",
+      "rule_text_sha256": "a0c3b5e64c4366e47258c419d878eedd81aa0ca3805ce8258fcdb14fb53ed874",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_attachment_transition.AttachmentEffectTests.test_aura_and_nonattachment_rejection_preserve_previous_relation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete Enchant grammar and protection edge cases during arbitrary battlefield reattachment effects remain incomplete"
+      ],
+      "notes": [
+        "Rejected Aura reattachment preserves the previous attachment relation."
+      ]
+    },
+    {
+      "rule_id": "303.4k",
+      "rule_text_sha256": "42588250802c46cfb88e84cb5826757e312bfdef31b163d795eaf89a8f1c6e8d",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.aura.runtime.prepare_aura_entry"
+      ],
+      "executable_test_ids": [
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_nonspell_entry_with_no_legal_object_stays_in_origin_zone"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "choosing a legal attachment while turning a face-down Aura face up is not implemented"
+      ],
+      "notes": [
+        "Face-down Aura turn-face-up attachment selection has no generic runtime owner yet."
+      ]
+    },
+    {
+      "rule_id": "303.4m",
+      "rule_text_sha256": "fb01e280b5e65854db4e732735066d3d6ac17652fb833244cf3c2befa87da482",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachment_references"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_unattached_and_illegally_attached_auras_leave"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "'enchanted [object or player]' references on arbitrary non-Aura permanents are not generically compiled or verified"
+      ],
+      "notes": [
+        "No generic compiler lowering exists for non-Aura permanents referring to 'enchanted [object or player]'."
+      ]
+    },
+    {
+      "rule_id": "303.5",
+      "rule_text_sha256": "3c0ca428d3b5d6f0bbbc0e1e57b143248f1fb720aa66052d339c54c9198838e6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_distinct_enchantment_subtypes",
+        "tests.test_urzas_saga_native.UrzasSagaNativeWitnessTests.test_chapter_i_and_ii_grants_support_repeatable_paid_construct_creation"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition introducing the Saga enchantment subtype and cross-referencing CR 715."
+      ]
+    },
+    {
+      "rule_id": "303.6",
+      "rule_text_sha256": "5ac7ad97bcf37efc78ebaaa43b983ddf0f2517316653c0e22a7ac8b4a4a5c66d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_distinct_enchantment_subtypes",
+        "tests.test_class_lifecycle.ClassLifecycleCompilerTests.test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition introducing the Class enchantment subtype and cross-referencing CR 717."
+      ]
+    },
+    {
+      "rule_id": "303.7",
+      "rule_text_sha256": "82aca5dc0d410bbc7094d2aacb3dd7d5e93584fe805e6a9e93465a2a4de8132c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_distinct_enchantment_subtypes"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition stating some Aura enchantments also have the subtype Role."
+      ]
+    },
+    {
+      "rule_id": "303.7a",
+      "rule_text_sha256": "4d60979a5e0935cea35d9eefb820799727438e1d7b5181db39c8ec85c2d0a94d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_execution.prepare_state_based_pass"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_python_role_selection",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_native_role_selection_without_fallback",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_role_rule_keeps_latest_per_controller_and_attachment",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_role_rule_requires_complete_controller_and_ordered_timestamp_facts",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_superseded_role_uses_owner_graveyard_and_groups_by_controller"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Superseded Roles grouped by controller and attachment are moved to their owner's graveyard as a state-based action keeping only the newest timestamp, verified in both Python and native paths."
+      ]
+    },
+    {
+      "rule_id": "304.1",
+      "rule_text_sha256": "99f6f773b5e956f57d667207b7bf06002f576a1dfa33744dadb78c257749523d",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "quorune.cast_timing.cast_timing_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response",
+        "tests.test_impl248_16.HandTimingTests.test_instant_in_opponent_upkeep_needs_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
+      ],
+      "notes": [
+        "Instant cards cast from hand whenever the player has priority; full permission/cost exceptions remain partial."
+      ]
+    },
+    {
+      "rule_id": "304.2",
+      "rule_text_sha256": "2457aa22cbc0f06580eee9f940edaa746355e25934c33aeda5a709567e2a9c1e",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._prepare_stack_resolution",
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_instant_resolution_moves_target_before_source_to_different_owners"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "arbitrary Oracle spell text and destination replacement effects on resolving instants/sorceries are not universally covered"
+      ],
+      "notes": [
+        "Resolving instants execute represented effects and move to their owner's graveyard; arbitrary Oracle text and destination replacements remain partial."
+      ]
+    },
+    {
+      "rule_id": "304.3",
+      "rule_text_sha256": "dadb0b44e140c1dfa3f6751881fc0253cc4538573c1bda07b526421d350dd679",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_kindred_sorcery_separates_two_vocabularies"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining instant subtypes (spell types) and referencing CR 205.3k."
+      ]
+    },
+    {
+      "rule_id": "304.4",
+      "rule_text_sha256": "38aaba3f652ff4bff131c265564af4e7836fe6b0764750e3739b6a8a9ea35cd0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine.move_card",
+        "quorune.zone_transitions.ZoneTransitionOwner"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_instant_cannot_move_to_battlefield_but_creature_can"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Instants attempting to enter the battlefield from hand, graveyard, or exile remain in their previous zone with preserved zone order and logical identity, while creatures move normally."
+      ]
+    },
+    {
+      "rule_id": "304.5",
+      "rule_text_sha256": "d354653dfc70c2b7a483f23d5edb02855545d5ecf3f93afe8f39e893056ca8c1",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_timing.ActionWindow"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_instant_timing_activation_needs_priority_but_no_instant",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_instant_timed_action_survives_active_cast_prohibition"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "not every non-cast 'any time they could cast an instant' special or card action has been audited against active cast prohibitions"
+      ],
+      "notes": [
+        "Represented instant-speed activations require priority without needing an instant card and survive active cast prohibitions."
+      ]
+    },
+    {
+      "rule_id": "305.2",
+      "rule_text_sha256": "aec2bb6d8dee440c444425ea756a7b29e0745db94a70ac12609d5960ffa8926c",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._play_land",
+        "quorune.static_action_permissions"
+      ],
+      "executable_test_ids": [
+        "tests.test_ordered_turn_land_allowance.OrderedTurnLandAllowanceTests.test_actual_zero_targets_allow_a_second_land_only_after_resolution_and_during_the_turn",
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_shared_static_land_allowance_is_independent_per_turn_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "arbitrary continuous-effect land-play allowance reductions and conditional allowances remain incomplete"
+      ],
+      "notes": [
+        "Ordinary one-land-per-turn allowance and represented static/resolution increases are enforced per turn."
+      ]
+    },
+    {
+      "rule_id": "305.2a",
+      "rule_text_sha256": "2db5e1909338b7719c2b010dd212a995ecc859596e440217a77164863dd014e4",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._play_land",
+        "quorune.static_action_permissions"
+      ],
+      "executable_test_ids": [
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_additional_land_play_quota_revalidates_current_allowance_and_replays",
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_shared_static_land_allowance_is_independent_per_turn_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [
+        "complete coverage across every resolving-effect and special-action land-play producer is not yet audited"
+      ],
+      "notes": [
+        "Additional land-play quota tracks plays against current allowance rather than source slots."
+      ]
+    },
+    {
+      "rule_id": "305.2b",
+      "rule_text_sha256": "d1130b9aeb0a53b032ec9cb3429b8b1b2bd89fe165be82c0e32c079ee58a280f",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._play_land",
+        "quorune.static_action_permissions"
+      ],
+      "executable_test_ids": [
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_additional_land_play_quota_revalidates_current_allowance_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "ignoring only the land-play instruction inside arbitrary compound resolving effects when allowance is exhausted is not universally implemented"
+      ],
+      "notes": [
+        "Exceeding remaining land plays rejects ordinary land plays."
+      ]
+    },
+    {
+      "rule_id": "305.5",
+      "rule_text_sha256": "2e73d4eb9e7085a55b88ddfc970cbb64deb87413676280b3f2b55e1dc510a3c7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES",
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_land_types_and_intrinsic_mana"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining land subtype syntax and referencing CR 205.3i."
+      ]
+    },
+    {
+      "rule_id": "305.6",
+      "rule_text_sha256": "4a16dd36704b3aee6ba6c5390a015d9aa97cfd0ab48b25f76d9c0511d8474bde",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.intrinsic_basic_land_mana.intrinsic_basic_land_mana_specs",
+        "quorune.intrinsic_land_abilities.intrinsic_land_mana_abilities",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_basic_land_types_supply_exact_mana_without_text",
+        "tests.test_evidence268_02.PrintedTypes.test_land_types_and_intrinsic_mana",
+        "tests.test_intrinsic_basic_land_mana.IntrinsicBasicLandManaTests.test_intrinsic_basic_land_mana_compiler_binds_type_line_and_reminder",
+        "tests.test_intrinsic_basic_land_mana.IntrinsicBasicLandManaTests.test_reminder_derivation_is_type_line_ordered_and_land_gated",
+        "tests.test_intrinsic_mana_ability_loss.IntrinsicManaLayerBoundaryTests.test_type_changes_precede_intrinsic_mana_and_later_ability_loss",
+        "tests.test_intrinsic_mana_ability_loss.IntrinsicManaAbilityLossRuntimeTests.test_actual_humble_removes_dryad_intrinsic_mana_and_rejects_activation",
+        "tests.test_intrinsic_mana_ability_loss.IntrinsicManaAbilityLossRuntimeTests.test_actual_cleanup_restores_current_forest_and_added_swamp_mana",
+        "tests.test_intrinsic_mana_ability_loss.IntrinsicManaAbilityLossRuntimeTests.test_actual_clone_copies_land_type_but_not_the_source_ability_removal"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "All five basic land types grant their exact intrinsic {T}: Add [mana] ability only on lands, ordered after layer-4 type changes and removable by layer-6 ability loss."
+      ]
+    },
+    {
+      "rule_id": "305.7",
+      "rule_text_sha256": "cb93cb27e294e32014ed07ff697722ab506a82dde7c7c3b9a74579c0a8fc3173",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.intrinsic_land_abilities.intrinsic_land_mana_abilities"
+      ],
+      "executable_test_ids": [
+        "tests.test_expanded_basic_type_setting.ExpandedBasicTypeSettingTests.test_actual_song_converts_foreign_creature_to_only_colorless_forest_and_restores",
+        "tests.test_expanded_basic_type_setting.ExpandedBasicTypeSettingTests.test_song_replaces_printed_types_and_abilities_but_keeps_supertypes_and_later_grants",
+        "tests.test_expanded_basic_type_setting.ExpandedBasicTypeSettingTests.test_song_turns_an_aura_into_unattached_land_then_restored_aura_dies"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary copiable-effect interactions and non-closed basic-land-type-setting wordings remain incomplete"
+      ],
+      "notes": [
+        "Represented basic-land-type setters replace old land types and printed rules text while keeping supertypes, card types, and later granted abilities."
+      ]
+    },
+    {
+      "rule_id": "305.9",
+      "rule_text_sha256": "7a9839c14df0c1e8c4f6ee4e0c0c664c51ddd8a33398bf7ff0b23aa5b6bb4f8d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "CommanderEngine._play_land",
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_land_creature_is_never_a_spell",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_artifact_land_is_played_without_cast_or_stack"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Mirror of CR 300.2a: objects that are both a land and another card type can only be played as a land and never cast as a spell."
+      ]
+    },
+    {
+      "rule_id": "306.1",
+      "rule_text_sha256": "097e3701df588f1e01d157eae8082f72ca877c39fa40a58444c71613e669c3ca",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "quorune.cast_timing.cast_timing_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl248_16.HandTimingTests.test_planeswalker_requires_own_main",
+        "tests.test_close215_03.WalkerSpells.test_jace_cast_entry_and_controller"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
+      ],
+      "notes": [
+        "Planeswalker cards require own main phase with empty stack on the hand cast path; full permission/cost exceptions remain partial."
+      ]
+    },
+    {
+      "rule_id": "306.2",
+      "rule_text_sha256": "57e4b442e880b6a5b153743af178ae816f031e036f766ea7368c734897b6bdc7",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._prepare_stack_resolution",
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.WalkerSpells.test_jace_cast_entry_and_controller"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "complete replacement-effect ordering and continuous effects that can change spell types or controllers are not universally covered"
+      ],
+      "notes": [
+        "Resolving planeswalker spells enter the battlefield under their controller; complete replacement and continuous spell-type/controller interactions remain partial."
+      ]
+    },
+    {
+      "rule_id": "306.3",
+      "rule_text_sha256": "85f1f13a736f633ecd70157cb6093051655bea6ab8d01c9f78f539a426fe5ea9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_subtype_boundaries_and_shared_creature_types"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining planeswalker subtype syntax and referencing CR 205.3j."
+      ]
+    },
+    {
+      "rule_id": "306.4",
+      "rule_text_sha256": "6ced2b7777d323985b05492719bfa76bd6b6e2366e6dd49b57fb2a02e26a139c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._legend_groups"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.WalkerBoundaries.test_same_subtype_survives_until_name_conflict"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Historical note confirming the removed planeswalker uniqueness rule; planeswalkers share names under the legend rule (CR 704.5j) rather than planeswalker subtype."
+      ]
+    },
+    {
+      "rule_id": "306.5",
+      "rule_text_sha256": "bb2b208243d96d762388c60f29c777e64f76a44fb3a3022f87226437fa1cf2ae",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.entry_counter_model.intrinsic_entry_counters"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_loyalty_field_is_type_gated"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definitional statement that loyalty is a characteristic only planeswalkers have."
+      ]
+    },
+    {
+      "rule_id": "306.5a",
+      "rule_text_sha256": "7db4d35ea680a20d7462ce44526a0e3c6eb2a52645727254880cc938e6eeb17e",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.entry_counter_model.intrinsic_entry_counters"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_loyalty_field_is_type_gated"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "arbitrary non-numeric, variable, and copy off-battlefield loyalty queries are not exhaustively audited"
+      ],
+      "notes": [
+        "Printed loyalty is type-gated to planeswalkers; CR 306.5b entry counters are reviewed separately in cr-306-intrinsic-entry.json."
+      ]
+    },
+    {
+      "rule_id": "306.5c",
+      "rule_text_sha256": "71c5372801584a99f2a87d76a76ed2309acdd2efac9b1b5a454d6e8439be583e",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_execution.prepare_state_based_pass"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_zero_loyalty_goes_to_owner_before_token_cleanup"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "continuous type-loss and copy edge cases across all battlefield loyalty readers are not exhaustively audited"
+      ],
+      "notes": [
+        "Battlefield loyalty reads loyalty counters on tested SBA and damage paths."
+      ]
+    },
+    {
+      "rule_id": "306.5d",
+      "rule_text_sha256": "740fd894a09d6dcc5714a7231fccd644b240260930f9faaf2f186de25ee863fc",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._activate_ability"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.WalkerSpells.test_jace_cast_entry_and_controller"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "arbitrary non-standard loyalty activation permissions and multi-loyalty interactions mirror the blockers recorded in cr-606.json"
+      ],
+      "notes": [
+        "Cross-reference to CR 606 Loyalty Abilities."
+      ]
+    },
+    {
+      "rule_id": "306.7",
+      "rule_text_sha256": "2c483566dada2ba0f053cd4cc965c9d98a8b3a6cc50096291c8b5f29a232ff0a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.damage.apply_damage_results_to_permanent"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.WalkerBoundaries.test_player_damage_does_not_redirect_to_walker"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Historical note confirming the removed noncombat planeswalker damage redirection rule; player damage does not redirect to planeswalkers."
+      ]
+    },
+    {
+      "rule_id": "306.9",
+      "rule_text_sha256": "09cdb3213fbcb41bd053579a33387287797b58697abbab556c9a68440479ff60",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_execution.prepare_state_based_pass",
+        "quorune.state_based_execution.commit_state_based_zone_and_attachment_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_zero_loyalty_goes_to_owner_before_token_cleanup"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "A planeswalker with >0 loyalty stays on the battlefield; at 0 loyalty the SBA moves it (including a borrowed token before token cleanup) to its owner's graveyard."
+      ]
+    },
+    {
+      "rule_id": "307",
+      "rule_text_sha256": "9862df520fb3a69ea484ab706e4d9be1b83472db074ac8b54efbcba1b50dc1cf",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.type_subtype_vocabulary.CARD_TYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.PinnedCardTypeSections.test_section_titles_and_exact_direct_members",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_card_type_heading_and_parent_boundaries"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 307 Sorceries; each behavioral subrule is reviewed separately."
+      ]
+    },
+    {
+      "rule_id": "307.1",
+      "rule_text_sha256": "5dbf2db6eb7c097ebf83d8e803cbe6c2551483e2f6926fcb29db997257618d59",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "quorune.cast_timing.cast_timing_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response",
+        "tests.test_evidence268_02.ZoneBoundaries.test_sorcery_waits_on_stack_and_resolves_to_graveyard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
+      ],
+      "notes": [
+        "Sorcery cards follow ordinary sorcery-speed hand casting; full permission/cost exceptions remain partial."
+      ]
+    },
+    {
+      "rule_id": "307.2",
+      "rule_text_sha256": "445ed8ddac9b41ee033362329000844c1f236da4b5d4d6fcadee2fb84d5ff3bf",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._prepare_stack_resolution",
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response",
+        "tests.test_evidence268_02.ZoneBoundaries.test_sorcery_waits_on_stack_and_resolves_to_graveyard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "arbitrary Oracle spell text and destination replacement effects on resolving instants/sorceries are not universally covered"
+      ],
+      "notes": [
+        "Resolving sorceries execute represented effects and move to their owner's graveyard; arbitrary Oracle text and destination replacements remain partial."
+      ]
+    },
+    {
+      "rule_id": "307.3",
+      "rule_text_sha256": "c0744203782817f114a9b443eb06711678358668cb57878f1bafe5d7d58ab46a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_kindred_sorcery_separates_two_vocabularies"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining sorcery subtypes (spell types) and referencing CR 205.3k."
+      ]
+    },
+    {
+      "rule_id": "307.4",
+      "rule_text_sha256": "c28dcd6d0c1c241f93e36522f1f174bd8cd7f8bd298e0737a32dd4725be7b122",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine.move_card",
+        "quorune.zone_transitions.ZoneTransitionOwner"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_instant_cannot_move_to_battlefield_but_creature_can"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "no dedicated sorcery-to-battlefield negative test is cited separately from the shared instant move guard"
+      ],
+      "notes": [
+        "Shares the nonpermanent battlefield-entry guard with CR 304.4, pending a dedicated sorcery-specific witness test."
+      ]
+    },
+    {
+      "rule_id": "307.5",
+      "rule_text_sha256": "333fc11f197177f91f855c838f7567a05b48129a93b45b89b40528dd7a8ddb11",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_timing.ActionWindow"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl248_16.HandTimingTests.test_priority_activation_and_sorcery_activation_under_silence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "not every non-cast 'any time they could cast a sorcery' action has been audited against active cast prohibitions"
+      ],
+      "notes": [
+        "Represented sorcery-speed activations survive Silence while enforcing priority, own main phase, and empty stack."
+      ]
+    },
+    {
+      "rule_id": "307.5a",
+      "rule_text_sha256": "08017651aad182b0a2896484e7b555c8f62a14b35dd9a8350d2cce3ff1482980",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_timing.ActionWindow"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_added_timing.TimingTests.test_recorded_window_is_independent_of_permission"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "arbitrary card-level 'any time a sorcery couldn't have been cast' condition consumers remain incomplete"
+      ],
+      "notes": [
+        "ActionWindow records pre-announcement window facts independently of timing permissions."
+      ]
+    },
+    {
+      "rule_id": "308",
+      "rule_text_sha256": "868104e485ef0d011ea80a6bda4eb01d51c9e17212b26e497d57f1f88ffe5190",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.type_subtype_vocabulary.CARD_TYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_close215_03.PinnedCardTypeSections.test_section_titles_and_exact_direct_members",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_card_type_heading_and_parent_boundaries"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 308 Kindreds; each behavioral subrule is reviewed separately."
+      ]
+    },
+    {
+      "rule_id": "308.1",
+      "rule_text_sha256": "b1ff53e70edf020c725afb1353108708e866f542253bdc69a943300576b5fb6b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_timing.cast_timing_is_legal",
+        "CommanderEngine._cast",
+        "CommanderEngine._prepare_stack_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_added_timing.TimingTests.test_kindred_needs_a_type_even_when_timing_is_waived",
+        "tests.test_closure273_added_timing.TimingTests.test_kindred_inherits_the_other_type",
+        "tests.test_closure273_added_timing.KindredResolutionTests.test_companion_type_controls_destination_and_replay",
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_cast_type_parity_for_kindred_lands_and_dashed_subtypes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Every kindred card requires another card type and follows that companion type's rules for casting timing and resolution destination."
+      ]
+    },
+    {
+      "rule_id": "308.2",
+      "rule_text_sha256": "f5b353f74a3e30e75ca9058acbf62f2c085d4a137205094d47ed9a75fa5d8741",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPE_SUBTYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence268_02.PrintedTypes.test_kindred_sorcery_separates_two_vocabularies"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology defining kindred subtypes (creature types) and referencing CR 205.3m."
+      ]
+    },
+    {
+      "rule_id": "308.3",
+      "rule_text_sha256": "9f492d87c36db01da02b346fa2d1599d9eea093034ed0710d6474d9ffa4b9e94",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPES"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr_311_3.PrintedFamilyTests.test_complete_type_inventory_without_extending_compiler"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Historical errata note stating older 'tribal' cards have Oracle errata to 'kindred'."
+      ]
+    },
+    {
+      "rule_id": "309.1",
+      "rule_text_sha256": "d1eb3eb1da7ad3a18a47a901b620b6c8e9a800a17d5980972415da480a90d888",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.type_subtype_vocabulary.CARD_TYPES",
+        "quorune.deck.DeckLoader"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_dungeon_type_stays_outside_playable_deck_inventory"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition stating dungeon is a card type seen only on nontraditional Magic cards."
+      ]
+    },
+    {
+      "rule_id": "309.2",
+      "rule_text_sha256": "06ae742a5e46426e75686162fad54b91609a19e3a497f54ae57d166cbdafe9da",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_runtime.commit_venture_progress",
+        "quorune.zone_transition_model._validate_outside_entry"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_dungeon_type_stays_outside_playable_deck_inventory",
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_outside_dungeon_cannot_use_companion_entry"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "zone_object_state.outside_entry_allowed currently permits allow_dungeon=True on paid companion entry rather than restricting all non-venture outside entry"
+      ],
+      "notes": [
+        "Dungeons remain outside playable deck/sideboard inventory and enter through venture, but paid companion outside entry currently allows dungeons."
+      ]
+    },
+    {
+      "rule_id": "309.2a",
+      "rule_text_sha256": "19684dfdcd64b13dea4d1ccda8212ff6b7df69b10ebcd2f91464e5ad475bfc18",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_progress.prepare_venture",
+        "quorune.dungeon_runtime.commit_venture_progress"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "only pinned catalog dungeons are supported; arbitrary non-catalog outside-the-game dungeon cards are not supported"
+      ],
+      "notes": [
+        "Venturing without a dungeon in the command zone chooses from the pinned dungeon pool and places it in the command zone."
+      ]
+    },
+    {
+      "rule_id": "309.2b",
+      "rule_text_sha256": "9f17e7db089ed2d2cebac963ff9e14a9e9d7049845b40c1caa3781383953e0f6",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_runtime.commit_venture_progress",
+        "quorune.zone_transition_model._validate_outside_entry"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_outside_dungeon_cannot_use_companion_entry",
+        "tests.test_a290_3_test_dungeon_progress.DungeonVentureNativeTests.test_cr309_live_source_rejects_generic_moves_and_cast_without_mutation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "zone_object_state.outside_entry_allowed currently permits allow_dungeon=True on paid companion entry rather than restricting all non-venture outside entry"
+      ],
+      "notes": [
+        "Active dungeon stays in the command zone until leaving the game, subject to the outside-entry companion boundary noted in CR 309.2."
+      ]
+    },
+    {
+      "rule_id": "309.2c",
+      "rule_text_sha256": "fe437c48046e2243d9d8b3285f4e06d573eabd6b7fbd750f35f6db8594226727",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_runtime.commit_venture_progress",
+        "quorune.zone_transition_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_3_test_dungeon_progress.DungeonVentureNativeTests.test_cr309_live_source_rejects_generic_moves_and_cast_without_mutation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "arbitrary third-party zone-move effects targeting command-zone dungeon cards are not exhaustively audited"
+      ],
+      "notes": [
+        "Represented live dungeon sources reject generic zone moves and casting without mutation."
+      ]
+    },
+    {
+      "rule_id": "309.2d",
+      "rule_text_sha256": "58faf651cc6d97612bdf8f23d1ea8d07e0d76580c2876083f0fba350d5a3f625",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.zone_transition_model._validate_outside_entry"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_outside_dungeon_cannot_use_companion_entry"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "zone_object_state.outside_entry_allowed currently permits allow_dungeon=True on paid companion entry rather than restricting all non-venture outside entry"
+      ],
+      "notes": [
+        "test_cr309_outside_dungeon_cannot_use_companion_entry documents that paid companion entry currently permits allow_dungeon=True."
+      ]
+    },
+    {
+      "rule_id": "309.3",
+      "rule_text_sha256": "71d12edee5e4698f73722dec5f6df58e8e17c7a11c1fd95d56b58418882f4032",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_progress.prepare_venture",
+        "quorune.zone_transition_model._validate_outside_entry"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_outside_dungeon_cannot_use_companion_entry"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "zone_object_state.outside_entry_allowed currently permits allow_dungeon=True on paid companion entry rather than restricting all non-venture outside entry"
+      ],
+      "notes": [
+        "Venture limits a player to one dungeon in the command zone; non-venture outside entry remains blocked as recorded in CR 309.2d."
+      ]
+    },
+    {
+      "rule_id": "309.4a",
+      "rule_text_sha256": "f33e10adbf8377f0ce91c218fff7e76fc3b6e09798b5a56c7af7c4a744b7e317",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_progress.prepare_venture"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "arbitrary non-catalog dungeon definitions are not supported"
+      ],
+      "notes": [
+        "Entering a pinned catalog dungeon places the venture marker on its topmost room."
+      ]
+    },
+    {
+      "rule_id": "309.4b",
+      "rule_text_sha256": "603f5c6ac1fd5e819b4de3ec0544b0e8d6d3e972ca08691f1b1fa56c4ac3c8db",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_catalog.DUNGEON_CATALOG"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_room_labels_are_not_choice_or_completion_authority"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Rule clarifying room names are flavor text; verified that room labels are not choice or completion authority."
+      ]
+    },
+    {
+      "rule_id": "309.4c",
+      "rule_text_sha256": "31fa100e6b09c03d7aff867fb238c57ef603f4d1894ab2bbd8b2ed4853c5f9f3",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_runtime.commit_venture_progress"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_completion_waits_for_room_abilities_from_the_current_incarnation",
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_completion_observers_return_their_cards_and_create_the_wolf"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "room abilities outside the pinned catalog and arbitrary trigger-copy interactions remain unsupported"
+      ],
+      "notes": [
+        "Catalog room abilities trigger when the venture marker enters the room and are controlled by the dungeon owner."
+      ]
+    },
+    {
+      "rule_id": "309.5a",
+      "rule_text_sha256": "19574f488a186f5429b03e608a01265c27c7bcd7dd1f6a6fed2167e958dd00df",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_progress.accept_venture",
+        "quorune.dungeon_runtime.commit_venture_progress"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_branch_replay_and_retirement"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "arbitrary non-catalog dungeon graphs are not supported"
+      ],
+      "notes": [
+        "Advancing along printed outgoing arrows and branching choices replays exactly for pinned catalog dungeons."
+      ]
+    },
+    {
+      "rule_id": "309.5b",
+      "rule_text_sha256": "66c2e47a269f561d3801ce90818c1b72e302c21f3cc2e5abc9d3ff20fce10845",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_progress.complete_finished_dungeon",
+        "quorune.dungeon_runtime.commit_venture_progress"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_branch_replay_and_retirement"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "arbitrary non-catalog dungeon graphs and replacement interactions on retirement remain unsupported"
+      ],
+      "notes": [
+        "Venturing from the bottommost room retires the finished dungeon and starts a newly chosen catalog dungeon at its topmost room."
+      ]
+    },
+    {
+      "rule_id": "309.6",
+      "rule_text_sha256": "296eec8d3cbd7b2a0f150906e2cdf4d9181929abfcd26d4fc818b5e8aa61bb32",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_progress.complete_finished_dungeon",
+        "quorune.state_based_execution.prepare_state_based_pass"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_completion_waits_for_room_abilities_from_the_current_incarnation",
+        "tests.test_a290_3_test_dungeon_progress.DungeonProgressTests.test_cr309_completion_preflights_all_owners_and_live_room_triggers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary copied or non-catalog room-ability identity edge cases are not exhaustively audited"
+      ],
+      "notes": [
+        "State-based completion waits while a room ability from the current dungeon incarnation remains on the stack."
+      ]
+    },
+    {
+      "rule_id": "309.7",
+      "rule_text_sha256": "87408c8dda71a0429d56f31a8369546a525f9c46e578ba15c47e2f67fb594831",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.dungeon_progress.complete_finished_dungeon"
+      ],
+      "executable_test_ids": [
+        "tests.test_dungeon_progress.DungeonProgressTests.test_named_completion_is_recorded_only_when_its_dungeon_finishes",
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_completion_observers_return_their_cards_and_create_the_wolf"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary non-catalog completion triggers and effect observers remain unsupported"
+      ],
+      "notes": [
+        "Named dungeon completion is recorded only when that dungeon is removed from the game and dispatches represented observers."
+      ]
+    }
+  ]
+}

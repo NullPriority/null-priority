@@ -1,0 +1,314 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 612 — Text-Changing Effects",
+  "cases": [
+    {
+      "rule_id": "612",
+      "rule_text_sha256": "eafe03e0cb161bab2fb8634e4dc9bc95b4be2ea6834b0b97b88f863a7648f55b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_parse_indexes_ids_hashes_sections_glossary_and_mechanics"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 612 Text-Changing Effects; each subrule is reviewed separately."
+      ]
+    },
+    {
+      "rule_id": "612.1",
+      "rule_text_sha256": "23559ff3dae6f66a253c44bcf537ed1075a2df54d04cc82f36bba1792444b15c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence264_13.LayerRecipientTests.test_room_rename_replaces_both_rules_names_until_source_departure"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definitional rule describing text-changing continuous effects."
+      ]
+    },
+    {
+      "rule_id": "612.2",
+      "rule_text_sha256": "f6cc51e8c33dfe0d266a46a6d7553a7db2c79fee85a3f4994957e1da21a4ea41",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "word-role-sensitive text replacement (color, land type, creature type words excluding card names) is not implemented generically"
+      ],
+      "notes": [
+        "Layer 3 currently represents name-setting and name stickers rather than arbitrary word-replacement effects."
+      ]
+    },
+    {
+      "rule_id": "612.2a",
+      "rule_text_sha256": "addec676a25412ec6e086d5d0caebda218dad6a68ed266a373d8ed181cdd916d",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "text-changing effects modifying creature types/names inside token-creation wording are not implemented"
+      ],
+      "notes": [
+        "Depends on the unimplemented CR 612.2 word-replacement system."
+      ]
+    },
+    {
+      "rule_id": "612.3",
+      "rule_text_sha256": "4ff0683f0ebf5be6409d7b659a2131c1321c39940ed3db74a16191617a6c68c6",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "no general text-change layer exists to audit exclusion of granted abilities across arbitrary effects"
+      ],
+      "notes": [
+        "Granted abilities are modeled in Layer 6 independently of Layer 3, but CR 612.2 word replacement is not implemented."
+      ]
+    },
+    {
+      "rule_id": "612.4",
+      "rule_text_sha256": "2cddf54156cacea72d593b281928793af0b41fbc1e1dd360d188f1a498a26147",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "text-changing effects modifying token subtypes and rules text are not implemented"
+      ],
+      "notes": [
+        "Depends on the unimplemented CR 612.2 word-replacement system."
+      ]
+    },
+    {
+      "rule_id": "612.5",
+      "rule_text_sha256": "4e39efc93edde5ada9183860b7cfcf2df64adbc0a16a61827d24eaf47e3e98e8",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "exchanging text boxes of two objects (Exchange of Words) is not implemented"
+      ],
+      "notes": [
+        "No generic text-box exchange operation exists in Layer 3."
+      ]
+    },
+    {
+      "rule_id": "612.6",
+      "rule_text_sha256": "926e11cf46cfc2f5ba0788a1f9f5cdbea4558f3b08837bfcfe9645b5f0e64b42",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "'full text' continuous replacement (Volrath's Shapeshifter) is not implemented"
+      ],
+      "notes": [
+        "No full-text Layer 3 replacement operation exists."
+      ]
+    },
+    {
+      "rule_id": "612.7",
+      "rule_text_sha256": "5c47841f439070c5e0b29e7e4a700fbe6146ba7baca87aa787705401ca9f7571",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "'all names of nonlegendary creature cards' (Spy Kit) is not implemented"
+      ],
+      "notes": [
+        "Oracle-wide multi-name membership is not represented in Layer 3."
+      ]
+    },
+    {
+      "rule_id": "612.8",
+      "rule_text_sha256": "93226cffce131ad7b523e397d1832906e9d612afca4682efc6706cbddb794c35",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT",
+        "quorune.carddb_characteristics.public_object_rules_names"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence264_13.LayerRecipientTests.test_room_rename_replaces_both_rules_names_until_source_departure",
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary dynamic, copied, and Oracle-text name-setting effects remain incomplete outside closed set_name operations"
+      ],
+      "notes": [
+        "Closed Layer 3 set_name operations replace object/room rules names until source departure."
+      ]
+    },
+    {
+      "rule_id": "612.9",
+      "rule_text_sha256": "a1ee8e74eb4a068486928ee2a61cd5bf03c737a9066ba44f1d2a572b86b74955",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.name_stickers"
+      ],
+      "executable_test_ids": [
+        "tests.test_source_name_sticker.SourceNameStickerTests.test_position_reapplies_after_name_changes_and_ignores_blank_words",
+        "tests.test_closure273_join_stickers.InsertTests.test_inserts"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary cross-zone, merged-permanent, and multi-sticker Oracle-text interactions remain partial"
+      ],
+      "notes": [
+        "Represented name stickers reapply at their recorded position after name changes and ignore blank words."
+      ]
+    },
+    {
+      "rule_id": "612.10",
+      "rule_text_sha256": "b88ec0ebfe422e5b349b8c194053295713ad0a9d889f8901806d8003a16b9e58",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.splice"
+      ],
+      "executable_test_ids": [
+        "tests.test_splice.SpliceRuntimeTests.test_actual_ordered_splice_uses_host_color_and_reveals_only_selected_cards",
+        "tests.test_splice.SpliceRuntimeTests.test_actual_splice_sacrifices_two_mountains_and_fizzles_as_one_spell",
+        "tests.test_splice.SpliceRuntimeTests.test_spliced_storm_copy_keeps_its_text_after_the_original_is_countered"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "splice onto arbitrary non-closed host/card rules text and full CR 702.47 edge cases remain partial"
+      ],
+      "notes": [
+        "Represented splice cards append text in declared order, share host identity/color/targets, and preserve text on storm copies."
+      ]
+    }
+  ]
+}
