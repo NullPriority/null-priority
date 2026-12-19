@@ -26,8 +26,8 @@ from ..rules.p2_sa_66 import (
     CAPABILITY_OMO_LAND_STATIC,
     CAPABILITY_OMO_TRIGGER,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .p2_wire_helpers import NodeWireSpec, rewrite_residual_nodes
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
 
 _MARKER_FIELD = "p2_sa_66_version"
@@ -141,133 +141,6 @@ _OMO_CREATURE_STATIC_TEXT = (
 )
 
 
-def _norm_text(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
-    line = material_line_for(node.text)
-    target = _norm_text(expected_text)
-    return _norm_text(line) == target or _norm_text(node.text) == target
-
-
-def _wire_node(
-    *,
-    face: OracleFaceIR,
-    node: OracleNode,
-    residuals: list[Any],
-    kind: str,
-    active_zone: str,
-    event: str | None,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    capability_registry: Any,
-    capability_profile: str,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start:span.end]
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=text,
-            span=span,
-            reason=reason,
-            blockers=gate.blockers,
-        ),
-    ) if gate.blockers else ()
-    return OracleNode(
-        node_id=node.node_id,
-        kind=kind,
-        text=text,
-        span=span,
-        active_zone=active_zone,
-        event=event,
-        event_condition=None,
-        lowerable=False,
-        exact=not blocked,
-        template_id=template_id,
-        effects=({"op": operation, _MARKER_FIELD: 1},),
-        mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
-    )
-
-
-def _wire_single_node_face(
-    faces: Sequence[OracleFaceIR],
-    *,
-    face_name: str,
-    expected_text: str,
-    kind: str,
-    active_zone: str,
-    event: str | None,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != face_name:
-            updated.append(face)
-            continue
-        new_nodes: list[OracleNode] = []
-        residuals: list[Any] = []
-        replaced = False
-        for node in face.nodes:
-            if not node.exact and _node_matches(node, expected_text, material_line_for):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind=kind,
-                        active_zone=active_zone,
-                        event=event,
-                        template_id=template_id,
-                        operation=operation,
-                        mechanics=mechanics,
-                        required_capabilities=required_capabilities,
-                        reason=reason,
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            else:
-                new_nodes.append(node)
-        if not replaced:
-            updated.append(face)
-            continue
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
-
-
 def compile_jolted_awake_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -275,25 +148,28 @@ def compile_jolted_awake_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _wire_single_node_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Jolted Awake",
-        expected_text=_JOLTED_AWAKE_TEXT,
-        kind="spell_ability",
-        active_zone="stack",
-        event=None,
-        template_id="p2-sa-66-jolted-awake-v1",
-        operation="p2_sa_66_jolted_awake",
-        mechanics=("p2-sa-66-energy-pay-mv-reanimate", "cr-118-12", "cr-122-1", "cr-202-3e"),
-        required_capabilities=JOLTED_AWAKE_CAPS,
-        reason=(
-            "Jolted Awake requires up to one target artifact/creature in graveyard, "
-            "gain two energy counters, and optional payment equal to target mana value "
-            "to return it to the battlefield."
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_JOLTED_AWAKE_TEXT,
+                kind="spell_ability",
+                active_zone="stack",
+                event=None,
+                template_id="p2-sa-66-jolted-awake-v1",
+                effects=({"op": "p2_sa_66_jolted_awake", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-66-energy-pay-mv-reanimate", "cr-118-12", "cr-122-1", "cr-202-3e"),
+                capability_deps=JOLTED_AWAKE_CAPS,
+                reason="Jolted Awake requires up to one target artifact/creature in graveyard, "
+                        "gain two energy counters, and optional payment equal to target mana value "
+                        "to return it to the battlefield.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -304,25 +180,28 @@ def compile_kozileks_return_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _wire_single_node_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Kozilek's Return",
-        expected_text=_KOZILEKS_RETURN_TEXT,
-        kind="triggered_ability",
-        active_zone="graveyard",
-        event="spell.cast",
-        template_id="p2-sa-66-kozileks-return-v1",
-        operation="p2_sa_66_kozileks_return",
-        mechanics=("p2-sa-66-graveyard-eldrazi-exile-sweep", "cr-603-2", "cr-120-3"),
-        required_capabilities=KOZILEKS_RETURN_CAPS,
-        reason=(
-            "Kozilek's Return requires a graveyard trigger on casting an Eldrazi creature "
-            "spell with mana value 7 or greater to optionally exile it and deal 5 damage "
-            "to each creature."
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_KOZILEKS_RETURN_TEXT,
+                kind="triggered_ability",
+                active_zone="graveyard",
+                event="spell.cast",
+                template_id="p2-sa-66-kozileks-return-v1",
+                effects=({"op": "p2_sa_66_kozileks_return", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-66-graveyard-eldrazi-exile-sweep", "cr-603-2", "cr-120-3"),
+                capability_deps=KOZILEKS_RETURN_CAPS,
+                reason="Kozilek's Return requires a graveyard trigger on casting an Eldrazi creature "
+                        "spell with mana value 7 or greater to optionally exile it and deal 5 damage "
+                        "to each creature.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -333,25 +212,28 @@ def compile_localized_destruction_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _wire_single_node_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Localized Destruction",
-        expected_text=_LOCALIZED_DESTRUCTION_TEXT,
-        kind="spell_ability",
-        active_zone="stack",
-        event=None,
-        template_id="p2-sa-66-localized-destruction-v1",
-        operation="p2_sa_66_localized_destruction",
-        mechanics=("p2-sa-66-energy-power-indestructible", "cr-118-12", "cr-122-1", "cr-702-12b"),
-        required_capabilities=LOCALIZED_DESTRUCTION_CAPS,
-        reason=(
-            "Localized Destruction requires gaining one energy counter and optionally "
-            "paying one or more energy to grant indestructible until end of turn to "
-            "controlled creatures with power equal to the amount paid."
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_LOCALIZED_DESTRUCTION_TEXT,
+                kind="spell_ability",
+                active_zone="stack",
+                event=None,
+                template_id="p2-sa-66-localized-destruction-v1",
+                effects=({"op": "p2_sa_66_localized_destruction", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-66-energy-power-indestructible", "cr-118-12", "cr-122-1", "cr-702-12b"),
+                capability_deps=LOCALIZED_DESTRUCTION_CAPS,
+                reason="Localized Destruction requires gaining one energy counter and optionally "
+                        "paying one or more energy to grant indestructible until end of turn to "
+                        "controlled creatures with power equal to the amount paid.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -362,25 +244,28 @@ def compile_march_from_velis_vel_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _wire_single_node_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="March from Velis Vel",
-        expected_text=_MARCH_FROM_VELIS_VEL_TEXT,
-        kind="spell_ability",
-        active_zone="stack",
-        event=None,
-        template_id="p2-sa-66-march-from-velis-vel-v1",
-        operation="p2_sa_66_march_from_velis_vel",
-        mechanics=("p2-sa-66-nonbasic-land-copy-haste", "cr-205-3i", "cr-707-2", "cr-702-10a"),
-        required_capabilities=MARCH_FROM_VELIS_VEL_CAPS,
-        reason=(
-            "March from Velis Vel requires choosing a nonbasic land type so each "
-            "controlled land of that type becomes a copy of a target controlled creature "
-            "and gains haste until end of turn."
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_MARCH_FROM_VELIS_VEL_TEXT,
+                kind="spell_ability",
+                active_zone="stack",
+                event=None,
+                template_id="p2-sa-66-march-from-velis-vel-v1",
+                effects=({"op": "p2_sa_66_march_from_velis_vel", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-66-nonbasic-land-copy-haste", "cr-205-3i", "cr-707-2", "cr-702-10a"),
+                capability_deps=MARCH_FROM_VELIS_VEL_CAPS,
+                reason="March from Velis Vel requires choosing a nonbasic land type so each "
+                        "controlled land of that type becomes a copy of a target controlled creature "
+                        "and gains haste until end of turn.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -391,25 +276,28 @@ def compile_mutated_cultist_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _wire_single_node_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Mutated Cultist",
-        expected_text=_MUTATED_CULTIST_TEXT,
-        kind="triggered_ability",
-        active_zone="stack",
-        event="spell.cast",
-        template_id="p2-sa-66-mutated-cultist-v1",
-        operation="p2_sa_66_mutated_cultist",
-        mechanics=("p2-sa-66-remove-all-counters-cost-reduction", "cr-122-1", "cr-601-2f"),
-        required_capabilities=MUTATED_CULTIST_CAPS,
-        reason=(
-            "Mutated Cultist requires a cast trigger that removes all counters from up to "
-            "one target permanent or opponent and reduces the next spell cast this turn "
-            "by {1} for each counter removed."
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_MUTATED_CULTIST_TEXT,
+                kind="triggered_ability",
+                active_zone="stack",
+                event="spell.cast",
+                template_id="p2-sa-66-mutated-cultist-v1",
+                effects=({"op": "p2_sa_66_mutated_cultist", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-66-remove-all-counters-cost-reduction", "cr-122-1", "cr-601-2f"),
+                capability_deps=MUTATED_CULTIST_CAPS,
+                reason="Mutated Cultist requires a cast trigger that removes all counters from up to "
+                        "one target permanent or opponent and reduces the next spell cast this turn "
+                        "by {1} for each counter removed.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -420,101 +308,53 @@ def compile_omo_queen_of_vesuva_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != "Omo, Queen of Vesuva":
-            updated.append(face)
-            continue
-        new_nodes: list[OracleNode] = []
-        residuals: list[Any] = []
-        replaced = False
-        for node in face.nodes:
-            if not node.exact and _node_matches(node, _OMO_TRIGGER_TEXT, material_line_for):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind="triggered_ability",
-                        active_zone="battlefield",
-                        event="permanent.enter_or_attack",
-                        template_id="p2-sa-66-omo-trigger-v1",
-                        operation="p2_sa_66_omo_trigger",
-                        mechanics=("p2-sa-66-omo-everything-counter", "cr-603-2", "cr-122-1"),
-                        required_capabilities=OMO_TRIGGER_CAPS,
-                        reason=(
-                            "Omo, Queen of Vesuva enters/attacks trigger requires placing "
-                            "an everything counter on up to one target land and up to one "
-                            "target creature."
-                        ),
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            elif not node.exact and _node_matches(
-                node, _OMO_LAND_STATIC_TEXT, material_line_for
-            ):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind="static_ability",
-                        active_zone="battlefield",
-                        event=None,
-                        template_id="p2-sa-66-omo-land-static-v1",
-                        operation="p2_sa_66_omo_land_static",
-                        mechanics=("p2-sa-66-omo-all-land-types", "cr-205-3i", "cr-613-1d"),
-                        required_capabilities=OMO_LAND_STATIC_CAPS,
-                        reason=(
-                            "Omo, Queen of Vesuva static ability grants every basic and "
-                            "nonbasic land type to lands with everything counters."
-                        ),
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            elif not node.exact and _node_matches(
-                node, _OMO_CREATURE_STATIC_TEXT, material_line_for
-            ):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind="static_ability",
-                        active_zone="battlefield",
-                        event=None,
-                        template_id="p2-sa-66-omo-creature-static-v1",
-                        operation="p2_sa_66_omo_creature_static",
-                        mechanics=("p2-sa-66-omo-all-creature-types", "cr-205-3m", "cr-613-1d"),
-                        required_capabilities=OMO_CREATURE_STATIC_CAPS,
-                        reason=(
-                            "Omo, Queen of Vesuva static ability grants every creature "
-                            "type to nonland creatures with everything counters."
-                        ),
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            else:
-                new_nodes.append(node)
-        if not replaced:
-            updated.append(face)
-            continue
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name="Omo, Queen of Vesuva",
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_OMO_TRIGGER_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="permanent.enter_or_attack",
+                template_id="p2-sa-66-omo-trigger-v1",
+                effects=({"op": "p2_sa_66_omo_trigger", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-66-omo-everything-counter", "cr-603-2", "cr-122-1"),
+                capability_deps=OMO_TRIGGER_CAPS,
+                reason="Omo, Queen of Vesuva enters/attacks trigger requires placing "
+                                        "an everything counter on up to one target land and up to one "
+                                        "target creature.",
+            ),
+            NodeWireSpec(
+                exact_text=_OMO_LAND_STATIC_TEXT,
+                kind="static_ability",
+                active_zone="battlefield",
+                event=None,
+                template_id="p2-sa-66-omo-land-static-v1",
+                effects=({"op": "p2_sa_66_omo_land_static", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-66-omo-all-land-types", "cr-205-3i", "cr-613-1d"),
+                capability_deps=OMO_LAND_STATIC_CAPS,
+                reason="Omo, Queen of Vesuva static ability grants every basic and "
+                                        "nonbasic land type to lands with everything counters.",
+            ),
+            NodeWireSpec(
+                exact_text=_OMO_CREATURE_STATIC_TEXT,
+                kind="static_ability",
+                active_zone="battlefield",
+                event=None,
+                template_id="p2-sa-66-omo-creature-static-v1",
+                effects=({"op": "p2_sa_66_omo_creature_static", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-66-omo-all-creature-types", "cr-205-3m", "cr-613-1d"),
+                capability_deps=OMO_CREATURE_STATIC_CAPS,
+                reason="Omo, Queen of Vesuva static ability grants every creature "
+                                        "type to nonland creatures with everything counters.",
+            ),
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_all_specs_matched=False,
+    )
 
 
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (

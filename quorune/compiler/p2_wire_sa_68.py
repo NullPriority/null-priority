@@ -24,8 +24,8 @@ from ..rules.p2_sa_68 import (
     CAPABILITY_TEMPT_WITH_MAYHEM,
     CAPABILITY_TITANS_VANGUARD,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .p2_wire_helpers import NodeWireSpec, rewrite_residual_nodes
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
 
 _MARKER_FIELD = "p2_sa_68_version"
@@ -116,71 +116,6 @@ _TITANS_VANGUARD_TEXT = (
 )
 
 
-def _norm_text(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
-    line = material_line_for(node.text)
-    target = _norm_text(expected_text)
-    return _norm_text(line) == target or _norm_text(node.text) == target
-
-
-def _wire_node(
-    *,
-    face: OracleFaceIR,
-    node: OracleNode,
-    residuals: list[Any],
-    kind: str,
-    active_zone: str,
-    event: str | None,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    capability_registry: Any,
-    capability_profile: str,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start:span.end]
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=text,
-            span=span,
-            reason=reason,
-            blockers=gate.blockers,
-        ),
-    ) if gate.blockers else ()
-    return OracleNode(
-        node_id=node.node_id,
-        kind=kind,
-        text=text,
-        span=span,
-        active_zone=active_zone,
-        event=event,
-        event_condition=None,
-        lowerable=False,
-        exact=not blocked,
-        template_id=template_id,
-        effects=({"op": operation, _MARKER_FIELD: 1},),
-        mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
-    )
-
-
 def compile_sphinx_of_the_revelation_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -188,78 +123,40 @@ def compile_sphinx_of_the_revelation_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != "Sphinx of the Revelation":
-            updated.append(face)
-            continue
-        new_nodes: list[OracleNode] = []
-        residuals: list[Any] = []
-        replaced = False
-        for node in face.nodes:
-            if not node.exact and _node_matches(
-                node, _SPHINX_TRIGGER_TEXT, material_line_for
-            ):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind="triggered_ability",
-                        active_zone="battlefield",
-                        event="life.gained",
-                        template_id="p2-sa-68-sphinx-trigger-v1",
-                        operation="p2_sa_68_sphinx_trigger",
-                        mechanics=("p2-sa-68-life-gain-energy", "cr-122-1d", "cr-119-9"),
-                        required_capabilities=SPHINX_TRIGGER_CAPS,
-                        reason=(
-                            "Sphinx of the Revelation requires gaining energy counters "
-                            "equal to life gained per discrete life-gaining event."
-                        ),
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            elif not node.exact and _node_matches(
-                node, _SPHINX_ACTIVATE_TEXT, material_line_for
-            ):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind="activated_ability",
-                        active_zone="battlefield",
-                        event="activate",
-                        template_id="p2-sa-68-sphinx-activate-v1",
-                        operation="p2_sa_68_sphinx_activate",
-                        mechanics=("p2-sa-68-pay-x-energy-draw-x", "cr-122-1d", "cr-107-3a"),
-                        required_capabilities=SPHINX_ACTIVATE_CAPS,
-                        reason=(
-                            "Sphinx of the Revelation requires paying announced X energy "
-                            "counters as an activation cost to draw X cards."
-                        ),
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            else:
-                new_nodes.append(node)
-        if not replaced:
-            updated.append(face)
-            continue
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name="Sphinx of the Revelation",
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_SPHINX_TRIGGER_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="life.gained",
+                template_id="p2-sa-68-sphinx-trigger-v1",
+                effects=({"op": "p2_sa_68_sphinx_trigger", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-68-life-gain-energy", "cr-122-1d", "cr-119-9"),
+                capability_deps=SPHINX_TRIGGER_CAPS,
+                reason="Sphinx of the Revelation requires gaining energy counters "
+                                        "equal to life gained per discrete life-gaining event.",
+            ),
+            NodeWireSpec(
+                exact_text=_SPHINX_ACTIVATE_TEXT,
+                kind="activated_ability",
+                active_zone="battlefield",
+                event="activate",
+                template_id="p2-sa-68-sphinx-activate-v1",
+                effects=({"op": "p2_sa_68_sphinx_activate", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-68-pay-x-energy-draw-x", "cr-122-1d", "cr-107-3a"),
+                capability_deps=SPHINX_ACTIVATE_CAPS,
+                reason="Sphinx of the Revelation requires paying announced X energy "
+                                        "counters as an activation cost to draw X cards.",
+            ),
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_all_specs_matched=False,
+    )
 
 
 def compile_sunken_palace_faces(
@@ -269,54 +166,28 @@ def compile_sunken_palace_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != "Sunken Palace":
-            updated.append(face)
-            continue
-        new_nodes: list[OracleNode] = []
-        residuals: list[Any] = []
-        replaced = False
-        for node in face.nodes:
-            if not node.exact and _node_matches(
-                node, _SUNKEN_PALACE_TEXT, material_line_for
-            ):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind="activated_ability",
-                        active_zone="battlefield",
-                        event="activate",
-                        template_id="p2-sa-68-sunken-palace-v1",
-                        operation="p2_sa_68_sunken_palace",
-                        mechanics=("p2-sa-68-mana-spend-copy", "cr-603-7", "cr-707-10"),
-                        required_capabilities=SUNKEN_PALACE_CAPS,
-                        reason=(
-                            "Sunken Palace requires a delayed trigger on spending mana "
-                            "to copy a nonmana spell or ability with optional new targets."
-                        ),
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            else:
-                new_nodes.append(node)
-        if not replaced:
-            updated.append(face)
-            continue
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name="Sunken Palace",
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_SUNKEN_PALACE_TEXT,
+                kind="activated_ability",
+                active_zone="battlefield",
+                event="activate",
+                template_id="p2-sa-68-sunken-palace-v1",
+                effects=({"op": "p2_sa_68_sunken_palace", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-68-mana-spend-copy", "cr-603-7", "cr-707-10"),
+                capability_deps=SUNKEN_PALACE_CAPS,
+                reason="Sunken Palace requires a delayed trigger on spending mana "
+                                        "to copy a nonmana spell or ability with optional new targets.",
+            ),
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_all_specs_matched=False,
+    )
 
 
 def compile_tarmogoyf_nest_faces(
@@ -326,54 +197,28 @@ def compile_tarmogoyf_nest_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != "Tarmogoyf Nest":
-            updated.append(face)
-            continue
-        new_nodes: list[OracleNode] = []
-        residuals: list[Any] = []
-        replaced = False
-        for node in face.nodes:
-            if not node.exact and _node_matches(
-                node, _TARMOGOYF_NEST_TEXT, material_line_for
-            ):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind="static_ability",
-                        active_zone="battlefield",
-                        event="continuous",
-                        template_id="p2-sa-68-tarmogoyf-nest-v1",
-                        operation="p2_sa_68_tarmogoyf_nest",
-                        mechanics=("p2-sa-68-grant-tarmogoyf-token", "cr-613-1f", "cr-111-3"),
-                        required_capabilities=TARMOGOYF_NEST_CAPS,
-                        reason=(
-                            "Tarmogoyf Nest grants enchanted land an activated ability "
-                            "creating a Tarmogoyf token with CDA P/T from all graveyards."
-                        ),
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            else:
-                new_nodes.append(node)
-        if not replaced:
-            updated.append(face)
-            continue
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name="Tarmogoyf Nest",
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_TARMOGOYF_NEST_TEXT,
+                kind="static_ability",
+                active_zone="battlefield",
+                event="continuous",
+                template_id="p2-sa-68-tarmogoyf-nest-v1",
+                effects=({"op": "p2_sa_68_tarmogoyf_nest", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-68-grant-tarmogoyf-token", "cr-613-1f", "cr-111-3"),
+                capability_deps=TARMOGOYF_NEST_CAPS,
+                reason="Tarmogoyf Nest grants enchanted land an activated ability "
+                                        "creating a Tarmogoyf token with CDA P/T from all graveyards.",
+            ),
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_all_specs_matched=False,
+    )
 
 
 def compile_tempt_with_mayhem_faces(
@@ -383,54 +228,28 @@ def compile_tempt_with_mayhem_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != "Tempt with Mayhem":
-            updated.append(face)
-            continue
-        new_nodes: list[OracleNode] = []
-        residuals: list[Any] = []
-        replaced = False
-        for node in face.nodes:
-            if not node.exact and _node_matches(
-                node, _TEMPT_WITH_MAYHEM_TEXT, material_line_for
-            ):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind="spell_ability",
-                        active_zone="stack",
-                        event="resolve",
-                        template_id="p2-sa-68-tempt-with-mayhem-v1",
-                        operation="p2_sa_68_tempt_with_mayhem",
-                        mechanics=("p2-sa-68-tempting-offer-copy", "cr-707-10", "cr-115-5"),
-                        required_capabilities=TEMPT_WITH_MAYHEM_CAPS,
-                        reason=(
-                            "Tempt with Mayhem requires a tempting-offer stack copy "
-                            "sequence for target instant or sorcery spell."
-                        ),
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            else:
-                new_nodes.append(node)
-        if not replaced:
-            updated.append(face)
-            continue
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name="Tempt with Mayhem",
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_TEMPT_WITH_MAYHEM_TEXT,
+                kind="spell_ability",
+                active_zone="stack",
+                event="resolve",
+                template_id="p2-sa-68-tempt-with-mayhem-v1",
+                effects=({"op": "p2_sa_68_tempt_with_mayhem", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-68-tempting-offer-copy", "cr-707-10", "cr-115-5"),
+                capability_deps=TEMPT_WITH_MAYHEM_CAPS,
+                reason="Tempt with Mayhem requires a tempting-offer stack copy "
+                                        "sequence for target instant or sorcery spell.",
+            ),
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_all_specs_matched=False,
+    )
 
 
 def compile_titans_vanguard_faces(
@@ -440,54 +259,28 @@ def compile_titans_vanguard_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != "Titans' Vanguard":
-            updated.append(face)
-            continue
-        new_nodes: list[OracleNode] = []
-        residuals: list[Any] = []
-        replaced = False
-        for node in face.nodes:
-            if not node.exact and _node_matches(
-                node, _TITANS_VANGUARD_TEXT, material_line_for
-            ):
-                new_nodes.append(
-                    _wire_node(
-                        face=face,
-                        node=node,
-                        residuals=residuals,
-                        kind="triggered_ability",
-                        active_zone="battlefield",
-                        event="spell.cast_or_self_attack",
-                        template_id="p2-sa-68-titans-vanguard-v1",
-                        operation="p2_sa_68_titans_vanguard",
-                        mechanics=("p2-sa-68-cast-attack-colorless-pump", "cr-603-2", "cr-702-114a"),
-                        required_capabilities=TITANS_VANGUARD_CAPS,
-                        reason=(
-                            "Titans' Vanguard requires a dual cast/attack trigger placing "
-                            "a +1/+1 counter on each colorless creature you control."
-                        ),
-                        capability_registry=capability_registry,
-                        capability_profile=capability_profile,
-                    )
-                )
-                replaced = True
-            else:
-                new_nodes.append(node)
-        if not replaced:
-            updated.append(face)
-            continue
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    return rewrite_residual_nodes(
+        faces,
+        face_name="Titans' Vanguard",
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_TITANS_VANGUARD_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="spell.cast_or_self_attack",
+                template_id="p2-sa-68-titans-vanguard-v1",
+                effects=({"op": "p2_sa_68_titans_vanguard", _MARKER_FIELD: 1},),
+                mechanics=("p2-sa-68-cast-attack-colorless-pump", "cr-603-2", "cr-702-114a"),
+                capability_deps=TITANS_VANGUARD_CAPS,
+                reason="Titans' Vanguard requires a dual cast/attack trigger placing "
+                                        "a +1/+1 counter on each colorless creature you control.",
+            ),
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_all_specs_matched=False,
+    )
 
 
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
