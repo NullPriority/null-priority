@@ -1242,6 +1242,12 @@ def _apply_grant_cast_permission(
     from ..impulse_access import apply_chosen_impulse_access
     from ..rules.temporary_cast_timing import TEMPORARY_CAST_TIMING_FIELD, apply_temporary_cast_timing
     from ..rules.land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_FIELD, grant_turn_land_plays
+    from ..rules.library_top_turn_life_play import (
+        LIBRARY_TOP_LIFE_PLAY_TURN_FIELD, grant_library_top_life_play_turn,
+    )
+
+    if LIBRARY_TOP_LIFE_PLAY_TURN_FIELD in effect:
+        return grant_library_top_life_play_turn(host, effect, actor=actor, reason=reason)
 
     from ..rules.resolved_graveyard_creature_cast import FIELD as GRAVEYARD_CREATURE_CAST_FIELD, grant_one_graveyard_creature_cast
     from ..rules import linked_death_cast

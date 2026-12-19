@@ -307,6 +307,14 @@ def closed_effect_component_capabilities(
 ) -> tuple[str, ...]:
     from ..extra_combat_model import extra_combat_node_capabilities, uses_paid_attacking_combat
     from .land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_FIELD, turn_land_plays_node_capabilities
+    from .library_top_turn_life_play import (
+        LIBRARY_TOP_LIFE_PLAY_TURN_FIELD, library_top_life_play_turn_node_capabilities,
+    )
+
+    if len(effects) == 1 and LIBRARY_TOP_LIFE_PLAY_TURN_FIELD in effects[0]:
+        return library_top_life_play_turn_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
 
     if len(effects) == 1 and uses_paid_attacking_combat(effects[0]):
         return extra_combat_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)

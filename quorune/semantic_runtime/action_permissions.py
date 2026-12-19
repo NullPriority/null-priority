@@ -925,6 +925,8 @@ def controller_action_permissions(
                         for permission in registry.lower(descriptor, context)
                         if permission.player == player
                     )
+    from ..rules.library_top_turn_life_play import current_turn_library_top_life_permissions
+    permissions.extend(current_turn_library_top_life_permissions(host, player))
     return tuple(
         sorted(
             permissions,
