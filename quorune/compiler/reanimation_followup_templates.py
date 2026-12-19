@@ -70,11 +70,17 @@ def fixed_battlefield_entry_followup(text, *, receiver_types):
 @dataclass(frozen=True, slots=True)
 class FixedReanimationEntrySubtypeTemplate:
     subtype: str
+    own_graveyard: bool = False
 
     def compiled(self):
-        from ..rules.reanimation_entry_subtype import TARGET, entry_subtype_reanimation_effect
+        from ..rules.reanimation_entry_subtype import (
+            OWN_CREATURE_TARGET,
+            TARGET,
+            entry_subtype_reanimation_effect,
+        )
 
-        return ("fixed-reanimation-entry-subtype-v1", (entry_subtype_reanimation_effect(self.subtype),), dict(TARGET),
+        schema = dict(OWN_CREATURE_TARGET if self.own_graveyard else TARGET)
+        return ("fixed-reanimation-entry-subtype-v1", (entry_subtype_reanimation_effect(self.subtype),), schema,
                 ("fixed-target-reanimation", "cr-115-targets"))
 
 
@@ -83,9 +89,13 @@ def fixed_reanimation_entry_subtype_template(text):
 
     base, _, tail = text.strip().partition(". ")
     subtype = re.fullmatch(r"It(?:'|\u2019)s an? (.+) in addition to its other types\.", tail, re.IGNORECASE)
-    if (base.casefold() == "put target creature card from a graveyard onto the battlefield under your control"
-            and subtype is not None and (name := canonical_creature_subtype(subtype[1])) is not None):
+    if subtype is None or (name := canonical_creature_subtype(subtype[1])) is None:
+        return None
+    normalized_base = base.casefold()
+    if normalized_base == "put target creature card from a graveyard onto the battlefield under your control":
         return FixedReanimationEntrySubtypeTemplate(name)
+    if normalized_base == "return target creature card from your graveyard to the battlefield":
+        return FixedReanimationEntrySubtypeTemplate(name, own_graveyard=True)
     return None
 
 

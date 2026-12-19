@@ -1,5 +1,6 @@
 """Read the live controller's normal-cost permission over linked exiled cards."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..activation_condition_model import ActivationConditionKind
@@ -31,17 +32,20 @@ class LinkedExilePlayPermissionHandler:
 
     def lower(self, descriptor, context):
         spec = self.validate(descriptor)
-        return (
+        players = context.active_seats if spec.per_player_same_turn else (context.source_controller,)
+        return tuple(
             StaticActionPermission(
                 kind=ActionPermissionKind.LINKED_EXILE_PLAY,
-                player=context.source_controller,
+                player=seat,
                 source_ref=context.source_ref,
                 source_logical_object_id=context.source_logical_object_id,
                 source_semantic_key=context.source_semantic_key,
                 linked_exile_ability_pair=spec.ability_pair,
                 linked_exile_own_turn_only=spec.own_turn_only,
                 linked_exile_require_opponent_lost_life=spec.require_opponent_lost_life,
-            ),
+                linked_exile_per_player_same_turn=spec.per_player_same_turn,
+            )
+            for seat in players
         )
 
 
@@ -64,6 +68,15 @@ def controller_linked_exile_play_permissions(host, seat, card):
                 )
                 opponent_lost_life_ok = status == "payable"
             if not opponent_lost_life_ok:
+                continue
+        if permission.linked_exile_per_player_same_turn:
+            marker = card.annotations.get("linked_exile_draw_turn")
+            if (
+                not isinstance(marker, Mapping)
+                or marker.get("player") != seat
+                or marker.get("turn_sequence") != host.state.turn_sequence
+                or marker.get("exiled_logical_object_id") != card.logical_object_id
+            ):
                 continue
         if card_has_current_exile_link(
             card,

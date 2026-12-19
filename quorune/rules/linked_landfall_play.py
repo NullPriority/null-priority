@@ -41,6 +41,7 @@ def exploration_links(host, source_object_id, source_logical_object_id):
 
 def exploration_program_dependencies(program):
     from .linked_exile_play import LINKED_EXILE_PLAY_FIELD, LINKED_EXILE_PLAY_HANDLER
+    from ..semantic_runtime.draw_exile_play import LINKED_DRAW_EXILE_PLAY_HANDLER_ID
 
     if (not any(marker in effect for effect in program.effects for marker in (EXPLORE_EXILE_FIELD,EXPLORE_SETTLE_FIELD))
             and not {EXPLORE_EXILE_CAPABILITY,EXPLORE_SETTLE_CAPABILITY}.intersection(program.capability_dependencies)):
@@ -50,7 +51,10 @@ def exploration_program_dependencies(program):
         and not any(marker in effect for effect in program.effects for marker in (EXPLORE_EXILE_FIELD, EXPLORE_SETTLE_FIELD))
         and (
             any(LINKED_EXILE_PLAY_FIELD in effect for effect in program.effects)
-            or any(row.get("handler_id") == LINKED_EXILE_PLAY_HANDLER for row in program.handlers)
+            or any(
+                row.get("handler_id") in (LINKED_EXILE_PLAY_HANDLER, LINKED_DRAW_EXILE_PLAY_HANDLER_ID)
+                for row in program.handlers
+            )
         )
     ):
         return ()

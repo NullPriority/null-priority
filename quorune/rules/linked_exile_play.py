@@ -18,6 +18,7 @@ LINKED_EXILE_PLAY_FIELD = "linked_exile_play"
 LINKED_EXILE_PLAY_HANDLER = "action.permission.linked-exile-play.v1"
 LINKED_EXILE_PLAY_EVENT = "action.permission"
 LINKED_EXILE_PLAY_CAPABILITY = "zone.exile.linked_landfall_play"
+LINKED_DRAW_EXILE_PLAY_CAPABILITY = "zone.draw.replacement.linked_exile_turn_play"
 
 MODE_UPKEEP_OWN_TOP = "upkeep_own_top"
 MODE_COMBAT_DAMAGE_PLAYER_TOP = "combat_damage_player_top"
@@ -60,6 +61,10 @@ PERMISSION_OPPONENT_LIFE_DEPENDENCIES = (
     *PERMISSION_BASE_DEPENDENCIES,
     ACTIVATION_TURN_EVENT_CAPABILITY,
 )
+PERMISSION_PER_PLAYER_DRAW_DEPENDENCIES = (
+    *PERMISSION_BASE_DEPENDENCIES,
+    LINKED_DRAW_EXILE_PLAY_CAPABILITY,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,14 +72,19 @@ class LinkedExilePlaySpec:
     ability_pair: str
     own_turn_only: bool = False
     require_opponent_lost_life: bool = False
+    per_player_same_turn: bool = False
 
     def __post_init__(self):
         validate_linked_ability_binding(self.ability_pair)
-        if type(self.own_turn_only) is not bool or type(self.require_opponent_lost_life) is not bool:
+        if (
+            type(self.own_turn_only) is not bool
+            or type(self.require_opponent_lost_life) is not bool
+            or type(self.per_player_same_turn) is not bool
+        ):
             raise ValueError("Linked exile play conditions must be booleans")
 
     def descriptor(self):
-        return {
+        data = {
             "handler_id": LINKED_EXILE_PLAY_HANDLER,
             "event": LINKED_EXILE_PLAY_EVENT,
             "schema_version": 1,
@@ -82,10 +92,13 @@ class LinkedExilePlaySpec:
             "own_turn_only": self.own_turn_only,
             "require_opponent_lost_life": self.require_opponent_lost_life,
         }
+        if self.per_player_same_turn:
+            data["per_player_same_turn"] = True
+        return data
 
     @classmethod
     def from_descriptor(cls, value):
-        expected_keys = {
+        base_keys = {
             "handler_id",
             "event",
             "schema_version",
@@ -93,18 +106,21 @@ class LinkedExilePlaySpec:
             "own_turn_only",
             "require_opponent_lost_life",
         }
-        if not isinstance(value, Mapping) or set(value) != expected_keys:
+        if not isinstance(value, Mapping) or set(value) not in (base_keys, base_keys | {"per_player_same_turn"}):
             raise ValueError("Linked exile play requires its closed versioned descriptor")
+        per_player = value.get("per_player_same_turn", False)
         if (
             type(value["schema_version"]) is not int
             or type(value["own_turn_only"]) is not bool
             or type(value["require_opponent_lost_life"]) is not bool
+            or type(per_player) is not bool
         ):
             raise ValueError("Linked exile play descriptor fields have invalid types")
         spec = cls(
             value["ability_pair"],
             own_turn_only=value["own_turn_only"],
             require_opponent_lost_life=value["require_opponent_lost_life"],
+            per_player_same_turn=per_player,
         )
         if dict(value) != spec.descriptor():
             raise ValueError("Linked exile play descriptor has the wrong handler, event, or version")
@@ -231,6 +247,8 @@ def linked_exile_play_dependencies(program):
     ):
         raise ValueError("Linked exile play permission requires one standalone static handler")
     spec = LinkedExilePlaySpec.from_descriptor(readers[0])
+    if spec.per_player_same_turn:
+        return PERMISSION_PER_PLAYER_DRAW_DEPENDENCIES
     return PERMISSION_OPPONENT_LIFE_DEPENDENCIES if spec.require_opponent_lost_life else PERMISSION_BASE_DEPENDENCIES
 
 

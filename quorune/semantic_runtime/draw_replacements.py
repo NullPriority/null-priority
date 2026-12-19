@@ -23,7 +23,13 @@ from ..drawing.step_exemption import (
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
 from .draw_step_discard import DrawStepExemptDiscardHandler
-from .draw_exile_play import HANDLER_ID as DRAW_EXILE_PLAY_HANDLER_ID, DrawExilePlayReplacementHandler
+from .draw_exile_play import (
+    HANDLER_ID as DRAW_EXILE_PLAY_HANDLER_ID,
+    LINKED_DRAW_EXILE_PLAY_CAPABILITY,
+    LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
+    DrawExilePlayReplacementHandler,
+    LinkedDrawExilePlayReplacementHandler,
+)
 from .draw_empty_library_win import HANDLER_ID as EMPTY_LIBRARY_WIN_HANDLER_ID, EmptyLibraryWinDrawReplacementHandler
 from .draw_step_redirect import DrawStepExemptRedirectHandler
 from .temporary_draw_redirect import collect_temporary_draw_redirects
@@ -574,28 +580,29 @@ class DrawReplacementRegistry(
 
 @lru_cache(maxsize=1)
 def default_draw_replacement_registry() -> DrawReplacementRegistry:
-    registry = DrawReplacementRegistry(
-        (
-            DredgeReplacementHandler(),
-            DrawInstructionMultiplierHandler(),
-            DrawResultMultiplierHandler(),
-            DrawExilePlayReplacementHandler(),
-            EmptyLibraryWinDrawReplacementHandler(),
-            DrawResultMultiplierHandler(
-                handler_id=EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID,
-                capability_dependencies=(EMPTY_HAND_DRAW_MULTIPLIER_CAPABILITY,),
-            ),
-            DrawStepExemptRedirectHandler(),
-            DrawStepExemptDiscardHandler(),
-            LibraryChoiceDrawReplacementHandler(),
-            DrawResultMultiplierHandler(
-                handler_id=DRAW_STEP_EXEMPT_MULTIPLIER_HANDLER_ID,
-                capability_dependencies=(DRAW_STEP_EXEMPT_MULTIPLIER_CAPABILITY, "zone.draw.result_generated_ordering"),
-                rule_references=("121.6", "121.6b", "121.7", "504.1", "614.5"),
-            ),
-        )
-    )
-    return registry.freeze_with_capabilities(load_default_capability_registry())
+    capabilities = load_default_capability_registry()
+    handlers = [
+        DredgeReplacementHandler(),
+        DrawInstructionMultiplierHandler(),
+        DrawResultMultiplierHandler(),
+        DrawExilePlayReplacementHandler(),
+        EmptyLibraryWinDrawReplacementHandler(),
+        DrawResultMultiplierHandler(
+            handler_id=EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID,
+            capability_dependencies=(EMPTY_HAND_DRAW_MULTIPLIER_CAPABILITY,),
+        ),
+        DrawStepExemptRedirectHandler(),
+        DrawStepExemptDiscardHandler(),
+        LibraryChoiceDrawReplacementHandler(),
+        DrawResultMultiplierHandler(
+            handler_id=DRAW_STEP_EXEMPT_MULTIPLIER_HANDLER_ID,
+            capability_dependencies=(DRAW_STEP_EXEMPT_MULTIPLIER_CAPABILITY, "zone.draw.result_generated_ordering"),
+            rule_references=("121.6", "121.6b", "121.7", "504.1", "614.5"),
+        ),
+    ]
+    if capabilities.capability(LINKED_DRAW_EXILE_PLAY_CAPABILITY) is not None:
+        handlers.append(LinkedDrawExilePlayReplacementHandler())
+    return DrawReplacementRegistry(tuple(handlers)).freeze_with_capabilities(capabilities)
 
 
 def collect_draw_replacement_effects(
@@ -663,7 +670,7 @@ def collect_draw_replacement_effects(
                 handler_id = descriptor.get("handler_id")
                 applies_to_opponent = handler_id == DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID
                 if (
-                    handler_id != DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID
+                    handler_id not in {DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID, LINKED_DRAW_EXILE_PLAY_HANDLER_ID}
                     and (source.controller != player) != applies_to_opponent
                 ):
                     continue
@@ -678,6 +685,7 @@ def collect_draw_replacement_effects(
                         continue
                 if handler_id in _DRAW_STEP_EXEMPT_HANDLERS or handler_id in {
                     EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID, DRAW_EXILE_PLAY_HANDLER_ID,
+                    LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
                     LIBRARY_CHOICE_DRAW_HANDLER_ID, EMPTY_LIBRARY_WIN_HANDLER_ID,
                 }:
                     if component_map is None:

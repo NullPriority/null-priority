@@ -18,7 +18,11 @@ from ..rules.opponent_draw_followup import (
 from ..model import CardInstance, GameState
 from ..next_draw_replacement_model import ResolvedNextDrawReplacement
 from ..player_result_events import CardDrawEvent, dispatch_card_draw_event
-from ..replacement.operations import EXILE_TURN_PLAY_DRAW_RESULT, WIN_INSTEAD_OF_EMPTY_DRAW
+from ..replacement.operations import (
+    EXILE_TURN_PLAY_DRAW_RESULT,
+    LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+    WIN_INSTEAD_OF_EMPTY_DRAW,
+)
 from ..turn_history_model import DRAWN_HAND_CARD_EVENT
 from ..zone_trigger_events import ZoneTransitionKind
 from .captured_hand import CaptureDrawnHandCard
@@ -104,6 +108,7 @@ class DrawCommitResult:
         if self.kind not in {
             "draw",
             EXILE_TURN_PLAY_DRAW_RESULT,
+            LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
             WIN_INSTEAD_OF_EMPTY_DRAW,
             "empty",
             "prevented",
@@ -822,6 +827,56 @@ def commit_prepared_draw_result(
             duration=ImpulseAccessDuration.END_OF_TURN, reason=f"Draw replacement for {resolution.reason}",
         ))
         return DrawCommitResult(kind=EXILE_TURN_PLAY_DRAW_RESULT, player=resolution.player)
+    if resolution.kind == LINKED_EXILE_TURN_PLAY_DRAW_RESULT:
+        from ..continuous_effect_model import ContinuousObjectIdentity
+        from ..linked_ability_exile_state import exile_for_linked_ability
+
+        library = host.state.players[resolution.player].zones[_LIBRARY_ZONE]
+        if not library:
+            host._log(
+                resolution.player,
+                "card.draw.replaced.linked_exile_empty",
+                f"{resolution.player}'s draw was replaced with exiling nothing.",
+                {_REASON_FIELD: resolution.reason},
+                importance=1,
+                changed_players=[resolution.player],
+            )
+            return DrawCommitResult(kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT, player=resolution.player)
+        card = host.state.cards[library[-1]]
+        source = ContinuousObjectIdentity(
+            resolution.linked_exile_source_object_id,
+            resolution.linked_exile_source_logical_object_id,
+        )
+        moved = exile_for_linked_ability(
+            host,
+            card=card,
+            source=source,
+            ability_pair=resolution.linked_exile_ability_pair,
+            reason=f"Draw replacement for {resolution.reason}",
+        )
+        moved_ids: tuple[str, ...] = ()
+        if card.zone == "exile" and not card.face_down:
+            card.annotations["linked_exile_draw_turn"] = {
+                "player": resolution.player,
+                "turn_sequence": host.state.turn_sequence,
+                "exiled_logical_object_id": card.logical_object_id,
+            }
+            moved_ids = (card.object_id,)
+        elif moved:
+            moved_ids = (card.object_id,)
+        host._log(
+            resolution.player,
+            "card.draw.replaced.linked_exile",
+            f"{resolution.player} exiled a card instead of drawing.",
+            {_REASON_FIELD: resolution.reason, "card_ref": card.ref},
+            importance=1,
+            changed_players=[resolution.player],
+        )
+        return DrawCommitResult(
+            kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+            player=resolution.player,
+            moved_object_ids=moved_ids,
+        )
     if resolution.kind == "prevented":
         host._log(
             resolution.player,

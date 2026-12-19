@@ -332,6 +332,7 @@ class StaticActionPermission:
     linked_exile_ability_pair: str | None = None
     linked_exile_own_turn_only: bool = False
     linked_exile_require_opponent_lost_life: bool = False
+    linked_exile_per_player_same_turn: bool = False
 
     def __post_init__(self):
         if self.kind is ActionPermissionKind.LIBRARY_SEARCH_RULE and not isinstance(self.library_search_rule,LibrarySearchRuleSpec):
