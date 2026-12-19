@@ -26,6 +26,48 @@ OPPONENT_DRAW_LOSS_CHILD_CAPABILITIES = (
     OPPONENT_DRAW_LOSS_EMBLEM_CAPABILITY, "life.change.effect", "trigger.event.normalized_card_draw",
     "trigger.effect.fixed_event", "trigger.placement.apnap",
 )
+EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_CAPABILITY = "object.emblem.each_opponent_upkeep_damage"
+EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD = "each_opponent_upkeep_damage_emblem_version"
+EACH_OPPONENT_UPKEEP_DAMAGE_CHILD_CAPABILITIES = (
+    EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_CAPABILITY,
+    "damage.amount.positive",
+    "damage.result.player_life",
+    "trigger.effect.fixed_event",
+    "trigger.placement.apnap",
+)
+
+
+def each_opponent_upkeep_damage_emblem_child_effect():
+    return {"op": "damage", "source": "$source", "target": "$controller", "amount": 1}
+
+
+def uses_each_opponent_upkeep_damage_emblem(effect):
+    return isinstance(effect, Mapping) and EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD in effect
+
+
+def each_opponent_upkeep_damage_emblem_spec(effect, *, materialized=False):
+    expected = {"op", "controller", "emblem", EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD}
+    if materialized:
+        expected.add("recipients")
+    if (set(effect) != expected or effect.get("op") != "create_compiled_emblem"
+            or type(effect[EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD]) is not int
+            or effect[EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD] != 1
+            or effect.get("controller") != "$each_opponent"):
+        raise ValueError("The each-opponent upkeep damage emblem has a closed schema")
+    if materialized:
+        recipients = effect.get("recipients")
+        if (not isinstance(recipients, (list, tuple))
+                or any(type(seat) is not str or not seat or seat.startswith("$") for seat in recipients)
+                or len(set(recipients)) != len(recipients)):
+            raise ValueError("The each-opponent emblem requires unique resolved opponent seats")
+    spec = CompiledEmblemSpec.from_dict(effect["emblem"])
+    if len(spec.abilities) != 1:
+        raise ValueError("The each-opponent upkeep damage emblem requires one command trigger")
+    ability = spec.abilities[0]
+    if ((ability.kind, ability.event) != ("triggered", "step.begin")
+            or set(ability.capabilities) != {EMBLEM_PROGRAM_CAPABILITY, *EACH_OPPONENT_UPKEEP_DAMAGE_CHILD_CAPABILITIES}):
+        raise ValueError("The each-opponent upkeep damage emblem lost its original upkeep trigger")
+    return spec
 
 
 def opponent_draw_loss_emblem_target_schema():
@@ -142,6 +184,8 @@ def compiled_emblem_effect_dependencies(effect):
         return ()
     if uses_opponent_draw_loss_emblem(effect):
         return (*opponent_draw_loss_emblem_spec(effect).capabilities, "target.revalidate_resolution")
+    if uses_each_opponent_upkeep_damage_emblem(effect):
+        return each_opponent_upkeep_damage_emblem_spec(effect).capabilities
     if set(effect) != {'op', 'controller', 'emblem'} or effect['controller'] != '$controller':
         raise ValueError('Compiled emblem creation requires the resolving controller')
     return CompiledEmblemSpec.from_dict(effect['emblem']).capabilities
@@ -257,6 +301,27 @@ def compiled_emblem_runtime_dependencies(program):
         ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
         if ability.mana_ability or ability.builtin_semantic_key != program.key or ability.loyalty_delta != cost:
             raise ValueError("The targeted emblem changed its original loyalty payment")
+    if any(uses_each_opponent_upkeep_damage_emblem(effect) for effect in program.effects):
+        from .semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+        cost = (program.cost_schema or {}).get("loyalty_delta")
+        if ((program.event, program.active_zone) != ("activate", "battlefield")
+                or type(cost) is not int or cost != 2 or len(program.effects) != 1 or len(program.handlers) != 1
+                or program.target_schema is not None
+                or program.event_condition is not None or program.trigger_limit is not None
+                or each_opponent_upkeep_damage_emblem_spec(program.effects[0]).oracle_id != program.oracle_id):
+            raise ValueError("The each-opponent upkeep damage emblem requires its exact +2 loyalty activation")
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        if ability.mana_ability or ability.builtin_semantic_key != program.key or ability.loyalty_delta != cost:
+            raise ValueError("The each-opponent emblem changed its original loyalty payment")
+    if EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_CAPABILITY in program.capability_dependencies and program.active_zone == "command":
+        from .replacement.immutable import FrozenMap
+
+        if (program.event != "step.begin" or program.handlers or program.target_schema is not None
+                or program.trigger_limit is not None
+                or tuple(map(FrozenMap, program.effects)) != (FrozenMap(each_opponent_upkeep_damage_emblem_child_effect()),)):
+            raise ValueError("The opponent-owned upkeep damage emblem must deal 1 damage to its owner on upkeep")
+        required.update(EACH_OPPONENT_UPKEEP_DAMAGE_CHILD_CAPABILITIES)
     if OPPONENT_DRAW_LOSS_EMBLEM_CAPABILITY in program.capability_dependencies and program.active_zone == "command":
         from .replacement.immutable import FrozenMap
 
@@ -320,6 +385,10 @@ def compiled_emblem_node_capabilities(*, effects, target_schema, mechanic_ids):
     if not effects:
         return ()
     try:
+        if len(effects) == 1 and uses_each_opponent_upkeep_damage_emblem(effects[0]):
+            if target_schema is not None:
+                return ()
+            return compiled_emblem_effect_dependencies(effects[0])
         if len(effects) == 1 and uses_opponent_draw_loss_emblem(effects[0]):
             from .replacement.immutable import FrozenMap
 

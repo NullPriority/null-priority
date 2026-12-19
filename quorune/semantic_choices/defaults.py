@@ -54,6 +54,8 @@ from .indulgent_tormentor import IndulgentTormentorChoiceHandler
 from .slaughter_the_strong import SlaughterTheStrongChoiceHandler
 from .hostile_negotiations import HostileNegotiationsChoiceHandler
 from .murmurs_from_beyond import MurmursFromBeyondChoiceHandler
+from .plunge_into_darkness import PlungePayLifeChoiceHandler, PlungeSacrificeChoiceHandler
+from .balor import BalorArtifactSacrificeChoiceHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
 from .optional_hand_plot import OptionalHandPlotChoice
 from .saga_treasure_sacrifice import SagaTreasureSacrificeChoice
@@ -439,5 +441,8 @@ def _selection_and_replacement_handlers():
         SlaughterTheStrongChoiceHandler(),
         HostileNegotiationsChoiceHandler(),
         MurmursFromBeyondChoiceHandler(),
+        PlungeSacrificeChoiceHandler(),
+        PlungePayLifeChoiceHandler(),
+        BalorArtifactSacrificeChoiceHandler(),
         EndStepSacrificeRevealLesserHandler(),
     )

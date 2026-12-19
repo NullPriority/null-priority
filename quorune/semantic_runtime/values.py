@@ -834,7 +834,12 @@ def _resolve_wrapped_effect(host, value, item):
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
-    from ..rules.loyalty_damage import LOYALTY_X_DAMAGE_FIELD, bind_loyalty_x_target_damage
+    from ..rules.loyalty_damage import (
+        LOYALTY_X_DAMAGE_FIELD,
+        LOYALTY_X_DEATH_EXILE_FIELD,
+        bind_loyalty_x_death_exile_damage,
+        bind_loyalty_x_target_damage,
+    )
 
     from ..rules.announced_three_target_damage import FIELD as SPELL_X_TARGET_FIELD, bind_spell_x_target_damage
     from ..rules.multikicker_target_shapes import RESULT_FIELD, bind_result as bind_multikicker_target_result
@@ -847,6 +852,11 @@ def _resolve_wrapped_effect(host, value, item):
     if SPELL_X_TARGET_FIELD in value:
         try:
             value = bind_spell_x_target_damage(host, value, item)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    if LOYALTY_X_DEATH_EXILE_FIELD in value:
+        try:
+            value = bind_loyalty_x_death_exile_damage(host, value, item)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
     if LOYALTY_X_DAMAGE_FIELD in value:

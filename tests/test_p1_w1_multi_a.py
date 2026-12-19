@@ -1,0 +1,709 @@
+"""P1-4 multi-residual card tests: Chandra, Awakened Inferno; Plunge into Darkness; Balor; Wand of Wonder."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.carddb import CardDatabase
+from quorune.compiler.program_generation import register_generated_programs
+from quorune.damage_death_exile_model import DAMAGE_DEATH_EXILE_FIELD, DamageDeathExileScope, ResolvedDamageDeathExile
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.emblem_program_model import (
+    EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_CAPABILITY,
+    EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD,
+)
+from quorune.errors import GameRuleError
+from quorune.model import CardInstance, StackItem
+from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
+from quorune.rules.balor import (
+    CAPABILITY as BALOR_CAP,
+    MARKER_FIELD as BALOR_MARKER,
+    MODE_2_OPERATION as BALOR_MODE2_OP,
+    execute_balor_mode,
+    execute_balor_mode_1,
+    execute_balor_mode_2,
+    execute_balor_mode_3,
+    nontoken_artifacts_for,
+    validate_mode_targets,
+)
+from quorune.rules.capabilities import (
+    CapabilityRegistry,
+    DEFAULT_CAPABILITY_REGISTRY,
+    load_default_capability_registry,
+)
+from quorune.rules.loyalty_damage import (
+    LOYALTY_X_DEATH_EXILE_CAPABILITY,
+    bind_loyalty_x_death_exile_damage,
+    loyalty_x_death_exile_instruction,
+)
+from quorune.rules.plunge_into_darkness import (
+    CAPABILITY as PLUNGE_CAP,
+    PAY_LOOK_OPERATION,
+    SAC_GAIN_OPERATION,
+    entwine_cost,
+    execute_plunge_pay_life_and_reveal,
+    execute_plunge_pick_and_exile,
+    execute_plunge_sacrifice,
+    validate_life_payment_amount,
+    validate_look_pick,
+    validate_sacrifice_selection,
+)
+from quorune.rules.wand_of_wonder import (
+    CAPABILITY as WOW_CAP,
+    d20_cast_limit,
+    effect_spec as wow_effect_spec,
+    exile_until_instant_or_sorcery_per_opponent,
+    execute_wand_of_wonder,
+    validate_free_cast_selection,
+)
+from quorune.semantic_choices.balor import BalorArtifactSacrificeChoiceHandler
+from quorune.semantic_choices.context import SemanticChoiceContext
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
+from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
+from quorune.semantic_choices.plunge_into_darkness import (
+    PlungePayLifeChoiceHandler,
+    PlungeSacrificeChoiceHandler,
+)
+from quorune.semantic_runtime.context import SemanticNodeError
+from quorune.semantic_runtime.emblem_creation import CreateCompiledEmblemHandler
+from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
+
+
+PINNED_DB = Path(
+    os.environ.get(
+        "QUORUNE_PINNED_CARD_DB",
+        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
+    )
+)
+FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "scratch" / "P1_4_capabilities.json"
+
+
+def _extended_registry() -> CapabilityRegistry:
+    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
+    existing = {row["id"] for row in raw["capabilities"]}
+    for entry in frag["capabilities"]:
+        if entry["id"] not in existing:
+            raw["capabilities"].append(entry)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "caps.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        reg = CapabilityRegistry.from_path(path)
+        reg.mark_evidence_verified("0" * 64)
+        return reg
+
+
+def _cont(handler, eff):
+    return SemanticChoiceContinuation(
+        handler_id=handler.handler_id,
+        handler_version=1,
+        stack_ref="S:P14",
+        effect=eff,
+        remaining=(),
+        destination=None,
+        note="P1-4",
+        semantic_frame=SemanticChoiceFrame(
+            semantic_program_id="prog:p14",
+            semantic_program_version=1,
+            stack_object="S:P14",
+            instruction_pointer=0,
+            controller="A",
+        ),
+    )
+
+
+def _ctx(actor: str, query, *, stack_controller: str = "A") -> SemanticChoiceContext:
+    return SemanticChoiceContext(
+        actor=actor,
+        stack_ref="S:P14",
+        stack_controller=stack_controller,
+        stack_label="P1-4 Test",
+        source_ref="C:src",
+        card_ref=None,
+        semantic_program_id="prog:p14",
+        semantic_program_version=1,
+        query=query,
+    )
+
+
+class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.pinned_db = cls.db
+        cls.default_registry = load_default_capability_registry()
+        cls.registry = _extended_registry()
+        cls.choice_registry = default_semantic_choice_registry()
+        cls.deck = DeckDefinition("P14", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Plains", 59),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def _register_card(self, engine, name: str):
+        record = self.pinned_db.lookup(name, fuzzy=False)
+        register_generated_programs(
+            self.pinned_db,
+            engine.semantics,
+            (record,),
+            capability_registry=self.registry,
+            capability_profile="commander_review",
+            promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True,
+            promote_exact_capability_declarations=True,
+        )
+        return record
+
+    def _place_card(self, engine, name: str, *, seat: str, zone: str, ref: str, is_token: bool = False) -> CardInstance:
+        row = self.pinned_db.lookup(name, fuzzy=False)
+        card = CardInstance(
+            object_id="fixture:" + ref,
+            ref=ref,
+            oracle_id=row.oracle_id,
+            printed_name=row.name,
+            owner=seat,
+            controller=seat,
+            zone=zone,
+            is_token=is_token,
+            zone_timestamp=engine._next_zone_timestamp(),
+            known_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
+            revealed_to=list(engine.seats) if zone in ("battlefield", "graveyard", "stack", "exile") else [seat],
+        )
+        engine.state.cards[card.object_id] = card
+        if zone in engine.state.players[seat].zones:
+            engine.state.players[seat].zones[zone].append(card.object_id)
+        return card
+
+    # ------------------------------------------------------------------
+    # Compilation & fail-closed capability checks
+    # ------------------------------------------------------------------
+
+    def test_all_four_fail_closed_without_fragment_and_compile_exact_with_fragment(self):
+        cases = (
+            ("Chandra, Awakened Inferno", "capability:missing:" + LOYALTY_X_DEATH_EXILE_CAPABILITY, True),
+            ("Plunge into Darkness", "capability:missing:" + PLUNGE_CAP, True),
+            ("Balor", "capability:missing:" + BALOR_CAP, True),
+            ("Wand of Wonder", "capability:missing:" + WOW_CAP, True),
+        )
+        for name, expected_blocker, check_blocker in cases:
+            with self.subTest(card=name, blocker=expected_blocker):
+                rec = self.pinned_db.lookup(name, fuzzy=False)
+                denied = compile_oracle_card(
+                    rec, capability_registry=self.default_registry, capability_profile="commander_review",
+                )
+                self.assertNotEqual("exact", denied.status)
+                if check_blocker:
+                    self.assertIn(
+                        expected_blocker,
+                        [b for r in denied.material_residuals for b in r.blockers],
+                    )
+                exact = compile_oracle_card(
+                    rec, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertEqual("exact", exact.status, exact.material_residuals)
+                self.assertEqual((), exact.material_residuals)
+
+        # Verify Chandra's +2 emblem specifically fails closed when its capability is absent.
+        rec = self.pinned_db.lookup("Chandra, Awakened Inferno", fuzzy=False)
+        denied_ch = compile_oracle_card(
+            rec, capability_registry=self.default_registry, capability_profile="commander_review",
+        )
+        self.assertTrue(
+            any("emblem" in r.text.casefold() for r in denied_ch.material_residuals),
+            denied_ch.material_residuals,
+        )
+
+    def test_pure_logic_all_four_cards_without_session(self):
+        # 1. Chandra +2 lowering & negative self-target rejection.
+        rec = self.pinned_db.lookup("Chandra, Awakened Inferno", fuzzy=False)
+        ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+        emblem_node = next(n for n in ir.faces[0].nodes if n.template_id == "loyalty-each-opponent-upkeep-damage-emblem-v1")
+        raw_effect = dict(emblem_node.effects[0])
+        self.assertIn(EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD, raw_effect)
+        fake_host = SimpleNamespace(
+            state=SimpleNamespace(team_groups=()),
+            active_seats=["A", "B", "C", "D"],
+        )
+        item = StackItem(
+            stack_id="ch-p", ref="S:CHP", kind="activated_ability",
+            controller="A", label="Chandra +2",
+            semantic_key=f"{rec.oracle_id}:activated:front:n2",
+            context={"currently_resolving": True},
+        )
+        handled, bound = _prepare_source_bound_effect(fake_host, item, raw_effect, 0)
+        self.assertTrue(handled)
+        self.assertEqual(["B", "C", "D"], bound["recipients"])
+        fake_query = SimpleNamespace(require_active_seat=lambda s: None if s in ("A", "B", "C", "D") else (_ for _ in ()).throw(ValueError(s)))
+        fake_ctx = SimpleNamespace(actor="A", query=fake_query, default_reason="Chandra +2")
+        plan = CreateCompiledEmblemHandler().lower(bound, fake_ctx)
+        self.assertEqual(("B", "C", "D"), tuple(i.player for i in plan.intents))
+        with self.assertRaises(SemanticNodeError):
+            CreateCompiledEmblemHandler().lower({**bound, "recipients": ["A"]}, fake_ctx)
+
+        # 2. Chandra -X binder positive, zero, and negative checks.
+        instr = loyalty_x_death_exile_instruction()
+        pos_item = StackItem(
+            stack_id="ch-px", ref="S:CHPX", kind="activated_ability",
+            controller="A", label="Chandra -X", targets=["C:BEAR"], x_value=5,
+            context={"currently_resolving": True, "targets_revalidated": True},
+        )
+        bound_x = bind_loyalty_x_death_exile_damage(fake_host, instr, pos_item)
+        self.assertEqual(5, bound_x["amount"])
+        self.assertEqual(DamageDeathExileScope.DEALT_PERMANENTS.value, bound_x[DAMAGE_DEATH_EXILE_FIELD])
+        with self.assertRaises(ValueError):
+            bind_loyalty_x_death_exile_damage(
+                fake_host, instr,
+                StackItem(stack_id="x", ref="S:X", kind="activated_ability", controller="A", label="x",
+                          targets=["C:BEAR"], x_value=-1, context={"currently_resolving": True, "targets_revalidated": True}),
+            )
+
+        # 3. Plunge into Darkness validators + handlers (sacrifice & pay-life/look/pick/exile).
+        self.assertEqual((), validate_sacrifice_selection([], controlled_creatures=["C1"]))
+        self.assertEqual(("C1",), validate_sacrifice_selection(["C1"], controlled_creatures=["C1"]))
+        with self.assertRaises(ValueError):
+            validate_sacrifice_selection(["OPP"], controlled_creatures=["C1"])
+        with self.assertRaises(ValueError):
+            validate_sacrifice_selection(["C1", "C1"], controlled_creatures=["C1"])
+        self.assertEqual(0, validate_life_payment_amount(0, max_payable=10))
+        self.assertEqual(7, validate_life_payment_amount(7, max_payable=10))
+        with self.assertRaises(ValueError):
+            validate_life_payment_amount(11, max_payable=10)
+        with self.assertRaises(ValueError):
+            validate_life_payment_amount(-1, max_payable=10)
+        self.assertEqual("L2", validate_look_pick("L2", cohort_refs=("L1", "L2")))
+        with self.assertRaises(ValueError):
+            validate_look_pick("L3", cohort_refs=("L1", "L2"))
+
+        pay_h = PlungePayLifeChoiceHandler()
+        class _LibQ:
+            def player_life_for_payment(self, seat):
+                return 20
+            def library_refs(self, owner, *, top_first=True):
+                return ("TOP1", "TOP2", "TOP3", "TOP4") if top_first else ("TOP4", "TOP3", "TOP2", "TOP1")
+        prep_pay = pay_h.prepare({"op": PAY_LOOK_OPERATION, "controller": "A", "stage": "pay_life"}, _ctx("A", _LibQ()))
+        comp_pay = pay_h.complete(_cont(pay_h, prep_pay.continuation_effect), {"life_payment": 3}, _LibQ())
+        self.assertEqual(-3, comp_pay.prepend_effects[0]["delta"])
+        self.assertEqual(("TOP1", "TOP2", "TOP3"), tuple(comp_pay.prepend_effects[1]["cohort"]))
+        prep_pick = pay_h.prepare(comp_pay.prepend_effects[1], _ctx("A", _LibQ()))
+        # Privacy: public_context must not leak card refs.
+        self.assertNotIn("cohort", dict(prep_pick.request.public_context))
+        self.assertEqual(3, prep_pick.request.public_context["looked_count"])
+        comp_pick = pay_h.complete(_cont(pay_h, prep_pick.continuation_effect), {"keep": "TOP2"}, _LibQ())
+        self.assertEqual("hand", comp_pick.prepend_effects[0]["destination"])
+        self.assertTrue(comp_pick.prepend_effects[0]["private"])
+        self.assertEqual("TOP2", comp_pick.prepend_effects[0]["card"])
+        self.assertEqual({"TOP1", "TOP3"}, {e["card"] for e in comp_pick.prepend_effects[1:]})
+        self.assertTrue(all(e["destination"] == "exile" for e in comp_pick.prepend_effects[1:]))
+
+        # 4. Balor distinct-opponent validation + mode 2 token exclusion.
+        ordered = validate_mode_targets(fake_host, "A", ["mode_3", "mode_1"], {"mode_3": "C", "mode_1": "B"})
+        self.assertEqual((("mode_1", "B"), ("mode_3", "C")), ordered)
+        with self.assertRaises(ValueError):
+            validate_mode_targets(fake_host, "A", ["mode_1", "mode_2"], {"mode_1": "B", "mode_2": "B"})
+        bal_h = BalorArtifactSacrificeChoiceHandler()
+        class _ArtQ:
+            def objects(self, *, zones=(), controller=None):
+                return [
+                    SimpleNamespace(ref="TOK", controller="B", types=("artifact",), token=True, is_token=True),
+                    SimpleNamespace(ref="SOL", controller="B", types=("artifact",), token=False, is_token=False),
+                ]
+            def object(self, ref, *, zones=()):
+                return next((o for o in self.objects() if o.ref == ref), None)
+        prep_b = bal_h.prepare({"op": BALOR_MODE2_OP, "player": "B", "stage": "choose"}, _ctx("B", _ArtQ()))
+        self.assertEqual(("SOL",), prep_b.request.public_context["candidates"])
+        with self.assertRaises(SemanticChoiceError):
+            bal_h.complete(_cont(bal_h, prep_b.continuation_effect), {"artifact": "TOK"}, _ArtQ())
+        comp_b = bal_h.complete(_cont(bal_h, prep_b.continuation_effect), {"artifact": "SOL"}, _ArtQ())
+        self.assertEqual("sacrifice", comp_b.prepend_effects[0]["op"])
+        self.assertEqual("SOL", comp_b.prepend_effects[0]["card"])
+
+        # 5. Wand of Wonder table + selection validation.
+        self.assertEqual([1] * 9 + [2] * 10 + [3], [d20_cast_limit(r) for r in range(1, 21)])
+        with self.assertRaises(ValueError):
+            validate_free_cast_selection(["X", "Y"], castable_refs=["X", "Y"], limit=1)
+
+    # ------------------------------------------------------------------
+    # Chandra, Awakened Inferno
+    # ------------------------------------------------------------------
+
+    def test_chandra_plus_two_gives_emblem_only_to_opponents(self):
+        game = self.session(20261401)
+        engine = game.engine
+        orig_db = engine.card_db
+        engine.card_db = self.pinned_db
+        try:
+            rec = self.pinned_db.lookup("Chandra, Awakened Inferno", fuzzy=False)
+            ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+            emblem_node = next(n for n in ir.faces[0].nodes if n.template_id == "loyalty-each-opponent-upkeep-damage-emblem-v1")
+            raw_effect = dict(emblem_node.effects[0])
+            self.assertIn(EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD, raw_effect)
+            self.assertEqual("$each_opponent", raw_effect["controller"])
+
+            item = StackItem(
+                stack_id="ch-1", ref="S:CH1", kind="activated_ability",
+                controller="A", label="Chandra +2",
+                semantic_key=f"{rec.oracle_id}:activated:front:n2",
+                context={"currently_resolving": True},
+            )
+            handled, bound = _prepare_source_bound_effect(engine, item, raw_effect, 0)
+            self.assertTrue(handled)
+            opponents = [s for s in engine.active_seats if s != "A"]
+            self.assertEqual(opponents, bound["recipients"])
+            self.assertNotIn("A", bound["recipients"])
+
+            fake_query = SimpleNamespace(require_active_seat=lambda s: None if s in engine.active_seats else (_ for _ in ()).throw(ValueError(s)))
+            fake_ctx = SimpleNamespace(actor="A", query=fake_query, default_reason="Chandra +2")
+            plan = CreateCompiledEmblemHandler().lower(bound, fake_ctx)
+            self.assertEqual(len(opponents), len(plan.intents))
+            self.assertEqual(tuple(opponents), tuple(i.player for i in plan.intents))
+            self.assertNotIn("A", [i.player for i in plan.intents])
+
+            # Negative: forged controller="A" inside recipients is rejected.
+            with self.assertRaises(SemanticNodeError):
+                CreateCompiledEmblemHandler().lower({**bound, "recipients": ["A"]}, fake_ctx)
+        finally:
+            engine.card_db = orig_db
+
+    def test_chandra_minus_x_binds_dealt_permanents_scope_and_rejects_invalid_x(self):
+        game = self.session(20261402)
+        engine = game.engine
+        orig_db = engine.card_db
+        engine.card_db = self.pinned_db
+        try:
+            bear = self._place_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="B_BEAR")
+            instr = loyalty_x_death_exile_instruction()
+            item = StackItem(
+                stack_id="ch-x", ref="S:CHX", kind="activated_ability",
+                controller="A", label="Chandra -X",
+                targets=[bear.ref],
+                x_value=4,
+                context={"currently_resolving": True, "targets_revalidated": True},
+            )
+            bound = bind_loyalty_x_death_exile_damage(engine, instr, item)
+            self.assertEqual(4, bound["amount"])
+            self.assertEqual(bear.ref, bound["target"])
+            self.assertEqual(DamageDeathExileScope.DEALT_PERMANENTS.value, bound[DAMAGE_DEATH_EXILE_FIELD])
+
+            # X = 0 binds amount=0 with DEALT_PERMANENTS (no replacement committed when no damage dealt).
+            zero_item = StackItem(
+                stack_id="ch-0", ref="S:CH0", kind="activated_ability",
+                controller="A", label="Chandra -0",
+                targets=[bear.ref],
+                x_value=0,
+                context={"currently_resolving": True, "targets_revalidated": True},
+            )
+            zero_bound = bind_loyalty_x_death_exile_damage(engine, instr, zero_item)
+            self.assertEqual(0, zero_bound["amount"])
+            from quorune.effect_runtime.damage_life_and_turns import _apply_damage
+            _apply_damage(engine, zero_bound, actor="A", operation="damage", reason="Chandra -0")
+            self.assertFalse(any(isinstance(e, ResolvedDamageDeathExile) for e in (engine.state.continuous_effects or ())))
+
+            # Negative: negative X and wrong target count fail closed.
+            bad_x = StackItem(
+                stack_id="ch-bad", ref="S:CHBAD", kind="activated_ability",
+                controller="A", label="Chandra bad", targets=[bear.ref], x_value=-1,
+                context={"currently_resolving": True, "targets_revalidated": True},
+            )
+            with self.assertRaises(ValueError):
+                bind_loyalty_x_death_exile_damage(engine, instr, bad_x)
+            bad_targets = StackItem(
+                stack_id="ch-bad2", ref="S:CHBAD2", kind="activated_ability",
+                controller="A", label="Chandra bad2", targets=[], x_value=2,
+                context={"currently_resolving": True, "targets_revalidated": True},
+            )
+            with self.assertRaises(ValueError):
+                bind_loyalty_x_death_exile_damage(engine, instr, bad_targets)
+        finally:
+            engine.card_db = orig_db
+
+    # ------------------------------------------------------------------
+    # Plunge into Darkness
+    # ------------------------------------------------------------------
+
+    def test_plunge_into_darkness_mode_1_sacrifice_and_gain_life(self):
+        game = self.session(20261403)
+        engine = game.engine
+        orig_db = engine.card_db
+        engine.card_db = self.pinned_db
+        try:
+            c1 = self._place_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="A_B1")
+            c2 = self._place_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="A_B2")
+            opp_c = self._place_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="B_B1")
+            before_life = engine.state.players["A"].life
+
+            # Negative validations: opponent creature & duplicates rejected.
+            with self.assertRaises(ValueError):
+                execute_plunge_sacrifice(engine, "A", [opp_c.ref])
+            with self.assertRaises(ValueError):
+                execute_plunge_sacrifice(engine, "A", [c1.ref, c1.ref])
+
+            # Zero sacrifice edge case.
+            res0 = execute_plunge_sacrifice(engine, "A", [])
+            self.assertEqual((), res0["sacrificed"])
+            self.assertEqual(0, res0["life_gained"])
+            self.assertEqual(before_life, engine.state.players["A"].life)
+
+            # Positive: sacrifice 2 creatures, gain 6 life.
+            res = execute_plunge_sacrifice(engine, "A", [c1.ref, c2.ref])
+            self.assertEqual((c1.ref, c2.ref), res["sacrificed"])
+            self.assertEqual(6, res["life_gained"])
+            self.assertEqual(before_life + 6, engine.state.players["A"].life)
+            self.assertEqual("graveyard", c1.zone)
+            self.assertEqual("graveyard", c2.zone)
+            self.assertEqual("battlefield", opp_c.zone)
+        finally:
+            engine.card_db = orig_db
+
+    def test_plunge_into_darkness_mode_2_pay_life_private_look_pick_exile(self):
+        game = self.session(20261404)
+        engine = game.engine
+        orig_db = engine.card_db
+        engine.card_db = self.pinned_db
+        try:
+            top1 = self._place_card(engine, "Lightning Bolt", seat="A", zone="library", ref="LIB_1")
+            top2 = self._place_card(engine, "Grizzly Bears", seat="A", zone="library", ref="LIB_2")
+            top3 = self._place_card(engine, "Plains", seat="A", zone="library", ref="LIB_3")
+            # Library is bottom-first, so put top3 highest (top of library).
+            engine.state.players["A"].zones["library"] = [
+                oid for oid in engine.state.players["A"].zones["library"]
+                if oid not in {top1.object_id, top2.object_id, top3.object_id}
+            ] + [top1.object_id, top2.object_id, top3.object_id]
+            start_life = engine.state.players["A"].life
+
+            # Negative: cannot pay negative or more than life total.
+            with self.assertRaises(ValueError):
+                execute_plunge_pay_life_and_reveal(engine, "A", -1)
+            with self.assertRaises(ValueError):
+                execute_plunge_pay_life_and_reveal(engine, "A", start_life + 1)
+
+            # Zero payment looks at 0 cards.
+            self.assertEqual((), execute_plunge_pay_life_and_reveal(engine, "A", 0))
+            self.assertEqual(start_life, engine.state.players["A"].life)
+
+            # Positive: pay 3 life, look privately at top 3 (top3, top2, top1).
+            cohort = execute_plunge_pay_life_and_reveal(engine, "A", 3)
+            self.assertEqual((top3.ref, top2.ref, top1.ref), cohort)
+            self.assertEqual(start_life - 3, engine.state.players["A"].life)
+            self.assertIn("A", top3.known_to)
+            self.assertNotIn("B", top3.known_to)
+
+            # Negative: picking a card outside the cohort fails closed.
+            with self.assertRaises(ValueError):
+                execute_plunge_pick_and_exile(engine, "A", cohort, "OUTSIDE_REF")
+
+            # Positive: pick top2 to hand (private to A), exile top3 and top1 (public).
+            outcome = execute_plunge_pick_and_exile(engine, "A", cohort, top2.ref)
+            self.assertEqual(top2.ref, outcome["hand"])
+            self.assertEqual({top3.ref, top1.ref}, set(outcome["exiled"]))
+            self.assertEqual("hand", top2.zone)
+            self.assertEqual(["A"], top2.known_to)
+            self.assertEqual("exile", top3.zone)
+            self.assertEqual("exile", top1.zone)
+        finally:
+            engine.card_db = orig_db
+
+    def test_plunge_entwine_cost_and_choice_handlers_registered(self):
+        cost = entwine_cost()
+        self.assertEqual(("mode_1", "mode_2"), cost.mode_ids)
+        self.assertEqual(1, cost.additional_mana(("mode_1", "mode_2"))["B"])
+        self.assertEqual(0, cost.additional_mana(("mode_1",))["B"])
+        sac_h = PlungeSacrificeChoiceHandler()
+        pay_h = PlungePayLifeChoiceHandler()
+        self.assertIn(SAC_GAIN_OPERATION, self.choice_registry.operations)
+        self.assertIn(PAY_LOOK_OPERATION, self.choice_registry.operations)
+        self.assertIsNotNone(sac_h)
+        self.assertIsNotNone(pay_h)
+
+        # Handler award_life counts only sacrificed creatures (not those still on battlefield).
+        class _Q:
+            def objects(self, *, zones=(), controller=None):
+                return [SimpleNamespace(ref="STILL_HERE", controller="A", types=("creature",))]
+        prep = sac_h.prepare(
+            {"op": SAC_GAIN_OPERATION, "controller": "A", "life_per_creature": 3, "stage": "award_life",
+             "_chosen": ("GONE_1", "GONE_2", "STILL_HERE")},
+            _ctx("A", _Q()),
+        )
+        self.assertIsNotNone(prep.auto_continue)
+        self.assertEqual(6, prep.auto_continue.prepend_effects[0]["delta"])
+
+    # ------------------------------------------------------------------
+    # Balor
+    # ------------------------------------------------------------------
+
+    def test_balor_distinct_opponent_validation_and_all_three_modes(self):
+        game = self.session(20261405)
+        engine = game.engine
+        orig_db = engine.card_db
+        engine.card_db = self.pinned_db
+        try:
+            opps = [s for s in engine.active_seats if s != "A"]
+            self.assertGreaterEqual(len(opps), 2)
+            opp1, opp2 = opps[0], opps[1]
+
+            # Distinct opponent validation (CR 115.3).
+            ordered = validate_mode_targets(
+                engine, "A", ["mode_3", "mode_1"], {"mode_3": opp2, "mode_1": opp1},
+            )
+            # Printed mode order preserved (CR 608.2c).
+            self.assertEqual((("mode_1", opp1), ("mode_3", opp2)), ordered)
+            # Reject duplicate opponent, self-target, duplicate mode, empty modes.
+            with self.assertRaises(ValueError):
+                validate_mode_targets(engine, "A", ["mode_1", "mode_2"], {"mode_1": opp1, "mode_2": opp1})
+            with self.assertRaises(ValueError):
+                validate_mode_targets(engine, "A", ["mode_1"], {"mode_1": "A"})
+            with self.assertRaises(ValueError):
+                validate_mode_targets(engine, "A", ["mode_1", "mode_1"], {"mode_1": opp1})
+            with self.assertRaises(ValueError):
+                validate_mode_targets(engine, "A", [], {})
+
+            # Mode 1: opponent draws 3 then discards 3 at random deterministically.
+            for i in range(5):
+                self._place_card(engine, "Plains", seat=opp1, zone="library", ref=f"O1_LIB_{i}")
+            h_before = len(engine.state.players[opp1].zones["hand"])
+            g_before = len(engine.state.players[opp1].zones["graveyard"])
+            res1 = execute_balor_mode_1(engine, opp1, seed_tag="balor-test-1")
+            self.assertEqual(3, len(res1["drawn"]))
+            self.assertEqual(3, len(res1["discarded"]))
+            self.assertEqual(h_before, len(engine.state.players[opp1].zones["hand"]))
+            self.assertEqual(g_before + 3, len(engine.state.players[opp1].zones["graveyard"]))
+
+            # Mode 2: nontoken artifact sacrifice only (token artifact excluded!).
+            token_art = self._place_card(engine, "Sol Ring", seat=opp2, zone="battlefield", ref="O2_TOK", is_token=True)
+            real_art = self._place_card(engine, "Sol Ring", seat=opp2, zone="battlefield", ref="O2_REAL", is_token=False)
+            self.assertEqual((real_art.ref,), nontoken_artifacts_for(engine, opp2))
+            with self.assertRaises(GameRuleError):
+                execute_balor_mode_2(engine, opp2, token_art.ref)
+            sac_ref = execute_balor_mode_2(engine, opp2, real_art.ref)
+            self.assertEqual(real_art.ref, sac_ref)
+            self.assertEqual("graveyard", real_art.zone)
+            self.assertEqual("battlefield", token_art.zone)
+            self.assertIn(BALOR_MODE2_OP, self.choice_registry.operations)
+
+            # Mode 3: damage equal to target opponent's hand size at resolution.
+            balor = self._place_card(engine, "Balor", seat="A", zone="battlefield", ref="BALOR_SRC")
+            engine.state.players[opp2].zones["hand"].clear()
+            for i in range(4):
+                self._place_card(engine, "Plains", seat=opp2, zone="hand", ref=f"O2_H_{i}")
+            life_before = engine.state.players[opp2].life
+            item = StackItem(
+                stack_id="b-m3", ref="S:BM3", kind="triggered_ability",
+                controller="A", label="Balor mode 3",
+                card_object_id=balor.object_id,
+                targets=[opp2],
+                context={"currently_resolving": True},
+            )
+            execute_balor_mode(engine, item, {"op": "move_if_in_zone", BALOR_MARKER: 1, "mode": "mode_3"}, instruction_pointer=0)
+            self.assertEqual(life_before - 4, engine.state.players[opp2].life)
+
+            # Empty hand deals 0 damage.
+            engine.state.players[opp2].zones["hand"].clear()
+            life_empty = engine.state.players[opp2].life
+            execute_balor_mode_3(engine, item, opp2)
+            self.assertEqual(life_empty, engine.state.players[opp2].life)
+        finally:
+            engine.card_db = orig_db
+
+    # ------------------------------------------------------------------
+    # Wand of Wonder
+    # ------------------------------------------------------------------
+
+    def test_wand_of_wonder_d20_table_and_exile_shuffle_behavior(self):
+        # Exact d20 threshold boundaries.
+        for r in range(1, 10):
+            self.assertEqual(1, d20_cast_limit(r))
+        for r in range(10, 20):
+            self.assertEqual(2, d20_cast_limit(r))
+        self.assertEqual(3, d20_cast_limit(20))
+        for bad in (0, 21, -5, "10", True):
+            with self.assertRaises(ValueError):
+                d20_cast_limit(bad)
+
+        # Free cast selection bounds.
+        self.assertEqual(("A", "B"), validate_free_cast_selection(["A", "B"], castable_refs=["A", "B", "C"], limit=2))
+        with self.assertRaises(ValueError):
+            validate_free_cast_selection(["A", "B"], castable_refs=["A", "B"], limit=1)
+        with self.assertRaises(ValueError):
+            validate_free_cast_selection(["A", "A"], castable_refs=["A", "B"], limit=2)
+        with self.assertRaises(ValueError):
+            validate_free_cast_selection(["NOPE"], castable_refs=["A", "B"], limit=2)
+
+        game = self.session(20261406)
+        engine = game.engine
+        orig_db = engine.card_db
+        engine.card_db = self.pinned_db
+        try:
+            opps = [s for s in engine.active_seats if s != "A"]
+            opp1, opp2 = opps[0], opps[1]
+            # opp1 has 2 non-spells on top above an instant.
+            engine.state.players[opp1].zones["library"].clear()
+            o1_hit = self._place_card(engine, "Lightning Bolt", seat=opp1, zone="library", ref="W_O1_HIT")
+            o1_m1 = self._place_card(engine, "Plains", seat=opp1, zone="library", ref="W_O1_M1")
+            o1_m2 = self._place_card(engine, "Grizzly Bears", seat=opp1, zone="library", ref="W_O1_M2")
+            # opp2 has NO instants or sorceries at all.
+            engine.state.players[opp2].zones["library"].clear()
+            o2_m1 = self._place_card(engine, "Plains", seat=opp2, zone="library", ref="W_O2_M1")
+            o2_m2 = self._place_card(engine, "Grizzly Bears", seat=opp2, zone="library", ref="W_O2_M2")
+            # Other opponents have empty libraries.
+            for other in opps[2:]:
+                engine.state.players[other].zones["library"].clear()
+
+            res = exile_until_instant_or_sorcery_per_opponent(engine, "A")
+            self.assertEqual((o1_hit.ref,), res["castable"])
+            self.assertEqual("exile", o1_hit.zone)
+            self.assertFalse(o1_hit.face_down)
+            # Missed cards shuffled back into their owners' libraries.
+            self.assertEqual("library", o1_m1.zone)
+            self.assertEqual("library", o1_m2.zone)
+            self.assertEqual(2, len(engine.state.players[opp1].zones["library"]))
+            self.assertEqual("library", o2_m1.zone)
+            self.assertEqual("library", o2_m2.zone)
+            self.assertIsNone(res["opponents"][opp2]["hit"])
+
+            # Replay-safe roll receipt reuse via execute_wand_of_wonder.
+            wow = self._place_card(engine, "Wand of Wonder", seat="A", zone="battlefield", ref="WOW_SRC")
+            item = StackItem(
+                stack_id="wow-1", ref="S:WOW1", kind="activated_ability",
+                controller="A", label="Wand of Wonder",
+                card_object_id=wow.object_id,
+                context={
+                    "currently_resolving": True,
+                    "bound_wand_of_wonder_roll": {
+                        "schema_version": 1, "stack_ref": "S:WOW1", "instruction_pointer": 0, "result": 20,
+                    },
+                },
+            )
+            self.assertIsNone(execute_wand_of_wonder(engine, item, wow_effect_spec(), instruction_pointer=0))
+            self.assertEqual(20, item.context["wand_of_wonder_result"]["roll"])
+            self.assertEqual(3, item.context["wand_of_wonder_result"]["limit"])
+        finally:
+            engine.card_db = orig_db
+
+    def test_authoritative_state_hash_determinism(self):
+        hashes = []
+        for _ in range(2):
+            game = self.session(20261499)
+            engine = game.engine
+            orig_db = engine.card_db
+            engine.card_db = self.pinned_db
+            try:
+                c1 = self._place_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="DET_B1")
+                execute_plunge_sacrifice(engine, "A", [c1.ref])
+                hashes.append(authoritative_state_hash(engine.state))
+            finally:
+                engine.card_db = orig_db
+        self.assertEqual(hashes[0], hashes[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
