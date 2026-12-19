@@ -390,15 +390,26 @@ def choose_umaro_mode_at_random(
     *,
     rng: random.Random | None = None,
     choose_index: Callable[[int], int] | None = None,
+    burn_has_legal_target: bool = True,
 ) -> UmaroMode:
-    """Choose one of Umaro's three modes uniformly at random (CR 700.2a)."""
+    """Choose one of Umaro's eligible modes uniformly at random (CR 700.2a).
+
+    Per Scryfall ruling (2025-06-06), if there is no legal target for the last
+    mode (burn), that mode can't be chosen; the first two modes are always
+    eligible.
+    """
+    eligible_modes = (
+        UMARO_MODES
+        if burn_has_legal_target
+        else (UmaroMode.PUMP_TRAMPLE, UmaroMode.WHEEL)
+    )
     if choose_index is not None:
-        idx = choose_index(len(UMARO_MODES))
-        if type(idx) is not int or not 0 <= idx < len(UMARO_MODES):
+        idx = choose_index(len(eligible_modes))
+        if type(idx) is not int or not 0 <= idx < len(eligible_modes):
             raise ValueError("choose_index returned an out-of-range mode index")
-        return UMARO_MODES[idx]
+        return eligible_modes[idx]
     generator = rng if rng is not None else random.Random(0)
-    return generator.choice(UMARO_MODES)
+    return generator.choice(eligible_modes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -740,7 +751,7 @@ def build_anikthea_token_copy(
     subtypes_out = tuple(sorted(st.title() for st in (subtypes | {"zombie"})))
     type_line_out = f"{' '.join((*super_out, *types_out))} — {' '.join(subtypes_out)}"
 
-    return {
+    result: dict[str, Any] = {
         "ref": token_ref,
         "name": source_card.get("name", ""),
         "controller": controller,
@@ -756,7 +767,12 @@ def build_anikthea_token_copy(
         "toughness": 3,
         "oracle_text": source_card.get("oracle_text", ""),
         "copied_from_ref": source_card.get("ref"),
+        "copies_printed_characteristics_only": True,
+        "x_is_zero": True,
     }
+    if "mana_cost" in source_card:
+        result["mana_cost"] = source_card["mana_cost"]
+    return result
 
 
 __all__ = [
