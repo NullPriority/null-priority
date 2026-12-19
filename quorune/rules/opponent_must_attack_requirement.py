@@ -85,9 +85,14 @@ def opponent_must_attack_player_requirements(
 ) -> tuple[DeclarationRequirement, ...]:
     if not domains:
         return ()
+    from .wars_toll_attack_rule import wars_toll_attack_groups
+
+    wt_groups = wars_toll_attack_groups(
+        host, attacking_seats, domains=domains, active_seats=active_seats,
+    )
     ledger = TeamLedger.read(host.state)
     allowed_options = {opt for options in domains.values() for opt in options}
-    result: list[DeclarationRequirement] = []
+    result: list[object] = []
     sources = sorted(
         (card for card in host.state.cards.values() if card.zone == "battlefield" and not card.phased_out),
         key=lambda card: card.ref,
@@ -117,4 +122,5 @@ def opponent_must_attack_player_requirements(
                 ),
             )
         )
+    result.extend(wt_groups)
     return tuple(result)

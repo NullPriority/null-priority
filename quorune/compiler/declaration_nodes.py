@@ -316,6 +316,19 @@ def declaration_static_node(
     )
     if must_attack_node is not None:
         return must_attack_node
+    from ..rules.wars_toll_attack_rule import wars_toll_attack_node
+
+    wars_toll_node = wars_toll_attack_node(
+        node_id=node_id,
+        line=line,
+        material_line=material,
+        span=span,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+    )
+    if wars_toll_node is not None:
+        return wars_toll_node
     fragments = fixed_declaration_fragment_sequence(material, card_name=card_name)
     if len(fragments) > 1:
         return _typed_declaration_fragment_sequence_node(
