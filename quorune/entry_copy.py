@@ -110,11 +110,14 @@ def validate_copy_scope(values, raw_scope):
                 validate_copy_fields(layer.values)
 
 
-def finalized_copy_event(event, effects, journal):
-    """CR 707.9e. Drop only counter trees authored by superseded choices."""
+LINKED_TRIGGER_EVENT_KIND = "trigger.linked"
+
+
+def _validated_copy_choices(event, effects, journal):
+    """Validate accepted top-level copy choices along the CR 707.9 chain."""
     if not journal:
-        return event
-    from .replacement.operations import SetField, CreateAffectedObjectCounter, GraveyardCopyEntryOperation
+        return ()
+    from .replacement.operations import SetField, GraveyardCopyEntryOperation
 
     candidates = {effect.effect_id: effect for effect in effects
                   if any(isinstance(op, GraveyardCopyEntryOperation) or (isinstance(op, SetField) and op.field == "entry_copy")
@@ -124,9 +127,8 @@ def finalized_copy_event(event, effects, journal):
     accepted = [candidates[row.effect_id] for row in journal
                 if row.event_id == event.event_id and not row.path and row.effect_id in candidates]
     if not accepted:
-        return event
+        return ()
     from .replacement.face_status_copy import ENTRY_COPY_HISTORY_FIELD
-
     from .replacement.immutable import immutable_fingerprint
 
     # A later choice is available only through the preceding selected form.
@@ -166,14 +168,58 @@ def finalized_copy_event(event, effects, journal):
         if isinstance(op, SetField) and op.field in ("entry_copy", "entry_copy_form", "entry_copy_source", ENTRY_COPY_HISTORY_FIELD):
             if immutable_fingerprint(event.payload.get(op.field)) != immutable_fingerprint(op.value):
                 raise ValueError("Retained entry disagrees with its final copy choice")
-    superseded = {op.source_ref for effect in accepted[:-1] for op in effect.operations
-                  if isinstance(op, CreateAffectedObjectCounter)
-                  and op.source_ref == effect.occurrence_id and op.source_ref != final.occurrence_id}
-    if not superseded:
+    return tuple(accepted)
+
+
+def superseded_copy_occurrences(event, effects, journal) -> frozenset[str]:
+    """CR 707.9g. Return copy occurrences overridden by a later copy effect."""
+    accepted = _validated_copy_choices(event, effects, journal)
+    if len(accepted) < 2:
+        return frozenset()
+    final_occurrence = accepted[-1].occurrence_id
+    return frozenset(
+        effect.occurrence_id
+        for effect in accepted[:-1]
+        if effect.occurrence_id is not None and effect.occurrence_id != final_occurrence
+    )
+
+
+def copy_linked_trigger_is_active(event, effects, journal, occurrence_id: str) -> bool:
+    """CR 707.9g. Only the final applied copy effect keeps its linked trigger."""
+    if type(occurrence_id) is not str or not occurrence_id:
+        raise ValueError("Linked copy trigger requires a nonempty occurrence ID")
+    accepted = _validated_copy_choices(event, effects, journal)
+    if not accepted:
+        return False
+    return accepted[-1].occurrence_id == occurrence_id
+
+
+def finalized_copy_event(event, effects, journal):
+    """CR 707.9e/g. Drop superseded counter trees and linked triggers."""
+    accepted = _validated_copy_choices(event, effects, journal)
+    if not accepted:
         return event
-    children = tuple(child for child in event.children
-                     if not (child.kind == "counter.place"
-                             and child.payload.get("source") in superseded))
+    from .replacement.operations import CreateAffectedObjectCounter
+
+    final = accepted[-1]
+    superseded_counters = {
+        op.source_ref for effect in accepted[:-1] for op in effect.operations
+        if isinstance(op, CreateAffectedObjectCounter)
+        and op.source_ref == effect.occurrence_id and op.source_ref != final.occurrence_id
+    }
+    superseded_triggers = {
+        effect.occurrence_id for effect in accepted[:-1]
+        if effect.occurrence_id is not None and effect.occurrence_id != final.occurrence_id
+    }
+    if not superseded_counters and not superseded_triggers:
+        return event
+    children = tuple(
+        child for child in event.children
+        if not (
+            (child.kind == "counter.place" and child.payload.get("source") in superseded_counters)
+            or (child.kind == LINKED_TRIGGER_EVENT_KIND and child.payload.get("source") in superseded_triggers)
+        )
+    )
     return replace(event, children=children) if len(children) != len(event.children) else event
 
 
