@@ -169,7 +169,12 @@ from .compiler.tap_state_templates import targeted_tap_state_effect_template
 from .compiler.token_templates import fixed_token_creation_effect_template
 from .fixed_keyword_entry_counters import FIXED_KEYWORD_ENTRY_MECHANICS
 from .rules.capabilities import CapabilityRegistry
-from .rules.source_references import SourceReferenceSpec
+from .rules.source_references import (
+    GrantedSourceReference,
+    SourceReferenceSpec,
+    bind_granted_ability_source_reference,
+    substitute_gained_ability_self_name,
+)
 from .riot import RIOT_MECHANIC
 from .read_ahead import READ_AHEAD_MECHANIC_ID, saga_chapter_numbers
 from .semantics import SemanticProgram, SemanticRegistry
@@ -1685,6 +1690,151 @@ def attach_linked_static_paragraph_provenance(
     return result
 
 
+_GRANTED_ABILITY_NODE_KINDS: frozenset[str] = frozenset({
+    "granted_activated_ability",
+    "granted_mana_ability",
+    "granted_triggered_ability",
+    "granted_static_ability",
+})
+
+
+def _text_references_source_name(text: str, source_name: str) -> bool:
+    """Return True when ability text contains a non-literal CR 201.5/201.5c reference to source_name."""
+
+    if (
+        type(text) is not str
+        or not text
+        or type(source_name) is not str
+        or not source_name.strip()
+    ):
+        return False
+    sentinel = "\x00__CR_201_5_SELF__\x00"
+    while sentinel in text:
+        sentinel += "_"
+    return (
+        substitute_gained_ability_self_name(
+            text,
+            original_name=source_name,
+            recipient_name=sentinel,
+        )
+        != text
+    )
+
+
+def _is_cr_201_5a_granted_source_node(node: OracleNode, face_name: str) -> bool:
+    """Return True when a granted-ability node names its granting source (CR 201.5a)."""
+
+    if node.kind not in _GRANTED_ABILITY_NODE_KINDS:
+        return False
+    # Self-copy retained abilities (e.g. Sakashima's `:copy-ability`) stay on the
+    # same card and are subject to CR 201.5b substitution if gained by another name,
+    # not CR 201.5a foreign-grantor binding.
+    if node.node_id.endswith(":copy-ability"):
+        return False
+    return _text_references_source_name(node.text, face_name)
+
+
+def granted_source_reference_nodes(ir: OracleCardIR) -> dict[str, str]:
+    """Map each CR 201.5a granted-ability node_id to its granting face's printed name."""
+
+    result: dict[str, str] = {}
+    for face in ir.faces:
+        if not face.face_name or not face.face_name.strip():
+            continue
+        for node in face.nodes:
+            if _is_cr_201_5a_granted_source_node(node, face.face_name):
+                result[node.node_id] = face.face_name
+    return result
+
+
+def bind_granted_source_references(
+    ir: OracleCardIR,
+    *,
+    granting_source_object_id: str,
+    granted_to_object_id: str | None = None,
+) -> dict[str, GrantedSourceReference]:
+    """Bind CR 201.5a GrantedSourceReference records for every granting-source reference node."""
+
+    return {
+        node_id: bind_granted_ability_source_reference(
+            granting_source_object_id=granting_source_object_id,
+            printed_name=printed_name,
+            granted_to_object_id=granted_to_object_id,
+        )
+        for node_id, printed_name in granted_source_reference_nodes(ir).items()
+    }
+
+
+def rewrite_gained_ability_node_text(
+    node: OracleNode,
+    *,
+    original_name: str,
+    recipient_name: str,
+) -> str:
+    """Rewrite CR 201.5b self-name references when a different-named object gains a node's ability."""
+
+    return substitute_gained_ability_self_name(
+        node.text,
+        original_name=original_name,
+        recipient_name=recipient_name,
+    )
+
+
+def _program_qualifies_for_granted_source_reference(program: SemanticProgram) -> bool:
+    authored_by = str(program.provenance.get("authored_by") or "")
+    if not authored_by.startswith("oracle-ir-v"):
+        return False
+    return program.provenance.get("granted_only") is True
+
+
+def _granted_source_reference_provenance_index(
+    ir: OracleCardIR,
+) -> dict[tuple[str, int, str | None], dict[str, Any]]:
+    index: dict[tuple[str, int, str | None], dict[str, Any]] = {}
+    for face in ir.faces:
+        if not face.face_name or not face.face_name.strip():
+            continue
+        for node in face.nodes:
+            if not _is_cr_201_5a_granted_source_node(node, face.face_name):
+                continue
+            line = getattr(getattr(node, "span", None), "line", None)
+            if type(line) is not int or line <= 0:
+                continue
+            index[(face.face_id, line, node.template_id)] = {
+                "rule": "201.5a",
+                "granting_source_name": face.face_name,
+                "node_id": node.node_id,
+                "binding": "physical_object",
+                "rebind_on_public_zone_move": True,
+                "preserve_on_copy": True,
+            }
+    return index
+
+
+def attach_granted_source_reference_provenance(
+    ir: OracleCardIR,
+    programs: Iterable[SemanticProgram],
+) -> list[SemanticProgram]:
+    """Emit CR 201.5a `granted_source_reference` provenance on granted-ability programs."""
+
+    index = _granted_source_reference_provenance_index(ir)
+    result: list[SemanticProgram] = []
+    for program in programs:
+        if index and _program_qualifies_for_granted_source_reference(program):
+            face_id = program.provenance.get("face_id")
+            source_span = program.provenance.get("source_span")
+            line = source_span.get("line") if isinstance(source_span, Mapping) else None
+            template_id = program.provenance.get("template_id")
+            if isinstance(face_id, str) and type(line) is int:
+                entry = index.get(
+                    (face_id, line, template_id if isinstance(template_id, str) else None)
+                )
+                if entry is not None:
+                    program.provenance["granted_source_reference"] = dict(entry)
+        result.append(program)
+    return result
+
+
 def generated_programs(
     db: CardDatabase,
     record: CardRecord,
@@ -1706,14 +1856,19 @@ def generated_programs(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    if any(_program_qualifies_for_linked_static_paragraph(program) for program in programs):
+    needs_linked = any(_program_qualifies_for_linked_static_paragraph(program) for program in programs)
+    needs_granted = any(_program_qualifies_for_granted_source_reference(program) for program in programs)
+    if needs_linked or needs_granted:
         ir = compile_oracle_card(
             record,
             trusted_mechanics=trusted_mechanics,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        return attach_linked_static_paragraph_provenance(ir, programs)
+        if needs_linked:
+            programs = attach_linked_static_paragraph_provenance(ir, programs)
+        if needs_granted:
+            programs = attach_granted_source_reference_provenance(ir, programs)
     return programs
 
 
@@ -1761,12 +1916,17 @@ def register_generated_programs(
             continue
         seen_oracles.add(record.oracle_id)
         oracle_programs = registry.programs_for_oracle(record.oracle_id)
-        candidates = [
+        linked_candidates = [
             program
             for program in oracle_programs
             if _program_qualifies_for_linked_static_paragraph(program)
         ]
-        if not candidates:
+        granted_candidates = [
+            program
+            for program in oracle_programs
+            if _program_qualifies_for_granted_source_reference(program)
+        ]
+        if not linked_candidates and not granted_candidates:
             continue
         cached = (
             compiled_oracle_irs.get(record.oracle_id)
@@ -1783,22 +1943,46 @@ def register_generated_programs(
                 capability_profile=capability_profile,
             )
         )
-        paragraphs = linked_static_paragraphs(ir)
-        if not paragraphs:
-            continue
-        for program in candidates:
-            face_id = program.provenance.get("face_id")
-            source_span = program.provenance.get("source_span")
-            line = source_span.get("line") if isinstance(source_span, Mapping) else None
-            paragraph_id = (
-                paragraphs.get((face_id, line))
-                if isinstance(face_id, str) and type(line) is int
-                else None
-            )
-            if (
-                paragraph_id is not None
-                and program.provenance.get("linked_static_paragraph") != paragraph_id
-            ):
-                program.provenance["linked_static_paragraph"] = paragraph_id
-                registry.put(program)
+        updated: dict[str, SemanticProgram] = {}
+        if linked_candidates:
+            paragraphs = linked_static_paragraphs(ir)
+            if paragraphs:
+                for program in linked_candidates:
+                    face_id = program.provenance.get("face_id")
+                    source_span = program.provenance.get("source_span")
+                    line = source_span.get("line") if isinstance(source_span, Mapping) else None
+                    paragraph_id = (
+                        paragraphs.get((face_id, line))
+                        if isinstance(face_id, str) and type(line) is int
+                        else None
+                    )
+                    if (
+                        paragraph_id is not None
+                        and program.provenance.get("linked_static_paragraph") != paragraph_id
+                    ):
+                        program.provenance["linked_static_paragraph"] = paragraph_id
+                        updated[program.key] = program
+        if granted_candidates:
+            granted_index = _granted_source_reference_provenance_index(ir)
+            if granted_index:
+                for program in granted_candidates:
+                    face_id = program.provenance.get("face_id")
+                    source_span = program.provenance.get("source_span")
+                    line = source_span.get("line") if isinstance(source_span, Mapping) else None
+                    template_id = program.provenance.get("template_id")
+                    entry = (
+                        granted_index.get(
+                            (face_id, line, template_id if isinstance(template_id, str) else None)
+                        )
+                        if isinstance(face_id, str) and type(line) is int
+                        else None
+                    )
+                    if (
+                        entry is not None
+                        and program.provenance.get("granted_source_reference") != entry
+                    ):
+                        program.provenance["granted_source_reference"] = dict(entry)
+                        updated[program.key] = program
+        for program in updated.values():
+            registry.put(program)
     return result
