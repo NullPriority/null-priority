@@ -1630,6 +1630,8 @@ HANDLERS = {
     'note': _apply_note,
     'reorder_top': _apply_reorder_top,
     'transform': _apply_transform,
+    'player_draw_mana_tax': __import__("quorune.rules.player_draw_mana_tax", fromlist=("apply_draw_mana_tax",)).apply_draw_mana_tax,
+    'etb_mana_spent_graveyard_return': __import__("quorune.rules.etb_mana_spent_return", fromlist=("apply_etb_mana_spent_return",)).apply_etb_mana_spent_return,
     **__import__("quorune.rules.ashling_the_limitless", fromlist=("ASHLING_EFFECT_HANDLERS",)).ASHLING_EFFECT_HANDLERS,
     **__import__("quorune.rules.unbound_flourishing", fromlist=("UNBOUND_FLOURISHING_EFFECT_HANDLERS",)).UNBOUND_FLOURISHING_EFFECT_HANDLERS,
 }
@@ -1649,12 +1651,4 @@ def apply_effect(
         handled, result = apply_versioned_characteristic_effect(host, effect, actor=actor, reason=reason)
         if handled:
             return result
-    if "player_draw_mana_tax_version" in effect:
-        from ..rules.player_draw_mana_tax import apply_draw_mana_tax
-
-        return apply_draw_mana_tax(host, effect, actor=actor, operation=operation, reason=reason)
-    if "etb_mana_spent_return_version" in effect:
-        from ..rules.etb_mana_spent_return import apply_etb_mana_spent_return
-
-        return apply_etb_mana_spent_return(host, effect, actor=actor, operation=operation, reason=reason)
     return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)

@@ -4,6 +4,7 @@
 - default_semantic_choice_registry() registration & round-trip
 - runtime_requirements.program_dynamic_runtime_requirements()
 - effect_runtime.objects_stack_and_tokens.apply_effect() dispatch
+- effect_runtime.registry.dispatch_effect() and SemanticChoiceRegistry.decode_continuation() round-trip
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ from quorune.card_programs.runtime_requirements import program_dynamic_runtime_r
 from quorune.carddb import CardDatabase
 from quorune.compiler.dependency_gate import explicit_capabilities_gate
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.effect_runtime import objects_stack_and_tokens
+from quorune.effect_contracts import effect_family_contract
+from quorune.effect_runtime import objects_stack_and_tokens, registry as effect_registry
+from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -31,9 +34,9 @@ from quorune.rules import player_draw_mana_tax as tyranny_rules
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.etb_mana_spent_return import EtbManaSpentReturnChoiceHandler
-from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame
+from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
 from quorune.semantic_choices.player_draw_mana_tax import PlayerDrawManaTaxChoiceHandler
-from quorune.semantics import SemanticProgram
+from quorune.semantics import VALID_EFFECT_OPERATIONS, SemanticProgram
 from scripts.build_test_database import build_fixture_database
 
 PINNED_DB = r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
@@ -363,6 +366,16 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((astelli_rules.instruction(),), node.effects)
 
     def test_p1_26w_semantic_choice_registry_registers_both_handlers(self):
+        self.assertEqual(tyranny_rules.OPERATION, tyranny_rules.EFFECT_OP)
+        self.assertEqual(astelli_rules.OPERATION, astelli_rules.EFFECT_OP)
+
+        contract_ops = effect_family_contract("objects-stack-and-tokens.v1").operations
+        for op in (tyranny_rules.OPERATION, astelli_rules.OPERATION):
+            with self.subTest(op=op):
+                self.assertIn(op, contract_ops)
+                self.assertIn(op, VALID_EFFECT_OPERATIONS)
+                self.assertIn(op, objects_stack_and_tokens.HANDLERS)
+
         tyranny_handler = self.choice_registry.handler_for_operation(tyranny_rules.OPERATION)
         astelli_handler = self.choice_registry.handler_for_operation(astelli_rules.OPERATION)
         self.assertIsInstance(tyranny_handler, PlayerDrawManaTaxChoiceHandler)
@@ -375,6 +388,24 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
         astelli_desc = self.choice_registry.describe(astelli_rules.OPERATION)
         self.assertEqual(astelli_handler.handler_id, astelli_desc["handler_id"])
         self.assertEqual(astelli_rules.DEPENDENCIES, tuple(astelli_desc["capability_dependencies"]))
+
+        # Tampered op must fail closed in decode_continuation.
+        bad_tyranny = _make_continuation(
+            tyranny_handler.handler_id,
+            "S1",
+            "A",
+            {**tyranny_rules.instruction(2, 2), "op": "choose_objects", "drawing_player": "B"},
+        )
+        with self.assertRaises(SemanticChoiceError):
+            self.choice_registry.decode_continuation(bad_tyranny.to_dict())
+        bad_astelli = _make_continuation(
+            astelli_handler.handler_id,
+            "S2",
+            "A",
+            {**astelli_rules.instruction(), "op": "choose_objects", "_max_mana_value": 3, "_legal_refs": ("R1",)},
+        )
+        with self.assertRaises(SemanticChoiceError):
+            self.choice_registry.decode_continuation(bad_astelli.to_dict())
 
     def test_p1_26w_runtime_requirements_wires_both_programs_and_fails_closed(self):
         tyranny_prog = self._build_tyranny_program("oracle-pt")
@@ -428,14 +459,25 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
             prep_b = handler.prepare(bound_b, ctx_b)
             self.assertEqual(("decline", "pay"), prep_b.request.choice.legal_values)
             cont_b = _make_continuation(handler.handler_id, s1, "A", bound_b, note="Phyrexian Tyranny")
-            comp_b = handler.complete(cont_b, {"pay": "pay"}, ctx_b.query)
+            decoded_h_b, decoded_c_b = self.choice_registry.decode_continuation(cont_b.to_dict())
+            self.assertIs(handler, decoded_h_b)
+            self.assertEqual(cont_b, decoded_c_b)
+            # Legacy v1 continuation dict also decodes cleanly.
+            legacy_b = {
+                k: v for k, v in cont_b.to_dict().items()
+                if k not in ("schema_version", "handler_id", "handler_version")
+            }
+            decoded_lh_b, decoded_lc_b = self.choice_registry.decode_continuation(legacy_b)
+            self.assertIs(handler, decoded_lh_b)
+            self.assertEqual(cont_b, decoded_lc_b)
+            comp_b = decoded_h_b.complete(decoded_c_b, {"pay": "pay"}, ctx_b.query)
             engine.pay_mana_cost_intent(comp_b.intents[0])
             self.assertEqual(0, engine.state.players["B"].mana_pool["U"])
             self.assertEqual(b_life, engine.state.players["B"].life)
 
-            # Also dispatch pay=True and pay=False through objects_stack_and_tokens.apply_effect.
+            # Dispatch pay=True and pay=False through effect_runtime.registry.dispatch_effect.
             engine.state.players["B"].mana_pool["R"] = 2
-            outcome_paid = objects_stack_and_tokens.apply_effect(
+            outcome_paid = effect_registry.dispatch_effect(
                 engine,
                 {
                     "op": tyranny_rules.EFFECT_OP,
@@ -449,14 +491,14 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
                     },
                 },
                 actor="B",
-                operation=tyranny_rules.EFFECT_OP,
+                operation=tyranny_rules.OPERATION,
                 reason="Phyrexian Tyranny draw tax",
             )
             self.assertEqual("paid", outcome_paid)
             self.assertEqual(0, engine.state.players["B"].mana_pool["R"])
             self.assertEqual(b_life, engine.state.players["B"].life)
 
-            outcome_loss = objects_stack_and_tokens.apply_effect(
+            outcome_loss = effect_registry.dispatch_effect(
                 engine,
                 {
                     "op": tyranny_rules.EFFECT_OP,
@@ -470,11 +512,30 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
                     },
                 },
                 actor="B",
-                operation=tyranny_rules.EFFECT_OP,
+                operation=tyranny_rules.OPERATION,
                 reason="Phyrexian Tyranny draw tax",
             )
             self.assertEqual("life_lost", outcome_loss)
             self.assertEqual(b_life - 2, engine.state.players["B"].life)
+            # Wrong operation fails closed via effect_runtime.registry.dispatch_effect.
+            with self.assertRaises(GameRuleError):
+                effect_registry.dispatch_effect(
+                    engine,
+                    {
+                        "op": tyranny_rules.EFFECT_OP,
+                        tyranny_rules.APPLY_FIELD: 1,
+                        "pay": False,
+                        "_runtime_source": {
+                            "stack_ref": s1,
+                            "object_id": src.object_id,
+                            "logical_object_id": src.logical_object_id,
+                            "card_ref": src.ref,
+                        },
+                    },
+                    actor="B",
+                    operation="choose_objects",
+                    reason="Phyrexian Tyranny draw tax",
+                )
             engine.state.stack.remove(item_b)
 
             # Controller A draws and loses 2 life via apply_effect dispatch.
@@ -491,7 +552,7 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
             )
             engine.state.stack.append(item_a)
             a_life = engine.state.players["A"].life
-            outcome_a = objects_stack_and_tokens.apply_effect(
+            outcome_a = effect_registry.dispatch_effect(
                 engine,
                 {
                     "op": tyranny_rules.EFFECT_OP,
@@ -505,7 +566,7 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
                     },
                 },
                 actor="A",
-                operation=tyranny_rules.EFFECT_OP,
+                operation=tyranny_rules.OPERATION,
                 reason="Phyrexian Tyranny draw tax",
             )
             self.assertEqual("life_lost", outcome_a)
@@ -556,9 +617,20 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
             prep = handler.prepare(bound, ctx)
             self.assertEqual(set(legal), set(prep.request.choice.legal_refs))
             cont = _make_continuation(handler.handler_id, s1, "A", bound, note="Astelli Reclaimer")
-            comp = handler.complete(cont, {"card": target_ench.ref}, ctx.query)
+            decoded_h, decoded_c = self.choice_registry.decode_continuation(cont.to_dict())
+            self.assertIs(handler, decoded_h)
+            self.assertEqual(cont, decoded_c)
+            # Legacy v1 continuation dict also decodes cleanly.
+            legacy = {
+                k: v for k, v in cont.to_dict().items()
+                if k not in ("schema_version", "handler_id", "handler_version")
+            }
+            decoded_lh, decoded_lc = self.choice_registry.decode_continuation(legacy)
+            self.assertIs(handler, decoded_lh)
+            self.assertEqual(cont, decoded_lc)
+            comp = decoded_h.complete(decoded_c, {"card": target_ench.ref}, ctx.query)
 
-            returned_ref = objects_stack_and_tokens.apply_effect(
+            returned_ref = effect_registry.dispatch_effect(
                 engine,
                 {
                     **dict(comp.prepend_effects[0]),
@@ -570,7 +642,7 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
                     },
                 },
                 actor="A",
-                operation=astelli_rules.EFFECT_OP,
+                operation=astelli_rules.OPERATION,
                 reason="Astelli Reclaimer return",
             )
             self.assertIsNotNone(returned_ref)
@@ -579,8 +651,8 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("A", after.controller)
             self.assertNotEqual(prior_logical_id, after.logical_object_id)
 
-            # Revalidation fizzles via apply_effect when target is no longer in graveyard.
-            fizzled = objects_stack_and_tokens.apply_effect(
+            # Revalidation fizzles via effect_runtime.registry.dispatch_effect when target is no longer in graveyard.
+            fizzled = effect_registry.dispatch_effect(
                 engine,
                 {
                     **dict(comp.prepend_effects[0]),
@@ -592,10 +664,27 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
                     },
                 },
                 actor="A",
-                operation=astelli_rules.EFFECT_OP,
+                operation=astelli_rules.OPERATION,
                 reason="Astelli Reclaimer return",
             )
             self.assertIsNone(fizzled)
+            # Wrong operation fails closed via effect_runtime.registry.dispatch_effect.
+            with self.assertRaises(GameRuleError):
+                effect_registry.dispatch_effect(
+                    engine,
+                    {
+                        **dict(comp.prepend_effects[0]),
+                        "_runtime_source": {
+                            "stack_ref": s1,
+                            "object_id": src.object_id,
+                            "logical_object_id": src.logical_object_id,
+                            "card_ref": src.ref,
+                        },
+                    },
+                    actor="A",
+                    operation="choose_objects",
+                    reason="Astelli Reclaimer return",
+                )
             engine.state.stack.remove(item)
 
             # Non-cast entry (X=0): Doubling Season (MV 5) is excluded, handler auto-continues.
