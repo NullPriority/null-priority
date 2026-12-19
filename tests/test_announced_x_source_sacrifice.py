@@ -237,17 +237,22 @@ class AnnouncedXSourceSacrificeNativeTests(InheritedNativeFixture,unittest.TestC
     def test_partial_originals_cannot_expose_a_paid_x_action_or_lose_a_source(self):
         from contextlib import nullcontext
         from quorune.rules.paid_x_combination_mana import CAPABILITY as PAID_X_COMBO_CAP
+        from quorune.semantic_runtime.announced_unblockable_power import (
+            ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY as UNBLOCKABLE_POWER2_CAP,
+        )
 
         raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
-        raw['capabilities']=[row for row in raw['capabilities'] if row['id']!=PAID_X_COMBO_CAP]
+        stripped_ids={PAID_X_COMBO_CAP,UNBLOCKABLE_POWER2_CAP}
+        raw['capabilities']=[row for row in raw['capabilities'] if row['id'] not in stripped_ids]
         without_paid_x=CapabilityRegistry(raw)
         without_paid_x.mark_evidence_verified(self.registry.evidence_fingerprint)
         for name in ('Hearth Kami','Runed Arch',"Wizard's Rockets",'Rod of Absorption'):
             with self.subTest(name=name):
                 saved=self.registry
+                needs_strip=name in {"Wizard's Rockets",'Runed Arch'}
                 ctx=(patch('quorune.rules.capabilities.load_default_capability_registry',return_value=without_paid_x)
-                    if name=="Wizard's Rockets" else nullcontext())
-                if name=="Wizard's Rockets":
+                    if needs_strip else nullcontext())
+                if needs_strip:
                     self.registry=without_paid_x
                 try:
                     with ctx:

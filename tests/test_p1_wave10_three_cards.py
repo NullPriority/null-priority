@@ -133,6 +133,14 @@ class Wave10ThreeP1CardsTests(unittest.TestCase):
         cls.db.close()
 
     def test_default_registry_fails_closed_for_all_three_cards(self):
+        raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        excluded = {SP_CAPABILITY, GUO_CAPABILITY, IT_CAPABILITY}
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "caps.json"
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            stripped_registry = CapabilityRegistry.from_path(path)
+            stripped_registry.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         for name, expected_cap in (
             ("Spreading Plague", SP_CAPABILITY),
             ("Great Unclean One", GUO_CAPABILITY),
@@ -140,9 +148,15 @@ class Wave10ThreeP1CardsTests(unittest.TestCase):
         ):
             with self.subTest(card=name):
                 record = self.db.lookup(name, fuzzy=False)
-                ir = compile_oracle_card(
+                default_ir = compile_oracle_card(
                     record,
                     capability_registry=self.default_registry,
+                    capability_profile="commander_review",
+                )
+                self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+                ir = compile_oracle_card(
+                    record,
+                    capability_registry=stripped_registry,
                     capability_profile="commander_review",
                 )
                 self.assertNotEqual("exact", ir.status)

@@ -114,6 +114,8 @@ def _build_extended_registry() -> CapabilityRegistry:
     for entry in new_entries:
         for key, value in template.items():
             entry.setdefault(key, value)
+    new_ids = {entry["id"] for entry in new_entries}
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in new_ids]
     raw["capabilities"].extend(new_entries)
     reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
@@ -174,11 +176,24 @@ class ThreeP1ArchNinGuildmageCompilerTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def test_fameff_p1_arch_nin_guildmage_default_registry_fails_closed(self) -> None:
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        excluded = {
+            ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY,
+            DAMAGE_AND_DRAW_X_CAPABILITY,
+            TURN_GRAVEYARD_LOSS_CAPABILITY,
+        }
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in excluded]
+        stripped_reg = CapabilityRegistry(raw)
+        stripped_reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
         for name in ("Runed Arch", "Nin, the Pain Artist", "Duskmantle Guildmage"):
             with self.subTest(name=name):
                 rec = self.db.lookup(name, fuzzy=False)
-                ir = compile_oracle_card(
+                default_ir = compile_oracle_card(
                     rec, capability_registry=DEFAULT_REGISTRY, capability_profile="commander_review",
+                )
+                self.assertEqual(default_ir.status, "exact", [(r.kind, r.text) for f in default_ir.faces for r in f.residuals])
+                ir = compile_oracle_card(
+                    rec, capability_registry=stripped_reg, capability_profile="commander_review",
                 )
                 self.assertNotEqual(ir.status, "exact")
                 self.assertTrue(any(r.kind == "dependency_contract" for f in ir.faces for r in f.residuals))

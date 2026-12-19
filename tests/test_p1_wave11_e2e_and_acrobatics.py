@@ -148,12 +148,27 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
         name = "Grizzly Bears" if colors == ("G",) else "Savannah Lions" if colors == ("W",) else "Raging Goblin" if colors == ("R",) else "Walking Corpse"
         return self._place_card(engine, name, seat=seat, zone=zone, ref=ref)
 
+    def _registry_without(self, *cap_ids: str) -> CapabilityRegistry:
+        raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        excluded = set(cap_ids)
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "caps.json"
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            reg = CapabilityRegistry.from_path(path)
+            reg.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+            return reg
+
     def test_e2e_spreading_plague_four_player_replay(self):
         record = self.pinned_db.lookup("Spreading Plague", fuzzy=False)
-        # Default registry stays fail-closed.
-        self.assertNotEqual(
+        # Registered default registry compiles exact; removing the capability stays fail-closed.
+        self.assertEqual(
             "exact",
             compile_oracle_card(record, capability_registry=self.default_registry, capability_profile="commander_review").status,
+        )
+        self.assertNotEqual(
+            "exact",
+            compile_oracle_card(record, capability_registry=self._registry_without(SP_CAP), capability_profile="commander_review").status,
         )
         game = self.session(20261101)
         engine = game.engine
@@ -193,9 +208,13 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_e2e_great_unclean_one_four_player_replay(self):
         record = self.pinned_db.lookup("Great Unclean One", fuzzy=False)
-        self.assertNotEqual(
+        self.assertEqual(
             "exact",
             compile_oracle_card(record, capability_registry=self.default_registry, capability_profile="commander_review").status,
+        )
+        self.assertNotEqual(
+            "exact",
+            compile_oracle_card(record, capability_registry=self._registry_without(GUO_CAP), capability_profile="commander_review").status,
         )
         game = self.session(20261102)
         engine = game.engine
@@ -239,9 +258,13 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_e2e_indulgent_tormentor_four_player_replay(self):
         record = self.pinned_db.lookup("Indulgent Tormentor", fuzzy=False)
-        self.assertNotEqual(
+        self.assertEqual(
             "exact",
             compile_oracle_card(record, capability_registry=self.default_registry, capability_profile="commander_review").status,
+        )
+        self.assertNotEqual(
+            "exact",
+            compile_oracle_card(record, capability_registry=self._registry_without(IT_CAP), capability_profile="commander_review").status,
         )
         for chosen_branch in ("decline", "pay_life", "sacrifice"):
             with self.subTest(branch=chosen_branch):
