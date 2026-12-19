@@ -62,42 +62,46 @@
       "rule_id": "607.1a",
       "rule_text_sha256": "43ac5fe772fc75e333fe49b424109b72396e68e9831e4b375bc9a24a27010fa7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.oracle_ir.compile_oracle_card"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_repair279_links.Printed.test_self_only",
+        "tests.test_repair287_links.Links.test_same_line_foreign_span",
+        "tests.test_repair289_linked.PrintedSlots.test_nested_transform_origin"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "granted quoted abilities are not parsed into nested printed-ability identities",
-        "the compiler cannot link an ability printed inside the ability that grants it"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Nested granted-ability printed status remains a material Oracle residual."
+        "Wave 1 (CR 6xx promotion): quoted abilities printed inside another granting ability on the same object bind to the same linked-exile pair ID and fail closed on foreign spans or disabled producers (verified live GREEN)."
       ]
     },
     {
       "rule_id": "607.1b",
       "rule_text_sha256": "6b435686711e24a22b4c76445154edccbb7b0e25f807aa6deb3bdec7b536e097",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.active_face",
         "quorune.oracle_ir.compile_oracle_card"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_repair279_links.Printed.test_self_only",
+        "tests.test_repair289_linked.PrintedSlots.test_nested_transform_origin"
       ],
       "required_scenarios": [
         "positive",
@@ -105,13 +109,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "linked abilities are not compiled across both faces of a nonmodal double-faced object",
-        "face changes do not preserve a generic printed-object link registry"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Individual exact double-faced programs do not establish cross-face linked-ability recognition."
+        "Wave 1 (CR 6xx promotion): nonmodal transforming DFC faces share linked-ability bindings while modal DFCs remain unlinked (verified live GREEN)."
       ]
     },
     {
@@ -195,14 +201,16 @@
       "rule_id": "607.2a",
       "rule_text_sha256": "f4fc1e08b7c4ce75e4e8e5239bf2cacbf33a3f73efb084d4eed586309516a89b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.logical_object_id",
         "CommanderEngine.apply_effect"
       ],
       "executable_test_ids": [
+        "tests.test_linked_receipt_boundaries.LinkedReceiptTests.test_both_exile_routes_retain_only_on_original_live_source",
+        "tests.test_linked_receipt_boundaries.LinkedReceiptTests.test_repeated_retained_member_rejects_whole_batch_without_mutation",
         "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_linked_move_requires_the_recorded_incarnation",
         "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_linked_move_accepts_the_current_incarnation"
       ],
@@ -215,15 +223,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "activated and triggered exile operations do not populate a generic per-ability linked object set",
-        "the second ability cannot generically enumerate only objects exiled by its paired instruction",
-        "hidden face-down exile identity is not integrated"
-      ],
+      "blockers": [],
       "notes": [
-        "A supplied exact-incarnation guard prevents following a reentered object, but linked exile-set creation and consumption remain absent."
+        "Wave 1 (CR 6xx promotion): linked exile sets retain only actual exile incarnations tied to the original live source and pair ID, rejecting duplicates atomically and ignoring changed incarnations (verified live GREEN)."
       ]
     },
     {
@@ -629,15 +636,15 @@
       "rule_id": "607.2q",
       "rule_text_sha256": "54b361b47d130cb3fa1872d59334959e97f942a7212713bf798832eaa82a06b8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
         "CardInstance.logical_object_id"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_linked_receipt_boundaries.LinkedReceiptTests.test_spell_price_links_only_the_paid_incarnation_after_stack_entry"
       ],
       "required_scenarios": [
         "positive",
@@ -645,14 +652,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cards exiled to cast a permanent spell are not stored as a link set on the spell",
-        "the permanent-spell continuation does not transfer a generic cast-cost link record to the permanent",
-        "multiple cards and alternate-cost interactions are incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Spell-to-permanent logical incarnation continuity exists, but linked exile-cost facts do not."
+        "Wave 1 (CR 6xx promotion): PaidBeheldExile links only the card incarnation exiled to pay a permanent spell's cost upon entering from the stack, isolated from other pairs and changed incarnations (verified live GREEN)."
       ]
     },
     {

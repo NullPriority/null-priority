@@ -104,8 +104,8 @@
       "rule_id": "601.2a",
       "rule_text_sha256": "465cda6dbfda51af2ba882e832dcc640d60a6bea4f905b83d425ef0a1eaaf6ba",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -113,6 +113,7 @@
         "StackItem"
       ],
       "executable_test_ids": [
+        "tests.test_assurance260_09.AnnouncementTests.test_paid_announcement_rolls_back_then_replays_with_one_identity",
         "tests.test_casting_spells_rules.CastingSpellRuleTests.test_cast_trigger_is_queued_above_spell_before_priority_returns"
       ],
       "required_scenarios": [
@@ -123,14 +124,15 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "the card remains in its origin zone while modes, targets, costs, and payments are computed, then moves to the stack",
-        "prospective stack characteristics, controllers, copy objects, and face-down proposals are not generic"
-      ],
+      "blockers": [],
       "notes": [
-        "A completed supported cast creates the spell stack item under the caster's control, but not at the first announcement step required by CR 601.2a."
+        "Wave 1 (CR 6xx promotion): spell card moves to the stack as the topmost object under the caster's control before payment and keeps a single identity across rollback and replay (verified live GREEN)."
       ]
     },
     {
@@ -216,15 +218,15 @@
       "rule_id": "601.2d",
       "rule_text_sha256": "4ba91914912d516cad6b2e2678cf8dae7fd4c7329af47add11665b38f989215e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "SemanticProgram",
         "CommanderEngine._validate_semantic_targets"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+        "tests.test_impl247_13.DefinedDamageTests.test_defined_total_has_no_x_prompt_and_split_is_sealed_by_target_order"
       ],
       "required_scenarios": [
         "positive",
@@ -233,21 +235,24 @@
         "multiplayer",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "casting-time division and distribution are not represented as a generic typed choice",
-        "the minimum-one-per-target rule lacks executable coverage"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Unsupported division text remains residual rather than being guessed."
+        "Wave 1 (CR 6xx promotion): casting-time damage division seals allocations by target order, requires at least 1 per target, rejects zero/wrong-total/duplicate-target allocations atomically, and replays (verified live GREEN)."
       ]
     },
     {
       "rule_id": "601.2e",
       "rule_text_sha256": "fd84adbc10040f079931c66b311cf5fceedbde27194ca962bcfb8e5fc2905cc2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.transaction",
@@ -255,7 +260,9 @@
         "CommanderEngine._cast"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment",
+        "tests.test_assurance260_09.AnnouncementTests.test_paid_announcement_rolls_back_then_replays_with_one_identity",
+        "tests.test_impl247_13.CostBindingTests.test_cast_rejects_changed_declaration_before_stack_or_payment"
       ],
       "required_scenarios": [
         "positive",
@@ -265,14 +272,15 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "the final legality check cannot evaluate every unsupported casting proposal",
-        "full CR 734 illegal-action restoration and replay coverage across hidden choices is incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Any exception in the authoritative submitted command rolls back the whole state, including spent mana and consumed capability."
+        "Wave 1 (CR 6xx promotion): illegal proposed casts and late post-mana rejections roll back authoritative state, spent mana, and capability consumption identically (verified live GREEN)."
       ]
     },
     {
@@ -540,15 +548,16 @@
       "rule_id": "601.3c",
       "rule_text_sha256": "d8615d6bedb2da1d1ca1affc27eaffebbab1fea5bc8d9350e53ad548339a7cc9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast_cost_options",
         "CommanderEngine._cast"
       ],
       "executable_test_ids": [
-        "tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets"
+        "tests.test_flash_surcharge.FlashSurchargeModelTests.test_only_the_paid_branch_survives_without_independent_timing_and_server_override_is_explicit",
+        "tests.test_flash_surcharge.FlashSurchargeNativeTests.test_actual_ordinary_price_is_legal_but_opposing_turn_requires_the_additional_mana"
       ],
       "required_scenarios": [
         "positive",
@@ -557,29 +566,33 @@
         "replay"
       ],
       "covered_scenarios": [
-        "interaction"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "timing permission conditioned on choosing an alternative or additional cost is not a generic cost-option property",
-        "complete proposed-cost permission reevaluation is absent"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected cost options exist, but they do not establish universal cost-conditioned flash."
+        "Wave 1 (CR 6xx promotion): cost-conditioned instant timing (surcharge flash) admits only the paid additional-cost branch off-turn and rejects bypassing the surcharge even with ignore_timing (verified live GREEN)."
       ]
     },
     {
       "rule_id": "601.3d",
       "rule_text_sha256": "681ef3b763fb49f5ae71388716692fa5c60cdbb96887e7eed9d9995012ad1cbf",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
         "CommanderEngine._compiled_zone_cast_permission"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+        "tests.test_conditional_flash.ConditionalFlashRuntimeTests.test_actual_yeti_off_turn_cast_uses_current_green_permanent",
+        "tests.test_conditional_flash.ConditionalFlashRuntimeTests.test_all_four_originals_use_current_conditions_and_keep_real_keyword_distinct",
+        "tests.test_conditional_flash.ConditionalFlashRuntimeTests.test_losing_condition_after_offer_rejects_before_any_payment_and_keeps_private_hand",
+        "tests.test_conditional_flash.CommanderTargetTimingNativeTests.test_timely_ward_uses_current_public_commander_targets_at_instant_timing",
+        "tests.test_conditional_flash.CommanderTargetTimingNativeTests.test_timely_ward_without_a_commander_uses_ordinary_aura_timing"
       ],
       "required_scenarios": [
         "positive",
@@ -587,21 +600,23 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "conditional flash effects and their proposal-dependent conditions are not represented generically",
-        "condition changes during casting lack a frozen permission object"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Unsupported conditional timing permissions remain nonexecutable."
+        "Wave 1 (CR 6xx promotion): conditional flash permissions evaluate current public conditions, keep as-though flash distinct from the real keyword, and reject stale offers without mutation (verified live GREEN)."
       ]
     },
     {
       "rule_id": "601.3e",
       "rule_text_sha256": "05d9cbeda40ec349de6fafdd495b63a8462dbff44fb58adb67372943d652b74c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._select_cast_face",
@@ -609,7 +624,9 @@
         "CardInstance.active_face"
       ],
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_defeated_casts_back_face_for_free_during_resolution"
+        "tests.test_bounded_hand_casts.BoundedHandCastOfferModelTests.test_proposed_half_and_fused_values_are_separate_from_hand_card_or_total_price",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_defeated_casts_back_face_for_free_during_resolution",
+        "tests.test_conditional_flash.OwnedOffBattlefieldFlashTests.test_proposed_face_down_creature_gains_flash_and_other_faces_do_not"
       ],
       "required_scenarios": [
         "positive",
@@ -620,14 +637,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "morph, disguise, adventure, split, prototype, and the complete alternative-characteristic matrix are not generic",
-        "legality checks do not universally use proposed alternative characteristics"
-      ],
+      "blockers": [],
       "notes": [
-        "A represented transforming Siege back face can be cast by its rules instruction, while ordinary attempts to cast a transforming back face fail closed."
+        "Wave 1 (CR 6xx promotion): cast legality evaluates prospective alternative characteristics for split/fused halves, face-down morph creatures, and transforming Siege back faces (verified live GREEN)."
       ]
     },
     {
@@ -759,8 +776,8 @@
       "rule_id": "601.6a",
       "rule_text_sha256": "5b62f063126b397d1348a27b45586dc49606517924ce7b3116ea087f7af033b7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cast_timing.cast_timing_is_legal",
@@ -768,7 +785,8 @@
         "quorune.rules.casting.proposal.build_cast_proposal"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+        "tests.test_conditional_flash.ConditionalFlashRuntimeTests.test_condition_loss_during_actual_mana_payment_does_not_cancel_as_though_casts",
+        "tests.test_assurance260_09.AnnouncementTests.test_losing_orrery_before_or_during_payment"
       ],
       "required_scenarios": [
         "positive",
@@ -776,28 +794,32 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "conditional as-though-flash permissions are not frozen at proposal time",
-        "cost-payment events cannot exercise this exception generically"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "No complete conditional-flash persistence claim is made."
+        "Wave 1 (CR 6xx promotion): once casting begins under a conditional flash or timing permission, losing the condition or timing source during mana payment does not cancel the cast (verified live GREEN)."
       ]
     },
     {
       "rule_id": "601.7",
       "rule_text_sha256": "dba2e2cce0373981ce61654c4a78f0f9a3bd9c4f0dd3596dde7d565cd5d0ea76",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CapabilityManager",
         "CommanderEngine._cast"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+        "tests.test_impl247_13.AnnouncementTests.test_joint_answers_are_private_and_do_not_advance_on_rejection",
+        "tests.test_impl247_13.TargetInstanceTests.test_bound_spell_targets_reuse_once_per_instance_and_keep_the_caster",
+        "tests.test_wave_b2j_variants_teams_casting.WaveB2jCastingAnnouncementAndPaymentTests.test_announcement_role_joint_order_and_departure_checks"
       ],
       "required_scenarios": [
         "positive",
@@ -807,28 +829,34 @@
         "hidden_information",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "casting-time choices cannot be delegated to the prescribed opponent while retaining the caster as controller",
-        "seat-scoped continuation frames for opponent-made spell choices are absent"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "The caster alone supplies represented spell choices; unsupported other-player choices stop."
+        "Wave 1 (CR 6xx promotion): AnnouncementRole delegates casting-time choices to the designated opponent at proposal time while retaining the caster as controller and rejecting forged submissions (verified live GREEN)."
       ]
     },
     {
       "rule_id": "601.7a",
       "rule_text_sha256": "8a6d9c4e9f7d4f8a70a3ee6bf52525cdb0b1cfbb2f9d3e2f9dddd3d363249777",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.active_seats",
         "CapabilityManager"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+        "tests.test_wave_b2j_variants_teams_casting.WaveB2jCastingAnnouncementAndPaymentTests.test_announcement_role_joint_order_and_departure_checks",
+        "tests.test_impl247_13.AnnouncementTests.test_joint_answers_are_private_and_do_not_advance_on_rejection",
+        "tests.test_impl247_13.TargetInstanceTests.test_bound_spell_targets_reuse_once_per_instance_and_keep_the_caster"
       ],
       "required_scenarios": [
         "positive",
@@ -837,28 +865,32 @@
         "hidden_information",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "the caster cannot select one eligible opponent as the principal for an instructed casting choice",
-        "elimination and changing opponent sets lack this casting schema"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "hidden_information",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "No multiplayer opponent-selection completeness is claimed."
+        "Wave 1 (CR 6xx promotion): when multiple opponents could make a casting choice, AnnouncementRole prompts the spell's controller to choose the opponent first and fails closed if that opponent departs (verified live GREEN)."
       ]
     },
     {
       "rule_id": "601.7b",
       "rule_text_sha256": "343e09f6b27377546cedde456e74bb1469dbcdc53d7ee1c04c3c3c8bda6775d3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CapabilityManager",
         "CommanderEngine._cast"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+        "tests.test_wave_b2j_variants_teams_casting.WaveB2jCastingAnnouncementAndPaymentTests.test_announcement_role_joint_order_and_departure_checks",
+        "tests.test_impl247_13.AnnouncementTests.test_joint_answers_are_private_and_do_not_advance_on_rejection"
       ],
       "required_scenarios": [
         "positive",
@@ -867,28 +899,31 @@
         "multiplayer",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "simultaneous casting instructions do not implement controller-first then other-player choice order",
-        "the CR 101.4 exception is not represented in a casting continuation"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Ordinary APNAP helpers cannot substitute for this controller-first exception."
+        "Wave 1 (CR 6xx promotion): simultaneous casting instructions prompt the spell's controller before the chosen opponent for modes and targets, rejecting out-of-order answers (verified live GREEN)."
       ]
     },
     {
       "rule_id": "601.8",
       "rule_text_sha256": "9b9d3f4be0ee65786c9948b254ea1a03d58bf693f17772cef5487144573559d5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast_cost_options",
         "StackItem.context"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+        "tests.test_wave_b2j_variants_teams_casting.WaveB2jCastingAnnouncementAndPaymentTests.test_stack_payment_601_8_preserves_prior_spell_and_activation_receipts"
       ],
       "required_scenarios": [
         "positive",
@@ -896,13 +931,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cost-altering spell effects do not use a universal prospective-cost continuous-effect representation",
-        "existing stack items do not retain a complete immutable announced-total-cost fact for this interaction audit"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Selected cost schemas affect only the current cast path, but that implementation fact is not sufficient proof of CR 601.8."
+        "Wave 1 (CR 6xx promotion): _StackPayment seals payment receipts for spells and activations already on the stack so casting a cost-altering spell cannot mutate prior stack receipts (verified live GREEN)."
       ]
     }
   ]

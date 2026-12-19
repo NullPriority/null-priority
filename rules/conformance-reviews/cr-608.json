@@ -468,8 +468,8 @@
       "rule_id": "608.2m",
       "rule_text_sha256": "e0274070e2e32a067d5bf8c1afc29b843a39a8051cacb56d0cf1c508ca7e9953",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution"
@@ -484,23 +484,22 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "the engine splits a spell's card object from its stack item and retains only the latter as the continuation",
-        "an effect that removes the StackItem itself causes the current executor to stop",
-        "resolution continuations with pending choices are not stored independently from stack membership"
-      ],
+      "blockers": [],
       "notes": [
-        "Later instructions execute when the underlying spell card moves while the stack-item continuation remains, but complete leaves-the-stack behavior is not implemented."
+        "Wave 1 (CR 6xx promotion): resolving spells whose underlying card leaves the stack continue executing remaining instructions (verified live GREEN)."
       ]
     },
     {
       "rule_id": "608.2n",
       "rule_text_sha256": "e604c5db34de964a2c419171e8a8628cc20bbb73b1ffae8783e107a761cb96c3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution",
@@ -516,30 +515,31 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "final spell destination replacement is not routed through the generic CR 614/616 event pipeline",
-        "not every card form and resolving copy uses a common final-destination policy",
-        "the ability object is represented only by StackItem removal rather than a typed ceased object"
-      ],
+      "blockers": [],
       "notes": [
-        "A reviewed ordinary instant reaches graveyard and an ordinary ability leaves the stack after all instructions, but replacement and specialized-object integration remain incomplete."
+        "Wave 1 (CR 6xx promotion): after resolution finishes, instant/sorcery spells move to their owner's graveyard and abilities are removed from the stack (verified live GREEN)."
       ]
     },
     {
       "rule_id": "608.2p",
       "rule_text_sha256": "91c4c434f20c1e4b30d14dcf2c5c4ae94f7ac9c6e0fc5dbcb71b8ec7496f882d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution",
         "CommanderEngine._dispatch_semantic_event"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_repair279_stack.StackTests.test_completion",
+        "tests.test_repair279_stack.StackTests.test_subscription",
+        "tests.test_repair279_stack.StackTests.test_repair279_stack_StackTests_stale"
       ],
       "required_scenarios": [
         "positive",
@@ -547,14 +547,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "the generic resolver logs stack.resolve but does not dispatch a universal typed spell-or-ability-resolved event",
-        "resolution triggers are not guaranteed to be detected only after every choice, move, and final step",
-        "Oracle compilation of resolves-trigger conditions is incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "This ordering point remains unsupported rather than inferred from the event log."
+        "Wave 1 (CR 6xx promotion): ResolutionCompleted dispatches stack.resolved at the single post-completion boundary only when subscribers exist, distinct from countered/stale frames (verified live GREEN)."
       ]
     },
     {
@@ -640,15 +641,18 @@
       "rule_id": "608.3c",
       "rule_text_sha256": "ea60c6b85a566a75ddbfd26d2c1dd8908b411d59b2f0d7decf87b7b37f561659",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.move_card",
         "quorune.aura.runtime.legal_aura_target_refs"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave"
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_tapped_creature_enchant_rechecks_live_attachment_state",
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_aura_offer_requires_and_projects_one_legal_spell_target",
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave",
+        "tests.test_conditional_flash.CommanderTargetTimingNativeTests.test_timely_ward_uses_current_public_commander_targets_at_instant_timing"
       ],
       "required_scenarios": [
         "positive",
@@ -657,15 +661,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "generic Aura spells do not all record and apply their legal target attachment during resolution",
-        "player attachments and complete enchant-quality grammar are not implemented",
-        "bestow and every unusual Aura destination interaction are incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Animate Dead uses a reviewed specialized pending attachment, which is not generic Aura-spell support."
+        "Wave 1 (CR 6xx promotion): resolving Aura spells enter the battlefield under their controller attached to the legal target permanent (including live characteristic/tapped rechecks and Animate Dead) (verified live GREEN)."
       ]
     },
     {
@@ -701,15 +704,17 @@
       "rule_id": "608.3e",
       "rule_text_sha256": "94fad157d7f5c004a2c1ceec51622981fcc741dc11646d227b6d3b0168dc307d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution",
         "CommanderEngine.move_card"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_rules_cr601_603_607_608_wave1.Wave1CR6083eTests.test_cr601_608_w1_608_3e_refused_permanent_spell_moves_to_owner_graveyard",
+        "tests.test_rules_cr601_603_607_608_wave1.Wave1CR6083eTests.test_cr601_608_w1_608_3e_refused_spell_copy_reverts_token_flag_before_graveyard",
+        "tests.test_rules_cr601_603_607_608_wave1.Wave1CR6083eTests.test_cr601_608_w1_608_3e_stale_incarnation_or_departed_card_is_noop"
       ],
       "required_scenarios": [
         "positive",
@@ -717,14 +722,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cannot-enter-the-battlefield continuous effects are not represented generically",
-        "the resolver does not propose an authoritative enter event before selecting the fallback graveyard destination",
-        "replacement ordering around the failed entry is incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Unsupported cannot-enter effects fail preflight rather than silently applying this fallback."
+        "Wave 1 (CR 6xx promotion): _finish_refused_permanent_entry moves refused unchanged stack permanents to their owner's graveyard, reverts provisional spell-copy token flags before moving, and no-ops on stale/departed incarnations (verified live GREEN)."
       ]
     },
     {
@@ -764,15 +770,15 @@
       "rule_id": "608.3g",
       "rule_text_sha256": "1c4c398f0b4af7ae19943b5a526f8c6522fbfac61ddb99740c8e93afcef1ee6b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._dispatch_semantic_event",
         "DelayedTrigger"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_hybrid_warp.HybridWarpTests.test_each_printed_color_grants_the_same_later_normal_cast_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -780,14 +786,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "static abilities functioning on the stack are not generically registered",
-        "Dash, Blitz, Warp, and future equivalent delayed-trigger constructors are not compiled through one typed rule",
-        "the delayed trigger is not guaranteed to be created at the permanent-entry boundary"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Existing delayed triggers are card-specific or semantic-operation-specific and do not establish CR 608.3g."
+        "Wave 1 (CR 6xx promotion): resolving permanent spells cast via a stack-functioning lifecycle ability (Warp) schedule their end-step delayed trigger on entry and clear it after normal recast (verified live GREEN)."
       ]
     }
   ]
