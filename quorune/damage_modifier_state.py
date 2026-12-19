@@ -1385,13 +1385,18 @@ class DamageRedirectionEffect:
             ):
                 raise DamageModifierError("Controller-scope redirection requires one permanent and cleanup expiry")
         if self.chosen_source_scope_version is not None and (
-            type(self.chosen_source_scope_version) is not int or self.chosen_source_scope_version != 1
+            type(self.chosen_source_scope_version) is not int or self.chosen_source_scope_version not in {1, 2}
             or not isinstance(self.chosen_source, ChosenDamageSource) or self.chosen_source.snapshot_version not in {3, 4}
             or self.maximum_damage is not None or not self.consume_on_application
             or self.duration is not DamageModifierDuration.UNTIL_END_OF_TURN
-            or self.subject.kind != "permanent" or self.destination.kind != "permanent"
+            or self.destination.kind != "permanent"
+            or (
+                self.subject.kind != "permanent"
+                if self.chosen_source_scope_version == 1
+                else self.subject != DamageSubject(self.controller, "player", self.controller)
+            )
         ):
-            raise DamageModifierError("A scoped chosen-source redirection requires one whole event and two current permanent roles")
+            raise DamageModifierError("A scoped chosen-source redirection requires one whole event and valid roles")
         if (
             type(self.created_turn_sequence) is not int
             or self.created_turn_sequence < 0

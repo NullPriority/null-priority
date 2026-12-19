@@ -68,6 +68,7 @@ VALID_EFFECT_OPERATIONS = {
     "linked_exile_return",
     "return_linked_exiled_objects",
     "choose_card_name",
+    "look_random_hand_card",
     "choose_creature_type",
     "choose_objects",
     "choose_option",

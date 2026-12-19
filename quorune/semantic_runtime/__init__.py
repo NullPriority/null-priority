@@ -411,6 +411,7 @@ from .zone_replacements import (
 @lru_cache(maxsize=1)
 def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .graveyard_recycling import GraveyardRecyclingHandler
+    from .random_hand_look import LookRandomHandCardHandler
     from .private_hand_collections import SelectedHandEntryHandler
     from .distributed_token_creation import DistributedTokenCreationHandler
     from .exile_distributed_copy import DistributedExileCopiesHandler
@@ -429,6 +430,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     registry = SemanticHandlerRegistry(
         (
             GraveyardRecyclingHandler(),
+            LookRandomHandCardHandler(),
             SelectedHandEntryHandler(),
             CreateCompiledEmblemHandler(),
             DistributedTokenCreationHandler(),

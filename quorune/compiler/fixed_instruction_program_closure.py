@@ -195,6 +195,7 @@ def _is_closed_typed_instruction_family(program):
     from ..rules.target_land_type import is_closed_target_land_type_program
     from ..rules.graveyard_recycling import is_closed_graveyard_recycling_program
     from ..rules.target_library_inspection import is_closed_target_library_inspection_program
+    from ..semantic_runtime.random_hand_look import is_closed_random_hand_look_program
     from ..rules.fixed_damage_roles import is_closed_fixed_damage_role_program
     from ..rules.loyalty_damage import is_closed_loyalty_damage_program
     from ..rules.optional_source_damage import is_closed_optional_source_damage_program
@@ -230,6 +231,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_target_land_type_program,
         is_closed_graveyard_recycling_program,
         is_closed_target_library_inspection_program,
+        is_closed_random_hand_look_program,
         is_closed_fixed_damage_role_program,
         is_closed_excess_treasure_program,
         is_closed_loyalty_damage_program,
