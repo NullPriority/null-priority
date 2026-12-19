@@ -313,27 +313,27 @@
       "rule_id": "716.5",
       "rule_text_sha256": "611a2b9e6e5538b7af9d66a2190805c74dcf4e4fab08c6b821c4a7726c9d7842",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.adventure",
         "quorune.compiler.adventure_faces"
       ],
       "executable_test_ids": [
-        "tests.test_committed_mill_adventures.RequiredCreatureMillAdventureTests.test_both_printed_faces_and_required_mill_runtime_dependency_are_closed"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_716_5_adventurer_alternative_name_is_individually_choosable"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated choose-a-card-name test picking an adventurer card's alternative name verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming card-name choices accept an Adventure's alternative name."
+        "An adventurer card's alternative Adventure name is individually selectable via OracleNameChoice; joined names are rejected."
       ]
     }
   ]

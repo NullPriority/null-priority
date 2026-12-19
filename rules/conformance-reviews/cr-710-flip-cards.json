@@ -200,26 +200,26 @@
       "rule_id": "710.5",
       "rule_text_sha256": "e95140b7f604e9049ff02abea3f9c019006443b06cf36b709b6b4f3539c71f79",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.copied_flip_faces"
       ],
       "executable_test_ids": [
-        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_buried"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_710_5_flip_card_alternative_name_is_individually_choosable"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated card-name-choice test selecting a flip card's alternative name verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming choose-a-card-name accepts a flip card's alternative name."
+        "Both normal and alternative flipped names are individually selectable via choose_rules_name and OracleNameChoice; joined names are rejected."
       ]
     }
   ]

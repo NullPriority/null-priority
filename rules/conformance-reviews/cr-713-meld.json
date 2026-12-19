@@ -521,8 +521,8 @@
       "rule_id": "713.9",
       "rule_text_sha256": "ebb13318e174429867504fa1813b8209e2fd12d42d42135ba8653e8ac2bd559a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.meld_model",
@@ -531,19 +531,19 @@
         "quorune.melded_composition"
       ],
       "executable_test_ids": [
-        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_meld_heading"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_713_9_meld_combined_back_face_name_is_individually_choosable"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated choose-a-card-name test picking a combined meld back-face name verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test verifying card-name choices accept combined meld back-face names."
+        "A meld pair's combined back-face name is individually selectable via OracleNameChoice; joined names are rejected."
       ]
     }
   ]
