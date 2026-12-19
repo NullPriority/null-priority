@@ -303,27 +303,29 @@
       "rule_id": "730.4b",
       "rule_text_sha256": "e63590126aa118a41e09731233f3ee14b6d08971933911a90b273160db410f52",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.game_frame.GameFrame",
         "quorune.variant_setup"
       ],
       "executable_test_ids": [
-        "tests.test_subgame_transfer.TransferTests.test_four_private_decks_and_exposed_plane_after_reload"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_730_4b_subgame_isolates_player_counters_from_main_game"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated player-counter isolation (subgame counters cease, main-game counters persist) test witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming player counter isolation across subgame boundaries."
+        "Main-game player counters (poison/energy) persist untouched while subgame counters start fresh and cease when the subgame ends."
       ]
     },
     {

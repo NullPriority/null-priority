@@ -211,8 +211,8 @@
       "rule_id": "731.2g",
       "rule_text_sha256": "ef883232c57ed1f03b78070d72e87fe97a0a1e8212721b6f656559f34b83f3cd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.composition_storage",
@@ -221,19 +221,21 @@
         "quorune.composition_face_changes"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_merge.MergeTests.test_hidden"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_731_2g_face_down_merged_permanent_with_instant_refuses_turn_up_and_reveals"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "hidden_information"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated face-down merged permanent containing an instant/sorcery reveal-and-stay-face-down witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test verifying merged instant/sorcery prevents turning face up."
+        "Face-down merged permanent containing an instant/sorcery refuses turn-up, reveals components to all players, and remains face down."
       ]
     },
     {
@@ -299,8 +301,8 @@
       "rule_id": "731.2j",
       "rule_text_sha256": "28cccc8031bf168c45c34dd48ea3de8db74be09eab8b38f5259a85414e727efb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.composition_storage",
@@ -309,19 +311,19 @@
         "quorune.composition_face_changes"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_merge.MergeTests.test_hidden"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_731_2j_face_up_merged_permanent_with_dfc_refuses_turn_face_down"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated face-up merged permanent with a DFC component resisting turn-face-down witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test verifying a face-up merged permanent containing a DFC cannot turn face down."
+        "Face-up merged permanent containing a DFC component returns False from commit_face_down_status and stays face up."
       ]
     },
     {

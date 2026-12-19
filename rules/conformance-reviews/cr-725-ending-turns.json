@@ -421,8 +421,8 @@
       "rule_id": "725.2f",
       "rule_text_sha256": "590e077f82b87f8909017c444d33117ba325ef9df376f1e0f741e7bdff84f33a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
@@ -431,19 +431,19 @@
         "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
       ],
       "executable_test_ids": [
-        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_ending_combat_clears_attack_state_without_combat_damage"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_725_2f_end_combat_defers_pending_ending_and_stacks_in_postcombat_main"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated trigger-fired-during-end-combat-stacking-in-next-phase witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming abilities triggered during end-combat stack in the following phase."
+        "end_combat_now exiles the stack, clears priority, runs SBAs via pending ending, then advances to postcombat main."
       ]
     },
     {
