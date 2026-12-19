@@ -7,6 +7,7 @@ from dataclasses import replace
 from .characteristic_query_boundary_model import private_hand_entry_front_faces_enabled
 from .errors import GameRuleError
 from .hand_entry_queries import (
+    ATTACKING_CREATURE_COUNT_HAND_KIND,
     CAST_X_PERMANENT_HAND_KIND,
     LAND_COUNT_PERMANENT_HAND_KIND,
     decode_hand_entry_queries,
@@ -47,6 +48,7 @@ def resolve_selected_hand_entry_card(host, effect: Mapping[str, Any], *, actor: 
         descriptor = effect['hand_entry_query']
         bounded = isinstance(descriptor, Mapping) and descriptor.get("kind") in {
             LAND_COUNT_PERMANENT_HAND_KIND,
+            ATTACKING_CREATURE_COUNT_HAND_KIND,
             CAST_X_PERMANENT_HAND_KIND,
         }
         queries = decode_hand_entry_queries(descriptor, resolved=bounded)
