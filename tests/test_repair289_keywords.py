@@ -21,6 +21,8 @@ class KeywordGrantTests(unittest.TestCase):
             ("afflict 1, afflict 3", "creature.becomes_blocked"),
             ("annihilator 2; annihilator 1", "creature.attacks"),
             ("provoke and provoke", "creature.attacks"),
+            ("frenzy 1 and frenzy 2", "creature.unblocked"),
+            ("poisonous 1 and poisonous 2", "damage.dealt.self"),
         ):
             text = "Creatures you control have " + body + "."
             ir = self.compile(text)
@@ -37,8 +39,7 @@ class KeywordGrantTests(unittest.TestCase):
 
     def test_no_partial_grant(self):
         for body in ("ingest and ingest twice", "afflict 2 and afflict 21",
-                     "provoke;; provoke", "afflict 1 and annihilator 2",
-                     "frenzy 1 and frenzy 2", "poisonous 1 and poisonous 2"):
+                     "provoke;; provoke", "afflict 1 and annihilator 2"):
             ir = self.compile("Creatures you control have " + body + ".")
             self.assertNotEqual("exact", ir.status, body)
 
