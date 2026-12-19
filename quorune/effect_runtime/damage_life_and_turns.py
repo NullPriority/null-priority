@@ -214,6 +214,26 @@ def _apply_damage(
     if ((TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD in effect or OFF_TURN_CAST_DAMAGE_FIELD in effect)
             and target in host.state.players and target not in host.active_seats):
         return 0
+    if "exact_damage_recipient_v1" in effect:
+        if effect.get("exact_damage_recipient_v1") != 1:
+            raise GameRuleError("Exact-damage recipient followup has a malformed version")
+        kind = effect.get("target_kind")
+        if kind == "player":
+            if target not in host.active_seats:
+                return 0
+        elif kind == "permanent":
+            expected_id = effect.get("target_logical_object_id")
+            if type(expected_id) is not str or not expected_id:
+                raise GameRuleError("Exact-damage permanent recipient lost its sealed object identity")
+            recipient = next(
+                (card for card in host.state.cards.values()
+                 if card.ref == target and card.zone == "battlefield" and not card.phased_out),
+                None,
+            )
+            if recipient is None or recipient.logical_object_id != expected_id:
+                return 0
+        else:
+            raise GameRuleError("Exact-damage recipient requires a player or permanent target kind")
     amount = int(effect.get("amount", 0))
     if amount < 0:
         raise GameRuleError("Damage cannot be negative")

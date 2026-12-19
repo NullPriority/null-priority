@@ -5223,3 +5223,134 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w8_ghyrson_starn_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.effect_runtime.damage_life_and_turns import _apply_damage
+        from quorune.errors import GameRuleError
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        ghyrson_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b112",
+            "name": "Ghyrson Starn, Kelermorph",
+            "mana_cost": "{1}{U}{R}",
+            "cmc": 3.0,
+            "type_line": "Legendary Creature \u2014 Tyranid Human",
+            "oracle_text": (
+                "Ward {2} (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {2}.)\n"
+                "Three Autostubs \u2014 Whenever another source you control deals exactly 1 damage to a permanent or player, "
+                "Ghyrson Starn deals 2 damage to that permanent or player."
+            ),
+            "power": "3", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["U", "R"], "color_identity": ["U", "R"], "keywords": ["Ward"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-10-07",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w8.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [ghyrson_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w8.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                ghyrson_orig = local_db.lookup("Ghyrson Starn, Kelermorph")
+                ir = compile_oracle_card(ghyrson_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, ghyrson_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                # Fail-closed negative compiler checks.
+                for bad in ("exactly 2 damage", "that permanent or player's controller"):
+                    bad_text = ghyrson_orig.oracle_text.replace(
+                        "exactly 1 damage" if "2 damage" in bad else "that permanent or player", bad,
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(replace(ghyrson_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def hit(session, src_obj, target_ref, amount, actor="A"):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        _apply_damage(
+                            eng,
+                            {"op": "damage", "source": src_obj.ref, "target": target_ref, "amount": amount},
+                            actor=actor, operation="damage", reason="test damage",
+                        )
+                        eng.pump()
+
+                    s = self.session(368001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (ghyrson_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    ghyrson = self.add(eng, "Ghyrson Starn, Kelermorph", seat="A", ref="ghyrson")
+                    ally = self.add(eng, "Generic Bound Body", seat="A", ref="ally-pinger")
+                    opp_src = self.add(eng, "Generic Bound Body", seat="B", ref="opp-pinger")
+                    victim = self.add(eng, "Generic Bound Body", seat="B", ref="victim-body")
+                    # Malformed version guard.
+                    with self.assertRaises(GameRuleError):
+                        _apply_damage(
+                            eng,
+                            {"op": "damage", "source": ghyrson.ref, "target": "B", "amount": 2,
+                             "exact_damage_recipient_v1": 2, "target_kind": "player"},
+                            actor="A", operation="damage", reason="bad",
+                        )
+
+                    # 1. Ally deals 2 damage to B -> does NOT trigger Ghyrson.
+                    hit(s, ally, "B", 2, actor="A")
+                    self.assertEqual([], eng.state.stack)
+                    # 2. Opponent's source deals 1 damage to C -> does NOT trigger Ghyrson.
+                    hit(s, opp_src, "C", 1, actor="B")
+                    self.assertEqual([], eng.state.stack)
+                    # 3. Ghyrson itself deals 1 damage to B -> does NOT trigger itself.
+                    hit(s, ghyrson, "B", 1, actor="A")
+                    self.assertEqual([], eng.state.stack)
+
+                    # 4. Ally deals 1 damage to player B -> triggers Ghyrson for 2 more damage (3 total).
+                    life_b = eng.state.players["B"].life
+                    hit(s, ally, "B", 1, actor="A")
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(life_b - 3, eng.state.players["B"].life)
+                    self.replay(s, load=True)
+
+                    # 5. Ally deals 1 damage to creature -> triggers Ghyrson for 2 more damage (3 marked total).
+                    hit(s, ally, victim.ref, 1, actor="A")
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(3, victim.marked_damage)
+                    self.replay(s, load=True)
+
+                    # 6. CR 400.7: victim leaves battlefield before trigger resolves -> 0 extra damage, no crash.
+                    hit(s, ally, victim.ref, 1, actor="A")
+                    self.assertEqual(1, len(eng.state.stack))
+                    eng.move_card(victim.object_id, "hand", semantic_events=False)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("hand", victim.zone)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
