@@ -127,54 +127,59 @@
       "rule_id": "101.2a",
       "rule_text_sha256": "2c66ac78308bf696f0ad1891f73b18495795b729d913a76ac39dee525893154c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine",
-        "quorune.continuous_effects"
+        "quorune.continuous_effects",
+        "quorune.continuous_effect_model.ContinuousOperation"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_effect_dependency_and_compiler_mutants"
+        "tests.test_rules_b15w6_wave5_tail.RulesB15w6Wave5TailTests.test_b15w6_cr101_2a_remove_then_add_ability_follows_timestamp_order"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_101_2a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 101.2a (golden rule precedence and APNAP choice ordering) remains unverified; representative section witness linked."
+        "Promoted by B15-w6: live CommanderEngine verifies layer 6 remove_all_abilities and add_ability follow timestamp ordering rather than CR 101.2 can't-beats-can precedence."
       ]
     },
     {
       "rule_id": "101.3",
       "rule_text_sha256": "fcd83f5076d86f66bbead21368796923f377185a03b70b89ec5f5e54606e464f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine",
-        "quorune.continuous_effects"
+        "quorune.semantic_runtime.counter_removal_handlers.FixedCounterRemovalHandler",
+        "quorune.semantic_runtime.counter_removal_handlers.AllCounterRemovalHandler",
+        "quorune.counter_removal.plan_counter_removal_effect"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_effect_dependency_and_compiler_mutants"
+        "tests.test_rules_b15w6_wave5_tail.RulesB15w6Wave5TailTests.test_b15w6_cr101_3_impossible_counter_removal_ignored_and_validates_shape"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_101_3_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 101.3 (golden rule precedence and APNAP choice ordering) remains unverified; representative section witness linked."
+        "Promoted by B15-w6: FixedCounterRemovalHandler ignores unavailable card targets (empty IntentPlan), validates malformed inputs fail-closed, and canonical CounterRemovalPlan/commit removes up to available counters without error or negative counts."
       ]
     },
     {
@@ -2922,54 +2927,58 @@
       "rule_id": "109.2a",
       "rule_text_sha256": "a96f68506ebc6470ef9807ee1faa63fef04a0d86af388eeaed1a83e482aba0e2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.semantic_runtime.cross_zone_type_additions.CrossZoneTypeAdditionSpec",
+        "quorune.semantic_runtime.cross_zone_type_additions.CrossZoneTypeAdditionHandler"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_affected_player_discards.ContextDiscardRuntimeTests.test_context_discard_runtime_is_private_principal_correct_and_replays"
+        "tests.test_rules_b15w6_wave5_tail.RulesB15w6Wave5TailTests.test_b15w6_cr109_2a_card_in_zone_predicates_exclude_tokens_and_respect_owner"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_109_2a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 109.2a (object, characteristic, and controller rules) remains unverified; representative section witness linked."
+        "Promoted by B15-w6: CrossZoneTypeAdditionSpec/Handler scopes card-in-zone predicates strictly to non-battlefield zones with token=False and owner matching, excluding tokens and omitting card zones when includes_owned_cards=False."
       ]
     },
     {
       "rule_id": "109.2b",
       "rule_text_sha256": "edb665b678bde9fcc437d5284ab7afd211de5bcb3080774c91b877a2df448fc1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.semantic_runtime.cross_zone_type_additions.CrossZoneTypeAdditionSpec",
+        "quorune.semantic_runtime.cross_zone_type_additions.CrossZoneTypeAdditionHandler"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_affected_player_discards.ContextDiscardRuntimeTests.test_context_discard_runtime_is_private_principal_correct_and_replays"
+        "tests.test_rules_b15w6_wave5_tail.RulesB15w6Wave5TailTests.test_b15w6_cr109_2b_spell_predicate_scopes_strictly_to_stack_and_controller"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_109_2b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 109.2b (object, characteristic, and controller rules) remains unverified; representative section witness linked."
+        "Promoted by B15-w6: CrossZoneTypeAdditionSpec/Handler scopes spell predicates strictly to the stack zone and controller, using permanent spell types excluding lands, instants, and sorceries."
       ]
     },
     {
@@ -3150,27 +3159,31 @@
       "rule_id": "110.2b",
       "rule_text_sha256": "f4ebd6dd529285046b40eac92f12122533e98da94d4faf32a39a17748b7f4ad1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.engine.CommanderEngine"
+        "quorune.control_effects.gain_control_of_stack_spell",
+        "quorune.control_effects.resolving_spell_control",
+        "quorune.control_effects.commit_spell_control",
+        "quorune.stack_target_change_model.StackSpellControlHistory"
       ],
       "executable_test_ids": [
-        "tests.test_a290_6_test_permanent_composition.CompositionCaptureNativeTests.test_buried_double_faces_veto_face_down_without_clock_or_value_changes"
+        "tests.test_rules_b15w6_wave5_tail.RulesB15w6Wave5TailTests.test_b15w6_cr110_2b_stack_spell_control_preserves_default_controller_and_unwinds"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_110_2b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 110.2b (permanent status, entering, and leaving rules) remains unverified; representative section witness linked."
+        "Promoted by B15-w6: live 4-player CommanderEngine test verifies A->B->C stack spell control retains default_controller A as the control-origin on battlefield entry, unwinds C->B->A on multiplayer departure, and rejects invalid/self steals and malformed histories."
       ]
     },
     {
@@ -8509,27 +8522,30 @@
       "rule_id": "122.8",
       "rule_text_sha256": "e786b70111d1c789e4f82b33a7db0237870fbc0a2b54cf2c8ab48df8c5c35b66",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.counter_placement",
-        "quorune.counters"
+        "quorune.rules.departure_counter_transfer",
+        "quorune.compiler.counter_movement_templates.departure_counter_transfer_binding",
+        "quorune.compiler.counter_movement_templates.source_departure_counter_transfer_binding"
       ],
       "executable_test_ids": [
-        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneActionTests.test_actual_sacrifice_uses_counter_lki_and_replays_private_draw"
+        "tests.test_rules_b15w6_wave5_tail.RulesB15w6Wave5TailTests.test_b15w6_cr122_8_departure_trigger_copies_counters_from_lki_not_move"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_122_8_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 122.8 (counter placement, interaction, and trigger rules) remains unverified; representative section witness linked."
+        "Promoted by B15-w6: departure counter transfer triggers (unqualified, kind-qualified, and source-self) lower to place_departure_counters using the exact LKI snapshot (.departure_counter_snapshot) rather than moving counters, with fail-closed validation."
       ]
     },
     {
