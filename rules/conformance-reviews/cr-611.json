@@ -11,12 +11,40 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.continuous_effects", "quorune.continuous_effect_state"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"],
+      "implementation_components": [
+        "quorune.continuous_effects",
+        "quorune.continuous_effect_state"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; the reviewed clauses below distinguish resolution-created locked sets from live static-ability applicability without claiming every continuous-effect family."]
+      "notes": [
+        "Section heading; the reviewed clauses below distinguish resolution-created locked sets from live static-ability applicability without claiming every continuous-effect family."
+      ]
+    },
+    {
+      "rule_id": "611.1",
+      "rule_text_sha256": "03643f6290de6cc5fe3a3eb6bdc0503effb3b27a147b0ec0dd0938b18074d5e7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects",
+        "quorune.continuous_effect_state"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definitional rule describing what a continuous effect modifies and for what duration."
+      ]
     },
     {
       "rule_id": "611.2",
@@ -25,12 +53,32 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.continuous_effect_state.create_resolution_continuous_effect", "GameState.continuous_effects"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_temporary_effect_command_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["the typed resolution journal currently represents fixed characteristic modifications rather than every control-changing, player-affecting, or rules-modifying continuous effect", "the complete duration grammar in the following clauses remains partial"],
-      "notes": ["Represented resolution-created effects now have immutable source identity, duration, operations, applicability, and replay-pinned affected-object identity."]
+      "implementation_components": [
+        "quorune.continuous_effect_state.create_resolution_continuous_effect",
+        "GameState.continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_temporary_effect_command_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "the typed resolution journal currently represents fixed characteristic modifications rather than every control-changing, player-affecting, or rules-modifying continuous effect",
+        "the complete duration grammar in the following clauses remains partial"
+      ],
+      "notes": [
+        "Represented resolution-created effects now have immutable source identity, duration, operations, applicability, and replay-pinned affected-object identity."
+      ]
     },
     {
       "rule_id": "611.2a",
@@ -39,12 +87,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["ContinuousEffectDuration", "quorune.continuous_effect_state.expire_end_of_turn_continuous_effects"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_targeted_effect_expires_and_round_trips_without_private_projection"],
-      "required_scenarios": ["positive", "negative", "replay"],
-      "covered_scenarios": ["positive", "negative", "replay"],
-      "blockers": ["indefinite until-end-of-game resolution effects and arbitrary stated event durations do not yet share the typed expiration owner"],
-      "notes": ["Until-end-of-turn, source-presence, and zone-object durations are closed typed values; cleanup deterministically expires the represented temporary family."]
+      "implementation_components": [
+        "ContinuousEffectDuration",
+        "quorune.continuous_effect_state.expire_end_of_turn_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_targeted_effect_expires_and_round_trips_without_private_projection"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [
+        "indefinite until-end-of-game resolution effects and arbitrary stated event durations do not yet share the typed expiration owner"
+      ],
+      "notes": [
+        "Until-end-of-turn, source-presence, and zone-object durations are closed typed values; cleanup deterministically expires the represented temporary family."
+      ]
     },
     {
       "rule_id": "611.2b",
@@ -53,12 +118,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["ContinuousEffectDuration"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["for-as-long-as conditions and the never-starts boundary are not represented by the closed duration vocabulary", "conditional control-effect durations remain compiler residuals"],
-      "notes": ["Unknown duration values fail closed rather than being approximated as source-presence or until-end-of-turn."]
+      "implementation_components": [
+        "ContinuousEffectDuration"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "for-as-long-as conditions and the never-starts boundary are not represented by the closed duration vocabulary",
+        "conditional control-effect durations remain compiler residuals"
+      ],
+      "notes": [
+        "Unknown duration values fail closed rather than being approximated as source-presence or until-end-of-turn."
+      ]
     },
     {
       "rule_id": "611.2c",
@@ -67,12 +148,36 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["ContinuousObjectIdentity", "quorune.continuous_effect_state.matching_battlefield_objects", "quorune.continuous_effect_state.create_resolution_continuous_effect"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_resolution_set_is_locked_to_logical_objects", "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_mass_resolution_locks_set_across_entry_control_and_zone_change"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["rules-modifying and mixed-part resolution effects do not yet use independent live-versus-locked result owners", "resolution-created control-changing effects have not been migrated to this journal"],
-      "notes": ["Represented characteristic effects snapshot physical and logical battlefield identities once; later entrants and later characteristic changes do not join, while leave-and-return creates a new logical object that is not affected."]
+      "implementation_components": [
+        "ContinuousObjectIdentity",
+        "quorune.continuous_effect_state.matching_battlefield_objects",
+        "quorune.continuous_effect_state.create_resolution_continuous_effect"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_resolution_set_is_locked_to_logical_objects",
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_mass_resolution_locks_set_across_entry_control_and_zone_change"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "rules-modifying and mixed-part resolution effects do not yet use independent live-versus-locked result owners",
+        "resolution-created control-changing effects have not been migrated to this journal"
+      ],
+      "notes": [
+        "Represented characteristic effects snapshot physical and logical battlefield identities once; later entrants and later characteristic changes do not join, while leave-and-return creates a new logical object that is not affected."
+      ]
     },
     {
       "rule_id": "611.2d",
@@ -81,12 +186,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["ContinuousOperation"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_operation_and_effect_input_trees_are_deeply_immutable"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["negative", "replay"],
-      "blockers": ["the generic compiler does not yet freeze every X-derived characteristic modifier at resolution", "choice continuations and copied variable values lack a complete cross-family audit"],
-      "notes": ["Typed operation values are deeply frozen once constructed, but that boundary does not establish universal X lowering."]
+      "implementation_components": [
+        "ContinuousOperation"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_operation_and_effect_input_trees_are_deeply_immutable"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "replay"
+      ],
+      "blockers": [
+        "the generic compiler does not yet freeze every X-derived characteristic modifier at resolution",
+        "choice continuations and copied variable values lack a complete cross-family audit"
+      ],
+      "notes": [
+        "Typed operation values are deeply frozen once constructed, but that boundary does not establish universal X lowering."
+      ]
     },
     {
       "rule_id": "611.2e",
@@ -95,12 +217,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.characteristic_evaluation.evaluate_card_characteristics"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_resolution_set_is_locked_to_logical_objects"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["put-onto-battlefield effects coupled to is-or-has continuous effects do not yet construct a pre-entry characteristic transaction", "becomes-or-gains after-entry timing is not generically compiled"],
-      "notes": ["The ordinary post-resolution journal must not be mistaken for the simultaneous-entry exception."]
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_resolution_set_is_locked_to_logical_objects"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "put-onto-battlefield effects coupled to is-or-has continuous effects do not yet construct a pre-entry characteristic transaction",
+        "becomes-or-gains after-entry timing is not generically compiled"
+      ],
+      "notes": [
+        "The ordinary post-resolution journal must not be mistaken for the simultaneous-entry exception."
+      ]
     },
     {
       "rule_id": "611.2f",
@@ -109,12 +247,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.casting"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["next-spell delayed characteristic modifications lack a typed pending-effect owner", "the cast pipeline does not generically attach such effects at CR 601.2a"],
-      "notes": ["This family remains residual and is not lowered as an immediate battlefield characteristic effect."]
+      "implementation_components": [
+        "quorune.rules.casting"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "next-spell delayed characteristic modifications lack a typed pending-effect owner",
+        "the cast pipeline does not generically attach such effects at CR 601.2a"
+      ],
+      "notes": [
+        "This family remains residual and is not lowered as an immediate battlefield characteristic effect."
+      ]
     },
     {
       "rule_id": "611.3",
@@ -123,12 +277,34 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.card_programs.runtime.collect_card_program_continuous_effects", "quorune.semantic_runtime.continuous_components"],
-      "executable_test_ids": ["tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_multiple_anthem_components_stack_and_respect_control"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["generic CardProgram lowering covers closed fixed-query characteristic templates rather than every static ability", "permission-granting static effects in rule 611.3d remain outside this characteristic subsystem"],
-      "notes": ["Trusted typed static components are collected from each public source and evaluated live; incomplete Oracle wording remains residual."]
+      "implementation_components": [
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects",
+        "quorune.semantic_runtime.continuous_components"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_multiple_anthem_components_stack_and_respect_control"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "generic CardProgram lowering covers closed fixed-query characteristic templates rather than every static ability",
+        "permission-granting static effects in rule 611.3d remain outside this characteristic subsystem"
+      ],
+      "notes": [
+        "Trusted typed static components are collected from each public source and evaluated live; incomplete Oracle wording remains residual."
+      ]
     },
     {
       "rule_id": "611.3a",
@@ -137,12 +313,30 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["ContinuousEffectOrigin.STATIC_ABILITY", "quorune.object_query.object_matches_query"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_static_set_recomputes_and_source_presence_is_required", "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_static_anthem_is_controller_scoped_in_four_player_evaluation"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer"],
+      "implementation_components": [
+        "ContinuousEffectOrigin.STATIC_ABILITY",
+        "quorune.object_query.object_matches_query"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_static_set_recomputes_and_source_presence_is_required",
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_static_anthem_is_controller_scoped_in_four_player_evaluation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["Every represented typed static effect evaluates its ObjectQuerySpec against the current intermediate-layer characteristics; it never stores a locked affected set."]
+      "notes": [
+        "Every represented typed static effect evaluates its ObjectQuerySpec against the current intermediate-layer characteristics; it never stores a locked affected set."
+      ]
     },
     {
       "rule_id": "611.3b",
@@ -151,12 +345,30 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["ContinuousEffectDuration.WHILE_SOURCE_PRESENT", "quorune.card_programs.runtime.collect_card_program_continuous_effects"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_static_set_recomputes_and_source_presence_is_required", "tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_multiple_anthem_components_stack_and_respect_control"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer"],
+      "implementation_components": [
+        "ContinuousEffectDuration.WHILE_SOURCE_PRESENT",
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_static_set_recomputes_and_source_presence_is_required",
+        "tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_multiple_anthem_components_stack_and_respect_control"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["Represented static effects are collected only while their source is present in the descriptor's active public zone; source departure or phasing removes the effect immediately."]
+      "notes": [
+        "Represented static effects are collected only while their source is present in the descriptor's active public zone; source departure or phasing removes the effect immediately."
+      ]
     },
     {
       "rule_id": "611.3c",
@@ -165,12 +377,27 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.characteristic_evaluation.evaluate_card_characteristics", "CommanderEngine._effective_card_data"],
-      "executable_test_ids": ["tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_anthem_component_replays_exactly"],
-      "required_scenarios": ["positive", "interaction", "replay"],
-      "covered_scenarios": ["positive", "interaction", "replay"],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "CommanderEngine._effective_card_data"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_anthem_component_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["A newly created or entering permanent's first effective-characteristic query includes every represented live static effect; there is no after-entry mutation step."]
+      "notes": [
+        "A newly created or entering permanent's first effective-characteristic query includes every represented live static effect; there is no after-entry mutation step."
+      ]
     },
     {
       "rule_id": "611.3d",
@@ -179,12 +406,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.permissions", "quorune.rules.casting"],
-      "executable_test_ids": ["tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["static land-play and permanent-spell permissions do not use a universal typed continuous permission owner", "granted battlefield-only ability duration for castable cards is not generically represented"],
-      "notes": ["Characteristic components cannot grant cast or play authority; unsupported permission wording remains residual."]
+      "implementation_components": [
+        "quorune.permissions",
+        "quorune.rules.casting"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "static land-play and permanent-spell permissions do not use a universal typed continuous permission owner",
+        "granted battlefield-only ability duration for castable cards is not generically represented"
+      ],
+      "notes": [
+        "Characteristic components cannot grant cast or play authority; unsupported permission wording remains residual."
+      ]
     }
   ]
 }

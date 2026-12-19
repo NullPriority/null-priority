@@ -1,0 +1,1112 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 613 — Interaction of Continuous Effects",
+  "cases": [
+    {
+      "rule_id": "613.1",
+      "rule_text_sha256": "49491551643448a4e48096eb7bf4918b433f88599710abecc439fe665dfcb63f",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.continuous_effect_model.Layer"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost",
+        "tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_layer_four_subtype_change_enables_layer_seven_anthem",
+        "tests.test_continuous_effect_components.SharedLayerRecipientTests.test_earliest_membership_remains_when_a_dependent_type_effect_removes_creature"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "not every ad hoc static ability has been converted to a declarative continuous effect, and dependency discovery is compiler-supplied rather than inferred for arbitrary programs"
+      ],
+      "notes": [
+        "Layered characteristic evaluation runs layers 1-7 over declarative effects; legacy ad hoc statics and general dependency inference remain incomplete."
+      ]
+    },
+    {
+      "rule_id": "613.1a",
+      "rule_text_sha256": "558db915f6aee28cf12e39266a12f29c4d9fa119c92f7507505ec0b7f05d7218",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.COPY",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_face_down_replaces_copy_history_before_later_layers",
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_second_copy_keeps_unmodified_fields_before_later_layers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "full merged permanent (CR 731), sticker, and arbitrary face-down copiable-value interactions are not integrated"
+      ],
+      "notes": [
+        "Layer 1 copy effects apply before later characteristic layers."
+      ]
+    },
+    {
+      "rule_id": "613.1b",
+      "rule_text_sha256": "1cacfecd3e13ed536859f25602f0057dd8be6f9150afb62e3eadf7d60742dec8",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.CONTROL",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_actual_arbiter_control_commands_cleanup_rollback_projection_and_replay",
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_newer_indefinite_control_change_survives_older_temporary_cleanup"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "resolution-created and conditional control-changing effects have not all been migrated to the layered continuous-effect journal"
+      ],
+      "notes": [
+        "Layer 2 control-changing effects evaluate before layers 3-7 for represented sources."
+      ]
+    },
+    {
+      "rule_id": "613.1c",
+      "rule_text_sha256": "2f25512a326fd78f4da5a7fe666194cf18ae545aa158918983f9667e6847ca35",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.TEXT",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence264_13.LayerRecipientTests.test_room_rename_replaces_both_rules_names_until_source_departure",
+        "tests.test_source_name_sticker.SourceNameStickerTests.test_position_reapplies_after_name_changes_and_ignores_blank_words"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "general CR 612 word-replacing text-changing effects (colors, land types, creature types, text-box exchange) are not implemented"
+      ],
+      "notes": [
+        "Layer 3 currently hosts set_name and represented name stickers."
+      ]
+    },
+    {
+      "rule_id": "613.1e",
+      "rule_text_sha256": "af199504f26f9d3ca798f12e9f1533e879885ba985dd85efe87aa965e422f264",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_model.Layer.COLOR",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost",
+        "tests.test_public_query_effect_amounts.PublicQueryEffectAmountRuntimeTests.test_query_amounts_use_current_layer_five_state_and_locked_controller",
+        "tests.test_repair286_timestamp.EntryOrderTests.test_white_anthem_tracks_immediate_color_changes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary color dependency cycles and text-changed color words remain incomplete"
+      ],
+      "notes": [
+        "Layer 5 color-changing effects apply after Layer 4 types and before Layer 6 abilities and Layer 7 stats."
+      ]
+    },
+    {
+      "rule_id": "613.2",
+      "rule_text_sha256": "a1956d3e91c0c574805399d3e69394f7be261ee043b4f941835176de8cf4cca8",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_face_down_replaces_copy_history_before_later_layers",
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_second_copy_keeps_unmodified_fields_before_later_layers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary Layer 1 dependency overrides and complete merged-permanent/face-down integration are incomplete"
+      ],
+      "notes": [
+        "Sublayers 1a and 1b evaluate in canonical order within Layer 1."
+      ]
+    },
+    {
+      "rule_id": "613.2a",
+      "rule_text_sha256": "ac8f5ef9749e2e29c62a25a4bc2ba5017c305e54abb16bd73f604d7330b4cc55",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_second_copy_keeps_unmodified_fields_before_later_layers",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_defined_token_transform_uses_modern_clock_and_preserves_legacy_absence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "full CR 731 merging with permanents and arbitrary 'as ... enters' / 'as ... is turned face up' P/T-setting copiable effects remain incomplete"
+      ],
+      "notes": [
+        "Layer 1a copy effects preserve unmodified fields and apply before Layer 1b."
+      ]
+    },
+    {
+      "rule_id": "613.2b",
+      "rule_text_sha256": "2045d5da8a7a21a89882d030738a4f28cdae3e6d0d8b56c47043ee7b19c63280",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_face_down_replaces_copy_history_before_later_layers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "full CR 708.2 face-down spell and permanent characteristic interactions across every card family remain incomplete"
+      ],
+      "notes": [
+        "Layer 1b face-down masking replaces copy history before later layers."
+      ]
+    },
+    {
+      "rule_id": "613.2c",
+      "rule_text_sha256": "66404ba8231f57506dc11222f29c373b78dd8ed147299719f97bc7239b4ab107",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_face_down_replaces_copy_history_before_later_layers",
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definitional boundary stating that characteristics after Layer 1 are the object's copiable values (CR 707.2)."
+      ]
+    },
+    {
+      "rule_id": "613.3",
+      "rule_text_sha256": "14d50fcd8aa9ca65772272fdcc43d6900b64cbccfd8323b9d78d866f71a7aab3",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_definition_before_timestamp_and_dependency"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary dependency discovery and all CDAs across layers 2-6 remain incomplete"
+      ],
+      "notes": [
+        "Characteristic-defining abilities apply before timestamp/dependency ordering within layers 2-6 for represented declarative effects."
+      ]
+    },
+    {
+      "rule_id": "613.4",
+      "rule_text_sha256": "9ba45c41fe229bc91785e26ce1e97fbe59eb6e6f7dd3e87c87a4c8fe85828e3b",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_base_and_modifiers_precede_switch",
+        "tests.test_layer_stats.LayerStatsTests.test_definition_then_setter_ignores_counter_and_switch_in_base_power"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary Layer 7 dependency discovery remains compiler-supplied rather than inferred from arbitrary effect programs"
+      ],
+      "notes": [
+        "Layer 7 evaluates sublayers 7a, 7b, 7c, and 7d in canonical order."
+      ]
+    },
+    {
+      "rule_id": "613.4a",
+      "rule_text_sha256": "347015fefc1ef24047fcc15378198797da3ec33f9647d0f4c3adae94f8d95aa4",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_stats.LayerStatsTests.test_definition_then_setter_ignores_counter_and_switch_in_base_power"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "not all printed P/T characteristic-defining abilities are generically compiled into Layer 7a"
+      ],
+      "notes": [
+        "Represented Layer 7a CDAs apply before base-setting, modifiers, and switches."
+      ]
+    },
+    {
+      "rule_id": "613.4b",
+      "rule_text_sha256": "50ee234c558c3883fbf08d8562d121136a05b319fe13c4361e56984ff59ca172",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_stats.LayerStatsTests.test_definition_then_setter_ignores_counter_and_switch_in_base_power",
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_base_and_modifiers_precede_switch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary dynamic and dependent base P/T-setting effects remain incomplete"
+      ],
+      "notes": [
+        "Represented Layer 7b base P/T setters apply after 7a and before 7c/7d."
+      ]
+    },
+    {
+      "rule_id": "613.4c",
+      "rule_text_sha256": "a4500372aa2716123f69e7b7de2dd0026a99661e2156dd1e1add78a426261dc6",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_stats.LayerStatsTests.test_type_loss_masks_even_active_counter_and_reappears_on_next_read",
+        "tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_layer_four_subtype_change_enables_layer_seven_anthem",
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary dynamic quantities and Layer 7c dependency interactions remain incomplete"
+      ],
+      "notes": [
+        "Represented Layer 7c modifiers and +1/+1 or -1/-1 counters apply after 7b and before 7d."
+      ]
+    },
+    {
+      "rule_id": "613.4d",
+      "rule_text_sha256": "d8cfe0103f4f03a37a89f754e12724c596830081cc98912bf010cec9efdce517",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_layer_boundaries.LayerBoundaryTests.test_base_and_modifiers_precede_switch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary multi-switch, dependency, and expiration edge cases remain partial"
+      ],
+      "notes": [
+        "Layer 7d P/T switches run after base settings and modifiers in represented evaluations."
+      ]
+    },
+    {
+      "rule_id": "613.5",
+      "rule_text_sha256": "4a9fa992c6a73714ae23d76cca34530bd0ab0aaf1463577f779596b0b1163dfb",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair286_timestamp.EntryOrderTests.test_white_anthem_tracks_immediate_color_changes",
+        "tests.test_public_query_effect_amounts.PublicQueryEffectAmountRuntimeTests.test_query_amounts_use_current_layer_five_state_and_locked_controller"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "not every ad hoc static ability has been converted to a declarative continuous effect, and dependency discovery is compiler-supplied rather than inferred for arbitrary programs"
+      ],
+      "notes": [
+        "Derived characteristics reevaluate across state reads for declarative effects; ad hoc static readers still coexist."
+      ]
+    },
+    {
+      "rule_id": "613.6",
+      "rule_text_sha256": "9422c8c10e9d6be2b661e9e8096a9a8ac6e44b063f3396ac72aaa615305cb549",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_source_characteristic_effects.FixedSourceCharacteristicRuntimeTests.test_artifact_animation_uses_one_multilayer_timestamp_and_replays",
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost",
+        "tests.test_continuous_effect_components.SharedLayerRecipientTests.test_earliest_membership_remains_when_a_dependent_type_effect_removes_creature"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "arbitrary multi-layer Oracle effects continuing across layers after ability removal are not universally converted"
+      ],
+      "notes": [
+        "Represented multi-layer effects split operations across canonical layers while preserving locked recipient sets."
+      ]
+    },
+    {
+      "rule_id": "613.7",
+      "rule_text_sha256": "1486e2cd8f1bcc9c7c5917744b557c794421a3f3002eb4379bdcc7c88cb5cc36",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.zone_transitions.ZoneTransitionOwner"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair287_time.NativeTimestampTests.test_component_precedes_attachment_and_survives_retry",
+        "tests.test_resolution_timestamp_commit.ResolutionTimestampTests.test_single_and_numbered_ids_and_shared_timestamp_survive_serialization"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "serialized zone timestamp moments are not yet consumed by every legacy continuous-effect source"
+      ],
+      "notes": [
+        "Represented continuous effects order within a layer/sublayer by monotonically allocated timestamps."
+      ]
+    },
+    {
+      "rule_id": "613.7a",
+      "rule_text_sha256": "0d77eff393af7e2dc9b24d0d9f28cea55f29a5a88db6e4a73bc6049b8eccf07a",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_granted_static_characteristics.GrantedStaticCharacteristicNativeTests.test_original_flight_matches_pinned_hammer_timestamp_example_after_reattachment",
+        "tests.test_repair287_time.NativeTimestampTests.test_component_precedes_attachment_and_survives_retry"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary granted static ability sources outside reviewed grant carriers remain partial"
+      ],
+      "notes": [
+        "Represented granted static abilities (including the Rune of Flight / Colossus Hammer example) track the granting effect's timestamp."
+      ]
+    },
+    {
+      "rule_id": "613.7b",
+      "rule_text_sha256": "fac95deb85c9c086ad9e5b54814b07be578f7f3c9429a2e74569d9ce78623e49",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effect_state.create_resolution_continuous_effect"
+      ],
+      "executable_test_ids": [
+        "tests.test_resolution_timestamp_commit.ResolutionTimestampTests.test_single_and_numbered_ids_and_shared_timestamp_survive_serialization"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "not every resolution-created continuous effect uses the serialized timestamp journal"
+      ],
+      "notes": [
+        "Represented resolution-created effects allocate and persist timestamps at creation time."
+      ]
+    },
+    {
+      "rule_id": "613.7c",
+      "rule_text_sha256": "6266220b8ec05440d0ba7e741524c9bcdee4da312e9bd9b15310f452336f1a03",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.counter_placement"
+      ],
+      "executable_test_ids": [
+        "tests.test_reconcile269_05.KeywordTimestampTests.test_refresh_one_kind_across_loss_and_checkpoint"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "full counter-timestamp consumption across all Layer 7c and keyword readers remains partial"
+      ],
+      "notes": [
+        "Counter timestamps refresh per kind across additions, loss, and checkpoints."
+      ]
+    },
+    {
+      "rule_id": "613.7d",
+      "rule_text_sha256": "d2d04ce819d94bfda94f3135f37fd7e95fc077ae81b5e8fa1320545d8cfa97ea",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.zone_transitions.ZoneTransitionOwner"
+      ],
+      "executable_test_ids": [
+        "tests.test_entry_type_timestamps.EntryTimestampTests.test_static_type_setter_precedes_the_simultaneous_resolution_result",
+        "tests.test_repair287_time.NativeTimestampTests.test_component_precedes_attachment_and_survives_retry"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "not every legacy ad hoc static consumer consumes the authoritative zone_timestamp"
+      ],
+      "notes": [
+        "ZoneTransitionOwner allocates serialized object timestamps on zone entry."
+      ]
+    },
+    {
+      "rule_id": "613.7e",
+      "rule_text_sha256": "142bf624dafcca1e05a6260fadf7a1247572a4e27d93742fabe6333a49b15395",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_attached_static_characteristics.AttachmentRelationTests.test_attach_reattach_and_detach_own_reciprocal_timestamped_relation",
+        "tests.test_granted_static_characteristics.GrantedStaticCharacteristicNativeTests.test_original_flight_matches_pinned_hammer_timestamp_example_after_reattachment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "arbitrary non-standard attachment mutation paths remain partial"
+      ],
+      "notes": [
+        "Reattaching an Aura, Equipment, or Fortification allocates a new attachment timestamp; reattaching to the same object preserves it."
+      ]
+    },
+    {
+      "rule_id": "613.7f",
+      "rule_text_sha256": "d429f468988af93c1fe7032697af40284d7be7167e30296dfe3fdc4bddf1b833",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "refreshing object timestamps on turning a permanent face up or face down is not uniformly audited across all transitions"
+      ],
+      "notes": [
+        "Needs dedicated face-up/face-down timestamp refresh coverage across every morph/manifest/cloak path."
+      ]
+    },
+    {
+      "rule_id": "613.7g",
+      "rule_text_sha256": "e6ec5a901c68026d741c9db9990799cfd453892e867a64c004a9857b2b766244",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_defined_token_transform_uses_modern_clock_and_preserves_legacy_absence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "convert transitions and legacy-checkpoint timestamp absence paths remain partial"
+      ],
+      "notes": [
+        "Represented defined-token transforms refresh the modern timestamp clock."
+      ]
+    },
+    {
+      "rule_id": "613.7h",
+      "rule_text_sha256": "e7cc0dfb9a097b80813ce6e1d3fb8ddd60e0067df7846aeb9f5bf5a551bbcacb",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "plane, phenomenon, and scheme cards are nontraditional card types outside the Commander runtime"
+      ],
+      "notes": [
+        "No Planechase/Archenemy face-up timestamp allocator is implemented."
+      ]
+    },
+    {
+      "rule_id": "613.7i",
+      "rule_text_sha256": "01477fe0a6da651d9ce6ab5a8778009340785db20bccd271af234151b39f3184",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "vanguard cards are nontraditional card types outside the Commander runtime"
+      ],
+      "notes": [
+        "No Vanguard start-of-game timestamp allocator is implemented."
+      ]
+    },
+    {
+      "rule_id": "613.7j",
+      "rule_text_sha256": "d825a3f5cc13e50663d78ceff8dafee971075b50061ec38ebb6d8de55a23c483",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "conspiracy cards are nontraditional card types outside the Commander runtime"
+      ],
+      "notes": [
+        "No Conspiracy start-of-game or face-up timestamp allocator is implemented."
+      ]
+    },
+    {
+      "rule_id": "613.7k",
+      "rule_text_sha256": "37f63bc201091591ffa5b0c74c44e46f3f19aad720c9b5e0a97e78671346572e",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.name_stickers",
+        "quorune.zone_transitions.ZoneTransitionOwner"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair286_timestamp.EntryOrderTests.test_discrete_sticker_blocks_preserve_slots_and_relative_age",
+        "tests.test_repair287_time.NativeTimestampTests.test_implicit_apnap_reserves_sticker_block_and_keeps_historical_batch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "merged-permanent sticker timestamp retention (CR 731) is not implemented"
+      ],
+      "notes": [
+        "Sticker timestamp blocks preserve slot identity and relative order across zone entry."
+      ]
+    },
+    {
+      "rule_id": "613.7m",
+      "rule_text_sha256": "8bb5cb700c99ea09d8b9c97288af9194a4a51a4d9d3aad980b8efc217cea5df1",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.batched_entry_choices.entry_timestamp_order",
+        "quorune.zone_transitions.ZoneTransitionOwner"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair286_timestamp.EntryOrderTests.test_apnap_owner_fallback_and_invalid_resume",
+        "tests.test_repair287_time.NativeTimestampTests.test_implicit_apnap_reserves_sticker_block_and_keeps_historical_batch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "not every simultaneous attachment or non-zone-entry timestamp path collects APNAP relative-timestamp order"
+      ],
+      "notes": [
+        "Simultaneous battlefield entries collect APNAP-ordered timestamp sequences with invalid-resume rejection."
+      ]
+    },
+    {
+      "rule_id": "613.7n",
+      "rule_text_sha256": "5dba38450a2faffc50b4f83fa9cd8021fb97066637aee0a9b1fcac2bdb2b3763",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.entry_results.EntryCharacteristicAddition",
+        "quorune.zone_transitions.ZoneTransitionOwner"
+      ],
+      "executable_test_ids": [
+        "tests.test_entry_type_timestamps.EntryTimestampTests.test_static_type_setter_precedes_the_simultaneous_resolution_result",
+        "tests.test_repair287_time.NativeTimestampTests.test_component_precedes_attachment_and_survives_retry"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "arbitrary non-typed entry characteristic producers remain outside EntryCharacteristicAddition"
+      ],
+      "notes": [
+        "Represented entry characteristic additions receive a timestamp strictly after the entering object's own static abilities."
+      ]
+    },
+    {
+      "rule_id": "613.8",
+      "rule_text_sha256": "d9bab3d8bbe31bf4aa4e4b16001cc516a76bc7315b06b7f0d3440ea6d586a2d7",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_type_dependencies",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query",
+        "tests.test_disjoint_negative_keyword_grants.DisjointNegativeKeywordNativeTests.test_actual_later_flight_precedes_absence_query_then_removal_restores_reach"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "dependency discovery is compiler-supplied for closed families rather than inferred across arbitrary effect programs"
+      ],
+      "notes": [
+        "Declared dependency edges override timestamps within represented type and keyword-absence layers."
+      ]
+    },
+    {
+      "rule_id": "613.8a",
+      "rule_text_sha256": "e2ec8964615a46aba00a6be9e367e6356df915be6f3a0f01c4547ccd1a94f8ba",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_type_dependencies.bind_type_applicability_dependencies"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair286_timestamp.EntryOrderTests.test_mixed_defining_effects_do_not_create_land_edges",
+        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "arbitrary text-changing and effect-outcome dependency detection outside closed type/absence/basic-land families is not implemented"
+      ],
+      "notes": [
+        "Mixed CDA/non-CDA exclusion and closed type-applicability dependency detection are verified."
+      ]
+    },
+    {
+      "rule_id": "613.8b",
+      "rule_text_sha256": "6e174cc868f5104d81118b5a18741915b7fae260daef9f3ba6726c740f315b8b",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "arbitrary dynamically discovered multi-effect dependency loops are not generically audited"
+      ],
+      "notes": [
+        "Represented declared dependency graphs wait for prerequisites and fall back to timestamp order on cycles."
+      ]
+    },
+    {
+      "rule_id": "613.8c",
+      "rule_text_sha256": "cbc9da542385d59ca33473e62630d7418191e9b40cf95ab93067f9d902f4dc8b",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_continuous_effect_components.SharedLayerRecipientTests.test_earliest_membership_remains_when_a_dependent_type_effect_removes_creature"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "dynamic reevaluation of remaining effect dependencies after each individual effect application is not generally performed across arbitrary effect sets"
+      ],
+      "notes": [
+        "Static dependency plans cover closed type/receiver families rather than arbitrary step-by-step reevaluation."
+      ]
+    },
+    {
+      "rule_id": "613.9",
+      "rule_text_sha256": "df7594746ba05539d86d23149b5142c7ef85acd56eee129eb499078ec0c8b6b1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair286_timestamp.EntryOrderTests.test_white_anthem_tracks_immediate_color_changes",
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Explanatory overview rule with examples illustrating how continuous effects override and interact."
+      ]
+    },
+    {
+      "rule_id": "613.10",
+      "rule_text_sha256": "433fe512a1c09c50b479117d0e4f67030c9f59c78f504ab72542a880cba176a1",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "player-affecting continuous effects are not universally evaluated in timestamp order through one shared post-object owner"
+      ],
+      "notes": [
+        "Selected player restrictions/protections exist per component rather than one unified CR 613.10 timestamped evaluator."
+      ]
+    },
+    {
+      "rule_id": "613.11",
+      "rule_text_sha256": "dd3cc6f2aa13a9c4d950901eaf522804fde1ee44950e199b108495fc8492f019",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.player_maximum",
+        "quorune.static_player_restriction_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_hand_size_adjustments.HandSizeAdjustmentTests.test_current_adjustments_add_clamp_at_zero_and_preserve_no_maximum",
+        "tests.test_hand_size_adjustments.HandSizeAdjustmentTests.test_actual_gnat_miser_changes_only_opponents_and_forces_exact_private_cleanup",
+        "tests.test_static_player_restrictions.StaticPlayerRestrictionRuntimeTests.test_actual_dosan_cast_restricts_each_actor_turn_but_keeps_mana_abilities"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [
+        "general timestamp-ordered evaluation across all game-rule-modifying continuous effects is not unified in one CR 613.11 owner"
+      ],
+      "notes": [
+        "Hand-size adjustments and represented player/cost restrictions apply through dedicated owners rather than a single rule-effect queue."
+      ]
+    }
+  ]
+}

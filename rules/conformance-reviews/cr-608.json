@@ -290,6 +290,37 @@
       ]
     },
     {
+      "rule_id": "608.2g",
+      "rule_text_sha256": "143a6aea05b7d48d805785b6519daca1be0da6a8ee1ebe7e55360b8bf2569913",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_timing.ActionWindow",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl248_16.HandTimingTests.test_resolution_cast_outside_priority_does_not_choose_intrinsic_flash",
+        "tests.test_first_exile_cascade.FirstExileCascadeTests.test_first_paid_exile_spell_keeps_its_ordinal_while_the_second_resolves_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "arbitrary resolution-time multi-spell cast ordering and generic CR 601.2a-i nesting inside arbitrary resolving Oracle text remain incomplete"
+      ],
+      "notes": [
+        "Represented resolution-time casts (cascade, free hand casts, siege back faces) operate without granting priority, but full multi-spell ordering remains partial."
+      ]
+    },
+    {
       "rule_id": "608.2h",
       "rule_text_sha256": "e4eb3b30cd02d1bc1d3782c25773912b665c2caaf28041e9834c42e701f0fd7e",
       "classification": "behavioral",
