@@ -369,7 +369,10 @@ class ObjectQueryTests(unittest.TestCase):
         for value in (True, False, -1, 21, 2.0, "2"):
             with self.subTest(bound=value), self.assertRaises(ValueError):
                 replace(old, mana_value_max=value)
-        for fields in ({"zones": ("hand",)}, {"zones": ("battlefield",)}, {"token": None}, {"token": True}):
+        hand_bounded = replace(bounded, zones=("hand",))
+        self.assertEqual(("hand",), hand_bounded.zones)
+        self.assertEqual(2, hand_bounded.mana_value_max)
+        for fields in ({"zones": ("battlefield",)}, {"zones": ("exile",)}, {"zones": ("library",)}, {"token": None}, {"token": True}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 replace(bounded, **fields)
         for malformed in ({**wire, "mana_value_max": None}, {**wire, "mana_value_max": None, "commander": False},

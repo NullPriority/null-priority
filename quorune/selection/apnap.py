@@ -70,6 +70,7 @@ from .model import (
 APNAP_OPERATION_ID = "selection.nontarget.apnap.v1"
 APNAP_MULTI_CLAUSE_OPERATION_ID = "selection.nontarget.apnap.multi_clause.v1"
 APNAP_RELATIVE_ORDER_OPERATION_ID = "selection.nontarget.apnap.relative_order.v1"
+RESOLVED_RELATIVE_ORDER_CONTEXT = "resolved_relative_action_order"
 
 
 # ---------------------------------------------------------------------------
@@ -332,6 +333,23 @@ def resolve_relative_action_order(
             )
         ordered.extend(by_ref[ref] for ref in submitted)
     return tuple(ordered)
+
+
+def read_resolved_relative_action_order(
+    item: Any,
+) -> tuple[AffectedActionSubject, ...] | None:
+    """Read a CR 608.2f sealed relative action order from a StackItem context."""
+    context = getattr(item, "context", None)
+    if not isinstance(context, Mapping) or RESOLVED_RELATIVE_ORDER_CONTEXT not in context:
+        return None
+    raw = context[RESOLVED_RELATIVE_ORDER_CONTEXT]
+    if not isinstance(raw, (list, tuple)):
+        raise GameRuleError("Sealed relative action order must be a sequence")
+    subjects = tuple(AffectedActionSubject.from_dict(entry) for entry in raw)
+    refs = [entry.ref for entry in subjects]
+    if len(refs) != len(set(refs)):
+        raise GameRuleError("Sealed relative action order contains duplicate subjects")
+    return subjects
 
 
 def _retention_cohort_field(effect):
@@ -1456,13 +1474,23 @@ class ApnapChoiceOwnerMixin:
             continuation=resume,
             chosen_orders=chosen_orders,
         )
-        if resolved is not None and resume.get("stack_ref") and resume.get("effects"):
-            semantic_frame = dict(resume.get("semantic_frame") or {})
-            self._continue_resolution(
-                stack_ref=str(resume["stack_ref"]),
-                effects=[dict(eff) for eff in resume["effects"]],
-                destination=resume.get("destination"),
-                note=str(resume.get("note") or ""),
-                instruction_pointer=int(semantic_frame.get("instruction_pointer", 0)),
+        if resolved is not None and resume.get("stack_ref"):
+            stack_ref = str(resume["stack_ref"])
+            target_item = next(
+                (candidate for candidate in self.state.stack if candidate.ref == stack_ref),
+                None,
             )
+            if target_item is not None:
+                target_item.context[RESOLVED_RELATIVE_ORDER_CONTEXT] = [
+                    entry.to_dict() for entry in resolved
+                ]
+            if resume.get("effects"):
+                semantic_frame = dict(resume.get("semantic_frame") or {})
+                self._continue_resolution(
+                    stack_ref=stack_ref,
+                    effects=[dict(eff) for eff in resume["effects"]],
+                    destination=resume.get("destination"),
+                    note=str(resume.get("note") or ""),
+                    instruction_pointer=int(semantic_frame.get("instruction_pointer", 0)),
+                )
         return resolved
