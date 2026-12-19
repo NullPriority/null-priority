@@ -700,8 +700,11 @@ def _fixed_mass_damage_spec(
     recipient_text: str,
 ) -> tuple[FixedDamageSetSpec, bool, bool] | None:
     normalized = " ".join(recipient_text.casefold().split())
-    if normalized.replace("’", "'") == "each creature and planeswalker you don't control":
+    normalized_quote = normalized.replace("’", "'")
+    if normalized_quote == "each creature and planeswalker you don't control":
         normalized = "each creature and planeswalker your opponents control"
+    elif normalized_quote == "each opponent and each planeswalker you don't control":
+        normalized = "each opponent and each planeswalker they control"
     exact: dict[str, tuple[object, ...]] = {
         "each creature": (_permanent_group(types_all=("creature",)),),
         "each attacking creature and each blocking creature": (

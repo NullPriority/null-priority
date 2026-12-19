@@ -221,9 +221,10 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
     from .modal_selection import has_distinct_turn_trigger_modes
     from .combat_enchantment_copy import CAPABILITY as COMBAT_ENCHANTMENT_COPY_CAPABILITY
     from .token_entry_resolution_ordinal import TEMPLATE as TOKEN_ENTRY_ORDINAL_TEMPLATE
+    from .landfall_resolution_ordinal import TEMPLATE as LANDFALL_ORDINAL_TEMPLATE
 
     if (COMBAT_ENCHANTMENT_COPY_CAPABILITY in program.capability_dependencies
-            or program.provenance.get("template_id") == TOKEN_ENTRY_ORDINAL_TEMPLATE):
+            or program.provenance.get("template_id") in {TOKEN_ENTRY_ORDINAL_TEMPLATE, LANDFALL_ORDINAL_TEMPLATE}):
         return {'source_logical_object_id':source.logical_object_id}
 
     if (has_distinct_turn_trigger_modes(program.target_schema)

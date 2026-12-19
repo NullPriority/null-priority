@@ -59,6 +59,7 @@ def _event_subscription_runtime_requirements(program):
         physical_card_play_runtime_dependencies, legendary_play_draw_life_dependencies,
     )
     from ..rules.attached_greatest_power_condition import attached_greatest_power_runtime_dependencies
+    from ..rules.attached_attack_power_unblockable import attached_attack_power_runtime_dependencies
     from ..rules.named_creature_entry_condition import named_creature_entry_runtime_dependencies
     from ..rules.attached_temporary_control import attached_temporary_control_runtime_dependencies
     from ..rules.announced_x_damage_hand_cast import announced_x_damage_hand_cast_program_dependencies
@@ -141,6 +142,7 @@ def _event_subscription_runtime_requirements(program):
 
         required.update(main_phase_extra_combat_program_dependencies(program))
         required.update(attached_greatest_power_runtime_dependencies(program))
+        required.update(attached_attack_power_runtime_dependencies(program))
         required.update(named_creature_entry_runtime_dependencies(program))
         required.update(attached_temporary_control_runtime_dependencies(program))
         required.update(announced_x_damage_hand_cast_program_dependencies(program))
