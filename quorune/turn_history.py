@@ -141,6 +141,47 @@ def treasure_funded_casts_this_turn(state, caster: str) -> tuple[TurnHistoryEven
     )
 
 
+def stack_departure_treasure_mana_spent(
+    history: TurnHistory | None,
+    origin: str | None,
+    logical_object_id: str | None,
+    *,
+    token: bool = False,
+) -> int | None:
+    """Return CR 400.7d Treasure mana spent when a cast stack spell enters as a permanent."""
+    if (
+        getattr(history, "treasure_cast_history_version", None) != 1
+        or origin != "stack"
+        or token
+        or type(logical_object_id) is not str
+        or not logical_object_id
+    ):
+        return None
+    matches = tuple(
+        event.treasure_mana_spent
+        for event in current_turn_history_events(history, turn_sequence=history.turn_sequence, kind="spell_cast")
+        if event.object_incarnation == logical_object_id and event.treasure_mana_spent is not None
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
+def permanent_entry_treasure_mana_spent(state, logical_object_id: str) -> int | None:
+    """Read CR 400.7d Treasure mana spent to cast the entering permanent incarnation."""
+    history = getattr(state, "turn_history", None)
+    if (
+        getattr(history, "treasure_cast_history_version", None) != 1
+        or type(logical_object_id) is not str
+        or not logical_object_id
+    ):
+        return None
+    matches = tuple(
+        event.treasure_mana_spent
+        for event in current_turn_history_events(history, turn_sequence=state.turn_sequence, kind="permanent_entered")
+        if event.object_incarnation == logical_object_id and event.treasure_mana_spent is not None
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
 def _graveyard_departure_fact(history, card, destination: str) -> TurnHistoryEvent | None:
     if (
         getattr(history, "committed_occurrence_history_version", None) == 1

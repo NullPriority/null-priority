@@ -209,12 +209,14 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
         ):
             raise ValueError("As-cast spell colors require their canonical cast identity")
         if self.treasure_mana_spent is not None and (
-            self.kind != "spell_cast" or type(self.treasure_mana_spent) is not int
+            self.kind not in ("spell_cast", "permanent_entered")
+            or (self.kind == "permanent_entered" and self.token is True)
+            or type(self.treasure_mana_spent) is not int
             or self.treasure_mana_spent < 1
             or type(self.actor) is not str or not self.actor
             or type(self.object_incarnation) is not str or not self.object_incarnation
         ):
-            raise ValueError("Treasure mana expenditure requires an exact completed cast")
+            raise ValueError("Treasure mana expenditure requires an exact completed cast or non-token permanent entry")
         if self.kind == "permanent_died":
             if (type(self.actor) is not str or not self.actor
                 or type(self.object_incarnation) is not str or not self.object_incarnation
