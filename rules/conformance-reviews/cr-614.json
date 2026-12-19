@@ -919,18 +919,30 @@
       "rule_id": "614.14",
       "rule_text_sha256": "aa21d92956d5518751696267ec4cc9970aa85cbcf15de9fa3189fc1cc5dca9af",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "compiler.zone_templates.static_zone_destination_replacement_handler",
-        "semantic_runtime.zone_replacements.ZoneDestinationReplacementHandler",
-        "CommanderEngine._activate"
+        "quorune.rules.linked_graveyard_play.LinkedGraveyardPlaySpec",
+        "quorune.rules.linked_graveyard_play.committed_linked_graveyard_exile",
+        "quorune.semantic_runtime.linked_graveyard_exile.LinkedGraveyardExileReplacementHandler",
+        "quorune.semantic_runtime.linked_graveyard_exile.LinkedDeathExileLifeHandler",
+        "quorune.semantic_runtime.linked_graveyard_exile_play.LinkedGraveyardPlayPermissionHandler",
+        "quorune.semantic_runtime.linked_graveyard_exile_play.controller_linked_graveyard_exile_permissions",
+        "quorune.replacement.application._apply_operation",
+        "quorune.linked_ability_exile_state.record_linked_ability_exile",
+        "quorune.linked_ability_exile_state.card_has_current_exile_link",
+        "quorune.zone_transitions.ZoneTransitionOwner"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free",
-        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_closed_family_lowers_to_capability_closed_card_program",
-        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_unrepresented_destination_variants_remain_residual"
+        "tests.test_rules_b2w6_614_14.Cr614_14Wave6LiveTests.test_b2w6_cr614_14_replacement_exile_links_direct_result_and_excludes_unrelated_exile",
+        "tests.test_rules_b2w6_614_14.Cr614_14Wave6LiveTests.test_b2w6_cr614_14_gained_paired_abilities_link_independently_on_copy",
+        "tests.test_rules_b2w6_614_14.Cr614_14Wave6LiveTests.test_b2w6_cr614_14_linked_replacement_vs_void_counter_nonlinked_isolation",
+        "tests.test_rules_b2w6_614_14.Cr614_14Wave6LiveTests.test_b2w6_cr614_14_redirected_and_reexiled_cards_lose_link_across_incarnations",
+        "tests.test_linked_graveyard_exile_play.LinkedGraveyardExilePlayTests.test_milled_land_plays_normally_and_a_new_source_does_not_reuse_a_link",
+        "tests.test_linked_graveyard_exile_play.LinkedGraveyardExilePlayTests.test_only_the_selected_replacement_links_an_exile_and_grants_no_off_turn_cast",
+        "tests.test_darkness_crystal_linked.DarknessCrystalTests.test_ordinary_death_orders_both_domains_and_returns_linked_creature_with_counters",
+        "tests.test_repair274_replacement.EntryTests.test_redirected_exile_loses_prior_link"
       ],
       "required_scenarios": [
         "positive",
@@ -940,14 +952,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "the paired exiled-card permission remains source-pinned rather than a generic linked-ability production",
-        "gained paired abilities and old/new object incarnations are not fully modeled"
-      ],
+      "blockers": [],
       "notes": [
-        "The closed opponent-card graveyard-to-exile-with-counter wording family compiles generically to the typed destination handler. Dauthi's separate permission for cards marked by that replacement is still source-pinned, so this is not broad linked-ability coverage."
+        "B2w6: CR 614.14 is satisfied by the typed linked-exile replacement and permission stack (LinkedGraveyardExileReplacementHandler, LinkedDeathExileLifeHandler, LinkedGraveyardPlayPermissionHandler, EXILE_LINK_FIELD stripping on non-exile redirection, and incarnation-pinned LinkedAbilityExile records). Verified live on CommanderEngine that: (1) only the direct applied replacement links an exiled card (unrelated replacements such as Rest in Peace do not); (2) a Clone copying Valgavoth gains an independent linked pair keyed to its own logical_object_id without cross-linking or sharing links across source flickers; (3) non-linked void-counter effects (Dauthi Voidwalker) remain strictly isolated from CR 614.14 linked exiles; (4) redirecting away from exile or re-exiling produces a new incarnation that cannot rejoin a prior link; and (5) all scenarios replay deterministically. quorune/rules/void_counter_play.py was intentionally left unchanged because Dauthi Voidwalker references void counters rather than a CR 614.14 linked ability."
       ]
     },
     {
