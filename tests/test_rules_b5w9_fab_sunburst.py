@@ -19,7 +19,6 @@ from quorune.semantic_runtime.sunburst import SunburstValue
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
-FRAGMENT_PATH = ROOT / "scratch" / "B5w9_capabilities.json"
 
 
 def _record(
@@ -54,13 +53,13 @@ def _record(
 
 def _overlay_registry(*, mutate_id: str | None = None) -> CapabilityRegistry:
     base = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    base["capabilities"] = list(base["capabilities"]) + list(fragment["capabilities"])
     if mutate_id is not None:
         target = next(c for c in base["capabilities"] if c["id"] == mutate_id)
         target["status"] = "blocked"
         target["blockers"] = ["b5w9 test mutation"]
-    return CapabilityRegistry(base)
+    registry = CapabilityRegistry(base)
+    registry.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
+    return registry
 
 
 class MultiFabricateCompilerTests(unittest.TestCase):
@@ -295,7 +294,7 @@ class ModularSunburstOverlayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db = CardDatabase(DB_PATH)
-        cls.overlay = _overlay_registry()
+        cls.overlay = load_default_capability_registry()
 
     @classmethod
     def tearDownClass(cls):
@@ -316,15 +315,8 @@ class ModularSunburstOverlayTests(unittest.TestCase):
                     capability_registry=self.overlay,
                     capability_profile="commander_review",
                 )
-                # An in-memory CapabilityRegistry overlay has no verified
-                # evidence index on disk; assert that is the ONLY residual
-                # blocker until the coordinator registers the fragment.
-                blockers = tuple(
-                    b
-                    for residual in ir.material_residuals
-                    for b in residual.blockers
-                )
-                self.assertEqual({"capability:evidence_index:unverified"}, set(blockers))
+                self.assertEqual("exact", ir.status)
+                self.assertEqual((), ir.material_residuals)
                 nodes = [node for face in ir.faces for node in face.nodes]
                 entries = [n for n in nodes if n.event == "zone.change"]
                 departures = [n for n in nodes if n.template_id == "modular-lki-counter-transfer-v1"]
@@ -361,12 +353,8 @@ class ModularSunburstOverlayTests(unittest.TestCase):
             capability_registry=self.overlay,
             capability_profile="commander_review",
         )
-        blockers = tuple(
-            b
-            for residual in ir.material_residuals
-            for b in residual.blockers
-        )
-        self.assertEqual({"capability:evidence_index:unverified"}, set(blockers))
+        self.assertEqual("exact", ir.status)
+        self.assertEqual((), ir.material_residuals)
         nodes = [node for face in ir.faces for node in face.nodes]
         self.assertEqual(4, len(nodes))
         templates = {n.template_id for n in nodes}

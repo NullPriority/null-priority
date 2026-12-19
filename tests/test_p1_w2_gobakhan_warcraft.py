@@ -505,13 +505,17 @@ class P1W2GobakhanWarcraftTests(unittest.TestCase):
             )
 
     def test_p1_14_capability_fragment_and_candidate_db_match(self):
-        fragment = json.loads((ROOT / "scratch/P1_14_capabilities.json").read_bytes())
-        self.assertEqual(len(fragment), 4)
-        ids = {entry["id"] for entry in fragment}
-        self.assertIn(warcraft_rules.CAPABILITY, ids)
-        self.assertIn(gobakhan_rules.ETB_CAPABILITY, ids)
-        self.assertIn(gobakhan_rules.END_STEP_CAPABILITY, ids)
-        self.assertIn(gobakhan_rules.SAC_PROTECTION_CAPABILITY, ids)
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        registry = load_default_capability_registry()
+        expected_ids = (
+            warcraft_rules.CAPABILITY,
+            gobakhan_rules.ETB_CAPABILITY,
+            gobakhan_rules.END_STEP_CAPABILITY,
+            gobakhan_rules.SAC_PROTECTION_CAPABILITY,
+        )
+        for cap_id in expected_ids:
+            self.assertIsNotNone(registry.capability(cap_id), cap_id)
 
         db_path = Path(
             r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"

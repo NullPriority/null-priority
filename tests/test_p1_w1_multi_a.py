@@ -82,22 +82,14 @@ PINNED_DB = Path(
         r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
     )
 )
-FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "scratch" / "P1_4_capabilities.json"
-
-
-def _extended_registry() -> CapabilityRegistry:
+def _registry_without(*cap_ids: str) -> CapabilityRegistry:
+    excluded = set(cap_ids)
+    base = load_default_capability_registry()
     raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {row["id"] for row in raw["capabilities"]}
-    for entry in frag["capabilities"]:
-        if entry["id"] not in existing:
-            raw["capabilities"].append(entry)
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified(base.evidence_fingerprint)
+    return reg
 
 
 def _cont(handler, eff):
@@ -139,7 +131,7 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         cls.pinned_db = cls.db
         cls.default_registry = load_default_capability_registry()
-        cls.registry = _extended_registry()
+        cls.registry = cls.default_registry
         cls.choice_registry = default_semantic_choice_registry()
         cls.deck = DeckDefinition("P14", [
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
@@ -191,16 +183,17 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_all_four_fail_closed_without_fragment_and_compile_exact_with_fragment(self):
         cases = (
-            ("Chandra, Awakened Inferno", "capability:missing:" + LOYALTY_X_DEATH_EXILE_CAPABILITY, True),
-            ("Plunge into Darkness", "capability:missing:" + PLUNGE_CAP, True),
-            ("Balor", "capability:missing:" + BALOR_CAP, True),
-            ("Wand of Wonder", "capability:missing:" + WOW_CAP, True),
+            ("Chandra, Awakened Inferno", LOYALTY_X_DEATH_EXILE_CAPABILITY, True),
+            ("Plunge into Darkness", PLUNGE_CAP, True),
+            ("Balor", BALOR_CAP, True),
+            ("Wand of Wonder", WOW_CAP, True),
         )
-        for name, expected_blocker, check_blocker in cases:
+        for name, cap_id, check_blocker in cases:
+            expected_blocker = "capability:missing:" + cap_id
             with self.subTest(card=name, blocker=expected_blocker):
                 rec = self.pinned_db.lookup(name, fuzzy=False)
                 denied = compile_oracle_card(
-                    rec, capability_registry=self.default_registry, capability_profile="commander_review",
+                    rec, capability_registry=_registry_without(cap_id), capability_profile="commander_review",
                 )
                 self.assertNotEqual("exact", denied.status)
                 if check_blocker:
@@ -217,7 +210,9 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
         # Verify Chandra's +2 emblem specifically fails closed when its capability is absent.
         rec = self.pinned_db.lookup("Chandra, Awakened Inferno", fuzzy=False)
         denied_ch = compile_oracle_card(
-            rec, capability_registry=self.default_registry, capability_profile="commander_review",
+            rec,
+            capability_registry=_registry_without(EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_CAPABILITY),
+            capability_profile="commander_review",
         )
         self.assertTrue(
             any("emblem" in r.text.casefold() for r in denied_ch.material_residuals),

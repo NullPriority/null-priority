@@ -49,22 +49,14 @@ PINNED_DB = Path(
         r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
     )
 )
-FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "scratch" / "P1_9_capabilities.json"
-
-
-def _extended_registry() -> CapabilityRegistry:
+def _registry_without(*cap_ids: str) -> CapabilityRegistry:
+    excluded = set(cap_ids)
+    base = load_default_capability_registry()
     raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {row["id"] for row in raw["capabilities"]}
-    for entry in frag["capabilities"]:
-        if entry["id"] not in existing:
-            raw["capabilities"].append(entry)
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "p1_9_caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified(base.evidence_fingerprint)
+    return reg
 
 
 class P19MishraAndStormsingerTests(InheritedNativeFixture, unittest.TestCase):
@@ -75,7 +67,7 @@ class P19MishraAndStormsingerTests(InheritedNativeFixture, unittest.TestCase):
         cls.pinned_db = CardDatabase(PINNED_DB)
         cls.db = cls.pinned_db
         cls.default_registry = load_default_capability_registry()
-        cls.registry = _extended_registry()
+        cls.registry = cls.default_registry
         cls.choice_registry = default_semantic_choice_registry()
         cls.deck = DeckDefinition(
             "P1-9 Mishra and Stormsinger",
@@ -167,9 +159,9 @@ class P19MishraAndStormsingerTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(STORMSINGER_CHOICE_OP, self.choice_registry.operations)
 
         mishra = self.pinned_db.lookup(MISHRA, fuzzy=False)
-        # Fail closed when capability is absent from default registry.
+        # Fail closed when capability is absent from registry.
         m_default = compile_oracle_card(
-            mishra, capability_registry=self.default_registry, capability_profile="commander_review",
+            mishra, capability_registry=_registry_without(MISHRA_CAP), capability_profile="commander_review",
         )
         self.assertNotEqual("exact", m_default.status)
         self.assertTrue(any(any(MISHRA_CAP in b for b in r.blockers) for r in m_default.material_residuals))
@@ -203,7 +195,7 @@ class P19MishraAndStormsingerTests(InheritedNativeFixture, unittest.TestCase):
         # Redoubled Stormsinger.
         storm = self.pinned_db.lookup(STORMSINGER, fuzzy=False)
         s_default = compile_oracle_card(
-            storm, capability_registry=self.default_registry, capability_profile="commander_review",
+            storm, capability_registry=_registry_without(STORMSINGER_CAP), capability_profile="commander_review",
         )
         self.assertEqual("partial", s_default.status)
         self.assertTrue(s_default.faces[0].nodes[0].exact)  # First strike stays exact.
