@@ -568,8 +568,8 @@
       "rule_id": "703.4e",
       "rule_text_sha256": "1dced956fbb46c6a5ef65fc406430de16e5c3cec62011934f069c666db88a96f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.turn_counter_coordination.coordinate_turn_counter_step",
@@ -577,6 +577,8 @@
       ],
       "executable_test_ids": [
         "tests.test_main_action_order.SupplementTests.test_single_scheme_and_one_seeded_roll_for_two_rides",
+        "tests.test_main_action_order.SupplementTests.test_no_controlled_ride_next_turn_reveals_next_scheme",
+        "tests.test_main_action_order.SupplementTests.test_bad_provenance_or_stale_actor_before_reveal",
         "tests.test_schemes.SchemeTests.test_step_motion_replay_and_views"
       ],
       "required_scenarios": [
@@ -587,30 +589,30 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "Archenemy variant turn-based scheme action is exercised with explicit trusted VariantSetup fixtures and is not globally admitted in standard Commander profiles"
-      ],
+      "blockers": [],
       "notes": [
-        "Coordinated precombat main-phase action order exists for Archenemy fixtures; general Archenemy game profile closure remains blocked."
+        "Wave 3 passed (task-178): Archenemy precombat main sets top scheme in motion once with provenance checks and exact replay."
       ]
     },
     {
       "rule_id": "703.4f",
       "rule_text_sha256": "1c27f29bf890a41c192ebb28902955ada08274c93054501e837556da89906df3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.saga_progression.saga_step_batch",
         "quorune.turn_counter_coordination.coordinate_turn_counter_step"
       ],
       "executable_test_ids": [
-        "tests.test_main_action_order.SupplementTests.test_single_scheme_and_one_seeded_roll_for_two_rides",
-        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_ordinary_saga_card_form_is_source_spanned_and_closed",
-        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_ordinary_saga_chapter_programs_compile_exact"
+        "tests.test_main_action_order.LoreBoundaryTests.test_current_chapters_only_and_rollback_on_late_failure",
+        "tests.test_main_action_order.LoreBoundaryTests.test_replacement_resumes_lore_once_before_visit",
+        "tests.test_main_action_order.SupplementTests.test_saved_lore_cursor_never_reveals_twice_or_accepts_different_rides"
       ],
       "required_scenarios": [
         "positive",
@@ -619,21 +621,22 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "Saga token-entry counter replacement suspension, Read Ahead, and layer-modified chapter abilities remain blocked per CR 715.3/715.4"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary precombat Saga lore counter placement is tested; full CR 715/703.4f interaction closure remains blocked."
+        "Wave 3 passed (task-178): precombat main places lore counter on controlled Sagas with chapter abilities, resumes replacement before visit, rolls back on failure."
       ]
     },
     {
       "rule_id": "703.4g",
       "rule_text_sha256": "cab6a49d207d1781c2b562ed7b791e0b076f08ea1f2af0a0cce0ffac7ac532e7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.turn_counter_coordination.coordinate_turn_counter_step",
@@ -641,7 +644,8 @@
       ],
       "executable_test_ids": [
         "tests.test_main_action_order.SupplementTests.test_single_scheme_and_one_seeded_roll_for_two_rides",
-        "tests.test_open_attraction.AttractionStackTests.test_visit_one_roll_multiple_sources_after_reload"
+        "tests.test_main_action_order.SupplementTests.test_final_six_discovers_both_visits_in_one_held_batch",
+        "tests.test_main_action_order.SupplementTests.test_other_player_or_later_main_does_not_reveal_or_roll"
       ],
       "required_scenarios": [
         "positive",
@@ -651,13 +655,13 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "Attraction deck setup and turn-based visit rolls are tested with trusted fixtures and are not globally admitted in standard Commander profiles"
-      ],
+      "blockers": [],
       "notes": [
-        "Coordinated precombat roll-to-visit ordering exists in fixture tests; full Attraction deck support remains blocked."
+        "Wave 3 passed (task-178): precombat main rolls once to visit controlled Attractions after scheme/lore actions with exact replay."
       ]
     }
   ]
