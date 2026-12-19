@@ -66,7 +66,7 @@ _BLOCK_TAX_PREFIX = re.compile(
     r"creatures can't block unless their controller pays"
 )
 _ABILITY_WORD_PREFIX = re.compile(
-    r"^[a-z][a-z ']+ [—-] (?P<body>.+)$"
+    r"^[a-z][a-z '-]+ [—-] (?P<body>.+)$"
 )
 _BROADER_ATTACK_COST = re.compile(
     r"^(?:as long as .+, )?(?:each |non[a-z]+ |[a-z]+ )?creatures? "

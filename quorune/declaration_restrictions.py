@@ -211,6 +211,9 @@ _SELF_CONDITIONAL_UNBLOCKABLE = re.compile(
     r"this creature can't be blocked as long as defending player controls "
     r"(?P<condition>[^.]+)\."
 )
+_SELF_CONTROLLER_CONDITIONAL_UNBLOCKABLE = re.compile(
+    r"this creature can't be blocked if you control (?P<condition>[^.]+)\."
+)
 _SELF_CONDITIONAL_BLOCKER_FILTER = re.compile(
     r"this creature can't be blocked by (?P<blockers>[^.]+) as long as "
     r"defending player controls (?P<condition>[^.]+)\."
@@ -261,12 +264,13 @@ _SELF_SHARED_SUBTYPE_BLOCK_CONDITION = re.compile(
     r"creature type\."
 )
 _SELF_BLOCKED_BY_MORE_THAN = re.compile(
-    r"this creature can't be blocked by more than (?P<count>one|two|three|\d+) "
+    r"this creature can't be blocked by more than "
+    r"(?P<count>one|two|three|four|five|six|seven|eight|nine|ten|\d+) "
     r"creatures?\."
 )
 _SELF_BLOCKED_EXCEPT_COUNT = re.compile(
     r"this creature can't be blocked except by "
-    r"(?P<count>one|two|three|\d+) or more creatures\."
+    r"(?P<count>one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures\."
 )
 _SELF_CAN_BLOCK_ONLY_KEYWORD = re.compile(
     r"this creature can block only creatures with "
@@ -1422,6 +1426,27 @@ def parse_declaration_restriction_line(
                     declarations=("block",),
                     scope="source_option",
                     condition=condition,
+                ),
+                declarations=("block",),
+                scope="source_option",
+            )
+
+    match = _SELF_CONTROLLER_CONDITIONAL_UNBLOCKABLE.fullmatch(line)
+    if match:
+        condition = _battlefield_condition(
+            "source_controller", match.group("condition")
+        )
+        if condition is not None:
+            return DeclarationRestrictionParse(
+                True,
+                DeclarationRestrictionTemplate(
+                    template_id=(
+                        "intrinsic-controller-conditional-unblockable-v1"
+                    ),
+                    declarations=("block",),
+                    scope="source_option",
+                    condition=condition,
+                    applies_when_condition=True,
                 ),
                 declarations=("block",),
                 scope="source_option",

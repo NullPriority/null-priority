@@ -342,6 +342,11 @@ def _source_context_resolution_template(
 
     if source_is_permanent is False and (distributed_copy := exile_distributed_copy_template(text)):
         return distributed_copy
+    if source_is_permanent is False:
+        from .per_player_query_life import corrupted_opponent_poison_threshold_life_template
+
+        if corrupted_loss := corrupted_opponent_poison_threshold_life_template(text):
+            return corrupted_loss
     if source_is_permanent:
         from ..rules.opponent_damage_target import opponent_damage_target_template
 
