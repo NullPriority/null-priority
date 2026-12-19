@@ -454,3 +454,129 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
             self.assertNotEqual("exact", compile_oracle_card(
                 source, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
+
+    def test_prw2_isolation_cell_life_loss_payment_and_fail_closed(self):
+        from quorune.carddb import CardRecord
+        from quorune.rules.opponent_event_mana_payment import (
+            opponent_event_mana_payment_capabilities,
+            opponent_event_mana_payment_effect,
+            opponent_event_payment_conditions_match,
+            resolved_opponent_event_mana_payment,
+        )
+
+        isolation = CardRecord(
+            oracle_id="prw2-isolation-cell",
+            name="Isolation Cell",
+            mana_cost="{4}",
+            mana_value=4.0,
+            type_line="Artifact",
+            oracle_text="Whenever an opponent casts a creature spell, that player loses 2 life unless they pay {2}.",
+            power=None,
+            toughness=None,
+            loyalty=None,
+            defense=None,
+            colors=(),
+            color_identity=(),
+            keywords=(),
+            produced_mana=(),
+            layout="normal",
+            released_at="2011-05-13",
+            legalities={},
+            faces=(),
+            raw={},
+        )
+        compiled = compile_oracle_card(isolation, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertEqual("spell.cast", node.event)
+        self.assertIsNone(node.target_schema)
+        self.assertIn(OPPONENT_EVENT_MANA_PAYMENT_CAPABILITY, node.capability_dependencies)
+        self.assertIn("life.change.effect", node.capability_dependencies)
+
+        effect, = node.effects
+        self.assertEqual(
+            {"op": "lose_life", "player": "$context.controller", "amount": 2},
+            effect["declined_effects"][0],
+        )
+        self.assertIn("life.change.effect", opponent_event_mana_payment_capabilities(effect))
+
+        # Resolved payer binding matches the exact actor seat and rejects mismatched player/amount/event.
+        resolved_effect = {
+            **effect,
+            "player": "B",
+            "beneficiary": "A",
+            "declined_effects": ({"op": "lose_life", "player": "B", "amount": 2},),
+        }
+        _, children = resolved_opponent_event_mana_payment(resolved_effect, "B", "A")
+        self.assertEqual(1, len(children))
+
+        bad_child = opponent_event_mana_payment_effect(
+            2, {"op": "lose_life", "player": "$context.controller", "amount": 11},
+        )
+        with self.assertRaises(ValueError):
+            opponent_event_mana_payment_capabilities(bad_child)
+        with self.assertRaises(ValueError):
+            resolved_opponent_event_mana_payment(
+                {
+                    **effect,
+                    "player": "B",
+                    "beneficiary": "A",
+                    "declined_effects": ({"op": "lose_life", "player": "A", "amount": 2},),
+                },
+                "B", "A",
+            )
+        self.assertFalse(
+            opponent_event_payment_conditions_match(
+                "card.drawn",
+                {"field": "player", "op": "ne", "value": "$source.controller"},
+                {"op": "lose_life", "player": "$context.controller", "amount": 2},
+            )
+        )
+        self.assertTrue(
+            opponent_event_payment_conditions_match(
+                "card.drawn",
+                {"field": "player", "op": "ne", "value": "$source.controller"},
+                {"op": "lose_life", "player": "$context.player", "amount": 2},
+            )
+        )
+
+    def test_prw2_mukotai_soulripper_fixed_payment_source_sequence(self):
+        from _quorune_rules_native import FixedPaymentShapes
+
+        effects = (
+            {
+                "op": "place_counters",
+                "card": "$source.zone_object",
+                "counter": "+1/+1",
+                "amount": 1,
+                "source": "$source",
+            },
+            {
+                "op": "grant_keyword_until_end_of_turn",
+                "card": "$source.zone_object",
+                "keyword": "Menace",
+            },
+        )
+        caps = FixedPaymentShapes.result(
+            effects,
+            None,
+            ("fixed-optional-mana-payment", "fixed-source-effect-sequence", "cr-122-counters", "cr-611-continuous-effects", "menace"),
+        )
+        self.assertTrue(caps, "FixedPaymentShapes.result must accept fixed source counter+keyword sequence")
+        self.assertIn("resolution.effect_sequence.fixed_source", caps)
+        self.assertEqual(
+            (),
+            FixedPaymentShapes.result(
+                effects,
+                None,
+                ("fixed-optional-mana-payment", "fixed-source-effect-sequence", "cr-122-counters", "cr-611-continuous-effects"),
+            ),
+        )
+        self.assertEqual(
+            (),
+            FixedPaymentShapes.result(
+                effects,
+                None,
+                ("fixed-optional-mana-payment", "cr-122-counters", "cr-611-continuous-effects", "menace"),
+            ),
+        )

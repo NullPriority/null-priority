@@ -301,6 +301,10 @@ fn result<'py>(
                 "quorune.rules.closed_effect_program_shapes",
                 "closed_effect_program_node_capabilities",
             ),
+            (
+                "quorune.rules.node_capability_shapes",
+                "fixed_source_effect_sequence_node_capabilities",
+            ),
         ]
     };
     for (module, name) in rules {
