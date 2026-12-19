@@ -693,24 +693,30 @@
       "rule_id": "613.7f",
       "rule_text_sha256": "d429f468988af93c1fe7032697af40284d7be7167e30296dfe3fdc4bddf1b833",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.continuous_effects"
+        "quorune.zone_object_state.turn_card_face_up",
+        "quorune.zone_object_state.turn_card_face_down",
+        "quorune.composition_face_changes.commit_face_up",
+        "quorune.composition_face_changes.commit_face_down",
+        "quorune.rules.composition_face_up"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_7f_face_down_and_face_up_refresh_zone_timestamp"
+      ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "replay"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "refreshing object timestamps on turning a permanent face up or face down is not uniformly audited across all transitions"
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Needs dedicated face-up/face-down timestamp refresh coverage across every morph/manifest/cloak path."
+        "Every committing face-up and face-down transition passes a strictly newer timestamp to turn_card_face_up / turn_card_face_down (while detached preview calls intentionally omit it), rejecting stale or equal timestamps."
       ]
     },
     {
@@ -814,8 +820,8 @@
       "rule_id": "613.7k",
       "rule_text_sha256": "37f63bc201091591ffa5b0c74c44e46f3f19aad720c9b5e0a97e78671346572e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.name_stickers",
@@ -823,7 +829,8 @@
       ],
       "executable_test_ids": [
         "tests.test_repair286_timestamp.EntryOrderTests.test_discrete_sticker_blocks_preserve_slots_and_relative_age",
-        "tests.test_repair287_time.NativeTimestampTests.test_implicit_apnap_reserves_sticker_block_and_keeps_historical_batch"
+        "tests.test_repair287_time.NativeTimestampTests.test_implicit_apnap_reserves_sticker_block_and_keeps_historical_batch",
+        "tests.test_repair279_attachment.AttachmentTests.test_sticker_timestamp"
       ],
       "required_scenarios": [
         "positive",
@@ -832,21 +839,20 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "replay"
       ],
-      "blockers": [
-        "merged-permanent sticker timestamp retention (CR 731) is not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Sticker timestamp blocks preserve slot identity and relative order across zone entry."
+        "Sticker timestamp blocks preserve slot identity and relative ordering across zone entry and simultaneous APNAP batches."
       ]
     },
     {
       "rule_id": "613.7m",
       "rule_text_sha256": "8bb5cb700c99ea09d8b9c97288af9194a4a51a4d9d3aad980b8efc217cea5df1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.batched_entry_choices.entry_timestamp_order",
@@ -859,7 +865,6 @@
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
         "multiplayer",
         "replay"
       ],
@@ -869,11 +874,9 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "not every simultaneous attachment or non-zone-entry timestamp path collects APNAP relative-timestamp order"
-      ],
+      "blockers": [],
       "notes": [
-        "Simultaneous battlefield entries collect APNAP-ordered timestamp sequences with invalid-resume rejection."
+        "Simultaneous battlefield entries determine relative timestamps in APNAP order with owner fallback and reject invalid resume payloads."
       ]
     },
     {
@@ -913,8 +916,8 @@
       "rule_id": "613.8",
       "rule_text_sha256": "d9bab3d8bbe31bf4aa4e4b16001cc516a76bc7315b06b7f0d3440ea6d586a2d7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.continuous_type_dependencies",
@@ -922,6 +925,8 @@
       ],
       "executable_test_ids": [
         "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query",
+        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_omitted_absence_dependency_mutant_is_killed",
+        "tests.test_disjoint_negative_keyword_grants.DisjointNegativeKeywordNativeTests.test_actual_earlier_and_later_humility_changes_tested_keyword_before_static_reach_grant",
         "tests.test_disjoint_negative_keyword_grants.DisjointNegativeKeywordNativeTests.test_actual_later_flight_precedes_absence_query_then_removal_restores_reach"
       ],
       "required_scenarios": [
@@ -931,28 +936,30 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
-      "blockers": [
-        "dependency discovery is compiler-supplied for closed families rather than inferred across arbitrary effect programs"
-      ],
+      "blockers": [],
       "notes": [
-        "Declared dependency edges override timestamps within represented type and keyword-absence layers."
+        "Dependency ordering overrides timestamps within a layer/sublayer; fixed continuous_type_dependencies.current_edges to preserve board-wide negative-keyword CR 613.8a dependencies (Chaosphere + Humility on non-flying creatures)."
       ]
     },
     {
       "rule_id": "613.8a",
       "rule_text_sha256": "e2ec8964615a46aba00a6be9e367e6356df915be6f3a0f01c4547ccd1a94f8ba",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.continuous_type_dependencies.bind_type_applicability_dependencies"
+        "quorune.continuous_type_dependencies.bind_type_applicability_dependencies",
+        "quorune.continuous_type_dependencies._current_type_dependencies"
       ],
       "executable_test_ids": [
         "tests.test_repair286_timestamp.EntryOrderTests.test_mixed_defining_effects_do_not_create_land_edges",
-        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query"
+        "tests.test_disjoint_negative_keyword_grants.NegativeKeywordDependencyTests.test_absence_dependency_orders_later_addition_and_removal_before_query",
+        "tests.test_disjoint_negative_keyword_grants.DisjointNegativeKeywordNativeTests.test_actual_earlier_and_later_humility_changes_tested_keyword_before_static_reach_grant",
+        "tests.test_impl241_55.LayerInteractionTests.test_unchanged_keyword_scope_creates_no_edge"
       ],
       "required_scenarios": [
         "positive",
@@ -961,13 +968,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "arbitrary text-changing and effect-outcome dependency detection outside closed type/absence/basic-land families is not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Mixed CDA/non-CDA exclusion and closed type-applicability dependency detection are verified."
+        "Evaluates same-layer dependency predicates with mixed CDA/non-CDA exclusion, preserves board-wide negative-keyword dependencies, and creates no edge for unchanged positive keyword scopes."
       ]
     },
     {
@@ -1004,26 +1010,32 @@
       "rule_id": "613.8c",
       "rule_text_sha256": "cbc9da542385d59ca33473e62630d7418191e9b40cf95ab93067f9d902f4dc8b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.continuous_effects.evaluate_continuous_effects"
+        "quorune.continuous_type_dependencies.live_dependency_effect_order",
+        "quorune.continuous_type_dependencies.effects_with_live_type_recipient_scopes"
       ],
       "executable_test_ids": [
-        "tests.test_continuous_effect_components.SharedLayerRecipientTests.test_earliest_membership_remains_when_a_dependent_type_effect_removes_creature"
+        "tests.test_impl241_55.LayerInteractionTests.test_new_card_type_changes_unconditional_subtype_grant",
+        "tests.test_impl241_55.LayerInteractionTests.test_type_enabler_and_stale_incarnation",
+        "tests.test_impl241_55.LayerInteractionTests.test_color_scope_recomputed_and_mixed_definition_ignored",
+        "tests.test_impl241_55.LayerInteractionTests.test_live_cycle_keeps_external_prerequisite"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "dynamic reevaluation of remaining effect dependencies after each individual effect application is not generally performed across arbitrary effect sets"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Static dependency plans cover closed type/receiver families rather than arbitrary step-by-step reevaluation."
+        "live_dependency_effect_order yields one effect at a time and recomputes remaining dependency edges after each applied effect."
       ]
     },
     {

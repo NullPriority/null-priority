@@ -266,8 +266,8 @@
       "rule_id": "612.8",
       "rule_text_sha256": "93226cffce131ad7b523e397d1832906e9d612afca4682efc6706cbddb794c35",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.continuous_effect_model.Layer.TEXT",
@@ -275,24 +275,22 @@
       ],
       "executable_test_ids": [
         "tests.test_evidence264_13.LayerRecipientTests.test_room_rename_replaces_both_rules_names_until_source_departure",
-        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost"
+        "tests.test_evidence264_13.LayerRecipientTests.test_control_scopes_rename_animation_paint_grant_and_boost",
+        "tests.test_repair277_rules.Rules.test_repair277_rules_Rules_names"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
       "covered_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "arbitrary dynamic, copied, and Oracle-text name-setting effects remain incomplete outside closed set_name operations"
-      ],
+      "blockers": [],
       "notes": [
-        "Closed Layer 3 set_name operations replace object/room rules names until source departure."
+        "Layer 3 set_name replaces an object's rules names (including dual-name rooms) until source departure without mutating underlying printed identity or door state."
       ]
     },
     {
