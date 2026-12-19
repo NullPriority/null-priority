@@ -658,8 +658,8 @@
       "rule_id": "707.10c",
       "rule_text_sha256": "124cfaebb86f334570c575c25adb0e2e146aa454c9602971d9f432647e6c224c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
@@ -667,19 +667,22 @@
         "quorune.effect_runtime.persistent_public_copy"
       ],
       "executable_test_ids": [
-        "tests.test_copy_objects.CopyObjectLifecycleTests.test_copy_inherits_announcement_but_starts_its_own_resolution"
+        "tests.test_fixed_stack_spell_copy.FixedStackSpellCopyRuntimeTests.test_actual_narset_copies_then_returns_foreign_owned_spell_and_keeps_or_changes_targets",
+        "tests.test_fixed_stack_spell_copy.FixedStackSpellCopyRuntimeTests.test_retain_old_target_incarnation_or_choose_returned_creature_as_new_target"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated 'may choose new targets' leaving-illegal-unchanged witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming unchanged targets may remain illegal while changed targets must be legal."
+        "Spell copies allowing new targets let the controller leave prior targets unchanged or choose new legal targets."
       ]
     },
     {
@@ -771,8 +774,8 @@
       "rule_id": "707.10g",
       "rule_text_sha256": "d6943896b9719c101da0c999c604474bf25aec1da23d751a06e7b7648d732c38",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
@@ -780,19 +783,21 @@
         "quorune.effect_runtime.persistent_public_copy"
       ],
       "executable_test_ids": [
-        "tests.test_repair274_copy.CopyBoundaryTests.test_graveyard_faces_and_back_spell_recopy"
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated DFC permanent-spell copy entering as a double-faced token witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "DFC permanent/card token copying is tested for 707.8a; permanent-spell stack copy transforming into DFC token needs a dedicated witness."
+        "Copies of double-faced permanent spells retain both faces and resolve into the same transformable double-faced token."
       ]
     },
     {

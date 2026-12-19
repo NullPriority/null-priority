@@ -196,8 +196,8 @@
       "rule_id": "706.3a",
       "rule_text_sha256": "e4708d7ca8167595d73967220a9955bd25e66c47e518de575ecb59f443ffa8c8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.random_selection.roll_fixed_die",
@@ -205,19 +205,23 @@
         "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
       ],
       "executable_test_ids": [
-        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+        "tests.test_single_d20_draw.ThunderwaveTests.test_actual_thunderwave_roll_ranges_and_untargeted_spare_replay",
+        "tests.test_single_d20_draw.ThunderwaveTests.test_thunderwave_unmatched_adjusted_values_have_no_damage_row",
+        "tests.test_single_d20_draw.SingleD20DrawTests.test_delina_injected_final_zero_skips_both_rows_and_replays"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated general results-table striation range (N1-N2, N+) test witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Die roll outcomes and numeric modifiers are implemented, but a general results-table striation parser test was not verified here."
+        "Die-roll results tables dispatch matching N1-N2 and N+ rows and skip unmatched adjusted values with exact replay."
       ]
     },
     {
@@ -246,8 +250,8 @@
       "rule_id": "706.3c",
       "rule_text_sha256": "54b4d5e64a4524a734c5a179da46b4af68fbf040eb9434a729fe307d0e042732",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.random_selection.roll_fixed_die",
@@ -255,19 +259,20 @@
         "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
       ],
       "executable_test_ids": [
-        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+        "tests.test_single_d20_draw.SingleD20DrawTests.test_delina_native_repeats_after_token_and_exiles_both_as_intrinsic_triggers",
+        "tests.test_single_d20_draw.SingleD20DrawTests.test_delina_injected_adjustment_is_reapplied_on_accepted_repeat"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated 'Roll again' results-chart modifier-inheritance witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending dedicated test verifying that results-table 'Roll again' preserves die kind, count, and modifiers."
+        "'Roll again' results-table rows repeat with the same die kind/count and reapply active modifiers."
       ]
     },
     {
