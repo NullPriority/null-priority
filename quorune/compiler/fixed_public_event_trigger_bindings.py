@@ -335,6 +335,26 @@ def _public_spell_action_spec(
             "fixed-counter-excluded-color-cast-loss-v1", "trigger-event-normalized-spell-cast",
             condition={"not": {"field": "colors", "op": "contains_any", "value": [excluded]}},
         )
+    noncolor_cast = re.fullmatch(
+        r"Whenever you cast a non(?P<color>white|blue|black|red|green) spell, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if noncolor_cast is not None:
+        excluded_color = {
+            "white": "W", "blue": "U", "black": "B", "red": "R", "green": "G",
+        }[noncolor_cast["color"].casefold()]
+        return _spec(
+            "spell.cast",
+            "controller_noncolor_spell_cast",
+            noncolor_cast["body"],
+            "fixed-counter-controller-noncolor-cast-v1",
+            "trigger-event-normalized-spell-cast",
+            condition=_all_conditions(
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"not": {"field": "colors", "op": "contains_any", "value": [excluded_color]}},
+            ),
+        )
     if native.native_opponent_spell_action_loss(material_line):
         return _spec(
             "spell.cast_or_copy", "opponent_instant_or_sorcery_action", "they lose 1 life.",
@@ -922,6 +942,26 @@ def _controlled_zone_departure_spec(
             "trigger-event-normalized-zone-change",
             condition={"field": "owner", "op": "ne", "value": "$source.controller"},
         )
+    leaves_without_dying = re.fullmatch(
+        r"Whenever another creature you control leaves the battlefield without dying, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if leaves_without_dying is not None:
+        return _spec(
+            "permanent.leave",
+            "other_controlled_creature_leaves_without_dying",
+            leaves_without_dying["body"],
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "from", "op": "eq", "value": "battlefield"},
+                {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                {"field": "to", "op": "ne", "value": "graveyard"},
+            ),
+        )
     controlled_enchantment = _CONTROLLED_ENCHANTMENT_GRAVEYARD_TRIGGER.fullmatch(
         material_line
     )
@@ -982,6 +1022,24 @@ def _controlled_zone_departure_spec(
 def _controlled_entry_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    villain_or_artifact = re.fullmatch(
+        r"Whenever another Villain and/or artifact you control enters, (?P<body>.+)",
+        material_line, re.I,
+    )
+    if villain_or_artifact is not None:
+        return _spec(
+            "permanent.enter", "other_controlled_villain_or_artifact_enters",
+            villain_or_artifact["body"], "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"any": [
+                    {"field": "subtypes", "op": "contains_any", "value": ["villain"]},
+                    {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                ]},
+            ),
+        )
     artifact_or_vehicle = re.fullmatch(
         r"Whenever another nontoken artifact creature or Vehicle you control enters, (?P<body>.+)",
         material_line, re.I,
@@ -1035,6 +1093,26 @@ def _controlled_entry_spec(
 def _graveyard_departure_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    self_to_hand = re.fullmatch(
+        r"When this card is put into your hand from your graveyard, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if self_to_hand is not None:
+        return _spec(
+            "card.leave_graveyard",
+            "source_card_graveyard_to_hand",
+            self_to_hand.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            active_zone="graveyard",
+            condition=_all_conditions(
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "owner", "op": "eq", "value": "$source.owner"},
+                {"field": "from", "op": "eq", "value": "graveyard"},
+                {"field": "to", "op": "eq", "value": "hand"},
+            ),
+        )
     graveyard_leave = _CREATURE_CARD_LEAVES_GRAVEYARD_TRIGGER.fullmatch(
         material_line
     )

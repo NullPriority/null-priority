@@ -704,9 +704,18 @@ def _fixed_mass_damage_spec(
         normalized = "each creature and planeswalker your opponents control"
     exact: dict[str, tuple[object, ...]] = {
         "each creature": (_permanent_group(types_all=("creature",)),),
+        "each attacking creature and each blocking creature": (
+            _permanent_group(types_all=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True)),
+            _permanent_group(types_all=("creature",), state_predicate=PermanentStatePredicateSpec(blocking=True)),
+        ),
         "each creature except for tokens you control": (
             _permanent_group(types_all=("creature",), token=False),
             _permanent_group(types_all=("creature",), token=True,
+                             controller_relation=PermanentControllerRelation.OPPONENTS),
+        ),
+        "each creature except for creatures you control with flying": (
+            _permanent_group(types_all=("creature",), keywords_none=("flying",)),
+            _permanent_group(types_all=("creature",), keywords_all=("flying",),
                              controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each player": (PlayerDamageGroup(PlayerDamageRelation.ALL),),

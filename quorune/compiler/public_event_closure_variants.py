@@ -84,6 +84,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
             for recipient in ("", "_a_player", "_an_opponent")
         },
         "equipped_creature_dies",
+        "source_card_graveyard_to_hand",
         "one_or_more_controller_creature_cards_leave_graveyard",
         "source_or_controlled_creature_or_artifact_dies",
         "this_creature_becomes_blocked_by_creature",

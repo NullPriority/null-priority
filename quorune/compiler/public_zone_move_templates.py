@@ -507,6 +507,10 @@ def _graveyard_card_query(
             return None
         fields['types_any'] = ('artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker')
         return ObjectQuerySpec(**fields, token=False)
+    if not permanent_qualities and not fields.get("supertypes_all"):
+        bare_subtype = canonical_creature_subtype(normalized)
+        if bare_subtype is not None:
+            return ObjectQuerySpec(**fields, subtypes_all=(bare_subtype,), token=False)
     parts = tuple(
         part.strip()
         for part in normalized.replace(", and ", ", ")
@@ -596,7 +600,7 @@ def _graveyard_public_move_template(
         r"(?P<verb>Return|Put) all (?:(?P<subject>.+?) )?cards "
         r"(?:with mana value (?P<mana_value>0|[1-9]\d*) or less )?from "
         r"(?P<scope>your graveyard|all graveyards) "
-        r"(?P<direction>to|onto) (?P<destination>your hand|the battlefield)"
+        r"(?P<direction>to|onto) (?P<destination>your hand|their owners['’] hands|the battlefield)"
         r"(?P<tapped> tapped)?"
         r"(?: under (?P<controller>your|their owners['’]) control)?\.?",
         normalized,
@@ -606,10 +610,15 @@ def _graveyard_public_move_template(
         return None
     verb = match.group("verb").casefold()
     direction = match.group("direction").casefold()
-    destination_text = match.group("destination").casefold()
+    destination_text = match.group("destination").casefold().replace("’", "'")
     if (verb == "return" and direction != "to") or (
         verb == "put" and direction != "onto"
     ):
+        return None
+    scope = match.group("scope").casefold()
+    if destination_text == "their owners' hands" and scope != "all graveyards":
+        return None
+    if destination_text == "your hand" and scope != "your graveyard":
         return None
     battlefield_entry = destination_text == "the battlefield"
     subject = match.group("subject") or ''
@@ -624,7 +633,7 @@ def _graveyard_public_move_template(
         query = replace(query, mana_value_max=maximum, token=False)
     destination = (
         PublicZoneDestination.OWNER_HAND
-        if destination_text == "your hand"
+        if destination_text in {"your hand", "their owners' hands"}
         else PublicZoneDestination.BATTLEFIELD
     )
     types = set((*query.types_all, *query.types_any))
@@ -632,7 +641,6 @@ def _graveyard_public_move_template(
         not types or types.intersection({"instant", "sorcery"})
     ):
         return None
-    scope = match.group("scope").casefold()
     controller = (match.group("controller") or "").casefold().replace("’", "'")
     battlefield_controller = None
     if destination is PublicZoneDestination.BATTLEFIELD:

@@ -140,8 +140,15 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
                                subtypes_all=("powerstone",))
     if normalized == "permanent that's one or more colors":
         return ObjectQuerySpec(zones=("battlefield",), colors_any=tuple('WUBRG'))
-    if normalized == "green or white permanent":
-        return ObjectQuerySpec(zones=("battlefield",), colors_any=("W", "G"))
+    color_pair = re.fullmatch(
+        r"(?P<c1>white|blue|black|red|green) or (?P<c2>white|blue|black|red|green) permanent",
+        normalized,
+    )
+    if color_pair is not None:
+        color_codes = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
+        pair = tuple(sorted({color_codes[color_pair["c1"]], color_codes[color_pair["c2"]]}))
+        if len(pair) == 2:
+            return ObjectQuerySpec(zones=("battlefield",), colors_any=pair)
     if normalized == "permanent":
         return ObjectQuerySpec(zones=("battlefield",))
     if normalized == "nonland permanent":
@@ -264,6 +271,9 @@ def fixed_affected_player_sacrifice_predicate_is_closed(
     if predicate == _FOOD_TOKEN_PREDICATE or stable_json(predicate.to_dict()) in _CLOSED_PREDICATES:
         return True
     if predicate in {_ATTACKING_CREATURE, _ATTACKING_OR_BLOCKING_CREATURE}:
+        return True
+    if (len(predicate.colors_any) == 2 and all(c in "WUBRG" for c in predicate.colors_any)
+            and predicate == ObjectQuerySpec(zones=("battlefield",), colors_any=predicate.colors_any)):
         return True
     if predicate.permanent_mana_value_max is not None:
         from _quorune_rules_native import EventPlayerChoiceCompiler
