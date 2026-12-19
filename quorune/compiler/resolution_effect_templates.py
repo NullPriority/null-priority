@@ -917,10 +917,12 @@ def typed_resolution_effect_template(
     if result is not None:
         return ("simultaneous-result-v1", ({"op": "simultaneous_result", "result": result},),
                 None, ("cr-104-ending-the-game",))
-    if source_is_permanent is False and text.casefold().endswith("untap them."):
+    if source_is_permanent is False and text.casefold().endswith(("untap them.", "untap those creatures.")):
         from .fixed_public_characteristic_sets import controller_subtype_stat_untap_template
 
-        if untap := controller_subtype_stat_untap_template(text, spell=True):
+        equivalent = (text[:-len("untap those creatures.")] + "Untap them."
+                      if text.casefold().endswith("untap those creatures.") else text)
+        if untap := controller_subtype_stat_untap_template(equivalent, spell=True):
             return untap
     if source_is_permanent is False and "hexproof" in text.casefold():
         from _quorune_rules_native import TemporaryInteractionCompiler

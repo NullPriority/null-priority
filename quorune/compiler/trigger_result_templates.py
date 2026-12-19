@@ -91,6 +91,13 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         if result[0] is not None:
             return ("controller-end-step-self-return-v1", result[1], None,
                     (FIXED_SELF_RETURN_MECHANIC,)), False
+    if ((binding.event.value, binding.variant, binding.active_zone) ==
+            ("creature.blocks", "this_creature_blocks", "battlefield") and body == binding.body
+            and body.replace("’", "'").casefold().removesuffix(".") == "return it to its owner's hand"):
+        from .self_return_templates import FIXED_SELF_RETURN_MECHANIC
+
+        return ("source-blocks-self-return-v1", ({"op": "bounce", "card": "$source.zone_object"},), None,
+                (FIXED_SELF_RETURN_MECHANIC,)), False
     if (binding.variant == "source_or_equipped_attack_power" and body == binding.body
             and " ".join(body.replace("’", "'").split()).casefold() ==
             "add an amount of {g} equal to its power. until end of turn, you don't lose this mana as steps and phases end."):

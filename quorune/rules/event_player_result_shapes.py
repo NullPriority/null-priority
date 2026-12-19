@@ -1074,7 +1074,7 @@ def _occurrence_player_reference_is_closed(event,condition,coverage,player):
 
         if event == LIBRARY_SEARCHED_EVENT:
             return condition == OPPONENT_OWN_LIBRARY_SEARCH_CONDITION
-        return event in {LAND_PLAY_EVENT, "spell.cast", "card.drawn", "player.scried", "player.surveilled"}
+        return event in {LAND_PLAY_EVENT, "spell.cast", "card.drawn", "card.second_draw", "player.scried", "player.surveilled"}
     if player=='$context.previous_controller':return event in OCCURRENCE_CONTROLLER_GRAVEYARD_EVENTS | {
         'card.discarded', 'creature.dies.self', 'permanent.sacrificed',
     }
