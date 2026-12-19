@@ -2925,6 +2925,10 @@ class CommanderEngine(
         from .opponent_library_exile import consume_free_one_batch
         consume_free_one_batch(self.state, seat, card)
         card.annotations.pop("temporary_play_permission", None)
+        if resolving is None and origin == "exile" and card.face_down:
+            from .zone_object_state import reveal_exiled_card
+
+            reveal_exiled_card(card, viewers=self.seats)
         self.move_card(
             card.object_id,
             "battlefield",
@@ -5469,48 +5473,109 @@ class CommanderEngine(
                 f"{evaluation.maximum} requirements"
             )
 
+    @staticmethod
+    def _required_attack_override_refs(problem: DeclarationProblem) -> tuple[str, ...]:
+        """Return candidate refs strictly required regardless of defender choice."""
+        if not problem.requirements or problem.restrictions:
+            return ()
+        costed = problem.costed_options
+        required = {
+            req.variable
+            for req in problem.requirements
+            if req.kind == "choose"
+            and req.variable in problem.domains
+            and any((req.variable, opt) not in costed for opt in problem.domains[req.variable])
+        }
+        return tuple(sorted(required))
+
+    def _build_attack_offer(
+        self,
+        seat: str,
+        sides: Any,
+        problem: DeclarationProblem,
+        costs: Sequence[DeclarationCost],
+        *,
+        candidate_refs: set[str] | None = None,
+    ) -> dict[str, Any]:
+        from .rules.banding import banding_offer
+
+        cards = {card.ref: card for _, card in sides.controllers(self, (seat,))}
+        candidates = [
+            {"id": ref, "name": self.display_name(card.object_id),
+             "sick": haste.is_summoning_sick(self, card),
+             "haste": haste.has_effective_haste(self, card)}
+            for ref in problem.domains
+            if (candidate_refs is None or ref in candidate_refs)
+            and (card := cards.get(ref)) is not None
+        ]
+        planeswalkers, battles, defenders = self._combat_targets(seat, sides)
+        defender_refs = set(defenders)
+        attack_banding = banding_offer(self, candidates)
+        own_costs = tuple(
+            cost for cost in costs
+            if cost.payer == seat and (candidate_refs is None or cost.variable in candidate_refs)
+        )
+        return {
+            "candidates": candidates,
+            **({"banding": attack_banding} if attack_banding else {}),
+            **({"enlist": rows} if (rows := enlist_offer_rows(self, seat, candidates)) else {}),
+            **({"exert": rows} if (rows := exert_offer_rows(self, seat, candidates)) else {}),
+            "defenders": defenders,
+            "planeswalker_defenders": [row for row in planeswalkers if row["id"] in defender_refs],
+            "battle_defenders": [row for row in battles if row["id"] in defender_refs],
+            "declaration_constraints": problem.projection(),
+            "declaration_costs": offered_attack_declaration_costs(self, seat, own_costs),
+            "payment": {"default": "auto", "manual_fields": ["mana", "payment"],
+                        "spend_context": "combat_declaration"},
+            **({"restart_team_declaration": True} if len(sides.attacking) > 1 else {}),
+        }
+
     def _issue_attackers(self) -> None:
         active = self.state.active_player
         if active not in self.active_seats:
             self._advance_step()
             return
-        from .rules.banding import banding_offer
+        from .rules.master_warcraft import attack_override_chooser
+        from .semantic_choices.master_warcraft import build_attack_override_offer
         sides = self._combat_sides()
         offers = {}
+        delegated: tuple[str, str, dict[str, Any], tuple[str, ...]] | None = None
         with characteristic_read_frame(self):
             problem, costs, unresolved = self._attack_declaration_components(active)
             if not unresolved and problem.domains:
-                for seat in sides.attacking:
-                    cards = {card.ref: card for _, card in sides.controllers(self, (seat,))}
-                    candidates = [
-                        {"id": ref, "name": self.display_name(card.object_id),
-                         "sick": haste.is_summoning_sick(self, card),
-                         "haste": haste.has_effective_haste(self, card)}
-                        for ref in problem.domains if (card := cards.get(ref)) is not None
-                    ]
-                    planeswalkers, battles, defenders = self._combat_targets(seat, sides)
-                    defender_refs = set(defenders)
-                    attack_banding = banding_offer(self, candidates)
-                    own_costs = tuple(cost for cost in costs if cost.payer == seat)
-                    offers[seat] = {
-                        "candidates": candidates,
-                        **({"banding": attack_banding} if attack_banding else {}),
-                        **({"enlist": rows} if (rows := enlist_offer_rows(self, seat, candidates)) else {}),
-                        **({"exert": rows} if (rows := exert_offer_rows(self, seat, candidates)) else {}),
-                        "defenders": defenders,
-                        "planeswalker_defenders": [row for row in planeswalkers if row["id"] in defender_refs],
-                        "battle_defenders": [row for row in battles if row["id"] in defender_refs],
-                        "declaration_constraints": problem.projection(),
-                        "declaration_costs": offered_attack_declaration_costs(self, seat, own_costs),
-                        "payment": {"default": "auto", "manual_fields": ["mana", "payment"],
-                                    "spend_context": "combat_declaration"},
-                        **({"restart_team_declaration": True} if len(sides.attacking) > 1 else {}),
-                    }
+                if not sides.shared:
+                    override = attack_override_chooser(self.state, active)
+                    if override is not None and override != active:
+                        required_refs = self._required_attack_override_refs(problem)
+                        offer = build_attack_override_offer(
+                            self.state,
+                            attacking_seat=active,
+                            legal_candidate_refs=list(problem.domains),
+                            required_refs=required_refs,
+                        )
+                        delegated = (active, override, offer, required_refs)
+                if delegated is None:
+                    for seat in sides.attacking:
+                        offers[seat] = self._build_attack_offer(seat, sides, problem, costs)
         if unresolved:
             source, line, category = unresolved[0]
             self._pause_for_unsupported_semantic(
                 event=f"combat.attack_{category}:{line}",
                 source=source,
+            )
+            return
+        if delegated is not None:
+            seat, override, offer, required_refs = delegated
+            self.permissions.issue(
+                kind="combat.attackers",
+                role="pilot",
+                actors=[override],
+                allowed_actions=["attack"],
+                payload_by_actor={override: offer},
+                continuation={
+                    "delegated_attacker_seat": seat,
+                    "required_refs": list(required_refs),
+                },
             )
             return
         if not offers:
@@ -5855,12 +5920,103 @@ class CommanderEngine(
         active = self.state.active_player
         sides = self._combat_sides()
         sides.validate_declaration(decision)
+        continuation = decision.continuation or {}
+        delegated_seat = continuation.get("delegated_attacker_seat")
+        if delegated_seat is not None:
+            from .rules.master_warcraft import attack_override_chooser
+            from .semantic_choices.master_warcraft import validate_attack_override_submission
+
+            if sides.shared or delegated_seat != active:
+                raise GameRuleError("Invalid delegated attacker seat")
+            chooser = decision.actors[0] if len(decision.actors) == 1 else ""
+            if attack_override_chooser(self.state, delegated_seat) != chooser:
+                raise GameRuleError("The delegated attacker chooser changed")
+            response = decision.responses[chooser]
+            raw_attackers = response.get("attackers")
+            if raw_attackers is None:
+                raw_attackers = response.get("attacks")
+            defender_assignments = response.get("defender_assignments")
+            if isinstance(raw_attackers, Mapping):
+                defender_assignments = raw_attackers
+                chosen_refs: Any = list(raw_attackers)
+            elif isinstance(raw_attackers, (list, tuple)):
+                if any(isinstance(item, Mapping) for item in raw_attackers):
+                    defender_assignments = {
+                        str(item.get("attacker") or item.get("id") or ""): item.get("defender")
+                        for item in raw_attackers
+                        if isinstance(item, Mapping)
+                    }
+                    chosen_refs = list(defender_assignments)
+                else:
+                    chosen_refs = raw_attackers
+            elif raw_attackers is None:
+                chosen_refs = []
+            else:
+                chosen_refs = raw_attackers
+            with characteristic_read_frame(self):
+                problem, costs, unresolved = self._attack_declaration_components(active)
+                if unresolved:
+                    raise GameRuleError(
+                        "The attack declaration has unresolved restriction or cost semantics"
+                    )
+                required_refs = self._required_attack_override_refs(problem)
+                selection = validate_attack_override_submission(
+                    self.state,
+                    chooser=chooser,
+                    attacking_seat=delegated_seat,
+                    chosen_refs=chosen_refs,
+                    legal_candidate_refs=tuple(problem.domains),
+                    required_refs=required_refs,
+                    defender_assignments=defender_assignments or response.get("defender"),
+                )
+                if not selection.chosen_refs:
+                    required_cards = self._required_attacker_cards(sides)
+                    self._finish_attack_declaration(
+                        sides, (), {},
+                        sorted(card.ref for card in required_cards),
+                        sorted(card.logical_object_id for card in required_cards),
+                    )
+                    self._grant_priority(active)
+                    return
+                selected_set = set(selection.chosen_refs)
+                offer = self._build_attack_offer(
+                    delegated_seat, sides, problem, costs, candidate_refs=selected_set
+                )
+            offer["override_chosen_attackers"] = list(selection.chosen_refs)
+            offer["override_chooser"] = chooser
+            self.permissions.issue(
+                kind="combat.attackers",
+                role="pilot",
+                actors=[delegated_seat],
+                allowed_actions=["attack"],
+                payload_by_actor={delegated_seat: offer},
+                continuation={
+                    "override_attackers_seat": delegated_seat,
+                    "override_attackers_refs": list(selection.chosen_refs),
+                    "override_attackers_chooser": chooser,
+                },
+            )
+            return
+        override_refs = continuation.get("override_attackers_refs")
+        if override_refs is not None:
+            override_seat = continuation.get("override_attackers_seat")
+            if sides.shared or override_seat != active or tuple(decision.actors) != (active,):
+                raise GameRuleError("Attacking side changed")
         if tuple(decision.actors) != sides.attacking:
             raise GameRuleError("Attacking side changed")
         submissions = {seat: self._attack_submission(seat, decision.responses[seat])
                        for seat in sides.attacking}
         chosen = [pair for pairs, _ in submissions.values() for pair in pairs]
         canonical = {ref: target for _, mapping in submissions.values() for ref, target in mapping.items()}
+        if override_refs is not None:
+            expected_set = set(override_refs)
+            if set(canonical) != expected_set:
+                extra = sorted(set(canonical) - expected_set)
+                missing = sorted(expected_set - set(canonical))
+                raise GameRuleError(
+                    "Attack declaration must match Master Warcraft selection "
+                    f"(missing={missing}, extra={extra})"
+                )
         if len(canonical) != len(chosen) or any(details["defending_player"] not in sides.defending
                                                for _, details in chosen):
             raise GameRuleError("Invalid team attack")
@@ -6092,8 +6248,8 @@ class CommanderEngine(
             for blocker, options in problem.domains.items()
         }
         from .banding_model import projected_attack_bands
-        from .rules.opponent_block_control import chooser as block_control_chooser
-        block_chooser=block_control_chooser(self.state,defender)
+        from .rules.master_warcraft import effective_block_chooser
+        block_chooser = effective_block_chooser(self.state, defender)
         bands = projected_attack_bands(self.state.combat, self.state.cards)
         if sides.shared:
             offers, frame = sides.block_offers(self, attackers, bands, blockers, legal_blocks, minimum_blockers, problem, costs)
@@ -6130,7 +6286,7 @@ class CommanderEngine(
 
     def _complete_blockers(self, decision: Any, *, accepted_plan: LockedDeclarationPayment | None = None) -> None:
         from .rules.block_declaration import validate_block_assignments, committed_block_mapping
-        from .rules.opponent_block_control import chooser as block_control_chooser
+        from .rules.master_warcraft import effective_block_chooser
 
         sides = self._combat_sides()
         sides.validate_declaration(decision)
@@ -6144,7 +6300,7 @@ class CommanderEngine(
         else:
             defender = decision.continuation.get("delegated_blocker_defender", block_chooser)
             seats = sides.defense(defender)
-            if accepted_plan is None and block_control_chooser(self.state, defender) != block_chooser:
+            if accepted_plan is None and effective_block_chooser(self.state, defender) != block_chooser:
                 raise GameRuleError("The delegated blocker chooser changed")
         with characteristic_read_frame(self):
             submissions = {}
