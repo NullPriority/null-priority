@@ -54,14 +54,17 @@ def declaration_mana_cost(host, source, template):
 def protected_attack_payment_costs(host, *, kind, payer, domains, by_ref):
     if kind != "attack":
         return ()
+    from ..maximum_hand_size import collect_game_rule_effects
+
     return tuple(
         DeclarationCost(
             cost_id=f"attack-cost:resolution:{effect.effect_id}:{attacker}:{option}",
             variable=attacker, option=option, payer=payer, mana=effect.cost.mana, source=effect.effect_id,
             label=f"Attacking {option} with {attacker} requires {effect.cost.printed_cost}.",
         )
-        for effect in host.state.continuous_effects or ()
-        if isinstance(effect, ResolvedProtectedAttackPayment)
+        for entry in collect_game_rule_effects(host.state.continuous_effects or ())
+        if entry.kind == "protected_attack_payment"
+        for effect in (entry.spec,)
         for attacker, options in sorted(domains.items())
         for option in options
         if native_player_only_attack_tax(

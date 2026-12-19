@@ -442,23 +442,23 @@ class ActivationRestrictionHost(Protocol):
 
 def _resolved_activation_prohibitions(state, source, candidate_name) -> list[ActivationProhibition]:
     from ..continuous_effect_state import active_resolution_declaration_rule_effects
+    from ..maximum_hand_size import collect_game_rule_effects
 
     journal = getattr(state, "continuous_effects", None)
     if not journal:
         return []
+    entries = collect_game_rule_effects(journal)
     restrictions = [
         ActivationProhibition(effect.source_id, str(candidate_name),
                               "resolution.declaration-rule.activation-prohibition.v4", "resolved_activation_prohibition")
-        for effect in active_resolution_declaration_rule_effects(state, source) if effect.forbid_activations
+        for effect in active_resolution_declaration_rule_effects(state, source, entries=entries) if effect.forbid_activations
     ]
     if source.zone == "battlefield" and not source.phased_out:
-        from ..maximum_hand_size import collect_game_rule_effects
-
         identity = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
         restrictions.extend(
             ActivationProhibition(entry.spec.source_id, str(candidate_name),
                                   "resolution.original-permanent.activation-prohibition.v1", "resolved_activation_prohibition")
-            for entry in collect_game_rule_effects(journal)
+            for entry in entries
             if entry.kind == "activation_prohibition" and entry.spec.subject == identity
         )
     return restrictions

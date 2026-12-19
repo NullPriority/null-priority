@@ -9,10 +9,9 @@ from typing import Any, Mapping
 
 from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, StaticComponentSpec, ability_fragment_to_dict
 from ..linked_card_type import ANNOTATION, PROTECTION_HANDLER, bound_card_type
-from ..all_player_turn_rule_model import AllPlayerTurnRule, ResolvedAllPlayerTurnRule
+from ..all_player_turn_rule_model import AllPlayerTurnRule
 from ..qualified_hexproof import HEXPROOF_COLORS, TURN_PLAYER_COLOR_HEXPROOF, color_hexproof_keywords
 from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
-from ..turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from .component_registry import exact_fields
 from .context import SemanticNodeError
 
@@ -206,29 +205,33 @@ def evaluate_player_continuous_effects(
         ))
 
     if include_journal:
-        for effect in getattr(host.state, "continuous_effects", None) or ():
-            if isinstance(effect, ResolvedAllPlayerTurnRule) and (
-                effect.player is None or effect.player == seat
-            ):
-                entries.append(PlayerContinuousEffectEntry(
-                    timestamp=effect.timestamp,
-                    source_order=_SOURCE_ORDER_JOURNAL,
-                    effect_id=effect.effect_id,
-                    source_id=effect.source_id,
-                    player=seat,
-                    kind=PlayerContinuousEffectKind.TURN_RULE,
-                    payload=effect.rule,
-                ))
-            elif isinstance(effect, ResolvedTurnMatchOutcomeProtection) and effect.controller == seat:
-                entries.append(PlayerContinuousEffectEntry(
-                    timestamp=effect.timestamp,
-                    source_order=_SOURCE_ORDER_JOURNAL,
-                    effect_id=effect.effect_id,
-                    source_id=effect.source_id,
-                    player=seat,
-                    kind=PlayerContinuousEffectKind.MATCH_OUTCOME_PROTECTION,
-                    payload=effect.to_dict(),
-                ))
+        from ..maximum_hand_size import collect_game_rule_effects
+
+        for rule_entry in collect_game_rule_effects(getattr(host.state, "continuous_effects", None) or ()):
+            if rule_entry.kind == "player_turn_rule":
+                effect = rule_entry.spec
+                if effect.player is None or effect.player == seat:
+                    entries.append(PlayerContinuousEffectEntry(
+                        timestamp=rule_entry.timestamp,
+                        source_order=_SOURCE_ORDER_JOURNAL,
+                        effect_id=effect.effect_id,
+                        source_id=effect.source_id,
+                        player=seat,
+                        kind=PlayerContinuousEffectKind.TURN_RULE,
+                        payload=effect.rule,
+                    ))
+            elif rule_entry.kind == "turn_match_outcome_protection":
+                effect = rule_entry.spec
+                if effect.controller == seat:
+                    entries.append(PlayerContinuousEffectEntry(
+                        timestamp=rule_entry.timestamp,
+                        source_order=_SOURCE_ORDER_JOURNAL,
+                        effect_id=effect.effect_id,
+                        source_id=effect.source_id,
+                        player=seat,
+                        kind=PlayerContinuousEffectKind.MATCH_OUTCOME_PROTECTION,
+                        payload=effect.to_dict(),
+                    ))
 
     if include_keywords or include_protection:
         keyword_handler = PlayerTargetProtectionHandler()
