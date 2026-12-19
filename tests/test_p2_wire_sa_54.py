@@ -6,22 +6,25 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_54 import (
-    BIOVISIONARY_WIN_CAPS,
-    BIOVISIONARY_WIN_DEPS,
-    GOND_GATE_MANA_CAPS,
-    GOND_GATE_MANA_DEPS,
-    GOND_GATE_UNTAPPED_CAPS,
-    GOND_GATE_UNTAPPED_DEPS,
-    HAPPILY_EVER_AFTER_WIN_CAPS,
-    HAPPILY_EVER_AFTER_WIN_DEPS,
-    MAZES_END_ACTIVATE_CAPS,
-    MAZES_END_ACTIVATE_DEPS,
-    SAHEELI_COMBAT_COPY_CAPS,
-    SAHEELI_COMBAT_COPY_DEPS,
-    WIZENED_MENTOR_TRIGGER_CAPS,
-    WIZENED_MENTOR_TRIGGER_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_54 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+BIOVISIONARY_WIN_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-54-biovisionary"]["nodes"][0]["capability_deps"])
+BIOVISIONARY_WIN_DEPS = ('trigger.placement.apnap',)
+GOND_GATE_MANA_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-54-gond-gate"]["nodes"][1]["capability_deps"])
+GOND_GATE_MANA_DEPS = ('mana.activated.fixed_output',)
+GOND_GATE_UNTAPPED_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-54-gond-gate"]["nodes"][0]["capability_deps"])
+GOND_GATE_UNTAPPED_DEPS = ('zone.change.destination_replacement',)
+HAPPILY_EVER_AFTER_WIN_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-54-happily-ever-after"]["nodes"][0]["capability_deps"])
+HAPPILY_EVER_AFTER_WIN_DEPS = ('quantity_expression.player_half_starting_life_threshold', 'trigger.placement.apnap')
+MAZES_END_ACTIVATE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-54-maze-s-end"]["nodes"][0]["capability_deps"])
+MAZES_END_ACTIVATE_DEPS = ('activation.source_zone_change.owner_hand', 'zone.change.destination_replacement')
+SAHEELI_COMBAT_COPY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-54-saheeli-radiant-creator"]["nodes"][0]["capability_deps"])
+SAHEELI_COMBAT_COPY_DEPS = ('cost.energy.fixed_resolution_payment', 'token.creation.fixed_copy', 'token.creation.fixed_haste_then_cleanup', 'trigger.placement.apnap', 'trigger.reflexive.fixed_action_result')
+WIZENED_MENTOR_TRIGGER_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-54-wizened-mentor"]["nodes"][0]["capability_deps"])
+WIZENED_MENTOR_TRIGGER_DEPS = ('token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.usage.once_per_turn')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -212,7 +215,7 @@ class P2WireSA54Tests(unittest.TestCase):
 
     def test_p2_wire_sa_54_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {name for h in handlers if h.source == "p2_wire_sa_54" for name in h.face_names}
+        claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_43_56:sa-54-") for name in h.face_names}
         self.assertEqual(claimed, set(FAMILY_CARDS))
 
     def test_p2_wire_sa_54_all_cards_exact_with_caps(self) -> None:

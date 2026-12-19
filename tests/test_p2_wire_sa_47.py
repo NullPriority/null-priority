@@ -10,13 +10,16 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_47 import (
-    BETOR_NAME,
-    COLFENORS_URN_NAME,
-    DIVINER_OF_MIST_NAME,
-    ESHKI_NAME,
-    EXPEL_INTERLOPERS_NAME,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_sa_47 to p2_wire_specs/sa_43_56.json.
+import json as _sa_json
+from pathlib import Path as _sa_Path
+
+_SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
+BETOR_NAME = "Betor, Ancestor's Voice"
+COLFENORS_URN_NAME = "Colfenor's Urn"
+DIVINER_OF_MIST_NAME = 'Diviner of Mist'
+ESHKI_NAME = "Eshki, Temur's Roar"
+EXPEL_INTERLOPERS_NAME = 'Expel the Interlopers'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_47 import (
@@ -156,7 +159,7 @@ class P2WireSa47CompilerTests(unittest.TestCase):
         cls.db.close()
 
     def test_p2_wire_sa_47_handlers_discovered(self) -> None:
-        handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_sa_47"]
+        handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source.startswith("p2_wire_specs.sa_43_56:sa-47-")]
         claimed = {name for h in handlers for name in h.face_names}
         self.assertEqual(
             {
