@@ -8326,6 +8326,301 @@
       "notes": [
         "B5-w3 live-verified: multiple Fortify lines on one permanent each produce an independent FortifyAbility with a distinct ability_id and cost_text."
       ]
+    },
+    {
+      "rule_id": "702.86a",
+      "rule_text_sha256": "704e524964bebef5510a51e90218558309a5f4a7189233da7e091d8615c06343",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_event_effect_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w2_keywords.RulesB6W2KeywordConformanceTests.test_b6w2_702_86a_annihilator_attack_trigger_and_bounds"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers Annihilator N attack trigger compilation, defending-player sacrifice event, and invalid/missing/out-of-range parameter rejection."
+      ]
+    },
+    {
+      "rule_id": "702.86b",
+      "rule_text_sha256": "8c7cad09ecc3cae301e589c94030c1771249b38b26b59cb2b8764499ae3e80f1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.repeated_keyword_event_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w2_keywords.RulesB6W2KeywordConformanceTests.test_b6w2_702_86b_multiple_annihilator_instances_stay_separate"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers multiple Annihilator instances compiling to distinct creature.attacks trigger nodes without merging, and empty-clause rejection."
+      ]
+    },
+    {
+      "rule_id": "702.87a",
+      "rule_text_sha256": "b61e44ac598bd5da8847e7ca18f5da2d0b879ea40a8578936ce40ce9329e1e54",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.counter_keyword_abilities"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w2_keywords.RulesB6W2KeywordConformanceTests.test_b6w2_702_87a_level_up_sorcery_speed_and_cost"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers Level up activated ability sorcery speed, level counter effect, mana cost parsing, and malformed-cost rejection."
+      ]
+    },
+    {
+      "rule_id": "702.88c",
+      "rule_text_sha256": "00a1a797b15d9d56826732b948dfd14f0a8b3bd3d5540f1cbe3e7b10a80a09f2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiled_cast_lifecycles"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w2_keywords.RulesB6W2KeywordConformanceTests.test_b6w2_702_88c_multiple_rebound_instances_are_redundant"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers multiple distinct trusted Rebound instances collapsing to a single retained source spec while distinct Foretell instances stay non-redundant."
+      ]
+    },
+    {
+      "rule_id": "702.141a",
+      "rule_text_sha256": "efdca86ba9d572a92d9b6a3ad56ca4f503039a83ae89d53c3e11aee690798de7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_entry_activations"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w2_keywords.RulesB6W2KeywordConformanceTests.test_b6w2_702_141a_encore_graveyard_sorcery_spec_and_negative"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers Encore graveyard-only sorcery-speed activation with exile-source cost and malformed/X-cost rejection."
+      ]
+    },
+    {
+      "rule_id": "702.143d",
+      "rule_text_sha256": "f17f84c68afc8abcb6e55dedeb7447660e85cf83878683a1fe08523e0c78650c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.zone_object_state"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w2_keywords.RulesB6W2KeywordConformanceTests.test_b6w2_702_143d_mark_foretold_by_effect_and_rejections"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers effect-foretold exile designation with optional Foretell cost, face-down owner-only visibility, and wrong-kind/non-exile rejections."
+      ]
+    },
+    {
+      "rule_id": "702.143e",
+      "rule_text_sha256": "0e0b48178ee20e7dd08c63892647c58906f5af54c72b7f2850880c531d48a6f0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.zone_object_state",
+        "quorune.cast_lifecycles"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w2_keywords.RulesB6W2KeywordConformanceTests.test_b6w2_702_143e_multiple_foretold_cards_distinct_order_and_costs"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers multiple foretold cards preserving distinct zone_timestamp ordering, distinct costs, and separation from non-foretold face-down exile cards."
+      ]
+    },
+    {
+      "rule_id": "702.143f",
+      "rule_text_sha256": "b134eca5c016b548f7a8408975605df76e15699b32c1c7d0b095cc00dc7e969b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.staged_cast_lifecycles",
+        "quorune.state_based_execution"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_final_foretell.TerminalTests.test_draw_reveal_order_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_draw_reveal_order_and_replay (1/1 OK) after aligning stale event-order expectation with _commit_terminal (card.reveal per owner in timestamp order, then game.draw), excluding non-foretold exile cards, and matching replay."
+      ]
+    },
+    {
+      "rule_id": "702.144a",
+      "rule_text_sha256": "e67a63f40ceb1951a49b6443ac7c4edc3942af98e9f8193ab2bc1ac870849772",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.demonstrate",
+        "quorune.semantic_choices.demonstrate",
+        "quorune.compiler.demonstrate_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_demonstrate.DemonstrateNativeTests.test_actual_paid_excavation_uses_principal_bound_targets_and_opponent_copy_resolves_first_privately_and_replays",
+        "tests.test_demonstrate.DemonstrateNativeTests.test_actual_paid_decline_produces_no_copy_or_opponent_choice_and_keeps_printed_effect",
+        "tests.test_demonstrate.DemonstrateNativeTests.test_actual_paid_replication_each_controller_chooses_current_targets_or_retains_original_and_replays",
+        "tests.test_demonstrate.DemonstrateNativeTests.test_actual_original_counter_keeps_demonstrate_copies_while_trigger_counter_keeps_only_original",
+        "tests.test_demonstrate.DemonstrateChoiceTests.test_copied_trigger_uses_current_controller_opponents_and_mandatory_current_choice"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: tests.test_demonstrate (33/33 OK). Full native Demonstrate lifecycle including optional self-copy, mandatory opponent copy, target retargeting/retention, countering, copied triggers, rollback, and mutation tests."
+      ]
+    },
+    {
+      "rule_id": "702.147a",
+      "rule_text_sha256": "33b81fb7a00058bb66e7ac40f93f839e34c167dc80229627befa5e405e0d720c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ability_fragments"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w2_keywords.RulesB6W2KeywordConformanceTests.test_b6w2_702_147a_decayed_encodes_both_cant_block_and_attack_sacrifice"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers Decayed encoding both the static cannot-block restriction and the attack-triggered sacrifice fragment."
+      ]
+    },
+    {
+      "rule_id": "702.150a",
+      "rule_text_sha256": "4ca8de0a2c323ef72a3f90957c37064f86503683646c59eff694c4be9b0a5c30",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.casting.commit",
+        "quorune.semantic_runtime.zone_replacements"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w2_keywords.RulesB6W2KeywordConformanceTests.test_b6w2_702_150a_compleated_reduces_only_intrinsic_loyalty_by_two_per_symbol"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w2 live-verified GREEN: test_rules_b6w2_keywords (9/9 OK). Covers Compleated reducing entering loyalty counters by 2 per Phyrexian mana symbol paid with life (including spillover into bonus counters and clamping at 0), no-op without keyword/life, odd-life rejection, and stale-identity rejection."
+      ]
     }
   ]
 }
