@@ -123,6 +123,10 @@ def optional_life_payment_affordable(host, seat, option, response):
     amount = optional_life_cost_amount(option) + printed + alternate + targeted
     if not amount:
         return True
+    from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+    if cast_activate_life_payment_prohibited(host, seat):
+        return False
     for raw in option.get('additional_costs', ()):
         fixed = fixed_life_payment_additional_cost(raw)
         declared = announced_x_life_additional_cost(raw)

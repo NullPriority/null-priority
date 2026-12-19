@@ -394,6 +394,15 @@ def _commit_resource_costs(
         mana_option.life_payment if mana_option is not None else 0
     )
     if life_payment:
+        if not ability.mana_ability:
+            from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+            if cast_activate_life_payment_prohibited(host, proposal.seat):
+                raise ActivationProposalError(
+                    "Players can't pay life to activate abilities that aren't mana abilities",
+                    status="unpayable",
+                    reason="life_payment_prohibited",
+                )
         try:
             pay_life_cost(host, proposal.seat, life_payment, source_ref=source.ref)
         except LifeStateError as exc:

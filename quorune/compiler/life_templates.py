@@ -29,6 +29,22 @@ _PLUS_CONTROLLER_LIFE_GAIN = re.compile(
 
 
 def static_life_gain_prohibition_handler(text):
+    if re.fullmatch(
+        r"Players can['’]t pay life to cast spells or to activate abilities that aren['’]t mana abilities\.?",
+        text.strip(),
+        re.I,
+    ):
+        from ..rules.cast_activation_life_prohibition import (
+            CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY,
+            CAST_ACTIVATE_LIFE_PROHIBITION_TEMPLATE,
+            cast_activate_life_prohibition_descriptor,
+        )
+
+        return (
+            CAST_ACTIVATE_LIFE_PROHIBITION_TEMPLATE,
+            cast_activate_life_prohibition_descriptor(),
+            CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY,
+        )
     if re.fullmatch(r"Your life total can['’]t change\.?", text.strip(), re.I):
         from ..life_gain_permission import LIFE_TOTAL_PROHIBITION_CAPABILITY, life_total_prohibition_descriptor
 

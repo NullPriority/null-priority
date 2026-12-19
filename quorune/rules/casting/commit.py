@@ -270,6 +270,14 @@ def _pay_life_additional_cost(
     selected_option: Mapping[str, Any],
 ) -> None:
     amount = int(response.get("x", 0))
+    from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+    if amount and cast_activate_life_payment_prohibited(host, proposal.seat):
+        raise CastProposalError(
+            "Players can't pay life to cast spells",
+            status="unpayable",
+            reason="life_payment_prohibited",
+        )
     try:
         pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
@@ -299,6 +307,14 @@ def _pay_fixed_life_additional_cost(
     selected_option: Mapping[str, Any],
     amount: int,
 ) -> None:
+    from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+    if amount and cast_activate_life_payment_prohibited(host, proposal.seat):
+        raise CastProposalError(
+            "Players can't pay life to cast spells",
+            status="unpayable",
+            reason="life_payment_prohibited",
+        )
     try:
         pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:

@@ -319,6 +319,17 @@ def bind_semantic_program_runtime(
             if handler_id == VARIABLE_BESTOW_HANDLER_ID and capability_registry.capability(VARIABLE_BESTOW_CAPABILITY_ID) is not None:
                 from ..semantic_runtime.bestow import bestow_registry_for_capabilities
                 registered = bestow_registry_for_capabilities(capability_registry).describe(handler_id)
+            from ..rules.cast_activation_life_prohibition import (
+                CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY,
+                CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER,
+                CastActivateLifeProhibitionHandler,
+            )
+            if (
+                registered is None
+                and handler_id == CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER
+                and capability_registry.capability(CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY) is not None
+            ):
+                registered = CastActivateLifeProhibitionHandler().describe()
         if registered is None:
             # SemanticProgram construction already rejects this. Retain the
             # fail-closed blocker for callers binding untrusted objects.
