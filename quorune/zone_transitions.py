@@ -832,10 +832,8 @@ class ZoneTransitionOwner:
         from .self_graveyard_exile_model import SELF_DEATH_LIBRARY_POSITION_FIELD
         resolved_library_position = replacement_library_position(replacement, library_position)
         if replacement.destination == "library" and SELF_DEATH_LIBRARY_POSITION_FIELD in replacement.event.payload:
-            edge = replacement.event.payload[SELF_DEATH_LIBRARY_POSITION_FIELD]
-            if edge not in {"top", "bottom"}:
-                raise GameRuleError("Self death library position must be 'top' or 'bottom'")
-            resolved_library_position = edge
+            resolved_library_position = replacement.event.payload[SELF_DEATH_LIBRARY_POSITION_FIELD]
+            if resolved_library_position not in {"top", "bottom"}: raise GameRuleError("Self death library position must be 'top' or 'bottom'")
         return ZoneMovePlan(
             card=card,
             requested_destination=requested_destination,
@@ -1005,8 +1003,7 @@ class ZoneTransitionOwner:
             )
             from .rules.linked_graveyard_play import committed_linked_graveyard_exile
             from .rules.turn_controlled_graveyard_exile_return import schedule_cosmic_intervention_return
-            committed_linked_graveyard_exile(self.host, card, plan.prepared_replacement)
-            schedule_cosmic_intervention_return(self.host, card, plan.prepared_replacement)
+            committed_linked_graveyard_exile(self.host, card, plan.prepared_replacement); schedule_cosmic_intervention_return(self.host, card, plan.prepared_replacement)
 
     def _prepared_entry_doors(self, plan, enter_face):
         if plan.destination != "battlefield" or plan.library_face_down_entry:
@@ -1928,7 +1925,6 @@ class ZoneTransitionOwner:
         changes,prepared,kinds=expand_devour_zone_plans(self.host,changes,prepared,kinds)
         changes,prepared,kinds=expand_graveyard_copy_zone_plans(self.host,changes,prepared,kinds)
         from .semantic_runtime.entry_cost_preparation import expand_entry_land_discards, expand_entry_land_sacrifices
-
         changes,prepared,kinds=expand_entry_land_discards(self.host,changes,prepared,kinds,error_type=GameRuleError)
         changes,prepared,kinds=expand_entry_land_sacrifices(self.host,changes,prepared,kinds,error_type=GameRuleError)
         for oid,destination in changes:

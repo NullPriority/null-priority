@@ -108,3 +108,32 @@ def match_replacement_shield_lowering(
         }
 
     return None
+
+
+def compile_replacement_shield_effect(
+    text: str,
+    *,
+    capability_registry=None,
+) -> dict[str, object] | None:
+    """Compile a verbatim shield clause into the closed move_if_in_zone dispatch effect."""
+    from ..effect_runtime.replacement_shields import REPLACEMENT_SHIELD_OP_FIELD
+
+    lowered = match_replacement_shield_lowering(text, capability_registry=capability_registry)
+    if lowered is None:
+        return None
+    kind_map = {
+        "spell_noncast_creature_entry_exile": "noncast_creature_entry_exile",
+        "activated_sacrifice_noncast_creature_entry_exile": "noncast_creature_entry_exile",
+        "spell_turn_controlled_graveyard_exile_return": "turn_controlled_graveyard_exile_return",
+        "spell_next_chosen_source_damage_reflect": "next_chosen_source_damage_reflect",
+        "spell_unblocked_attacker_damage_redirect": "unblocked_attacker_damage_redirect",
+    }
+    payload: dict[str, object] = {"kind": kind_map[lowered["kind"]], "schema_version": 1}
+    if "nontoken_only" in lowered:
+        payload["nontoken_only"] = lowered["nontoken_only"]
+    if "draw_cards" in lowered:
+        payload["draw_cards"] = lowered["draw_cards"]
+    effect: dict[str, object] = {"op": "move_if_in_zone", REPLACEMENT_SHIELD_OP_FIELD: payload}
+    if lowered["kind"] == "spell_unblocked_attacker_damage_redirect":
+        effect["target"] = "$target.0"
+    return effect
