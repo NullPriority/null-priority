@@ -63,8 +63,10 @@ from .operations import (
     MultiplyTokenCreation,
     ReplaceCreatureTokenDefinition,
     ReplacePredefinedArtifactTokenSet,
+    COMBAT_DAMAGE_COUNTERS_MILL_APPLIED,
     PreventAmount,
     PreventDraw,
+    ReplaceCombatDamageWithCountersMill,
     ReplaceDrawWithScheduledResult,
     ReplaceDrawWithLibraryChoice,
     PreventUsingShield,
@@ -1045,6 +1047,36 @@ def _apply_operation(
         prevented = 0 if unpreventable else min(available, requested)
         payload["amount"] = available - prevented
         payload["prevented"] = int(payload.get("prevented", 0)) + prevented
+        return entry_scope
+    if isinstance(operation, ReplaceCombatDamageWithCountersMill):
+        if event.kind != "damage":
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement can apply only to a damage event"
+            )
+        if payload.get("combat") is not True or payload.get("target_kind") != "player":
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires combat damage to a player"
+            )
+        if payload.get("source") != operation.source_ref:
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires its bound source"
+            )
+        available = payload.get("amount")
+        if type(available) is not int or available <= 0:
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires positive damage"
+            )
+        damaged_player = payload.get("target")
+        if type(damaged_player) is not str or not damaged_player:
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires the damaged player"
+            )
+        # Non-prevention replacement (CR 614.1a): applies even when damage
+        # can't be prevented (CR 120.7, 615.12) and never increments prevented.
+        receipts = dict(payload.get(COMBAT_DAMAGE_COUNTERS_MILL_APPLIED) or {})
+        receipts[effect_id] = available
+        payload[COMBAT_DAMAGE_COUNTERS_MILL_APPLIED] = receipts
+        payload["amount"] = 0
         return entry_scope
     if isinstance(operation, PreventUsingShield):
         raise ReplacementEffectError(

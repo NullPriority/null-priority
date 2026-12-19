@@ -96,5 +96,24 @@ class CombatDamageCountersMillHandler:
             raise SemanticNodeError("Combat damage counters and mill replacement identity changed")
 
     def lower(self, descriptor, context):
+        from ..replacement.model import ReplacementClass, ReplacementEffect
+        from ..replacement.operations import ReplaceCombatDamageWithCountersMill
+
         self.validate(descriptor)
-        return ()
+        component_id = context.component_id or "self"
+        return (
+            ReplacementEffect(
+                effect_id=f"{self.handler_id}:{context.source_ref}:{component_id}",
+                source_id=context.source_ref,
+                event_kind=self.event,
+                replacement_class=ReplacementClass.OTHER,
+                conditions={
+                    "source": {"eq": context.source_ref},
+                    "combat": {"eq": True},
+                    "target_kind": {"eq": "player"},
+                    "amount": {"not_in": [0]},
+                },
+                operations=(ReplaceCombatDamageWithCountersMill(source_ref=context.source_ref),),
+                label=f"{context.source_ref}: replace combat damage to a player with +1/+1 counters and mill",
+            ),
+        )
