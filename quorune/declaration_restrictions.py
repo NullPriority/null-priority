@@ -209,6 +209,10 @@ _SELF_ALREADY_ATTACKED_PLAYER_THIS_TURN = re.compile(
 _OPPONENT_CAST_SPELL_THIS_TURN = re.compile(
     r"each opponent who cast a spell this turn can't attack with creatures\."
 )
+_OPPONENT_CONDITIONAL_ALL_ATTACK = re.compile(
+    r"if a creature an opponent controls attacks, all creatures that opponent "
+    r"controls attack if able\."
+)
 _SELF_MONARCH_BLOCKER_CONDITION = re.compile(
     r"this creature can't be blocked by creatures the monarch controls\."
 )
@@ -1096,6 +1100,17 @@ def parse_declaration_restriction_line(
                     fact="cast_spell",
                     player="attacking_player",
                 ),
+            ),
+            declarations=("attack",),
+            scope="source_opponents",
+        )
+
+    if _OPPONENT_CONDITIONAL_ALL_ATTACK.fullmatch(line):
+        return DeclarationRestrictionParse(
+            True,
+            reason=(
+                "conditional all-or-nothing opponent attack requirement "
+                "requires wars_toll_attack_rule runtime wiring"
             ),
             declarations=("attack",),
             scope="source_opponents",
