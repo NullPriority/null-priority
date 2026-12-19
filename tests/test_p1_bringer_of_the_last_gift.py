@@ -50,6 +50,7 @@ def _build_extended_registry() -> CapabilityRegistry:
     }
     for key, value in template.items():
         entry.setdefault(key, value)
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != MASS_SAC_REANIMATE_PRIOR_CAPABILITY]
     raw["capabilities"].append(entry)
     reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
@@ -85,8 +86,16 @@ class BringerCompilerTests(unittest.TestCase):
 
     def test_p1_bringer_default_registry_fails_closed(self) -> None:
         rec = self.db.lookup("Bringer of the Last Gift", fuzzy=False)
-        ir = compile_oracle_card(
+        default_ir = compile_oracle_card(
             rec, capability_registry=DEFAULT_REGISTRY, capability_profile="commander_review",
+        )
+        self.assertEqual(default_ir.status, "exact", [(r.kind, r.text) for f in default_ir.faces for r in f.residuals])
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != MASS_SAC_REANIMATE_PRIOR_CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
+        ir = compile_oracle_card(
+            rec, capability_registry=stripped, capability_profile="commander_review",
         )
         self.assertNotEqual(ir.status, "exact")
         self.assertTrue(any(r.kind == "dependency_contract" for f in ir.faces for r in f.residuals))

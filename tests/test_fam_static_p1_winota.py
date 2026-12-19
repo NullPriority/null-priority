@@ -50,6 +50,7 @@ def _synthetic_winota_registry(default_registry):
             "blockers": [],
         }
     )
+    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != WINOTA_CAPABILITY]
     raw["capabilities"].append(template_row)
     synth = CapabilityRegistry(raw)
     synth.mark_evidence_verified(default_registry.evidence_fingerprint)
@@ -125,9 +126,19 @@ class FamilyStaticP1WinotaTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_static_p1_winota_default_fail_closed_and_synth_exact(self):
         rec = self.db.lookup("Winota, Joiner of Forces", fuzzy=False)
-        default_ir = compile_oracle_card(
+        registered_ir = compile_oracle_card(
             rec,
             capability_registry=self.default_registry,
+            capability_profile="commander_review",
+        )
+        self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != WINOTA_CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        default_ir = compile_oracle_card(
+            rec,
+            capability_registry=stripped,
             capability_profile="commander_review",
         )
         self.assertNotEqual("exact", default_ir.status)
