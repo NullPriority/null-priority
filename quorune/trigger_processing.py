@@ -1398,11 +1398,26 @@ def validate_delayed_receipt(state: Any, item: StackItem) -> None:
     copied = "copied_from_stack" in item.context
     if copied:
         _require_copy_parent(item)
+    expected_key = row.stack_template.get("semantic_key")
+    if expected_key is None and row.event_kind == "spell.cast":
+        from .event_spell_copy_model import (
+            NEXT_CAST_COMMANDER_COPY_CONTEXT, NEXT_CAST_COPY_FIELD, next_cast_copy_trigger_spec,
+        )
+        from .semantic_runtime.commander_cast_copies import COMMANDER_CAST_COPY_KEY
+
+        if set(row.condition) == {NEXT_CAST_COPY_FIELD}:
+            try:
+                spec = next_cast_copy_trigger_spec(row)
+            except (TypeError, ValueError):
+                spec = None
+            if (spec is not None and spec.uses_commander_count
+                    and item.context.get(NEXT_CAST_COMMANDER_COPY_CONTEXT) == 1):
+                expected_key = COMMANDER_CAST_COPY_KEY
     if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
             or item.kind == "triggered_ability_copy" and not copied
             or type(item.controller) is not str or not item.controller.strip()
             or not copied and item.controller != row.controller
-            or item.semantic_key != row.stack_template.get("semantic_key")
+            or item.semantic_key != expected_key
             or item.source_object_id != row.source_object_id
             or item.context.get("source_logical_object_id") != delayed_stack_source(
                 row.stack_template, row.source_logical_object_id)
