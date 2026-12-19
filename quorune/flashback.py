@@ -2,7 +2,8 @@ from __future__ import annotations
 
 """Typed ordinary fixed Flashback casting and stack departure."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 import hashlib
 import re
 from typing import Any, Iterable, Mapping
@@ -16,6 +17,11 @@ from .replacement.model import ReplacementClass, ReplacementEffect
 from .replacement.operations import SetField
 from .rules.casting_additional_cost_groups import FixedLifePaymentAdditionalCost
 from .rules.casting_additional_costs import FixedZoneChangeAdditionalCost
+from .rules.keyword_meta import (
+    GrantedKeywordVariableSpec,
+    KeywordMetaError,
+    evaluate_granted_keyword_variable,
+)
 from .rules.tap_additional_cost import (
     COLOR_TAP_ADDITIONAL_COST_CAPABILITY,
     MULTI_COLOR_TAP_SCHEMA_VERSION,
@@ -26,6 +32,7 @@ from .util import mana_cost_to_vector, stable_json
 
 
 FLASHBACK_CAPABILITY_ID = "casting.flashback.fixed_mana"
+GRANTED_VARIABLE_FLASHBACK_CAPABILITY_ID = "casting.flashback.granted_variable"
 SACRIFICE_FLASHBACK_CAPABILITY_ID = "casting.flashback.fixed_creature_sacrifice"
 SACRIFICE_FLASHBACK_HANDLER_ID = "casting.flashback.fixed-creature-sacrifice.v1"
 TAP_FLASHBACK_HANDLER_ID = "casting.flashback.fixed-tap-creatures.v1"
@@ -55,6 +62,10 @@ _THREE_WHITE_TAP_FLASHBACK = re.compile(
     r"^Flashback[—–]\s*Tap three untapped white creatures you control\.?(?:\s+\(.*\))?\.?$", re.IGNORECASE
 )
 _MANA_FIELDS = ("GENERIC", "W", "U", "B", "R", "G", "C")
+_GRANTED_MANA_COST = re.compile(
+    r"^(?:\{(?:0|[1-9]\d*|[WUBRGCX]|[WUBRG]/[WUBRG]|2/[WUBRG]|[WUBRG]/P|[WUBRG]/[WUBRG]/P|S)\})+$",
+    re.IGNORECASE,
+)
 
 
 class FlashbackError(ValueError):
@@ -388,6 +399,255 @@ def flashed_back_subject_replacements(
     )
 
 
+def _normalize_granted_flashback_cost(cost_text: Any) -> str:
+    if type(cost_text) is not str:
+        raise FlashbackError("Granted Flashback cost must be a mana cost string")
+    cleaned = cost_text.strip()
+    if not cleaned or _GRANTED_MANA_COST.fullmatch(cleaned) is None:
+        raise FlashbackError(f"Malformed granted Flashback mana cost: {cost_text!r}")
+    return cleaned.upper()
+
+
+def _combine_ordinary_mana_costs(costs: Iterable[str]) -> str:
+    totals = dict.fromkeys(_MANA_FIELDS, 0)
+    for raw in costs:
+        normalized = _normalize_granted_flashback_cost(raw)
+        vector, complex_symbols = mana_cost_to_vector(normalized)
+        if complex_symbols:
+            raise FlashbackError(
+                "Combined split-card Flashback cost requires explicit combined_cost when symbols are complex"
+            )
+        for field in _MANA_FIELDS:
+            totals[field] += vector[field]
+    parts: list[str] = []
+    if totals["GENERIC"] > 0 or not any(totals[field] for field in _MANA_FIELDS if field != "GENERIC"):
+        parts.append(f"{{{totals['GENERIC']}}}")
+    for field in ("W", "U", "B", "R", "G", "C"):
+        if totals[field] > 0:
+            parts.append(f"{{{field}}}" * totals[field])
+    return "".join(parts)
+
+
+def granted_flashback_variable_spec(
+    *,
+    grant_id: str,
+    evaluator: Callable[[Any], str],
+    formatter: Callable[[Any], str] | None = None,
+) -> GrantedKeywordVariableSpec:
+    """Build a CR 702.1b live-evaluated Flashback variable spec (no caching)."""
+    if type(grant_id) is not str or not grant_id.strip():
+        raise FlashbackError("Granted Flashback grant_id must be a non-empty string")
+    if not callable(evaluator):
+        raise FlashbackError("Granted Flashback evaluator must be callable")
+
+    def _validated_evaluator(state: Any) -> str:
+        raw = evaluator(state)
+        return _normalize_granted_flashback_cost(raw)
+
+    return GrantedKeywordVariableSpec(
+        keyword="Flashback",
+        grant_id=grant_id.strip(),
+        evaluator=_validated_evaluator,
+        formatter=formatter,
+    )
+
+
+def _default_face_getter(state: Any) -> str | None:
+    if isinstance(state, Mapping):
+        value = state.get("chosen_face")
+        if value is None:
+            value = state.get("active_face")
+        return value
+    return getattr(state, "active_face", None)
+
+
+def split_card_flashback_variable_spec(
+    *,
+    grant_id: str,
+    face_costs: Mapping[str, str],
+    combined_cost: str | None = None,
+    face_getter: Callable[[Any], str | None] | None = None,
+) -> GrantedKeywordVariableSpec:
+    """Build a CR 702.1b live-evaluated Flashback spec for a split card (e.g., Fire // Ice).
+
+    Returns the combined mana cost while no half is selected (CR 709.4) and the
+    selected half's exact mana cost once a face is chosen (CR 709.3a).
+    Reevaluates live on every call without caching and fails closed on unknown
+    or malformed face names.
+    """
+    if not isinstance(face_costs, Mapping) or len(face_costs) < 2:
+        raise FlashbackError("Split-card Flashback requires at least two distinct faces")
+    frozen_faces: dict[str, str] = {}
+    canonical_names: dict[str, str] = {}
+    for raw_face, raw_cost in face_costs.items():
+        if type(raw_face) is not str or not raw_face.strip():
+            raise FlashbackError("Split-card face name must be a non-empty string")
+        face_key = raw_face.strip().casefold()
+        if face_key in frozen_faces:
+            raise FlashbackError(f"Duplicate split-card face name: {raw_face!r}")
+        frozen_faces[face_key] = _normalize_granted_flashback_cost(raw_cost)
+        canonical_names[face_key] = raw_face.strip()
+    if combined_cost is not None:
+        resolved_combined = _normalize_granted_flashback_cost(combined_cost)
+    else:
+        resolved_combined = _combine_ordinary_mana_costs(frozen_faces.values())
+    getter = _default_face_getter if face_getter is None else face_getter
+    if not callable(getter):
+        raise FlashbackError("Split-card face_getter must be callable")
+
+    def _evaluate_split(state: Any) -> str:
+        chosen = getter(state)
+        if chosen is None:
+            return resolved_combined
+        if type(chosen) is not str or not chosen.strip():
+            raise FlashbackError(f"Malformed split-card face selection: {chosen!r}")
+        face_key = chosen.strip().casefold()
+        if face_key not in frozen_faces:
+            valid = ", ".join(canonical_names[k] for k in sorted(canonical_names))
+            raise FlashbackError(
+                f"Unknown split-card face {chosen!r}; expected one of: {valid}"
+            )
+        return frozen_faces[face_key]
+
+    return granted_flashback_variable_spec(
+        grant_id=grant_id,
+        evaluator=_evaluate_split,
+    )
+
+
+def live_card_flashback_variable_spec(
+    host: Any,
+    seat: str,
+    card: CardInstance,
+    *,
+    grant_id: str,
+    face_getter: Callable[[Any], str | None] | None = None,
+) -> GrantedKeywordVariableSpec:
+    """Build a CR 702.1b Flashback spec reading live card characteristics from ``host.state``.
+
+    Pins to the card's original ``logical_object_id`` so zone-change round-trips
+    fail closed immediately, and reads the current face's printed mana cost via
+    ``graveyard_printed_cast_price`` without caching.
+    """
+    if not isinstance(card, CardInstance):
+        raise FlashbackError("Expected a CardInstance for live Flashback evaluation")
+    pinned_object_id = card.object_id
+    pinned_logical_id = card.logical_object_id
+    getter = _default_face_getter if face_getter is None else face_getter
+    if not callable(getter):
+        raise FlashbackError("Live Flashback face_getter must be callable")
+
+    def _evaluate_live(state: Any) -> str:
+        from .rules.casting.face_queries import graveyard_printed_cast_price
+
+        current_state = state if hasattr(state, "cards") else host.state
+        current_card = current_state.cards.get(pinned_object_id)
+        if (
+            current_card is None
+            or current_card.logical_object_id != pinned_logical_id
+            or current_card.zone != "graveyard"
+            or current_card.owner != seat
+        ):
+            raise FlashbackError("Granted Flashback target left the graveyard or changed incarnation")
+        chosen_face = getter(state)
+        if chosen_face is None:
+            chosen_face = current_card.active_face
+        view = (
+            replace(current_card, active_face=chosen_face)
+            if chosen_face is not None and chosen_face != current_card.active_face
+            else current_card
+        )
+        price = graveyard_printed_cast_price(host, seat, view)
+        if price is None:
+            raise FlashbackError("Granted Flashback card currently has no legal mana cost")
+        _, mana_cost = price
+        return _normalize_granted_flashback_cost(mana_cost)
+
+    return granted_flashback_variable_spec(
+        grant_id=grant_id,
+        evaluator=_evaluate_live,
+    )
+
+
+def reevaluate_granted_flashback(
+    spec: GrantedKeywordVariableSpec,
+    state: Any,
+) -> dict[str, Any]:
+    """Reevaluate a granted Flashback variable spec against live ``state`` (CR 702.1b)."""
+    if not isinstance(spec, GrantedKeywordVariableSpec):
+        raise FlashbackError("Expected a GrantedKeywordVariableSpec")
+    if spec.keyword.strip().casefold() != FLASHBACK_MECHANIC_ID:
+        raise FlashbackError(
+            f"Expected a Flashback GrantedKeywordVariableSpec, got {spec.keyword!r}"
+        )
+    try:
+        raw_cost = evaluate_granted_keyword_variable(spec, state)
+    except KeywordMetaError as exc:
+        raise FlashbackError(str(exc)) from exc
+    cost_text = _normalize_granted_flashback_cost(raw_cost)
+    if spec.formatter is not None:
+        rendered = spec.formatter(raw_cost)
+        if type(rendered) is not str or not rendered.strip():
+            raise FlashbackError("Rendered granted Flashback parameter must be non-empty")
+        keyword_text = f"{spec.keyword.strip()} {rendered.strip()}"
+    else:
+        keyword_text = f"{spec.keyword.strip()} {cost_text}"
+    mana_cost, complex_symbols = mana_cost_to_vector(cost_text)
+    return {
+        "grant_id": spec.grant_id,
+        "cost_text": cost_text,
+        "keyword_text": keyword_text,
+        "mana_cost": mana_cost,
+        "complex_symbols": tuple(complex_symbols),
+        "has_x": "X" in complex_symbols,
+    }
+
+
+def granted_flashback_cast_option(
+    spec: GrantedKeywordVariableSpec,
+    state: Any,
+) -> dict[str, Any]:
+    """Render a live uncached granted Flashback cast-cost option (CR 702.1b)."""
+    evaluated = reevaluate_granted_flashback(spec, state)
+    digest_payload = {
+        "grant_id": evaluated["grant_id"],
+        "cost_text": evaluated["cost_text"],
+    }
+    digest = hashlib.sha256(stable_json(digest_payload).encode()).hexdigest()
+    option: dict[str, Any] = {
+        "id": f"granted-flashback:{digest}",
+        "kind": "alternate",
+        "label": f"{evaluated['keyword_text']} (granted)",
+        "requirements": evaluated["mana_cost"],
+        "source_zone": "graveyard",
+        "grant_id": evaluated["grant_id"],
+        "cost_text": evaluated["cost_text"],
+        "x_value_policy": "announced" if evaluated["has_x"] else "zero",
+    }
+    if evaluated["complex_symbols"]:
+        option["complex_symbols"] = list(evaluated["complex_symbols"])
+    return option
+
+
+def validate_granted_flashback_quote(
+    spec: GrantedKeywordVariableSpec,
+    state: Any,
+    quoted_option: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Revalidate a previously quoted granted Flashback option against live ``state``."""
+    if not isinstance(quoted_option, Mapping):
+        raise FlashbackError("Quoted granted Flashback option must be a mapping")
+    current = granted_flashback_cast_option(spec, state)
+    if (
+        quoted_option.get("id") != current["id"]
+        or quoted_option.get("grant_id") != current["grant_id"]
+        or quoted_option.get("cost_text") != current["cost_text"]
+        or quoted_option.get("source_zone") != "graveyard"
+    ):
+        raise FlashbackError("Granted Flashback cost changed before commit")
+    return current
+
+
 __all__ = [
     "compile_fixed_mana_flashback",
     "FixedManaFlashbackSpec",
@@ -401,4 +661,11 @@ __all__ = [
     "FLASHBACK_MECHANIC_ID",
     "FLASHBACK_RUNTIME_EVENT",
     "FlashbackError",
+    "GRANTED_VARIABLE_FLASHBACK_CAPABILITY_ID",
+    "granted_flashback_cast_option",
+    "granted_flashback_variable_spec",
+    "live_card_flashback_variable_spec",
+    "reevaluate_granted_flashback",
+    "split_card_flashback_variable_spec",
+    "validate_granted_flashback_quote",
 ]
