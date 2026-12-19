@@ -243,8 +243,9 @@ def complete_mana_activation(
 
 
 def _commit_mana_activation_results(host, seat, source, ability, response, base_bundle):
+    from .rules.paid_x_combination_mana import is_ability as is_paid_x_combination_mana
     from .rules.storage_mana import colors
-    if colors(ability):
+    if colors(ability) or is_paid_x_combination_mana(ability):
         # The explicit activation owner already removed X. Re-enumerating
         # against the remaining counters cannot reconstruct the original X.
         return None

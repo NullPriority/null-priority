@@ -115,6 +115,9 @@ def fixed_activated_mana_node(
     from .activated_counter_costs import storage_node
     if storage := storage_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
         return storage
+    from ..rules.paid_x_combination_mana import compile_node as paid_x_combination_node
+    if paid_x := paid_x_combination_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
+        return paid_x
     custom=token_tap_mana_node(ability,node_id,line,span,capability_registry,capability_profile,residuals)
     if custom is not None:return custom
     spec = compile_fixed_activated_mana_ability(ability, source_name=source_name)

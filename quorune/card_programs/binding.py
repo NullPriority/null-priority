@@ -330,8 +330,11 @@ def bind_semantic_program_runtime(
             from ..activation_x import CONTROLLED_LAND_RETURN_X_COST, activation_x_capabilities
             from ..rules.cycling_activation_x import variable_cycling_payment_program_dependencies
             from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
+            from ..rules import paid_x_combination_mana
 
             ability = descriptor["ability"]
+            if ability.get("dynamic_mana_output") == paid_x_combination_mana.OUTPUT:
+                required.add(paid_x_combination_mana.CAPABILITY)
             try:
                 scoped = (variable_cycling_payment_program_dependencies(program)
                           or paid_graveyard_copy_program_dependencies(program))

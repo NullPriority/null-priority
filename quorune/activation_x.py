@@ -202,8 +202,12 @@ def validate_activation_x_ability(ability) -> None:
             allow_controlled_land_return=has_controlled_land_return_x_price(ability))
         if ordinary_symbols != symbols:
             raise ValueError('Announced activation X requires its exact printed symbols')
+    from .rules.paid_x_combination_mana import is_ability as is_paid_x_mana, validate_ability as validate_paid_x_mana
+    paid_x_mana = is_paid_x_mana(ability)
+    if paid_x_mana:
+        validate_paid_x_mana(ability)
     if (type(symbols) is not int or symbols <= 0
-            or not activation_x_origin_is_supported(ability) or ability.mana_ability
+            or not activation_x_origin_is_supported(ability) or (ability.mana_ability and not paid_x_mana)
             or ability.complex_symbols or ability.uncompiled_costs
             or ability.waterbend is not None or ability.exile_source
             or ability.untap_source or ability.life_payment or ability.energy_payment or ability.random_discard_payment
