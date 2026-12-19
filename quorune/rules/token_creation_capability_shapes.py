@@ -479,6 +479,7 @@ _AUXILIARY_MECHANICS = frozenset(
     {
         'fixed-kicked-entry-trigger',
         'declared-cast-cost-fact',
+        'fixed-exploit-result',
         SOURCE_ENTRY_CAST_MECHANIC,
         SOURCE_ENTRY_CAST_HAND_MECHANIC,
         "activated_ability",

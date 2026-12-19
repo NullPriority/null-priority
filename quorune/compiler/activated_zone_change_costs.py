@@ -49,6 +49,22 @@ _COLORED_OR_ARTIFACT_CREATURE_COST = re.compile(
 )
 
 
+_ANOTHER_GRAVEYARD_EXILE = re.compile(
+    r"^exile another (?P<quality>[A-Za-z][A-Za-z -]* card) from your graveyard$",
+    re.IGNORECASE,
+)
+_COUNTED_OTHER_GRAVEYARD_EXILE = re.compile(
+    r"^exile (?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other "
+    r"(?P<quality>[A-Za-z][A-Za-z -]* cards?) from your graveyard$",
+    re.IGNORECASE,
+)
+_COUNTED_OTHER_ARTIFACT_OR_CREATURE_SACRIFICE = re.compile(
+    r"^sacrifice (?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) "
+    r"other artifacts and/or creatures$",
+    re.IGNORECASE,
+)
+
+
 def _activation_cost_clause(
     cost_text: str,
 ) -> tuple[str, bool]:
@@ -62,6 +78,14 @@ def _activation_cost_clause(
     counted_other = _COUNTED_OTHER_SACRIFICE.fullmatch(clause)
     if counted_other is not None:
         return f"Sacrifice {counted_other['count']} {counted_other['quality']}", True
+    counted_exile = _COUNTED_OTHER_GRAVEYARD_EXILE.fullmatch(clause)
+    if counted_exile is not None:
+        return f"Exile {counted_exile['count']} {counted_exile['quality']} from your graveyard", True
+    another_exile = _ANOTHER_GRAVEYARD_EXILE.fullmatch(clause)
+    if another_exile is not None:
+        quality = another_exile.group("quality")
+        article = "an" if quality[0].casefold() in "aeiou" else "a"
+        return f"Exile {article} {quality} from your graveyard", True
     match = _ANOTHER_SACRIFICE.fullmatch(clause)
     if match is None:
         return clause, False
@@ -110,13 +134,16 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
             predicate = ObjectQuerySpec(zones=("hand",), owner="$actor", known_to_actor=True,
                                         supertypes_all=(supertype,))
             return {"operation": DISCARD_ONE_COST, "predicate": predicate.to_dict(), "another": False}
-    if cost_clause.casefold() == "sacrifice two other artifacts and/or creatures":
+    other_art_or_crea = _COUNTED_OTHER_ARTIFACT_OR_CREATURE_SACRIFICE.fullmatch(cost_clause)
+    if other_art_or_crea is not None:
+        from .fixed_numbers import fixed_number
+
         predicate = replace(controlled_permanent_predicate(), types_any=("artifact", "creature"))
         return {
             "operation": SACRIFICE_ONE_COST,
             "predicate": predicate.to_dict(),
             "another": True,
-            "count": 2,
+            "count": fixed_number(other_art_or_crea["count"]),
         }
     pair = _LAND_SUBTYPE_PAIR.fullmatch(cost_clause)
     if pair is not None and not another:

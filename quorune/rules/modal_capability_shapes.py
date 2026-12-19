@@ -35,6 +35,7 @@ FIXED_MODAL_WRAPPER_MECHANICS = frozenset(
         "exhaust",
         "fixed-typed-event-effect-trigger",
         "trigger-event-normalized-card-draw",
+        "trigger-event-normalized-damage",
         "trigger-event-normalized-life-gain",
         "trigger-event-normalized-self-attack",
         "trigger-event-normalized-spell-cast",

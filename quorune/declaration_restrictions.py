@@ -168,7 +168,8 @@ _SELF_BLOCK_SOURCE_POWER = re.compile(
     r"this creature's power\."
 )
 _SELF_BLOCKED_BY_GREATER_POWER = re.compile(
-    r"this creature can't be blocked by creatures with greater power\."
+    r"(?:this creature can't be blocked by creatures with greater power"
+    r"|creatures with power greater than this creature's power can't block it)\."
 )
 _SELF_BATTLEFIELD_CONDITION = re.compile(
     r"this creature can't (?P<kind>attack|block|attack or block) "

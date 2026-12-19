@@ -202,7 +202,7 @@ class PublicResolutionConditionHandler:
             from .declared_cost_conditions import prepare_declared_cost_condition
             return prepare_declared_cost_condition(effect, context)
         try:
-            condition, effects = validate_resolution_condition_instruction(effect)
+            condition, effects = validate_resolution_condition_instruction(effect, resolved=True)
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         if effect["player"] != context.actor or context.actor != context.stack_controller:

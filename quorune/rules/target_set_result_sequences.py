@@ -83,9 +83,36 @@ def _optional_counter_keyword_sequence_capabilities(effects, target_schema, mech
     return tuple(sorted({TARGET_SET_SEQUENCE_CAPABILITY, *counter_required, *keyword_required, *trigger_required}))
 
 
+def _optional_counter_monarch_sequence_capabilities(effects, target_schema, mechanics):
+    from .counter_target_set_shapes import quantified_counter_target_capabilities
+
+    if (
+        len(effects) != 2
+        or not isinstance(target_schema, Mapping)
+        or type(target_schema.get("up_to")) is not int
+        or target_schema.get("up_to") != 1
+        or "cr-725-the-monarch" not in mechanics
+        or dict(effects[1]) != {"op": "become_monarch", "player": "$controller"}
+    ):
+        return ()
+    counter_required = quantified_counter_target_capabilities(
+        effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics,
+    )
+    if not counter_required:
+        return ()
+    from ..keyword_counters import keyword_counter_mechanic
+    from .capabilities import MECHANIC_CAPABILITY_DEPENDENCIES
+    keyword_mech = keyword_counter_mechanic(effects[0].get("counter", ""))
+    keyword_caps = MECHANIC_CAPABILITY_DEPENDENCIES.get(keyword_mech, ()) if keyword_mech else ()
+    return tuple(sorted({TARGET_SET_SEQUENCE_CAPABILITY, *counter_required, *keyword_caps, "variant.monarch.designate"}))
+
+
 def target_set_result_sequence_capabilities(*,effects,target_schema,mechanic_ids):
     if effects and effects[0].get("op") == "place_counters_on_targets":
-        return _optional_counter_keyword_sequence_capabilities(effects, target_schema, mechanic_ids)
+        return (
+            _optional_counter_monarch_sequence_capabilities(effects, target_schema, mechanic_ids)
+            or _optional_counter_keyword_sequence_capabilities(effects, target_schema, mechanic_ids)
+        )
     if (not 2<=len(effects)<=4 or not isinstance(target_schema,Mapping)
             or 'count_parameter' in target_schema or effects[0].get('op') not in {'tap_targets','untap_targets',CHARACTERISTICS}):return ()
     from .fixed_homogeneous_target_set_capability_shapes import fixed_homogeneous_target_set_node_capabilities

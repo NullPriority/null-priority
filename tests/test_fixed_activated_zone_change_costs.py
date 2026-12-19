@@ -461,23 +461,23 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
                 count=11,
                 predicate=predicate,
             )
-        graveyard_predicate = FrozenMap(
+        hand_predicate = FrozenMap(
             {
                 **dict(predicate),
-                "zones": ["graveyard"],
+                "zones": ["hand"],
                 "owner": "$actor",
                 "controller": None,
                 "types_all": [],
             }
         )
         with self.assertRaisesRegex(
-            ValueError, "another is supported only for typed sacrifice costs"
+            ValueError, "another is supported only for typed sacrifice and graveyard exile costs"
         ):
             CostChoice(
-                kind="exile_one_from_graveyard",
-                zone="graveyard",
+                kind="discard_one",
+                zone="hand",
                 another=True,
-                predicate=graveyard_predicate,
+                predicate=hand_predicate,
             )
         legacy = CostChoice(kind="sacrifice", card_type="creature")
         with self.assertRaisesRegex(ValueError, "nonnull objects"):

@@ -925,7 +925,7 @@ class SemanticChoiceCoordinationMixin:
             return condition_facts
         if choice_effect.get("op") == RESOLUTION_CONDITION_OPERATION and choice_effect.get('schema_version') not in {2,4,5,6,7,10,11,12,18,PAID_SACRIFICE_CONDITION_VERSION,*CAST_REPLACEMENT_VERSIONS}:
             try:
-                condition, _effects = validate_resolution_condition_instruction(choice_effect)
+                condition, _effects = validate_resolution_condition_instruction(choice_effect, resolved=True)
                 if choice_effect["player"] != actor:
                     raise SemanticChoiceError("Resolution condition controller binding changed")
                 if choice_effect.get('schema_version') == 17:

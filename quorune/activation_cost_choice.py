@@ -190,9 +190,9 @@ class CostChoice:
                     raise ValueError(
                         "typed zone-change cost choice origin is inconsistent"
                     )
-                if self.another and cost.operation != "sacrifice_one":
+                if self.another and cost.operation not in ("sacrifice_one", "exile_one_from_graveyard"):
                     raise ValueError(
-                        "another is supported only for typed sacrifice costs"
+                        "another is supported only for typed sacrifice and graveyard exile costs"
                     )
 
     def fixed_zone_change_cost(self) -> Any | None:

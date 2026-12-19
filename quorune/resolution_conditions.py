@@ -507,6 +507,8 @@ def validate_upkeep_power_counter_stage(effect):
 
 def validate_resolution_condition_instruction(
     effect: Mapping[str, Any],
+    *,
+    resolved: bool = False,
 ) -> tuple[FixedPublicStateConditionSpec | KickedCastCondition | ManaSpentCondition | DeclaredCastCostCondition | PaidSacrificeCharacteristicCondition | CastOriginCondition, tuple[Mapping[str, Any], ...]]:
     if not isinstance(effect, Mapping):
         raise ValueError("Resolution condition instructions require an object")
@@ -594,7 +596,19 @@ def validate_resolution_condition_instruction(
             or RESOLUTION_CONDITION_MECHANIC in values
         ):
             raise ValueError("Resolution condition component mechanics are malformed")
-    if not effect["mechanic_ids"] or has_otherwise and not effect['otherwise_mechanic_ids']:
+    def _is_unpreventable_only(items):
+        if not isinstance(items, (list, tuple)) or len(items) != 1 or not isinstance(items[0], Mapping):
+            return False
+        from .damage_prevention_permission import validate_temporary_damage_prevention_prohibition
+        try:
+            validate_temporary_damage_prevention_prohibition(items[0], resolved=resolved)
+            return True
+        except (TypeError, ValueError):
+            return False
+
+    if (not effect["mechanic_ids"] and not _is_unpreventable_only(effect.get("effects"))) or (
+        has_otherwise and not effect["otherwise_mechanic_ids"]
+    ):
         raise ValueError("Resolution condition result mechanics must be present")
     if "fixed-next-turn-upkeep-draw" in (*effect["mechanic_ids"], *effect["prefix_mechanic_ids"]):
         raise ValueError("Delayed draw remains outside conditional programs")
