@@ -3,6 +3,7 @@
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..hideaway_model import (
     HIDEAWAY_DAMAGE_CAPABILITY, HIDEAWAY_DAMAGE_TEMPLATE, HIDEAWAY_DAMAGE_MECHANIC,
+    HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE,
     HIDEAWAY_ATTACK_CAPABILITY, HIDEAWAY_ATTACK_MECHANIC, HIDEAWAY_ATTACK_TEMPLATE, hideaway_attack_condition,
     HIDEAWAY_CAPABILITY, HIDEAWAY_PAIR, HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_PLAY_MECHANIC,
     HIDEAWAY_PLAY_OPERATION, HIDEAWAY_PLAY_TEMPLATE, HIDEAWAY_REQUIRED_POWER, validate_hideaway_play_effect,
@@ -49,6 +50,12 @@ HIDEAWAY_ATTACK_CAPABILITIES = (
 )
 
 
+HIDEAWAY_LEGENDARY_CREATURES_CAPABILITIES = (
+    HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_CAPABILITY,
+    "zone.exile.linked_ability_pair", "zone.exile.fixed_top_resolving_play",
+)
+
+
 def hideaway_play_activation_capabilities(*, effects, target_schema, active_zone, cost_schema):
     if (len(effects) != 1 or target_schema is not None or active_zone != "battlefield"
             or cost_schema is None):
@@ -58,6 +65,8 @@ def hideaway_play_activation_capabilities(*, effects, target_schema, active_zone
     except (TypeError, ValueError):
         return ()
     cost = "".join(str(cost_schema.get("text", "")).split())
+    if "minimum_legendary_creatures" in effects[0]:
+        return HIDEAWAY_LEGENDARY_CREATURES_CAPABILITIES if cost == "{2},{T}" else ()
     if "minimum_opponent_damage_this_turn" in effects[0]:
         return HIDEAWAY_DAMAGE_CAPABILITIES if cost == "{R},{T}" else ()
     if "spell_pair" in effects[0]:
@@ -86,6 +95,8 @@ def hideaway_play_program_dependencies(program):
         template = LINKED_SPELL_TEMPLATE
     if required == HIDEAWAY_DAMAGE_CAPABILITIES:
         template = HIDEAWAY_DAMAGE_TEMPLATE
+    if "minimum_legendary_creatures" in effects[0]:
+        template = HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE
     if (not required or program.event != "activate" or program.event_condition is not None
             or tuple(program.effects) != effects
             or program.provenance.get("template_id") != template
@@ -149,6 +160,15 @@ def authorized_hideaway_exile(host, *, item, actor, card):
 
 def _hideaway_qualified(host, item):
     effect = host.semantics.get(item.semantic_key).effects[0]
+    if "minimum_legendary_creatures" in effect:
+        from ..continuous_effect_state import matching_battlefield_objects
+        from ..object_predicate import ObjectQuerySpec
+
+        query = ObjectQuerySpec(
+            zones=("battlefield",), controller=item.controller,
+            types_all=("creature",), supertypes_all=("legendary",),
+        )
+        return len(matching_battlefield_objects(host, query)) >= effect["minimum_legendary_creatures"]
     if "minimum_opponent_damage_this_turn" in effect:
         from ..damage_turn_history import committed_damage_to_player_this_turn
 

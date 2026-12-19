@@ -33,6 +33,10 @@ def hideaway_play_template(text, *, source_name="source"):
     match = _PRINTED_PLAY.fullmatch(text)
     if match is None:
         return None
+    if match["condition"].casefold() == "you control four or more legendary creatures":
+        from ..hideaway_model import HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE, hideaway_legendary_creatures_effect
+
+        return HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE, (hideaway_legendary_creatures_effect(),), None, (HIDEAWAY_PLAY_MECHANIC,)
     if match["condition"].casefold() == "an opponent was dealt 7 or more damage this turn":
         from ..hideaway_model import HIDEAWAY_DAMAGE_MECHANIC, HIDEAWAY_DAMAGE_TEMPLATE, hideaway_damage_effect
 

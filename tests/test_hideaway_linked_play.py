@@ -922,3 +922,71 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(selected.printed_name, self.exile_row(game, "B", selected)["n"])
         self.assert_hidden_exile(game, "C", selected)
         self.replay(game, load=True)
+
+    def test_clives_hideaway_legendary_creature_threshold_and_guards(self):
+        from types import SimpleNamespace
+        from quorune.hideaway_model import (
+            HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE,
+            HIDEAWAY_PLAY_CAPABILITY,
+            hideaway_legendary_creatures_effect,
+            validate_hideaway_play_effect,
+        )
+        from quorune.rules.hideaway_play import (
+            _hideaway_qualified,
+            hideaway_play_activation_capabilities,
+        )
+        from quorune.semantic_choices.hideaway_play import HideawayPlayChoiceHandler
+
+        pinned_db = CardDatabase(
+            r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+        )
+        record = pinned_db.lookup("Clive's Hideaway", fuzzy=False)
+        ir = compile_oracle_card(
+            record, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        play_node, = (
+            node for node in ir.faces[0].nodes
+            if node.template_id == HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE
+        )
+        self.assertIn(HIDEAWAY_PLAY_CAPABILITY, play_node.capability_dependencies)
+        self.assertIn("minimum_legendary_creatures", HideawayPlayChoiceHandler().continuation_fields)
+
+        effect = hideaway_legendary_creatures_effect("$controller")
+        validate_hideaway_play_effect(effect, player="$controller")
+        for bad in (
+            {**effect, "minimum_legendary_creatures": 3},
+            {**effect, "schema_version": True},
+        ):
+            with self.assertRaises(ValueError):
+                validate_hideaway_play_effect(bad, player="$controller")
+        self.assertEqual(
+            (),
+            hideaway_play_activation_capabilities(
+                effects=(effect,), target_schema=None, active_zone="battlefield",
+                cost_schema={"text": "{G}, {T}"},
+            ),
+        )
+        self.assertTrue(
+            hideaway_play_activation_capabilities(
+                effects=(effect,), target_schema=None, active_zone="battlefield",
+                cost_schema={"text": "{2}, {T}"},
+            )
+        )
+
+        # Runtime qualification: 3 own legendary + 1 nonlegendary + 1 opponent legendary -> False;
+        # 4 own legendary -> True.
+        game = self.session(7027599)
+        engine = game.engine
+        for idx in range(3):
+            self.add(engine, "Isamaru, Hound of Konda", seat="A", ref=f"clive-leg-a-{idx}")
+        self.add(engine, "Grizzly Bears", seat="A", ref="clive-nonleg-a")
+        self.add(engine, "Isamaru, Hound of Konda", seat="B", ref="clive-leg-b")
+        key = "clive:test"
+        item = SimpleNamespace(controller="A", semantic_key=key)
+        original_get = engine.semantics.get
+        with patch.object(engine.semantics, "get",
+                          side_effect=lambda k, *a: SimpleNamespace(effects=(effect,)) if k == key else original_get(k, *a)):
+            self.assertFalse(_hideaway_qualified(engine, item))
+            self.add(engine, "Isamaru, Hound of Konda", seat="A", ref="clive-leg-a-3")
+            self.assertTrue(_hideaway_qualified(engine, item))

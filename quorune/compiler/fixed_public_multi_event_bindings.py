@@ -9,10 +9,12 @@ from ..rules.event_subscriptions import (
     DRAW_EXCEPT_FIRST_OWN_STEP_EVENT, FixedEventSubscription,
     COMBAT_PARTICIPANT_DAMAGE_EVENT_CAPABILITIES, COMBAT_PARTICIPANT_DAMAGE_TRIGGER_TEMPLATE,
     COMBAT_PARTICIPANT_DAMAGE_VARIANT, combat_participant_damage_condition,
+    CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE, CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT,
     GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE, GRAVEYARD_CREATURE_TRANSITIONS_VARIANT,
     GRAVEYARD_DEPARTURE_LOOKBACK_EVENT, fixed_event_subscription_condition,
     OPPONENT_ATTACK_DRAW_CAST_DEPENDENCIES, OPPONENT_ATTACK_DRAW_CAST_TEMPLATE,
     OPPONENT_ATTACK_DRAW_CAST_VARIANT, opponent_attack_draw_cast_condition,
+    creature_death_or_library_graveyard_condition, creature_death_or_library_graveyard_loss_effect,
     graveyard_creature_transition_condition, graveyard_creature_transition_damage_effect,
 )
 from ..rules.source_references import SourceReferenceSpec
@@ -588,11 +590,24 @@ _GRAVEYARD_CREATURE_TRANSITIONS = re.compile(
     r"or a creature card leaves your graveyard, (?P<body>(?P<source>.+?) deals 1 damage to each opponent\.)",
     re.I,
 )
+_CREATURE_DEATH_OR_LIBRARY_GRAVEYARD = re.compile(
+    r"Whenever a creature dies or a creature card is put into a graveyard from a library, "
+    r"(?P<body>each opponent loses 1 life\.)",
+    re.I,
+)
 
 
 def graveyard_creature_transition_binding(text, *, card_name):
     from .fixed_public_event_trigger_bindings import _source_subject
 
+    death_or_mill = _CREATURE_DEATH_OR_LIBRARY_GRAVEYARD.fullmatch(text)
+    if death_or_mill is not None:
+        return _spec(
+            "creature.dies", CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT, death_or_mill["body"],
+            CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE, "trigger-event-normalized-zone-change",
+            condition=creature_death_or_library_graveyard_condition(),
+            capabilities=("trigger.event.normalized_zone_change", "trigger.subscription.fixed_multi_event", "life.change.effect"),
+        )
     match = _GRAVEYARD_CREATURE_TRANSITIONS.fullmatch(text)
     if match is None or not _source_subject(match["source"], card_name=card_name):
         return None
@@ -605,6 +620,11 @@ def graveyard_creature_transition_binding(text, *, card_name):
 
 
 def graveyard_creature_transition_result(binding, body):
+    if binding.variant == CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT and body == binding.body:
+        return (
+            (CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE, (creature_death_or_library_graveyard_loss_effect(),), None,
+             ()), True,
+        )
     if binding.variant != GRAVEYARD_CREATURE_TRANSITIONS_VARIANT or body != binding.body:
         return None
     return (
