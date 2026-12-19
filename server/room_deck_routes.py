@@ -109,7 +109,10 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 cache_dir=runtime.settings.game_root.parent / "deck-cache",
             )
             followed_source = None
-            if library_id := body.followed_deck_id or body.liked_deck_id:
+            precon_deck = None
+            if body.precon_id:
+                precon_deck = await asyncio.to_thread(runtime.precons.deck_for_play, body.precon_id)
+            elif library_id := body.followed_deck_id or body.liked_deck_id:
                 followed_source = await asyncio.to_thread(
                     runtime.store.followed_deck_for_play, guest["guest_id"], library_id, liked=bool(body.liked_deck_id),
                 )
@@ -120,7 +123,8 @@ def register_room_deck_routes(app: FastAPI) -> None:
                                                   source=body.source_url.strip())
             deck = await asyncio.to_thread(
                 _browser_deck_input, loader, runtime.store, guest["guest_id"], body,
-                followed_deck=followed_source.deck if followed_source is not None else None, refresh=bool(matches),
+                followed_deck=followed_source.deck if followed_source is not None else None,
+                precon_deck=precon_deck, refresh=bool(matches),
             )
             if review and body.decklist.strip():
                 matches = await asyncio.to_thread(matching_imports, runtime.store, guest["guest_id"], deck=deck)
@@ -170,6 +174,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 preflight=preflight,
                 followed_source=followed_source,
                 saved_source_id=body.saved_deck_id or body.edited_deck_id,
+                precon_source_id=body.precon_id,
             )
             runtime.room_rules.remember_deck(saved["deck_id"], prepared)
             if not has_integrity_blocker(preflight):

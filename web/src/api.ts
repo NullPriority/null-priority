@@ -296,7 +296,68 @@ export interface SavedDeck extends DeckTileData {
   archived?: boolean;
   draft?: { revision: number; previous_id: string | null };
   public?: boolean;
+  precon_source?: PreconProvenance;
 }
+
+export type PreconReadinessStatus = "ready" | "partial" | "unsupported" | "unresolved";
+export type PreconProvenance = {
+  provider: "mtgjson";
+  precon_id?: string;
+  file_name?: string;
+  code: string;
+  release_date: string;
+  deck_type?: string;
+  source_url: string;
+  fetched_at: string;
+  meta_version?: string;
+  copied_at?: string;
+};
+export type PreconReadiness = {
+  status: PreconReadinessStatus;
+  programs_ready: boolean;
+  playable: boolean;
+  fully_playable_cards: number | null;
+  partial_cards: number | null;
+  unresolved_cards: number | null;
+  affected_card_count: number;
+  data_integrity_issue: boolean;
+  catalog_unresolved_count: number;
+  format_valid: boolean;
+};
+export type PreconSummary = {
+  id: string;
+  name: string;
+  code: string;
+  release_date: string;
+  year: number | null;
+  deck_type: string;
+  commanders: string[];
+  commander_art?: { name: string; cid: string }[];
+  color_identity: string[];
+  total_cards: number;
+  token_count: number;
+  readiness: PreconReadiness;
+  source: PreconProvenance;
+  immutable: true;
+};
+export type PreconFacets = {
+  sets: string[];
+  years: number[];
+  readiness: Record<PreconReadinessStatus, number>;
+};
+export type PreconListResponse = {
+  precons: PreconSummary[];
+  total: number;
+  facets?: PreconFacets;
+};
+export type PreconDetail = PreconSummary & {
+  entries: PublicDeckEntry[];
+  unresolved_cards: { name: string; board: string; quantity: number; scryfall_oracle_id?: string; scryfall_id?: string }[];
+  resolution_methods: Record<string, number>;
+  format_issues: string[];
+  preflight: DeckPreflight;
+  card_details?: Record<string, DeckCardSummary>;
+};
 
 export type DeckPrinting = {
   scryfall_id?: string; set_code?: string; collector_number?: string;
@@ -864,6 +925,19 @@ export const api = {
   followedDecks: (signal?: AbortSignal) => request<{ decks: FollowedDeck[] }>("/api/v1/me/deck-follows", { cache: "no-store", signal }),
   copyPublicDeck: (deckId: string) =>
     request<{ deck: SavedDeck }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/copy", { method: "POST" }),
+  precons: (filters?: URLSearchParams, signal?: AbortSignal) =>
+    request<PreconListResponse>(
+      "/api/v1/precons" + (filters && filters.toString() ? "?" + filters.toString() : ""),
+      { cache: "no-store", signal },
+    ),
+  precon: (preconId: string, signal?: AbortSignal) =>
+    request<PreconDetail>("/api/v1/precons/" + encodeURIComponent(preconId), { cache: "no-store", signal }),
+  copyPrecon: (preconId: string, name?: string) =>
+    request<{ deck: SavedDeck }>("/api/v1/precons/" + encodeURIComponent(preconId) + "/copy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(name?.trim() ? { name: name.trim() } : {}),
+    }),
   deckPerformance: (deckId: string, signal: AbortSignal) => request<DeckPerformance>(
     "/api/v1/me/decks/" + encodeURIComponent(deckId) + "/performance", { signal, cache: "no-store" },
   ),
@@ -1060,6 +1134,7 @@ export const api = {
     followed_deck_id?: string,
     reviewImport = false,
     liked_deck_id?: string,
+    precon_id?: string,
   ) =>
     requestJson<DeckSubmission>(
       `/api/v1/rooms/${roomId}/deck`, "PUT", {
@@ -1072,6 +1147,7 @@ export const api = {
           saved_deck_id: saved_deck_id || null,
           ...(followed_deck_id ? { followed_deck_id } : {}),
           ...(liked_deck_id ? { liked_deck_id } : {}),
+          ...(precon_id ? { precon_id } : {}),
           ...(edited ?? {}),
         }
     ),

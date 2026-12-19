@@ -32,6 +32,7 @@ class DeckRequest(StrictModel):
     saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     followed_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     liked_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    precon_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,120}$")
     entries: list[EditableDeckEntry] | None = Field(default=None, min_length=1)
     edited_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     legality_confirmation: str | None = Field(
@@ -46,9 +47,10 @@ class DeckRequest(StrictModel):
         has_text = bool(self.decklist.strip())
         has_url = bool((self.source_url or "").strip())
         sources = (has_text, has_url, self.saved_deck_id is not None,
-                   self.followed_deck_id is not None, self.liked_deck_id is not None, self.entries is not None)
+                   self.followed_deck_id is not None, self.liked_deck_id is not None,
+                   self.precon_id is not None, self.entries is not None)
         if sum(sources) != 1:
-            raise ValueError("Choose one deck source: a pasted list, a public link, a saved, followed or liked deck, or editor entries")
+            raise ValueError("Choose one deck source: a pasted list, a public link, a saved, followed, liked, or precon deck, or editor entries")
         if self.edited_deck_id is not None and self.entries is None:
             raise ValueError("An edited saved deck requires editor entries")
         if has_text and not self.commander.strip():
@@ -58,9 +60,14 @@ class DeckRequest(StrictModel):
 
 def _browser_deck_input(
     loader: DeckLoader, store: ServerStore, guest_id: str, body: DeckRequest,
-    *, followed_deck: DeckDefinition | None = None, refresh: bool = False,
+    *, followed_deck: DeckDefinition | None = None, precon_deck: DeckDefinition | None = None, refresh: bool = False,
 ) -> DeckDefinition:
-    if body.followed_deck_id is not None or body.liked_deck_id is not None:
+    if body.precon_id is not None:
+        if precon_deck is None:
+            raise ValueError("The Commander precon was not resolved for this room")
+        deck = deepcopy(precon_deck)
+        deck.metadata.pop("format_legality", None)
+    elif body.followed_deck_id is not None or body.liked_deck_id is not None:
         if followed_deck is None:
             raise ValueError("The followed deck was not resolved for this room")
         deck = deepcopy(followed_deck)

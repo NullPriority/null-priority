@@ -1238,6 +1238,7 @@ class ServerStore(DeckLibraryStore):
         preflight: dict[str, Any],
         followed_source: FollowedDeckSource | None = None,
         saved_source_id: str | None = None,
+        precon_source_id: str | None = None,
     ) -> dict[str, Any]:
         deck_id = uuid.uuid4().hex
         now = utc_now()
@@ -1246,6 +1247,8 @@ class ServerStore(DeckLibraryStore):
                          "primer_followed_deck_id": followed_source.revision_id}
         if saved_source_id is not None:
             preflight = {**preflight, "primer_source_deck_id": saved_source_id}
+        if precon_source_id is not None:
+            preflight = {**preflight, "precon_source_id": precon_source_id}
         with self._connection(write=True) as connection:
             room = connection.execute(
                 "SELECT status FROM rooms WHERE room_id = ?", (room_id,)
@@ -1282,7 +1285,7 @@ class ServerStore(DeckLibraryStore):
                     json.dumps(deck.to_dict(), sort_keys=True),
                     json.dumps(preflight, sort_keys=True),
                     now,
-                    now if followed_source is not None or saved_source_id is not None else None,
+                    now if (followed_source is not None or saved_source_id is not None or precon_source_id is not None) else None,
                 ),
             )
             connection.execute(
