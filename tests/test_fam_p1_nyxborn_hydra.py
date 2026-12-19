@@ -30,6 +30,7 @@ from scripts.build_test_database import build_fixture_database
 def _extended_registry(base: CapabilityRegistry, *, status: str = "trusted") -> CapabilityRegistry:
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
     tpl = next(c for c in raw["capabilities"] if c["id"] == "casting.bestow.fixed_mana")
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != VARIABLE_BESTOW_CAPABILITY_ID]
     raw["capabilities"].append({
         **tpl,
         "id": VARIABLE_BESTOW_CAPABILITY_ID,
@@ -86,18 +87,27 @@ class FamP1NyxbornHydraTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_p1_nyxborn_hydra_fails_closed_under_default_registry(self):
         rec = self.db.lookup("Nyxborn Hydra", fuzzy=False)
-        ir = compile_oracle_card(
+        # Registered default registry compiles exact; removing the capability must still fail closed.
+        default_ir = compile_oracle_card(
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != VARIABLE_BESTOW_CAPABILITY_ID]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            rec, capability_registry=stripped, capability_profile="commander_duel",
         )
         self.assertNotEqual("exact", ir.status)
         blockers = {b for r in ir.material_residuals for b in r.blockers}
         self.assertIn(f"capability:missing:{VARIABLE_BESTOW_CAPABILITY_ID}", blockers)
         compiled = compile_best_available_card_program(
             self.db, rec, semantic_registry=self.semantics,
-            capability_registry=self.default_registry, capability_profile="commander_duel",
+            capability_registry=stripped, capability_profile="commander_duel",
         )
         binding = bind_card_program_runtime(
-            compiled, capability_registry=self.default_registry, profile="commander_duel",
+            compiled, capability_registry=stripped, profile="commander_duel",
         )
         self.assertFalse(binding["strict_capability_ready"])
 

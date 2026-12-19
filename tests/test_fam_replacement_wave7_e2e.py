@@ -50,6 +50,18 @@ PINNED_DB = Path(
 )
 
 
+def _registry_without(*cap_ids: str) -> CapabilityRegistry:
+    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    excluded = set(cap_ids)
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "caps.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        reg = CapabilityRegistry.from_path(path)
+        reg.mark_evidence_verified("0" * 64)
+        return reg
+
+
 def _extended_caps() -> CapabilityRegistry:
     raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
     specs = [
@@ -157,9 +169,11 @@ class ReplacementFamilyWave7E2ETests(unittest.TestCase):
         effect["source"] = spell.ref
         effect["chosen_source"] = attacker.ref
 
-        # Default registry fails closed via move_if_in_zone dispatch.
-        with self.assertRaisesRegex(GameRuleError, EYE_FOR_AN_EYE_CAPABILITY):
-            apply_move_if_in_zone(engine, effect, actor="A", operation="move_if_in_zone", reason="cast-efa")
+        # Stripped registry fails closed via move_if_in_zone dispatch.
+        stripped_caps = _registry_without(EYE_FOR_AN_EYE_CAPABILITY)
+        with patch("quorune.effect_runtime.replacement_shields.load_default_capability_registry", return_value=stripped_caps):
+            with self.assertRaisesRegex(GameRuleError, EYE_FOR_AN_EYE_CAPABILITY):
+                apply_move_if_in_zone(engine, effect, actor="A", operation="move_if_in_zone", reason="cast-efa")
 
         # Extended registry commits shield.
         with patch("quorune.effect_runtime.replacement_shields.load_default_capability_registry", return_value=self.ext_caps):
@@ -330,9 +344,11 @@ class ReplacementFamilyWave7E2ETests(unittest.TestCase):
         )
         ci_effect["source"] = "ci_spell"
 
-        # Default registry fails closed.
-        with self.assertRaisesRegex(GameRuleError, COSMIC_INTERVENTION_CAPABILITY):
-            apply_move_if_in_zone(engine, ci_effect, actor="A", operation="move_if_in_zone", reason="cast-ci")
+        # Stripped registry fails closed.
+        stripped_caps = _registry_without(COSMIC_INTERVENTION_CAPABILITY)
+        with patch("quorune.effect_runtime.replacement_shields.load_default_capability_registry", return_value=stripped_caps):
+            with self.assertRaisesRegex(GameRuleError, COSMIC_INTERVENTION_CAPABILITY):
+                apply_move_if_in_zone(engine, ci_effect, actor="A", operation="move_if_in_zone", reason="cast-ci")
 
         # Extended registry commits shield via move_if_in_zone, exiles dying permanent, schedules owner return.
         with patch("quorune.effect_runtime.replacement_shields.load_default_capability_registry", return_value=self.ext_caps):

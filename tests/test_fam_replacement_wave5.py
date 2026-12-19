@@ -63,6 +63,18 @@ PINNED_DB = Path(
 )
 
 
+def _registry_without(*cap_ids: str) -> CapabilityRegistry:
+    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    excluded = set(cap_ids)
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "caps.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        reg = CapabilityRegistry.from_path(path)
+        reg.mark_evidence_verified("0" * 64)
+        return reg
+
+
 def _extended_registry_with(cap_id: str, *, official_rules: list[str], dependencies: list[str]) -> CapabilityRegistry:
     raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
     if not any(row["id"] == cap_id for row in raw["capabilities"]):
@@ -154,16 +166,31 @@ class ReplacementFamilyWave5Tests(unittest.TestCase):
             official_rules=["118.11", "614.1c", "614.12", "616.1", "701.17a"],
             dependencies=["zone.change.destination_replacement"],
         )
-        # Default registry MUST fail closed & omit handler.
+        # Registered default registry includes handler & compiles all 3 exact; stripped fails closed.
         default_reg = sr_zone_replacements.default_zone_change_replacement_registry()
-        self.assertFalse(
+        self.assertTrue(
             any(row["handler_id"] == ENTRY_LAND_SACRIFICE_HANDLER for row in default_reg.inventory())
         )
+        stripped_caps = _registry_without(ENTRY_LAND_SACRIFICE_CAPABILITY)
+        with patch.object(sr_zone_replacements, "load_default_capability_registry", return_value=stripped_caps):
+            sr_zone_replacements.default_zone_change_replacement_registry.cache_clear()
+            try:
+                stripped_reg = sr_zone_replacements.default_zone_change_replacement_registry()
+                self.assertFalse(
+                    any(row["handler_id"] == ENTRY_LAND_SACRIFICE_HANDLER for row in stripped_reg.inventory())
+                )
+            finally:
+                sr_zone_replacements.default_zone_change_replacement_registry.cache_clear()
         for name in ("Kjeldoran Outpost", "Heart of Yavimaya", "Lake of the Dead"):
             rec = self.db.lookup(name)
-            self.assertNotEqual(
+            self.assertEqual(
                 "exact",
                 compile_oracle_card(rec, capability_registry=self.default_caps, capability_profile="commander_review").status,
+                name,
+            )
+            self.assertNotEqual(
+                "exact",
+                compile_oracle_card(rec, capability_registry=stripped_caps, capability_profile="commander_review").status,
                 name,
             )
 
@@ -303,9 +330,14 @@ class ReplacementFamilyWave5Tests(unittest.TestCase):
             dependencies=["damage.replacement.order"],
         )
         record = self.db.lookup("Szadek, Lord of Secrets")
-        self.assertNotEqual(
+        self.assertEqual(
             "exact",
             compile_oracle_card(record, capability_registry=self.default_caps, capability_profile="commander_review").status,
+        )
+        stripped_caps = _registry_without(COMBAT_DAMAGE_COUNTERS_MILL_CAPABILITY)
+        self.assertNotEqual(
+            "exact",
+            compile_oracle_card(record, capability_registry=stripped_caps, capability_profile="commander_review").status,
         )
         ir_ext = compile_oracle_card(record, capability_registry=ext_caps, capability_profile="commander_review")
         self.assertEqual("exact", ir_ext.status, ir_ext.material_residuals)
