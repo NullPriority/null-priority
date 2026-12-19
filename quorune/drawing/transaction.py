@@ -458,12 +458,18 @@ def _apply_source_linked_reveals(
     type_line: str,
     *,
     defer_reveal: bool = False,
-) -> None:
-    """Apply CR 121.9 reveals before the drawn card enters its hand."""
+) -> list[tuple[str, dict[str, Any]]]:
+    """Apply CR 121.9 reveals before the drawn card enters its hand.
+
+    When ``defer_reveal`` is true (CR 121.8), validates every source link
+    immediately and returns the semantic events to defer until the enclosing
+    cast or activation completes.
+    """
 
     resolution = prepared.resolution
     if resolution is None:
         raise DrawError("A pending draw has no reveal-as-drawn actions")
+    deferred_events: list[tuple[str, dict[str, Any]]] = []
     for action in resolution.post_draw_actions:
         if not isinstance(action, RevealDrawnCardBySource):
             continue
@@ -480,10 +486,24 @@ def _apply_source_linked_reveals(
             raise DrawError(
                 "The source-linked draw reveal changed before commit"
             )
+        card_types, subtypes, supertypes = host._type_parts(type_line)
+        event_context = {
+            "player": resolution.player,
+            "object": card.ref,
+            "source": source.ref,
+            "reveal_source_object_id": source.object_id,
+            "reveal_source_logical_object_id": (
+                source.logical_object_id
+            ),
+            "revealed_card_types": sorted(card_types),
+            "revealed_card_subtypes": sorted(subtypes),
+            "revealed_card_supertypes": sorted(supertypes),
+            _REASON_FIELD: resolution.reason,
+        }
         if defer_reveal:
+            deferred_events.append(("card.draw.revealed_by_source", event_context))
             continue
         card.revealed_to = sorted(host.state.players)
-        card_types, subtypes, supertypes = host._type_parts(type_line)
         host._log(
             resolution.player,
             "card.draw.reveal",
@@ -500,20 +520,9 @@ def _apply_source_linked_reveals(
         )
         host._dispatch_semantic_event(
             "card.draw.revealed_by_source",
-            {
-                "player": resolution.player,
-                "object": card.ref,
-                "source": source.ref,
-                "reveal_source_object_id": source.object_id,
-                "reveal_source_logical_object_id": (
-                    source.logical_object_id
-                ),
-                "revealed_card_types": sorted(card_types),
-                "revealed_card_subtypes": sorted(subtypes),
-                "revealed_card_supertypes": sorted(supertypes),
-                _REASON_FIELD: resolution.reason,
-            },
+            event_context,
         )
+    return deferred_events
 
 
 def _apply_drawn_card_actions(
@@ -660,7 +669,7 @@ def _commit_ordinary_draw(
         else ""
     )
     hold_active = active_process_draw_hold() is not None
-    _apply_source_linked_reveals(
+    deferred_semantic_events = _apply_source_linked_reveals(
         host,
         prepared,
         card,
@@ -698,6 +707,15 @@ def _commit_ordinary_draw(
         ),
     )
     if hold_active:
+        if miracle is not None:
+            deferred_semantic_events.append((
+                MIRACLE_TRIGGER_EVENT.removesuffix(".self"),
+                {
+                    "card": card.ref,
+                    "player": resolution.player,
+                    "miracle_opportunity": miracle.to_dict(),
+                },
+            ))
         hold_drawn_card_for_active_process(
             host,
             resolution.player,
@@ -705,6 +723,7 @@ def _commit_ordinary_draw(
             reveal_requested=bool(
                 source_linked_reveal or miracle is not None or post_draw_reveal
             ),
+            deferred_semantic_events=deferred_semantic_events,
         )
     if miracle is not None and not hold_active:
         # CR121.9's reveal occurs before movement. The normalized linked event

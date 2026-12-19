@@ -304,9 +304,11 @@ class RulesB8W5Schema4MorphCastCommitTests(unittest.TestCase):
                 _revalidate_cast_contracts(host, proposal, card, record, None, details, {})
             self.assertEqual("stale_morph_contract", ctx.exception.reason)
 
-    def test_zone_object_state_leftover_still_rejects_variable_x_spec(self):
-        """Confirm exact leftover outside B8-w5 exclusive ownership: zone_object_state.py:560."""
+    def test_zone_object_state_accepts_variable_x_spec(self):
+        """Confirm zone_object_state.py:667 now accepts VariableXFaceDownMethodSpec."""
         from quorune.model import CardInstance
+        from quorune.morph import morph_face_down_annotation
+        from quorune.zone_object_state import MORPH_FACE_DOWN_ANNOTATION, MORPH_METHOD_ANNOTATION
 
         spec = VariableXFaceDownMethodSpec.from_cost("{X}{X}{R}", method=MORPH_CAST_METHOD)
         card = CardInstance(
@@ -319,8 +321,15 @@ class RulesB8W5Schema4MorphCastCommitTests(unittest.TestCase):
             zone="stack",
             zone_change_counter=1,
         )
+        mark_card_face_down_for_morph(card, controller="A", spec=spec)
+        self.assertTrue(card.face_down)
+        self.assertEqual(morph_face_down_annotation(spec), card.annotations[MORPH_METHOD_ANNOTATION])
+        self.assertEqual(2, card.annotations[MORPH_FACE_DOWN_ANNOTATION]["power"])
+        self.assertEqual(2, card.annotations[MORPH_FACE_DOWN_ANNOTATION]["toughness"])
+        self.assertEqual(["A"], card.known_to)
+        self.assertEqual([], card.revealed_to)
         with self.assertRaises(ZoneObjectStateError):
-            mark_card_face_down_for_morph(card, controller="A", spec=spec)
+            mark_card_face_down_for_morph(card, controller="A", spec="invalid")
 
 
 class RulesB8W5ProcessDrawHold1218Tests(unittest.TestCase):
