@@ -100,7 +100,7 @@ class Batch1Commit5UnlocksTests(unittest.TestCase):
         forged = {**effect, "amount": {**effect["amount"], "history_count": {"bad": True}}}
         self.assertTrue(uses_source_power_combat_counter_set(forged))
 
-    def test_pinned_catalog_exactness_when_available(self):
+    def test_commit5_pinned_catalog_exactness_when_available(self):
         pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
         if not pinned or not Path(pinned).exists():
             self.skipTest("pinned catalog DB not configured")

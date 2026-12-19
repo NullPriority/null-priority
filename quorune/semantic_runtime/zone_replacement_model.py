@@ -228,6 +228,7 @@ class ZoneChangeSubjectSnapshot:
     multikicker_paid: FrozenMap | None = None
     prospective_subject: bool = False
     counter_permissions: CounterPermissionSnapshot = ALLOW_ALL_COUNTERS
+    object_colors: tuple[str, ...] | None = None
     commander_components: tuple[CommanderZoneComponent,...] = ()
     card_components: tuple[CardZoneComponent,...] = ()
     active_players: tuple[str,...] = ()

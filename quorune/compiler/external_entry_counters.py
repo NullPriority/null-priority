@@ -11,7 +11,7 @@ from ..external_entry_counter_model import (
     EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY, EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER,
     EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER,
     EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER,
-    EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION,
+    EXTERNAL_COLORLESS_FIXED_TWO_VERSION, EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION,
 )
 from ..rules.source_references import SourceReferenceSpec
 from .creature_subtypes import canonical_creature_subtype
@@ -42,6 +42,12 @@ def external_entry_counter_handler(text, *, source_name):
         spec = ExternalEntryCounterSpec(amount, required, excluded, mutant,
                                         schema_version=EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION)
         return ("external-subtype-only-entry-counter-v1",
+                {"handler_id": EXTERNAL_ENTRY_COUNTER_HANDLER, "schema_version": 1, "event": "zone.change",
+                 "entry_counter": spec.to_dict()}, _BASE)
+    if version == 8:
+        spec = ExternalEntryCounterSpec(amount, required, excluded, mutant,
+                                        schema_version=EXTERNAL_COLORLESS_FIXED_TWO_VERSION)
+        return ("external-colorless-two-entry-counter-v1",
                 {"handler_id": EXTERNAL_ENTRY_COUNTER_HANDLER, "schema_version": 1, "event": "zone.change",
                  "entry_counter": spec.to_dict()}, _BASE)
     template, handler, capabilities = _SHAPES[version]

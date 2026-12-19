@@ -143,7 +143,7 @@ class Batch1RustUnlocksTests(unittest.TestCase):
         self.assertFalse(event_bound_public_choice_recipient_has_left(fake_host, effect, {**effect, "players": ["A"]}))
         self.assertTrue(event_bound_public_choice_recipient_has_left(fake_host, effect, {**effect, "players": ["B"]}))
 
-    def test_pinned_catalog_exactness_when_available(self):
+    def test_commit3_pinned_catalog_exactness_when_available(self):
         pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
         if not pinned or not Path(pinned).exists():
             self.skipTest("pinned catalog DB not configured")

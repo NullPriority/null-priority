@@ -246,6 +246,7 @@ _FIXED_DAMAGE_SOURCE_KINDS = (
     "artifact",
     "aura",
     "battle",
+    "class",
     "creature",
     "enchantment",
     "equipment",

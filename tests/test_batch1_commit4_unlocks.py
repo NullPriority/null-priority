@@ -154,7 +154,7 @@ class Batch1Commit4UnlocksTests(unittest.TestCase):
         self.assertTrue(m.tap_source)
         self.assertEqual("mana-restriction-v1|ability.subtypes_any=dragon|spell.subtypes_any=dragon", m.restriction)
 
-    def test_pinned_catalog_exactness_when_available(self):
+    def test_commit4_pinned_catalog_exactness_when_available(self):
         pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
         if not pinned or not Path(pinned).exists():
             self.skipTest("pinned catalog DB not configured")
