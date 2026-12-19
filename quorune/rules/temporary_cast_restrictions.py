@@ -25,10 +25,16 @@ def apply_temporary_cast_restriction(host,*,actor,restriction,target_player,sour
 
 
 def active_temporary_cast_restrictions(host,player):
-    return tuple(effect for effect in (host.state.continuous_effects or ()) if isinstance(effect,ResolvedCastRestriction)
-        and (effect.restriction.player_scope=='all'
-             or effect.restriction.player_scope=='opponents' and player!=effect.controller
-             or effect.restriction.player_scope=='target' and player==effect.target_player))
+    from ..maximum_hand_size import collect_game_rule_effects
+
+    return tuple(
+        entry.spec
+        for entry in collect_game_rule_effects(host.state.continuous_effects or ())
+        if entry.kind=='cast_restriction'
+        and (entry.spec.restriction.player_scope=='all'
+             or entry.spec.restriction.player_scope=='opponents' and player!=entry.spec.controller
+             or entry.spec.restriction.player_scope=='target' and player==entry.spec.target_player)
+    )
 
 
 def restriction_matches_spell(effect,row,*,origin):

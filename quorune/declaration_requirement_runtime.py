@@ -48,13 +48,13 @@ def typed_attacker_requirements(
     from .rules.bound_static_declarations import bound_declaration_requirements
     from .continuous_effect_state import active_resolution_declaration_rule_effects
     from .declaration_fragments import DeclarationRequirementTemplate
-    from .declaration_rule_effects import ResolutionDeclarationRuleEffect
+    from .maximum_hand_size import collect_game_rule_effects
 
     has_live_requirement = any(
-        isinstance(effect, ResolutionDeclarationRuleEffect)
-        and isinstance(effect.restriction, DeclarationRequirementTemplate)
-        and effect.live_query is not None
-        for effect in host.state.continuous_effects or ()
+        entry.kind == "resolution_declaration_rule"
+        and isinstance(entry.spec.restriction, DeclarationRequirementTemplate)
+        and entry.spec.live_query is not None
+        for entry in collect_game_rule_effects(host.state.continuous_effects or ())
     )
     query_row = host._public_object_query_result(attacker) if has_live_requirement else None
     matched = sorted(active_resolution_declaration_rule_effects(host.state, attacker, query_row=query_row),
