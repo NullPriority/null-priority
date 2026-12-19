@@ -1114,6 +1114,34 @@ def _create_spell_item(
             if mark_memory_vampire_free_cast(card, proposal, selected_option)
             else None
         )
+        from ..bilbo_thief_in_the_night import (
+            OPTION_FIELD as BILBO_OPTION_FIELD,
+            BilboGraveyardCastPermission,
+            mark_bilbo_graveyard_cast,
+        )
+        raw_bilbo = (
+            selected_option.get(BILBO_OPTION_FIELD)
+            if isinstance(selected_option, Mapping)
+            else None
+        )
+        if raw_bilbo is not None:
+            from ...errors import GameRuleError
+
+            try:
+                bilbo_perm = BilboGraveyardCastPermission.from_dict(raw_bilbo)
+            except ValueError as exc:
+                raise GameRuleError(str(exc)) from exc
+            if (
+                getattr(proposal, "origin", None) != "graveyard"
+                or card.zone != "graveyard"
+                or card.owner != proposal.seat
+                or bilbo_perm.controller != proposal.seat
+                or bilbo_perm.card_ref != card.ref
+                or bilbo_perm.logical_object_id != card.logical_object_id
+            ):
+                raise GameRuleError(
+                    "Bilbo graveyard cast marker does not match the committed graveyard card"
+                )
         if card.zone == "graveyard":
             from ...turn_history import record_graveyard_departure
 
@@ -1127,6 +1155,8 @@ def _create_spell_item(
         card.annotations = selected_copy_annotations(card, record, proposal.face)
         if memory_vampire_marker is not None:
             card.annotations[MEMORY_VAMPIRE_MARKER_FIELD] = memory_vampire_marker
+        if raw_bilbo is not None:
+            mark_bilbo_graveyard_cast(card, proposal, selected_option)
     from .characteristic_methods import commit_cast_characteristics
     if existing_item is None:
         commit_cast_characteristics(card,details)
@@ -1565,6 +1595,10 @@ def _dispatch_cast_events(
     from ..possibility_storm import possibility_storm_trigger_items
     trigger_batch.extend(
         possibility_storm_trigger_items(host, cast_event, spell_item=item)
+    )
+    from ..kellan_the_kid import kellan_nonhand_cast_trigger_items
+    trigger_batch.extend(
+        kellan_nonhand_cast_trigger_items(host, cast_event, spell_item=item)
     )
     enqueue_trigger_batch(host, trigger_batch)
 

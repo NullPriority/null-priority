@@ -889,6 +889,7 @@ def reset_card_after_zone_change(
         )
         if destination=='stack':retained_annotation_keys.add('prepared_spell_copy')
     if stack_to_battlefield:
+        from .gift_card_model import GIFT_CARD_PROMISE_FIELD
         if card.is_token:
             from .defined_token_faces import DEFINED_TOKEN_IDENTITY_FIELD
             from .token_copy_value_model import TOKEN_COPY_VALUE_VERSION_FIELD
@@ -912,6 +913,7 @@ def reset_card_after_zone_change(
                 CAST_COST_PROVENANCE_FIELD,
                 STATIC_ABILITY_CONTINUATION_FIELD,
                 PAID_IMPENDING_FIELD,
+                GIFT_CARD_PROMISE_FIELD,
                 "death_exile_life_designation",
             }
         )
