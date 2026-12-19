@@ -842,8 +842,13 @@ def _query_node_dependencies_are_closed(program: Any, *, required_dependencies) 
         return False
     effects, mechanics = context
     required = set(required_dependencies)
-    from ..rules.opponents_attacked import CAPABILITY as attack_history
-    if attack_history in required and (program.event != "creature.attacks" or program.target_schema is not None):
+    from ..rules.opponents_attacked import (
+        BEING_ATTACKED_CAPABILITY as being_attacked_capability,
+        CAPABILITY as attack_history,
+    )
+    if (attack_history in required or being_attacked_capability in required) and (
+        program.event != "creature.attacks" or program.target_schema is not None
+    ):
         return False
     from ..query_effect_amount_model import SOURCE_EQUIPMENT_COUNT_CAPABILITY
     from ..rules.source_equipment_quantity import source_equipment_token_program_is_closed
