@@ -382,6 +382,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (_first_time_target_node, False),
         (_curse_of_shaken_faith_node, False),
         (_mindblade_render_node, False),
+        (_base_power_zero_combat_token_node, False),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -746,6 +747,75 @@ def _mindblade_render_node(*, node_id, line, material_line, span,
         event=OPPONENT_COMBAT_SUBTYPE_EVENT, event_condition=condition, lowerable=True, exact=not blocked,
         template_id="opponent-combat-damage-subtype-draw-loss-v1", effects=effects,
         mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card", "cr-119-life"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_BASE_POWER_ZERO_COMBAT_TOKEN = re.compile(
+    r"Whenever one or more creatures you control with base power 0 deal combat damage to a player, "
+    r"(?P<creation>create .+? tokens?(?: with [^.]+?)?)\.\s+"
+    r"Put a number of \+1/\+1 counters on it equal to the damage dealt\.?",
+    re.IGNORECASE,
+)
+
+
+def _base_power_zero_combat_token_node(*, node_id, line, material_line, span,
+                                       capability_registry, capability_profile, residuals):
+    match = _BASE_POWER_ZERO_COMBAT_TOKEN.fullmatch(" ".join(material_line.split()))
+    if match is None:
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..created_token_counter_model import (
+        CREATE_THEN_COUNTER, CREATED_TOKEN_COUNTER_MECHANIC, DEPENDENCIES as TOKEN_COUNTER_DEPENDENCIES,
+    )
+    from ..rules.controlled_subtype_damage_batch import (
+        BASE_POWER_ZERO_COMBAT_EVENT, controlled_combat_player_condition,
+    )
+    from ..scalar_effect_amount_model import (
+        SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+    from .token_templates import fixed_token_creation_effect_template
+
+    token = fixed_token_creation_effect_template(match.group("creation").rstrip(" ,") + ".")
+    if token is None or token.target_schema is not None or token.effect.get("quantity") != 1:
+        return None
+    needs = (
+        "trigger.event.normalized_damage",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        *TOKEN_COUNTER_DEPENDENCIES,
+        SCALAR_AMOUNT_CAPABILITY,
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Base-power-zero combat damage token creation requires token-counter and scalar amount capabilities",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    effect = {
+        "op": CREATE_THEN_COUNTER,
+        "schema_version": 1,
+        "controller": "$controller",
+        "source": "$source",
+        "token": dict(token.effect),
+        "token_mechanics": list(token.mechanics),
+        "amount": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict(),
+    }
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=BASE_POWER_ZERO_COMBAT_EVENT, event_condition=controlled_combat_player_condition(),
+        lowerable=True, exact=not blocked, template_id="base-power-zero-combat-token-counters-v1",
+        effects=(effect,),
+        mechanics=("cr-603-handling-triggered-abilities", CREATED_TOKEN_COUNTER_MECHANIC, *token.mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
