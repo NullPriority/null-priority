@@ -47,13 +47,19 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
       "blockers": [
-        "a unified damage event does not yet preserve every spell, ability, delayed object, and last-known source identity through replacement, result, and trigger processing"
+        "delayed/off-stack damage calls lacking both a live card handle and a StackItem with physical or captured source_damage_snapshot LKI provenance still fall back to unrepresented:{ref} (characteristics_known=False)"
       ],
       "notes": [
-        "Represented paths distinguish players from damageable permanents and retain the combat source for commander attribution."
+        "Tightened quorune.rules.damage_snapshots.source_snapshot to resolve StackItem.source_object_id (with CR 400.7 source_logical_object_id incarnation check and CR 708 face_down oracle_id masking) and captured SOURCE_DAMAGE_CONTEXT LKI snapshots via DamageSourceSnapshot.from_dict before falling back to unrepresented:{ref}.",
+        "Live-verified: test_damage_rejects_nondamageable_permanent, test_damage_to_multityped_permanent_applies_every_result, test_departed_combat_source_deals_no_damage, test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info, and test_702_protection (14/14 OK)."
+      ],
+      "review_file": "rules/conformance-reviews/cr-120.json",
+      "added_test_ids": [
+        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info"
       ]
     },
     {
@@ -105,13 +111,19 @@
         "hidden_information"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "interaction",
+        "hidden_information"
       ],
       "blockers": [
-        "the semantic event model cannot yet designate every legal nonpermanent, off-battlefield, delayed, or command-zone object as a damage source"
+        "delayed/off-stack damage sources without a live card handle or StackItem LKI snapshot still return compatibility fallback unrepresented:{ref} (characteristics_known=False)"
       ],
       "notes": [
-        "Represented combat creatures and compiled spell or ability effects can deal damage; the universal source set is incomplete."
+        "Stack ability source_object_id lookup, CR 400.7 blink/departure LKI resolution, and CR 708 face-down oracle_id redaction verified live in test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info."
+      ],
+      "review_file": "rules/conformance-reviews/cr-120.json",
+      "added_test_ids": [
+        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info"
       ]
     },
     {
@@ -177,13 +189,19 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "interaction",
+        "replay"
       ],
       "blockers": [
-        "not every compiled damage effect carries a typed source handle through resolution and source-result processing"
+        "not every compiled damage effect carries a typed source handle or captured SOURCE_DAMAGE_CONTEXT through delayed resolution; unrepresented:{ref} remains as a compatibility fallback for handle-less callers"
       ],
       "notes": [
-        "Selected compiled spell and ability programs apply damage, including fixed simultaneous player and permanent sets through one source-pinned typed handler and canonical damage batch, but universal source attribution remains incomplete."
+        "Live-verified: test_reckless_fireweaver_damages_each_opponent, test_compiled_mass_damage_resolves_one_canonical_batch, test_compiled_mass_damage_replays_exactly, and test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info."
+      ],
+      "review_file": "rules/conformance-reviews/cr-120.json",
+      "added_test_ids": [
+        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_120_source_snapshot_resolves_stack_spell_ability_lki_and_hidden_info"
       ]
     },
     {

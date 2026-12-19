@@ -5113,28 +5113,39 @@
       "rule_id": "701.72a",
       "rule_text_sha256": "ad3b969f78bfdcea08cad76ff3b7c8ad2e5319656f31197d2302df6d53587bf9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.compiler.borg_assimilation"
+        "quorune.compiler.borg_assimilation",
+        "quorune.rules.borg_assimilation.assimilate_permanent",
+        "quorune.rules.borg_entry_setting.commit_permanent_type_change"
       ],
       "executable_test_ids": [
         "tests.test_borg_cube.BorgCubeTests.test_original_ability_and_source_scoped_borg_entry_grammar",
-        "tests.test_borg_cube.BorgCubeTests.test_exile_then_assimilate_original_card_with_live_entry_type_and_replay"
+        "tests.test_borg_cube.BorgCubeTests.test_exile_then_assimilate_original_card_with_live_entry_type_and_replay",
+        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_701_72a_assimilate_battlefield_creature_and_replay",
+        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_701_72a_noncreature_artifact_and_vehicle_subtype_preservation",
+        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_701_72a_negative_cases_leave_state_unchanged",
+        "tests.test_rules_b12w5_assim_dmg.RulesB12W5AssimilationAndDamageTests.test_701_72a_repeat_assimilation_phasing_and_zone_change_link_interaction"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "assimilate (gain control/enter under control with +1/+1 counter, Borg artifact creature, linked 'assimilated with') is bounded to Borg Cube fixtures and not globally admitted"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded Borg Cube assimilation tests exist; full CR 701.72a-c closure remains blocked."
-      ]
+        "Implemented CR 701.72a battlefield permanent assimilation in quorune.rules.borg_assimilation.assimilate_permanent and shared Layer 4 type operations via quorune.rules.borg_entry_setting.commit_permanent_type_change (effect_id prefix 'assimilation:permanent:').",
+        "Routes control gain through canonical Layer 2 gain_control_of_refs (ZONE_OBJECT), +1/+1 counter through replacement-aware place_counters, Layer 4 Borg artifact creature type change (retaining correlated noncreature subtypes like Vehicle and removing other creature subtypes), and optional CR 701.72c AssimilationLink receipts.",
+        "Live-verified: tests.test_rules_b12w5_assim_dmg + tests.test_borg_cube (11/11 OK). Compiler matcher remains scoped to Borg Cube's printed ability (noted in actionable_leftovers)."
+      ],
+      "review_file": "rules/conformance-reviews/cr-701-keyword-actions-closure.json"
     },
     {
       "rule_id": "701.72b",
