@@ -403,6 +403,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (owned_commander_monarch_node, True),
         (controlled_commander_proliferate_node, True),
         (_modified_aura_cast_node, False),
+        (_exact_one_damage_followup_node, True),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -441,6 +442,77 @@ def _modified_aura_cast_node(*, node_id, line, material_line, span, capability_r
         event="spell.cast", event_condition=modified_aura_cast_condition(), lowerable=True, exact=not blocked,
         template_id="modified-controlled-aura-cast-draw-v1", effects=(modified_aura_cast_effect(),),
         mechanics=("cr-603-handling-triggered-abilities",), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_EXACT_ONE_DAMAGE_FOLLOWUP = re.compile(
+    r"Whenever another source you control deals exactly 1 damage to a permanent or player, "
+    r"(?P<dealer>.+?) deals 2 damage to that permanent or player\.?",
+    re.IGNORECASE,
+)
+_EXACT_ONE_DAMAGE_DEPENDENCIES = (
+    "trigger.event.normalized_damage",
+    "trigger.effect.fixed_event",
+    "trigger.placement.apnap",
+    "damage.source.stack_current_or_lki",
+    "damage.amount.positive",
+    "damage.result.player_life",
+    "damage.result.creature_mark",
+    "damage.result.planeswalker_loyalty",
+    "damage.result.battle_defense",
+)
+
+
+def _exact_one_damage_followup_node(*, node_id, line, material_line, span, card_name,
+                                    capability_registry, capability_profile, residuals):
+    match = _EXACT_ONE_DAMAGE_FOLLOWUP.fullmatch(" ".join(material_line.split()))
+    if match is None:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+    dealer = match.group("dealer").strip()
+    if dealer.casefold() not in {"this creature", "it"} and not SourceReferenceSpec(card_name).matches(dealer):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    gate = explicit_capabilities_gate(
+        _EXACT_ONE_DAMAGE_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Exact-one damage followup requires normalized damage and fixed damage results",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    condition = {
+        "all": [
+            {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+            {"field": "source", "op": "ne", "value": "$source.ref"},
+            {"field": "amount", "op": "eq", "value": 1},
+            {"field": "target_kind", "op": "in", "value": ["permanent", "player"]},
+        ]
+    }
+    effect = {
+        "op": "damage",
+        "source": "$source",
+        "target": "$context.target",
+        "target_kind": "$context.target_kind",
+        "target_logical_object_id": "$context.target_logical_object_id",
+        "exact_damage_recipient_v1": 1,
+        "amount": 2,
+    }
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="damage.dealt", event_condition=condition, lowerable=True, exact=not blocked,
+        template_id="controlled-other-exact-one-damage-followup-v1", effects=(effect,),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None,
