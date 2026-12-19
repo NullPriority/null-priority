@@ -86,6 +86,7 @@ _DIRECT_COMBAT_STATES = frozenset(
         "attacking_actor_alone",
         "blocking_alone",
         "blocked_attacking",
+        "unblocked_attacking",
         "blocking_source",
         "blocked_by_source",
     }
@@ -1400,6 +1401,7 @@ def direct_permanent_target_spec(
     for prefix, combat_state in (
         ("tapped or blocking ", "blocking_or_tapped"),
         ("nonattacking ", "nonattacking"),
+        ("unblocked ", "unblocked_attacking"),
         ("blocked ", "blocked_attacking"),
         ("attacking or blocking ", "attacking_or_blocking"),
         ("attacking ", "attacking"),

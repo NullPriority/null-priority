@@ -193,3 +193,111 @@ def cosmic_intervention_spell_node(
         capability_profile=closure.profile,
         capability_fingerprint=closure.fingerprint,
     )
+
+
+def eye_for_an_eye_spell_node(
+    *,
+    node_id,
+    line,
+    material_line,
+    span,
+    type_line,
+    capability_registry,
+    capability_profile,
+):
+    """Lower Eye for an Eye's instant/sorcery resolution-time source choice + reflection shield."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..characteristic_evaluation import type_parts
+    from ..rules.combat_damage_reflection import (
+        EYE_FOR_AN_EYE_DEPENDENCIES,
+        EYE_FOR_AN_EYE_TEMPLATE,
+        eye_for_an_eye_choice_effect,
+    )
+    from .ir_model import OracleNode
+
+    normalized = " ".join(material_line.split())
+    if _EYE_FOR_AN_EYE_RE.fullmatch(normalized) is None or capability_registry is None:
+        return None
+    card_types = set(type_parts(str(type_line or ""))[0])
+    if not card_types.intersection({"instant", "sorcery"}):
+        return None
+    closure = capability_registry.closure(EYE_FOR_AN_EYE_DEPENDENCIES, profile=capability_profile)
+    if not closure.trusted or closure.blockers:
+        return None
+    return OracleNode(
+        node_id=node_id,
+        kind="spell_ability",
+        text=line,
+        span=span,
+        active_zone="stack",
+        event="resolve",
+        effects=(eye_for_an_eye_choice_effect(),),
+        lowerable=True,
+        exact=True,
+        template_id=EYE_FOR_AN_EYE_TEMPLATE,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=(
+            "cr-120-damage",
+            "cr-614-replacement-effects",
+            "damage-reflection-shield",
+        ),
+        capability_dependencies=EYE_FOR_AN_EYE_DEPENDENCIES,
+        capability_closure=closure.reachable,
+        capability_profile=closure.profile,
+        capability_fingerprint=closure.fingerprint,
+    )
+
+
+def mirror_strike_spell_node(
+    *,
+    node_id,
+    line,
+    material_line,
+    span,
+    type_line,
+    capability_registry,
+    capability_profile,
+):
+    """Lower Mirror Strike's instant/sorcery targeted unblocked-attacker redirection shield."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..characteristic_evaluation import type_parts
+    from ..rules.combat_damage_reflection import (
+        MIRROR_STRIKE_DEPENDENCIES,
+        MIRROR_STRIKE_TEMPLATE,
+        mirror_strike_effect,
+        mirror_strike_target_schema,
+    )
+    from .ir_model import OracleNode
+
+    normalized = " ".join(material_line.split())
+    if _MIRROR_STRIKE_RE.fullmatch(normalized) is None or capability_registry is None:
+        return None
+    card_types = set(type_parts(str(type_line or ""))[0])
+    if not card_types.intersection({"instant", "sorcery"}):
+        return None
+    closure = capability_registry.closure(MIRROR_STRIKE_DEPENDENCIES, profile=capability_profile)
+    if not closure.trusted or closure.blockers:
+        return None
+    return OracleNode(
+        node_id=node_id,
+        kind="spell_ability",
+        text=line,
+        span=span,
+        active_zone="stack",
+        event="resolve",
+        target_schema=mirror_strike_target_schema(),
+        effects=(mirror_strike_effect(),),
+        lowerable=True,
+        exact=True,
+        template_id=MIRROR_STRIKE_TEMPLATE,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=(
+            "cr-120-damage",
+            "cr-614-replacement-effects",
+            "combat-damage-redirection",
+        ),
+        capability_dependencies=MIRROR_STRIKE_DEPENDENCIES,
+        capability_closure=closure.reachable,
+        capability_profile=closure.profile,
+        capability_fingerprint=closure.fingerprint,
+    )

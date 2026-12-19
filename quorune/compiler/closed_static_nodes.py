@@ -126,12 +126,26 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
     ):
         return noncast_exile
-    from .replacement_shield_nodes import cosmic_intervention_spell_node
+    from .replacement_shield_nodes import (
+        cosmic_intervention_spell_node,
+        eye_for_an_eye_spell_node,
+        mirror_strike_spell_node,
+    )
     if cosmic := cosmic_intervention_spell_node(
         node_id=node_id, line=line, material_line=material_line, span=span,
         type_line=type_line, capability_registry=capability_registry, capability_profile=capability_profile,
     ):
         return cosmic
+    if eye_for_eye := eye_for_an_eye_spell_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        type_line=type_line, capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return eye_for_eye
+    if mirror_strike := mirror_strike_spell_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        type_line=type_line, capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return mirror_strike
     from .effect_discard_library_top_nodes import effect_discard_library_top_node
     if library_discard := effect_discard_library_top_node(
         node_id=node_id, line=line, material_line=material_line, span=span,

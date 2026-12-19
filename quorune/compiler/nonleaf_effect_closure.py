@@ -86,6 +86,18 @@ def direct_effect_program_is_closed(program):
         except (TypeError, ValueError, KeyError):
             return False
         return bool(required) and set(required) <= set(program.capability_dependencies)
+    from ..rules.combat_damage_reflection import (
+        eye_mirror_runtime_dependencies,
+        uses_eye_for_an_eye,
+        uses_mirror_strike,
+    )
+
+    if any(uses_eye_for_an_eye(e) or uses_mirror_strike(e) for e in program.effects):
+        try:
+            required = eye_mirror_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     from ..rules.rottenmouth_viper import (
         blight_punisher_runtime_dependencies,
         uses_blight_punisher,
