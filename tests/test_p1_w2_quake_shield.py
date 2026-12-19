@@ -43,22 +43,14 @@ PINNED_DB = Path(
         r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
     )
 )
-FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "scratch" / "P1_10_capabilities.json"
-
-
-def _extended_registry() -> CapabilityRegistry:
+def _registry_without(*cap_ids: str) -> CapabilityRegistry:
+    excluded = set(cap_ids)
+    base = load_default_capability_registry()
     raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {row["id"] for row in raw["capabilities"]}
-    for entry in frag["capabilities"]:
-        if entry["id"] not in existing:
-            raw["capabilities"].append(entry)
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified(base.evidence_fingerprint)
+    return reg
 
 
 def _make_state(players=("A", "B", "C", "D"), life=40):
@@ -103,7 +95,7 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         cls.pinned_db = cls.db
         cls.default_registry = load_default_capability_registry()
-        cls.registry = _extended_registry()
+        cls.registry = cls.default_registry
         cls.deck = DeckDefinition(
             "P110",
             [
@@ -164,7 +156,7 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
         record = self.db.lookup("Quakebringer", fuzzy=False)
         compiled = compile_oracle_card(
             record,
-            capability_registry=self.default_registry,
+            capability_registry=_registry_without(QUAKE_CAP),
             capability_profile="commander_review",
         )
         trigger = compiled.faces[0].nodes[1]
@@ -256,7 +248,7 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
         record = self.db.lookup("Floating Shield", fuzzy=False)
         compiled = compile_oracle_card(
             record,
-            capability_registry=self.default_registry,
+            capability_registry=_registry_without(SHIELD_CAP),
             capability_profile="commander_review",
         )
         act = compiled.faces[0].nodes[3]

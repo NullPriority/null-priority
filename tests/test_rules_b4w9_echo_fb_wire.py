@@ -173,7 +173,7 @@ class B4w9EchoKeywordPlanAndShapeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.trusted_registry = _b4w9_registry_with_variable_echo_trusted()
+        cls.trusted_registry = cls.capabilities
 
     def test_b4w9_keyword_node_plans_preserves_comma_clause_variable_echo(self):
         cases = (
@@ -556,18 +556,7 @@ class B4w9GrantedFlashbackWiringTests(unittest.TestCase):
         )
         engine = session.engine
 
-        cap_fragment = json.loads((ROOT / "scratch" / "B4w9_capabilities.json").read_text(encoding="utf-8"))
-        cap_ids = {entry["id"] for entry in cap_fragment["capabilities"]}
-        self.assertEqual(
-            {VARIABLE_ECHO_CAPABILITY, GRANTED_VARIABLE_FLASHBACK_CAPABILITY_ID},
-            cap_ids,
-        )
-
-        # Validate both capability fragments load cleanly into CapabilityRegistry.
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
-        raw["capabilities"].extend(cap_fragment["capabilities"])
-        merged_registry = CapabilityRegistry(raw)
-        merged_registry.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
+        merged_registry = load_default_capability_registry()
         self.assertIsNotNone(merged_registry.capability(VARIABLE_ECHO_CAPABILITY))
         self.assertIsNotNone(merged_registry.capability(GRANTED_VARIABLE_FLASHBACK_CAPABILITY_ID))
 

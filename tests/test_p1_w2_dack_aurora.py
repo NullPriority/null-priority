@@ -16,24 +16,10 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.combat_metadata import active_goading_players
 from quorune.semantic_runtime.permanent_goad_control import PERMANENT_GOAD_EXPIRES_AT_TURNS_BEGUN
 from scripts.build_test_database import build_fixture_database
-
-
-def _load_extended_registry() -> CapabilityRegistry:
-    base = load_default_capability_registry()
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-    fragment = json.loads((ROOT / "scratch/P1_12_capabilities.json").read_bytes())
-    existing_ids = {entry["id"] for entry in raw["capabilities"]}
-    for entry in fragment:
-        promoted = {**entry, "status": "trusted", "implementation_mutation_status": "killed"}
-        if promoted["id"] not in existing_ids:
-            raw["capabilities"].append(promoted)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
 
 
 def _candidate_db_path() -> Path | None:
@@ -163,7 +149,7 @@ class P1W2DackAuroraTests(InheritedNativeFixture, unittest.TestCase):
         db_path = folder / "cards.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", extra], db_path)
         cls.db = CardDatabase(db_path)
-        cls.registry = _load_extended_registry()
+        cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition(
             "P1-12 Deck",
             [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],

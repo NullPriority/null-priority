@@ -42,23 +42,12 @@ PINNED_DB = Path(
         r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
     )
 )
-FRAGMENT_PATH = ROOT / "scratch" / "P1_22_capabilities.json"
-
-
-def _augmented_registry() -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    raw["registry_version"] = int(raw["registry_version"]) + 1
-    existing_ids = {entry["id"] for entry in raw["capabilities"]}
-    for entry in fragment["capabilities"]:
-        if entry["id"] not in existing_ids:
-            promoted = dict(entry)
-            promoted["status"] = "trusted"
-            promoted["blockers"] = []
-            raw["capabilities"].append(promoted)
-    raw["capabilities"] = sorted(raw["capabilities"], key=lambda item: item["id"])
-    registry = CapabilityRegistry(raw)
+def _registry_without(*cap_ids: str) -> CapabilityRegistry:
+    excluded = set(cap_ids)
     base = load_default_capability_registry()
+    raw = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+    raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] not in excluded]
+    registry = CapabilityRegistry(raw)
     registry.mark_evidence_verified(base.evidence_fingerprint or ("0" * 64))
     return registry
 
@@ -123,8 +112,8 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.db = CardDatabase(PINNED_DB)
         cls.base_registry = load_default_capability_registry()
-        cls.aug_registry = _augmented_registry()
-        cls.registry = cls.aug_registry
+        cls.aug_registry = cls.base_registry
+        cls.registry = cls.base_registry
         commander = "Isamaru, Hound of Konda"
         cls.deck = DeckDefinition(
             "P1-22 War's Toll wired",
@@ -161,7 +150,11 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
         card = self.db.lookup("War's Toll", fuzzy=False)
 
         # Default registry: emitted by wars_toll_attack_node but fail-closed via dependency_contract.
-        base_ir = compile_oracle_card(card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        base_ir = compile_oracle_card(
+            card,
+            capability_registry=_registry_without(WARS_TOLL_ATTACK_CAPABILITY),
+            capability_profile=PROFILE,
+        )
         self.assertEqual("partial", base_ir.status)
         n1_base, n2_base = base_ir.faces[0].nodes
         self.assertTrue(n1_base.exact)

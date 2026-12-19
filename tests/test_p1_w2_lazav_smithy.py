@@ -16,7 +16,7 @@ from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.lazav_dimir_mastermind import (
     CAPABILITY as LAZAV_CAP,
     COPY_OPERATION as LAZAV_COPY_OP,
@@ -57,24 +57,6 @@ PINNED_DB = Path(
         r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
     )
 )
-FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "scratch" / "P1_13_capabilities.json"
-
-
-def _extended_registry() -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {row["id"] for row in raw["capabilities"]}
-    for entry in frag["capabilities"]:
-        if entry["id"] not in existing:
-            raw["capabilities"].append(entry)
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
-
-
 def _make_continuation(handler, eff):
     return SemanticChoiceContinuation(
         handler_id=handler.handler_id,
@@ -113,7 +95,7 @@ class P1W2LazavSmithyTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.db = CardDatabase(str(PINNED_DB))
         cls.pinned_db = cls.db
-        cls.ext_registry = _extended_registry()
+        cls.ext_registry = load_default_capability_registry()
         cls.deck = DeckDefinition(
             "P113",
             [

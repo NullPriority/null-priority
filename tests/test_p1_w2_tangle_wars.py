@@ -40,20 +40,12 @@ PINNED_DB = Path(
         r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
     )
 )
-FRAGMENT_PATH = ROOT / "scratch" / "P1_11_capabilities.json"
-
-
-def _augmented_registry() -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    raw["registry_version"] = int(raw["registry_version"]) + 1
-    existing_ids = {entry["id"] for entry in raw["capabilities"]}
-    for entry in fragment["capabilities"]:
-        if entry["id"] not in existing_ids:
-            raw["capabilities"].append(entry)
-    raw["capabilities"] = sorted(raw["capabilities"], key=lambda item: item["id"])
-    registry = CapabilityRegistry(raw)
+def _registry_without(*cap_ids: str) -> CapabilityRegistry:
+    excluded = set(cap_ids)
     base = load_default_capability_registry()
+    raw = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+    raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] not in excluded]
+    registry = CapabilityRegistry(raw)
     registry.mark_evidence_verified(base.evidence_fingerprint or ("0" * 64))
     return registry
 
@@ -65,8 +57,8 @@ class P1W2TangleWarsTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.db = CardDatabase(PINNED_DB)
         cls.base_registry = load_default_capability_registry()
-        cls.aug_registry = _augmented_registry()
-        cls.registry = cls.aug_registry
+        cls.aug_registry = cls.base_registry
+        cls.registry = cls.base_registry
         commander = "Isamaru, Hound of Konda"
         cls.deck = DeckDefinition(
             "P1-11 Tangle Wire and War's Toll",
@@ -138,7 +130,11 @@ class P1W2TangleWarsTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_p1_w2_tangle_wire_compiles_with_exact_fading_and_upkeep_tap_template(self):
         card = self.db.lookup("Tangle Wire", fuzzy=False)
-        base_ir = compile_oracle_card(card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        base_ir = compile_oracle_card(
+            card,
+            capability_registry=_registry_without(UPKEEP_FADE_TAP_CAPABILITY),
+            capability_profile=PROFILE,
+        )
         self.assertEqual("partial", base_ir.status)
         self.assertEqual(1, len(base_ir.material_residuals))
         base_nodes = base_ir.faces[0].nodes
@@ -268,8 +264,18 @@ class P1W2TangleWarsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.state.cards[b_cre.object_id].tapped)
 
     def test_p1_w2_wars_toll_compiles_exact_land_tap_and_defers_combat_static(self):
+        from quorune.rules.wars_toll_attack_rule import WARS_TOLL_ATTACK_CAPABILITY
+
         card = self.db.lookup("War's Toll", fuzzy=False)
-        ir = compile_oracle_card(card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        full_ir = compile_oracle_card(card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", full_ir.status, full_ir.material_residuals)
+        self.assertEqual(0, len(full_ir.material_residuals))
+
+        ir = compile_oracle_card(
+            card,
+            capability_registry=_registry_without(WARS_TOLL_ATTACK_CAPABILITY),
+            capability_profile=PROFILE,
+        )
         self.assertEqual("partial", ir.status)
         self.assertEqual(1, len(ir.material_residuals))
         n1, n2 = ir.faces[0].nodes
