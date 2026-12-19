@@ -258,6 +258,7 @@ class ZoneChangeOccurrence:
     paid_alternative_entry_information: Mapping[str,Any] | None = None
     discard_effect_origin: DiscardEffectOrigin | None = None
     putting_player: str | None = None
+    exiling_controller: str | None = None
     discard_was_revealed: bool = False
 
     def __post_init__(self) -> None:
@@ -296,6 +297,10 @@ class ZoneChangeOccurrence:
             _string(self.putting_player, field="zone_occurrence.putting_player")
             if self.origin == "battlefield" or self.destination != "battlefield":
                 raise ZoneTriggerEventError("Putting-player authority requires a committed battlefield entry")
+        if self.exiling_controller is not None:
+            _string(self.exiling_controller, field="zone_occurrence.exiling_controller")
+            if self.destination != "exile":
+                raise ZoneTriggerEventError("Exiling-controller authority requires a committed exile transition")
         if self.discard_effect_origin is not None and (
             not isinstance(self.discard_effect_origin, DiscardEffectOrigin)
             or self.transition_kind is not ZoneTransitionKind.DISCARD or self.origin != "hand"

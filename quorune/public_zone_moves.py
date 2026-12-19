@@ -1421,6 +1421,11 @@ def resolve_public_zone_move_set(
         putters = None if controllers is None else (
             controllers if spec.cast_spell_names is not None else dict.fromkeys(controllers, actor)
         )
+        exiling = (
+            {value.object_id: actor for value in snapshot.objects}
+            if spec.destination is PublicZoneDestination.EXILE
+            else None
+        )
         moved = ZoneTransitionOwner(host).move_cards_simultaneously(
             tuple(
                 (value.object_id, spec.destination.value)
@@ -1435,6 +1440,7 @@ def resolve_public_zone_move_set(
             ),
             destination_controllers=controllers,
             putting_players=putters,
+            exiling_controllers=exiling,
             **({"triggered_movement_cause": triggered_movement_cause} if triggered_movement_cause is not None else {}),
             **({"aura_target_refs": aura_target_refs} if aura_target_refs is not None else {}),
             **({"entry_faces": front_faces} if front_faces else {}),

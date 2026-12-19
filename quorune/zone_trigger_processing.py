@@ -99,6 +99,7 @@ def _entry_facts(departure: ZoneDepartureSnapshot, destination: str) -> dict[str
         "paired_kicker_paid": departure.paired_kicker_paid if resolving else None,
         "declared_cast_costs": departure.declared_cast_costs if resolving else None,
         "putting_player": departure.putting_player if entry else None,
+        "exiling_controller": departure.exiling_controller if destination == "exile" else None,
     }
 
 
@@ -610,6 +611,9 @@ def dispatch_committed_batch_zone_events(
 
     dispatch_grouped_library_arrivals(host, occurrences, trigger_batch=trigger_batch)
     dispatch_grouped_owned_land_arrivals(host, occurrences, trigger_batch=trigger_batch)
+    from .rules.hero_exile_batch import dispatch_hero_exile_batches
+
+    dispatch_hero_exile_batches(host, occurrences, trigger_batch=trigger_batch)
 
 
 def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch):

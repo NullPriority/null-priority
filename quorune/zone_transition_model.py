@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Typed boundary values for authoritative zone transitions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from _quorune_rules_native import ZoneTransitionModel
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
@@ -179,6 +179,7 @@ class ZoneDepartureSnapshot:
     counters: Mapping[str, int] | None = None
     conditional_returns: tuple[ConditionalExileBinding, ...] = ()
     putting_player: str | None = None
+    exiling_controller: str | None = None
     paid_beheld_exile: PaidBeheldExile | None = None
 
     @classmethod
@@ -264,10 +265,17 @@ def capture_simultaneous_departure(
     return ZoneTransitionModel.capture(host, card, source_snapshot, putting_player)
 
 
-def capture_simultaneous_departures(host, changes, *, source_snapshot, putting_players):
+def capture_simultaneous_departures(host, changes, *, source_snapshot, putting_players, exiling_controllers=None):
     """Retain one read frame until all pre-move facts have been detached."""
     with characteristic_read_frame(host):
-        return ZoneTransitionModel.capture_batch(host, changes, source_snapshot, dict(putting_players or {}))
+        snapshots = ZoneTransitionModel.capture_batch(host, changes, source_snapshot, dict(putting_players or {}))
+    if not exiling_controllers:
+        return snapshots
+    return tuple(
+        (card, replace(departure, exiling_controller=exiling_controllers[card.object_id])
+         if card.object_id in exiling_controllers else departure)
+        for card, departure in snapshots
+    )
 
 
 def prepare_entry_replacement_for_move(host, card, destination, *, controller, entry_characteristics,
