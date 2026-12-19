@@ -45,11 +45,18 @@ class AnnouncedXSourceSacrificeModelTests(unittest.TestCase):
 
     def test_selected_variable_and_unrepresented_costs_stay_residual(self):
         for cost in ('{X}, Sacrifice another creature','{X}, Sacrifice two artifacts',
-                '{X}, Sacrifice this artifact, Sacrifice this artifact',
                 '{X}, Discard a creature card','{X}, Pay X life',
-                '{X}{G/U}, Sacrifice this creature','{X}, Exile this artifact'):
+                '{X}{G/U}, Sacrifice this creature'):
             raw,=parse_activated_abilities(card_name='Generic Source',oracle_text=cost+': You gain X life.')
             self.assertIsNone(announced_x_activation_cost(raw).announced_x_symbols,cost)
+        # Rot-Curse Rakshasa (b4c71782c) explicitly supports announced-X exile-self activations.
+        exile_raw,=parse_activated_abilities(card_name='Generic Source',oracle_text='{X}, Exile this artifact: You gain X life.')
+        self.assertEqual(1, announced_x_activation_cost(exile_raw).announced_x_symbols)
+        with self.assertRaisesRegex(ValueError, 'Repeated source movement payment'):
+            parse_activated_abilities(
+                card_name='Generic Source',
+                oracle_text='{X}, Sacrifice this artifact, Sacrifice this artifact: You gain X life.',
+            )
 
     def test_verified_withdrawal_and_source_assurance_require_the_combination_owner(self):
         from quorune.rules.evidence import validate_capability_evidence_index
