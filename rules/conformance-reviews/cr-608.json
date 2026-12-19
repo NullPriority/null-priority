@@ -218,15 +218,26 @@
       "rule_id": "608.2e",
       "rule_text_sha256": "59ea65d7a814c5e013b0842c759c10f6bc59770308be6c034c24176555718133",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._issue_apnap_choice",
+        "quorune.selection.apnap.ApnapClauseSpec",
+        "quorune.selection.apnap.MultiClauseApnapPlan",
+        "quorune.selection.apnap.execute_multi_clause_apnap",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._issue_multi_clause_apnap",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._issue_apnap_choice",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._complete_apnap_choice",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._apply_apnap_choices",
         "CommanderEngine._continue_resolution"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2e_apnap_choice_collects_in_order_and_commits_simultaneously",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2e_apnap_private_hand_choice_marks_actor_private_visibility",
+        "tests.test_rules_b1w9_608.B1w9Cr608Tests.test_b1w9_608_2e_execute_multi_clause_apnap_collect_apply_stabilize_order",
+        "tests.test_rules_b1w9_608.B1w9Cr608Tests.test_b1w9_608_2e_live_multi_clause_apnap_second_clause_sees_stabilized_board",
+        "tests.test_rules_b1w9_608.B1w9Cr608Tests.test_b1w9_608_2e_multi_clause_hand_privacy_and_state_hash_determinism"
       ],
       "required_scenarios": [
         "positive",
@@ -237,15 +248,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "multiplayer"
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "APNAP collection is wired only for selected semantic operations",
-        "multi-sentence actions do not share a universal choose-then-simultaneously-apply executor",
-        "later action choices cannot generically depend on the fully stabilized result of each prior action"
-      ],
+      "blockers": [],
       "notes": [
-        "The existing delegated APNAP choice operation is partial evidence only."
+        "B1w9 (CR 608.2e): multi-sentence APNAP actions share ApnapClauseSpec / MultiClauseApnapPlan / execute_multi_clause_apnap and live ApnapChoiceOwnerMixin._issue_multi_clause_apnap, which collects clause choices in APNAP order, applies each clause simultaneously via commit_apnap_object_choices, refreshes/stabilizes post-clause state without mid-resolution SBAs (CR 704.3), then advances via _continue_resolution so later clauses freshly evaluate legal options and active players (including auto-skip on 0 options, actor_private hand visibility, permission enforcement, and deterministic GameState round-trip replay)."
       ]
     },
     {
