@@ -161,8 +161,12 @@ def keyword_mechanics(
         return ('kicker',)
     if "evoke" in known and re.match(r"Evoke\s*[—–-]", material, re.I):
         return ("evoke",)
-    if "echo" in known and re.match(r"Echo\s*[—–-]", material, re.I):
-        return ("echo",)
+    if "echo" in known:
+        if re.match(r"Echo\s*[—–-]", material, re.I):
+            return ("echo",)
+        from .echo_nodes import parse_variable_echo_cost
+        if parse_variable_echo_cost(material) is not None:
+            return ("echo",)
     # Apply the same metadata contract to every printed instance, including
     # catalogs listing each specific landcycling keyword separately.
     cycling_parts = [part.strip() for part in material.split(",")]

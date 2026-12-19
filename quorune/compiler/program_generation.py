@@ -132,7 +132,11 @@ from ..rules.fixed_effect_clause_shapes import is_closed_fixed_effect_clause_seq
 from ..rules.closed_effect_program_shapes import (
     closed_effect_program_node_capabilities,
 )
-from ..rules.echo_capability_shapes import discard_echo_node_capabilities, fixed_mana_echo_node_capabilities
+from ..rules.echo_capability_shapes import (
+    discard_echo_node_capabilities,
+    fixed_mana_echo_node_capabilities,
+    variable_echo_node_capabilities,
+)
 from ..rules.public_quantity_mana_shapes import is_closed_public_quantity_mana_program
 from ..rules.upkeep_game_win import is_closed_upkeep_game_win_program
 from ..rules.whole_hand_discard_shapes import is_closed_whole_hand_discard_program
@@ -777,7 +781,11 @@ def _is_closed_fixed_echo_program(
 ) -> bool:
     """Recognize one closed Echo payment and its shared upkeep condition."""
 
-    for shape in (fixed_mana_echo_node_capabilities, discard_echo_node_capabilities):
+    for shape in (
+        fixed_mana_echo_node_capabilities,
+        discard_echo_node_capabilities,
+        variable_echo_node_capabilities,
+    ):
         required = shape(
             effects=program.effects,
             event_condition=program.event_condition,
