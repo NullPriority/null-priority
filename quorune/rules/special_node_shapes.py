@@ -600,6 +600,12 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
 
 
 def _source_and_public_object_result_capabilities(*, effects, target_schema, mechanics, cost_schema):
+    from .stack_controller_life_loss import (
+        node_capabilities as stack_controller_life_loss_capabilities,
+        uses_stack_controller_life_loss,
+    )
+    if len(effects) == 1 and uses_stack_controller_life_loss(effects[0]):
+        return stack_controller_life_loss_capabilities(effects, target_schema, mechanics)
     from .destroy_nonbasic_land_damage import (
         destroy_nonbasic_land_damage_dependencies, uses_destroy_nonbasic_land_damage,
     )

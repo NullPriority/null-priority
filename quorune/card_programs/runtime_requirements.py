@@ -305,6 +305,12 @@ def _target_shape_runtime_requirements(program, required, blockers):
         linked_death_token_copy_program_dependencies, source_death_copy_program_dependencies,
     )
     from ..rules.destroyed_creature_toughness_life import optional_destroyed_creature_toughness_dependencies
+    from ..rules.stack_controller_life_loss import program_dependencies as stack_controller_life_loss_dependencies
+
+    try:
+        required.update(stack_controller_life_loss_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_stack_controller_life_loss:invalid:{exc}")
     from ..rules.destroy_nonbasic_land_damage import destroy_nonbasic_land_damage_program_dependencies
     from ..rules.destroy_other_died_draw import destroy_other_died_draw_program_dependencies
     from ..rules.destroy_subtype_toughness_life import destroy_subtype_toughness_program_dependencies
