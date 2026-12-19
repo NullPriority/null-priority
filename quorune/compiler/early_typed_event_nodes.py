@@ -297,7 +297,9 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     from .damage_templates import off_turn_cast_damage_node
     from .death_toughness_return import death_toughness_return_node
     from .entry_death_shrink import entry_death_shrink_node
-    from .fixed_public_multi_event_bindings import controlled_commander_proliferate_node, owned_commander_page_node
+    from .fixed_public_multi_event_bindings import (
+        controlled_commander_proliferate_node, owned_commander_monarch_node, owned_commander_page_node,
+    )
     from .first_multicolored_cast_draw import first_multicolored_cast_draw_node
     from .fixed_self_entry_counter_templates import other_subtype_entry_counter_node
     from .hand_entry_templates import source_departure_land_bounded_hand_node
@@ -375,6 +377,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (source_return_search_node, False),
         (departure_search_node, True),
         (owned_commander_page_node, True),
+        (owned_commander_monarch_node, True),
         (controlled_commander_proliferate_node, True),
         (_modified_aura_cast_node, False),
     )

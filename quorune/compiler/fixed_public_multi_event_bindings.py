@@ -68,6 +68,42 @@ _ENTRY_OR_CAST_SHARED_ORIGIN = re.compile(
 )
 
 
+def owned_commander_monarch_node(*, node_id, line, material_line, span, card_name,
+                                 capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.owned_commander_occurrences import (
+        ENTRY_EVENT, ENTRY_MONARCH_MECHANICS, ENTRY_MONARCH_TEMPLATE,
+        owned_commander_entry_condition, owned_commander_entry_monarch_capabilities,
+        owned_commander_entry_monarch_effect,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    if re.fullmatch(r"Whenever your commander enters, you become the monarch\.", material_line, re.IGNORECASE) is None:
+        return None
+    effects = (owned_commander_entry_monarch_effect(),)
+    required = owned_commander_entry_monarch_capabilities(effects, None)
+    gate = explicit_capabilities_gate(
+        required, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blockers = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="The trigger requires a sealed commander entry",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=ENTRY_EVENT, event_condition=owned_commander_entry_condition(), lowerable=True, exact=not blockers,
+        template_id=ENTRY_MONARCH_TEMPLATE, effects=effects, mechanics=ENTRY_MONARCH_MECHANICS,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blockers, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
 def owned_commander_page_node(*, node_id, line, material_line, span, card_name,
                               capability_registry, capability_profile, residuals):
     from ..rules.owned_commander_occurrences import (

@@ -37,6 +37,9 @@ _TARGETS = {
     "a creature you control": CounterReplacementTarget(
         ("permanent",), "source_controller", ("creature",)
     ),
+    "an artifact you control": CounterReplacementTarget(
+        ("permanent",), "source_controller", ("artifact",)
+    ),
     "a creature": CounterReplacementTarget(
         ("permanent",), "any", ("creature",)
     ),
@@ -88,9 +91,9 @@ _DIRECT = re.compile(
     re.IGNORECASE,
 )
 _PASSIVE = re.compile(
-    r"^If one or more (?P<counters>counters|\+1/\+1 counters) would be put "
+    r"^If one or more (?P<counters>counters|\+1/\+1 counters|charge counters) would be put "
     r"on (?P<target>.+?), (?P<quantity>twice that many|that many plus one) "
-    r"(?:(?:of each of )?those kinds of counters|\+1/\+1 counters) "
+    r"(?:(?:of each of )?those kinds of counters|(?P=counters)) "
     r"(?:are put on (?:that permanent|that creature|it)|are put on it) instead\.$",
     re.IGNORECASE,
 )

@@ -1466,6 +1466,12 @@ def fixed_public_state_condition(
         if maximum is not None:return maximum
         atomic=_fixed_public_state_condition(term,source_name=source_name)
         if atomic is not None:return atomic
+        if term.casefold().startswith('you control no other '):
+            other = _fixed_public_state_condition(
+                re.sub('no other ', 'no ', term, count=1, flags=re.I), source_name=source_name,
+            )
+            if other is not None and other.quantity is not None:
+                return replace(other, quantity=replace(other.quantity, exclude_source=True))
         from .public_characteristic_aggregates import public_creature_power_threshold
         from .public_history_conditions import fixed_public_history_condition
         return public_creature_power_threshold(term) or fixed_public_history_condition(

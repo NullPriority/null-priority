@@ -22,6 +22,28 @@ class GlobalEmptyStateModelTests(unittest.TestCase):
         self.assertEqual(1,PublicStateTriggerSpec(old).to_dict()['schema_version'])
         with self.assertRaises(ValueError):PublicStateTriggerSpec(old,schema_version=2)
 
+    def test_no_other_controlled_condition_sets_exclude_source_for_lone_revenant_and_dust_stalker(self):
+        from quorune.compiler.public_state_queries import fixed_public_state_condition
+        from quorune.continuous_conditions import FixedPublicStateConditionKind
+
+        lone = fixed_public_state_condition('you control no other creatures', source_name='Lone Revenant')
+        self.assertIsNotNone(lone)
+        self.assertIs(FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST, lone.kind)
+        self.assertEqual(0, lone.amount)
+        self.assertTrue(lone.quantity.exclude_source)
+        self.assertEqual(('creature',), lone.quantity.query.types_all)
+
+        stalker = fixed_public_state_condition('you control no other colorless creatures', source_name='Dust Stalker')
+        self.assertIsNotNone(stalker)
+        self.assertIs(FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST, stalker.kind)
+        self.assertEqual(0, stalker.amount)
+        self.assertTrue(stalker.quantity.exclude_source)
+        self.assertTrue(stalker.quantity.query.colorless)
+
+        plain = fixed_public_state_condition('you control no creatures', source_name='Lone Revenant')
+        self.assertIsNotNone(plain)
+        self.assertFalse(plain.quantity.exclude_source)
+
     def test_global_query_rejects_changed_zone_owner_count_and_source_exclusion(self):
         condition=_state_condition('there are no lands on the battlefield','Boundary')
         mutations=[lambda:replace(condition,amount=1),lambda:replace(condition,quantity=replace(condition.quantity,exclude_source=True)),
