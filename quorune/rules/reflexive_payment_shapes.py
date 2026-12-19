@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import Mapping
 from ..reflexive_trigger_model import (
-    BOUND_REFLEXIVE_PROGRAM_VERSION, BOUND_REFLEXIVE_PROGRAM_VERSIONS, REFLEXIVE_PAYMENT_CAPABILITY,
+    BOUND_REFLEXIVE_PROGRAM_VERSION, BOUND_REFLEXIVE_PROGRAM_VERSIONS,
+    MODAL_REFLEXIVE_PROGRAM_VERSION, MODAL_REFLEXIVE_SACRIFICE_CAPABILITY,
+    REFLEXIVE_PAYMENT_CAPABILITY,
     REFLEXIVE_PAYMENT_MECHANIC, SELECTED_REFLEXIVE_SACRIFICE_CAPABILITY,
     SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION, ReflexiveTriggerProgram,
 )
@@ -104,7 +106,7 @@ def reflexive_payment_parts(effect):
         payment.kind != 'source_sacrifice' or not _granting_attachment_damage(program)
     ):
         raise ValueError('A granting Equipment sacrifice requires fixed damage from the attacking creature')
-    if program.schema_version == SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION:
+    if program.schema_version in (SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION, MODAL_REFLEXIVE_PROGRAM_VERSION):
         _validate_selected_sacrifice(effect['player'], payment, program)
     return payment, program
 
@@ -138,6 +140,13 @@ def reflexive_program_capabilities(program):
 
     effects = tuple(thaw_value(effect) for effect in program.effects)
     schema = thaw_value(program.target_schema)
+    if program.schema_version == MODAL_REFLEXIVE_PROGRAM_VERSION:
+        from .modal_node_capabilities import fixed_modal_capability_dependencies
+
+        modal_deps = fixed_modal_capability_dependencies(
+            effects=(), target_schema=schema, mechanics=program.mechanic_ids,
+        )
+        return tuple(sorted({*modal_deps, MODAL_REFLEXIVE_SACRIFICE_CAPABILITY})) if modal_deps else ()
     if program.uses_paid_creature:
         return _paid_power_result_capabilities(effects, schema, program.mechanic_ids)
     if _bound_discard_attack_child(program):
@@ -252,8 +261,13 @@ def reflexive_payment_node_capabilities(*, effects, target_schema, mechanic_ids)
         child_capabilities = reflexive_program_capabilities(program)
         if not child_capabilities:
             return ()
-        selected_sacrifice = ((SELECTED_REFLEXIVE_SACRIFICE_CAPABILITY,)
-                              if program.schema_version == SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION else ())
+        selected_sacrifice = (
+            (SELECTED_REFLEXIVE_SACRIFICE_CAPABILITY,)
+            if program.schema_version == SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION
+            else (MODAL_REFLEXIVE_SACRIFICE_CAPABILITY,)
+            if program.schema_version == MODAL_REFLEXIVE_PROGRAM_VERSION
+            else ()
+        )
         granting_sacrifice = ((GRANTING_ATTACHMENT_REFLEXIVE_CAPABILITY,)
                              if payment.source_ref == GRANTING_ATTACHMENT_SACRIFICE_REF else ())
         discard = (BOUND_DISCARD_ATTACK_CAPABILITY,) if _bound_discard_attack_child(program) else ()
