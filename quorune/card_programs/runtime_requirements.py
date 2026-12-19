@@ -110,6 +110,7 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.tap_enchanted_unattach_equipment import program_dependencies as tap_enchanted_unattach_dependencies
     from ..rules.self_death_exile_reflexive import program_dependencies as self_death_exile_reflexive_dependencies
     from ..rules.entry_pay_life_counters import program_dependencies as entry_pay_life_counters_dependencies
+    from ..rules.hit_counter_combat_exile import program_dependencies as hit_counter_combat_exile_dependencies
     from ..rules.end_step_total_toughness import program_dependencies as end_step_total_toughness_dependencies
     from ..rules.sacrifice_reveal_creature_demon import program_dependencies as sacrifice_reveal_creature_demon_dependencies
     from ..rules.keep_three_sacrifice import keep_three_sacrifice_runtime_dependencies
@@ -179,6 +180,7 @@ def _affected_player_choice_runtime_requirements(program):
         (tap_enchanted_unattach_dependencies, "tap_enchanted_unattach_equipment"),
         (self_death_exile_reflexive_dependencies, "self_death_exile_reflexive"),
         (entry_pay_life_counters_dependencies, "entry_pay_life_counters"),
+        (hit_counter_combat_exile_dependencies, "hit_counter_combat_exile"),
         (end_step_total_toughness_dependencies, "end_step_total_toughness"),
         (sacrifice_reveal_creature_demon_dependencies, "sacrifice_reveal_creature_demon"),
         (keep_three_sacrifice_runtime_dependencies, "keep_three_sacrifice"),

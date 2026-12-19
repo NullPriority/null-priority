@@ -79,9 +79,16 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
         from ..rules.self_death_exile_reflexive import (
             FIELD as SELF_DEATH_EXILE_FIELD, apply_self_death_exile_reflexive,
         )
+        from ..rules.hit_counter_combat_exile import (
+            FIELD as HIT_COUNTER_EXILE_FIELD, apply_hit_counter_combat_exile,
+        )
 
         if SELF_DEATH_EXILE_FIELD in effect:
             return apply_self_death_exile_reflexive(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        if HIT_COUNTER_EXILE_FIELD in effect:
+            return apply_hit_counter_combat_exile(
                 host, effect, actor=actor, operation=op, reason=reason,
             )
     if op == "sacrifice":

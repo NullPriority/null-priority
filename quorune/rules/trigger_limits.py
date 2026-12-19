@@ -225,6 +225,7 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
     from .tap_enchanted_unattach_equipment import TEMPLATE as TAP_ENCHANTED_UNATTACH_TEMPLATE
     from .self_death_exile_reflexive import TEMPLATE as SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE
     from .entry_pay_life_counters import TEMPLATE as ENTRY_PAY_LIFE_COUNTERS_TEMPLATE
+    from .hit_counter_combat_exile import TEMPLATE as HIT_COUNTER_COMBAT_EXILE_TEMPLATE
     from .sacrifice_reveal_creature_demon import TEMPLATE as SACRIFICE_REVEAL_DEMON_TEMPLATE
 
     if (COMBAT_ENCHANTMENT_COPY_CAPABILITY in program.capability_dependencies
@@ -232,6 +233,7 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
                 TOKEN_ENTRY_ORDINAL_TEMPLATE, LANDFALL_ORDINAL_TEMPLATE,
                 TAP_ENCHANTED_UNATTACH_TEMPLATE, SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE,
                 ENTRY_PAY_LIFE_COUNTERS_TEMPLATE,
+                HIT_COUNTER_COMBAT_EXILE_TEMPLATE,
                 SACRIFICE_REVEAL_DEMON_TEMPLATE,
             }):
         return {'source_logical_object_id':source.logical_object_id}

@@ -18,6 +18,7 @@ from .attached_attack_power_unblockable import attached_attack_power_unblockable
 from .tap_enchanted_unattach_equipment import tap_enchanted_unattach_equipment_node
 from .self_death_exile_reflexive import self_death_exile_reflexive_node
 from .entry_pay_life_counters import entry_pay_life_counters_node
+from .hit_counter_combat_exile import hit_counter_combat_exile_node
 from .end_step_total_toughness import end_step_total_toughness_node
 from .sacrifice_reveal_creature_demon import sacrifice_reveal_creature_demon_node
 
@@ -206,6 +207,7 @@ def typed_observer_node(*, card_name, **source):
             or tap_enchanted_unattach_equipment_node(**source)
             or self_death_exile_reflexive_node(card_name=card_name, **source)
             or entry_pay_life_counters_node(**source)
+            or hit_counter_combat_exile_node(card_name=card_name, **source)
             or end_step_total_toughness_node(**source)
             or sacrifice_reveal_creature_demon_node(card_name=card_name, **source)
             or _optional_second_cast_token_attachment_node(**source)
