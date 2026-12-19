@@ -85,7 +85,36 @@ def cast_creature_discover_dependencies(program, subscriptions):
     return cast_creature_discover_capabilities()
 
 
+def _is_fixed_resolution_mana_prefix(effects) -> bool:
+    return bool(effects) and all(
+        isinstance(effect, Mapping)
+        and set(effect) == {"op", "player", "color", "amount", "source"}
+        and effect.get("op") == "mana"
+        and effect.get("player") == "$controller"
+        and effect.get("source") == "$source"
+        and type(effect.get("color")) is str
+        and effect["color"] in "WUBRGC"
+        and type(effect.get("amount")) is int
+        and 1 <= effect["amount"] <= 10
+        for effect in effects
+    )
+
+
 def discover_node_capabilities(*,effects,target_schema,mechanic_ids):
+    if (
+        len(effects) >= 2
+        and target_schema is None
+        and {"fixed-resolution-mana", CHOSEN_IMPULSE_MECHANIC}.issubset(mechanic_ids)
+        and isinstance(effects[-1], Mapping)
+        and effects[-1].get("op") == FIXED_TOP_EXILE_OPERATION
+        and effects[-1].get("scope") == CHOSEN_IMPULSE_SCOPE
+        and _is_fixed_resolution_mana_prefix(effects[:-1])
+    ):
+        try:
+            required = discover_payload_dependencies(effects[-1])
+        except (TypeError, ValueError, KeyError):
+            return ()
+        return ("mana.production.fixed_resolution", *required)
     if len(effects) != 1 or not isinstance(effects[0], Mapping):
         return ()
     from . import opponent_nonland_permission as targeted_nonland
