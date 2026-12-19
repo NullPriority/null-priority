@@ -225,7 +225,7 @@ def _public_query_qualifiers(
     if stripped is None:
         return None
     text, relation = stripped
-    total_counter = re.fullmatch(r'(?P<body>.+?) with (?:a|one or more) counters? on (?:it|them)', text, re.I)
+    total_counter = re.fullmatch(r'(?P<body>.+?) with (?:(?:a|one or more) )?counters? on (?:it|them)', text, re.I)
     if total_counter is not None:
         text = total_counter['body']
     from .keyword_templates import keyword_query_qualifier
