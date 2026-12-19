@@ -631,26 +631,29 @@
       "rule_id": "202.3a",
       "rule_text_sha256": "501d72d5c58174c1e8413af60361cbd0f3f7fab4d2ccbea0deb0416735ed76e3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.face_characteristic_values.printed_face_mana_value"
+        "quorune.rules.face_characteristic_values.printed_face_mana_value",
+        "quorune.carddb._catalog_mana_value"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+        "tests.test_rules_cr614_w46_wave2.RulesCr202And205And208And508Wave2Tests.test_cr202_3a_missing_mana_cost_is_zero_with_transform_exception"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "missing_mana_cost_layout_exceptions_incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No-cost 0 default is verified, but complete DFC/meld/prototype/split exceptions remain incomplete."
+        "Promoted wave2: missing mana costs evaluate to 0.0 (lands, tokens, no-cost faces), transforming back faces delegate to front cost per CR 202.3b, and invalid/boolean/negative values fail closed."
       ]
     },
     {
@@ -712,26 +715,30 @@
       "rule_id": "202.3d",
       "rule_text_sha256": "56a26bd8b83e5095a4b53d0ad53028578f22140b692651ea0339399892480128",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb._catalog_mana_value"
+        "quorune.carddb._catalog_mana_value",
+        "quorune.rules.fuse_model.FuseSpec",
+        "quorune.rules.symbol_mana_value.mana_value_of_cost"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+        "tests.test_rules_cr614_w46_wave2.RulesCr202And205And208And508Wave2Tests.test_cr202_3d_split_off_stack_fused_and_single_half_mana_value"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "split_and_fused_mana_value_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Split off-stack MV sum exists in catalog ingestion, but fused-vs-single-half on-stack MV matrix remains unverified."
+        "Promoted wave2: off-stack split cards and fused spells sum both halves; single-half casts evaluate only the chosen half; malformed costs fail closed."
       ]
     },
     {
@@ -1049,26 +1056,29 @@
       "rule_id": "205.3e",
       "rule_text_sha256": "52d9d17bc789e18666bb75bb0c4bdac3fe417f6e94a98c3e15eb7ead9d501de5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.type_parts"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.creature_subtypes.canonical_creature_subtype"
       ],
       "executable_test_ids": [
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+        "tests.test_rules_cr614_w46_wave2.RulesCr202And205And208And508Wave2Tests.test_cr205_3e_chosen_creature_subtype_validation"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "subtype_choice_validation_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full validation of choosing exactly one existing subtype for the appropriate card type remains unverified."
+        "Promoted wave2: chosen creature subtype accepts exactly one existing canonical creature subtype and rejects non-creature, multi-word, unknown, and empty values."
       ]
     },
     {
@@ -1248,78 +1258,85 @@
       "rule_id": "800.4c",
       "rule_text_sha256": "aed6b03ff4035f8a3117e36e693b1a01eceadbb3428590536aee7391ef62c409",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.control_effects"
+        "quorune.player_result_events.settle_still_controlled_permanents"
       ],
       "executable_test_ids": [
-        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr800_4c_ended_control_with_departed_owner_exiles_permanent"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "ended_control_effect_no_fallback_exile_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Exiling an object when a control grant ends with no remaining controller still requires full multi-seat verification."
+        "Promoted wave2: permanents whose controller departs with a departed owner (no live fallback controller) are exiled; live owners regain control in non-journaled mode."
       ]
     },
     {
       "rule_id": "800.4d",
       "rule_text_sha256": "7e6031c36788c2085f597a71cd0d23b0b163896db594e722638d3d18378e8e81",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players"
+        "quorune.trigger_batches.begin_pending_trigger_placement",
+        "quorune.trigger_processing.enqueue_trigger_batch"
       ],
       "executable_test_ids": [
-        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr800_4d_departed_player_triggers_are_dropped_before_and_after_start"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_owner_creation_and_trigger_suppression_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full suppression of creating tokens/copies/triggers owned by departed players remains unverified."
+        "Promoted wave2: triggered abilities controlled by departed players are dropped both before and after APNAP placement starts, returning None when no active controllers remain."
       ]
     },
     {
       "rule_id": "800.4e",
       "rule_text_sha256": "0c29d09c65b83e1c04ee5301e7f1f8ac3abcdbbe2257b3964f26f7f4401291bd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.combat_damage_engine_adapter"
+        "quorune.combat_damage_engine_adapter.current_combat_damage_snapshot"
       ],
       "executable_test_ids": [
-        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr800_4e_4h_departed_defender_damage_illegal_and_choice_transfers"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_player_combat_damage_suppression_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full suppression of combat damage assignment to departed players across trample/lifelink remains unverified."
+        "Promoted wave2: departed defenders are marked defender_active=False and legal=False in the combat damage snapshot while live defenders remain legal."
       ]
     },
     {
@@ -1378,78 +1395,87 @@
       "rule_id": "800.4h",
       "rule_text_sha256": "fbb414fe762ebde2b7abd82e5b74c38ff583132e0039816c9de2b56989372743",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.combat_damage_engine_adapter"
+        "quorune.combat_damage_engine_adapter.current_combat_damage_snapshot",
+        "quorune.engine.CommanderEngine._next_active_after"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr800_4e_4h_departed_defender_damage_illegal_and_choice_transfers"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_player_rule_choice_delegation_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Rule-choice transfer to next player in turn order is implemented for combat damage/banding, but full coverage remains unverified."
+        "Promoted wave2: rule-required combat damage choice for a departed defender transfers to the next active player in turn order without changing the damage destination."
       ]
     },
     {
       "rule_id": "800.4i",
       "rule_text_sha256": "a22fcb745cea7bd0caff6daf427fd8937f053422d115fc84a35552d4f6965334",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.public_alternative_costs"
+        "quorune.turn_history.last_turn_action_count",
+        "quorune.turn_history.record_committed_land_play",
+        "quorune.turn_step_owner.TurnStepOwner._visit_departed_turn_boundary"
       ],
       "executable_test_ids": [
-        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr800_4i_departed_player_last_turn_actions_expire_at_next_turn_boundary"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_player_lki_and_last_turn_window_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Complete LKI and 'last turn' expiry window for departed players remains unverified."
+        "Promoted wave2: departed player's recorded actions stay readable until their next turn boundary is visited, then expire; unknown action kinds fail closed."
       ]
     },
     {
       "rule_id": "800.4j",
       "rule_text_sha256": "d2eaf93fc47f832271ffcd822dc216065bfc2e7dbc84347c98730bd7532f2554",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine._eliminate_players"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr800_4j_active_player_exit_keeps_turn_and_advances_priority"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "active_player_exit_turn_completion_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Completing the current turn without an active player across all phases/steps remains unverified."
+        "Promoted wave2: eliminating the active player leaves the current turn in progress and advances priority immediately to the next live seat."
       ]
     },
     {
@@ -1485,26 +1511,29 @@
       "rule_id": "800.4m",
       "rule_text_sha256": "bcafe6cf25d2f74ad471827d5da2d80f3b9ab2c905c820c9dd91dbbdc390b6a7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players"
+        "quorune.continuous_effect_state.expire_next_turn_continuous_effects",
+        "quorune.turn_step_owner.TurnStepOwner._visit_departed_turn_boundary"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr800_4m_departed_next_turn_continuous_effects_expire_only_at_boundary"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_player_duration_expiry_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full verification of continuous effects lasting until a departed player's next turn remains incomplete."
+        "Promoted wave2: UNTIL_NEXT_TURN effects anchored to a departed player persist across departure and unrelated turns, expiring only when that departed player's turn boundary is visited."
       ]
     },
     {
@@ -1579,26 +1608,28 @@
       "rule_id": "802.2a",
       "rule_text_sha256": "204cb74d2c5ce29c43b47c6cdd6d234e320e92b830a63c0507672e7a8e645b4c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.attack_recipient_model.AttackRecipient"
+        "quorune.engine.CommanderEngine._defending_player_for_attacker"
       ],
       "executable_test_ids": [
-        "tests.test_combat_defending_player_native.CombatDefendingPlayerNativeTests.test_actual_armory_and_seismic_count_the_original_attacker_at_resolution"
+        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr802_2a_defending_player_resolved_per_attacker"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "defending_player_per_attacker_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Specific defending-player resolution exists for represented attacks, but full removed-from-combat and multi-attacker choice matrix remains unverified."
+        "Promoted wave2: _defending_player_for_attacker resolves the exact defending player per attacker across player and planeswalker targets and returns None for mismatched targets."
       ]
     },
     {

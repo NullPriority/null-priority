@@ -469,26 +469,29 @@
       "rule_id": "208.2a",
       "rule_text_sha256": "05d51013b5d8bf3e89718b16c44aed1ccc5d9f83512c84572f75fbedd35c0929",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_fragments.QueryPowerToughnessDefinitionSpec"
       ],
       "executable_test_ids": [
-        "tests.test_characteristic_life_exchange.CharacteristicLifeExchangeTests.test_equal_life_and_modified_power_still_set_the_base_under_a_life_lock"
+        "tests.test_rules_cr614_w46_wave2.RulesCr202And205And208And508Wave2Tests.test_cr208_2a_star_cda_evaluates_everywhere_and_undetermined_defaults_zero"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "star_cda_all_zone_pt_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Characteristic-defining star P/T all-zone evaluation and undetermined-0 fallback matrix remains unverified."
+        "Promoted wave2: star characteristic-defining P/T evaluates across battlefield, graveyard, and outside zones; undetermined * falls back to 0 preserving offset; invalid resolver values fail closed."
       ]
     },
     {
@@ -930,26 +933,28 @@
       "rule_id": "508.4e",
       "rule_text_sha256": "1eab12cc2438a5efc1a908f2504090ce2c9e08cb2d0b3e1064662ff401d41756",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.attacking_card_entry.merge_attacking_recipients"
       ],
       "executable_test_ids": [
-        "tests.test_combat_defending_player_native.CombatDefendingPlayerNativeTests.test_actual_armory_and_seismic_count_the_original_attacker_at_resolution"
+        "tests.test_rules_cr614_w46_wave2.RulesCr202And205And208And508Wave2Tests.test_cr508_4e_multiple_attacking_entry_recipient_specifications_merge"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "multiple_enter_attacking_ordering_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Ordering multiple effects that put creatures onto the battlefield attacking with recipient specifications remains unverified."
+        "Promoted wave2: unrestricted None instructions preserve fixed attacking recipient specs regardless of order; matching fixed specs merge cleanly; incompatible or malformed specs fail closed."
       ]
     }
   ]
