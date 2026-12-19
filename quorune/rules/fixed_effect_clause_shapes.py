@@ -562,6 +562,10 @@ def fixed_optional_effect_node_capabilities(
 
     if bonus := bonus_dependencies(effects, target_schema, mechanics):
         return bonus
+    from .airbend_target_announcement import target_announcement_airbend_dependencies
+
+    if airbend_target := target_announcement_airbend_dependencies(effects, target_schema):
+        return airbend_target
     if isinstance(target_schema, Mapping) and target_schema.get("owner_seat") == "$context.target":
         from _quorune_rules_native import EventPlayerTargets
 

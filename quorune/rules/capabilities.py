@@ -1475,6 +1475,12 @@ def capability_covered_mechanics(
     )
     if ENERGY_SOURCE_MAINTENANCE_CAPABILITY in supplied:
         covered.add(ENERGY_SOURCE_MAINTENANCE_MECHANIC)
+    from .airbend_target_announcement import (
+        TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY,
+        TARGET_ANNOUNCEMENT_AIRBEND_MECHANIC,
+    )
+    if TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY in supplied:
+        covered.add(TARGET_ANNOUNCEMENT_AIRBEND_MECHANIC)
     if "continuous.characteristics.changeling" in supplied:
         covered.add("changeling")
     if 'permanent.transform.face_change' in supplied:

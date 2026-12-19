@@ -432,6 +432,9 @@ def event_outcome_runtime_dependencies(program):
     from .airbend import airbend_creature_set_program_dependencies
     if dependencies := airbend_creature_set_program_dependencies(program):
         return dependencies
+    from .airbend_target_announcement import target_announcement_airbend_program_dependencies
+    if dependencies := target_announcement_airbend_program_dependencies(program):
+        return dependencies
     from .attack_trigger_copy import program_dependencies as attack_copy_dependencies
 
     if dependencies := attack_copy_dependencies(program):

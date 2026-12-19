@@ -259,6 +259,15 @@ def _validate_search_or_replacement_option(effect, actor, operation, query):
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
         return
+    from ..rules.airbend_target_announcement import (
+        target_announcement_airbend_effect,
+        uses_target_announcement_airbend,
+    )
+    if uses_target_announcement_airbend(effect):
+        from ..replacement.immutable import FrozenMap
+        if FrozenMap(effect) != FrozenMap(target_announcement_airbend_effect()):
+            raise SemanticChoiceError("Optional target-announcement Airbend is malformed")
+        return
     if operation == "search" and is_counted_library_search(effect):
         try:
             (SubtypeGraveyardSearchSpec if is_subtype_graveyard_search(effect) else FixedCountedLibrarySearchTemplate).from_effect(effect)
