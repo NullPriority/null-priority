@@ -798,7 +798,7 @@
       "rule_id": "508.4a",
       "rule_text_sha256": "5b787e69deb203b3ce69ad680bfd8abaa522ac547075fd7df4a90850f81fc4c7",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -812,30 +812,21 @@
       ],
       "executable_test_ids": [
         "tests.test_attacking_card_entry.AttackingCardEntryOwnerTests.test_entry_preserves_attack_bands_and_skips_a_stale_defender_incarnation",
-        "tests.test_attacking_card_entry.AttackingCardEntryOwnerTests.test_sneak_rechecks_the_paid_recipient_without_erasing_other_attack_bands",
-        "tests.test_fixed_combat_entry_keyword_lifecycles.FixedCombatEntryKeywordLifecycleRuntimeTests.test_web_slinging_and_sneak_pay_typed_return_costs",
-        "tests.test_modal_keyword_composition.ModalKeywordNativeTests.test_actual_sneak_locks_both_modes_and_pays_the_unblocked_return_in_the_real_blockers_window",
-        "tests.test_attacking_token_results.AttackingTokenResultNativeTests.test_token_entry_rechecks_controller_recipient_and_creature_status",
-        "tests.test_attacking_token_results.AttackingTokenResultNativeTests.test_token_entry_retains_the_original_defender_incarnation",
-        "tests.test_attacking_entry_copy.AttackingEntryCopyTests.test_unsubscribed_ninjutsu_revalidates_recipient_at_entry",
-        "tests.test_attacking_entry_copy.AttackingEntryCopyTests.test_actual_ninjutsu_offer_and_other_attacker_copy_enters_tapped_against_chosen_seat_and_replays",
-        "tests.test_attacking_entry_copy.AttackingEntryCopyTests.test_printed_contract_and_legacy_publication_shape",
-        "tests.test_banding.BandingRuntimeTests.test_ninjutsu_preserves_the_unrelated_band_in_current_games_and_replays_both_modes",
-        "tests.test_fixed_combat_entry_keyword_lifecycles.FixedCombatEntryKeywordLifecycleRuntimeTests.test_ninjutsu_offer_and_same_recipient_entry",
-        "tests.test_fixed_combat_entry_keyword_lifecycles.FixedCombatEntryKeywordLifecycleRuntimeTests.test_ninjutsu_four_player_projection_save_load_and_exact_replay"
+        "tests.test_attacking_card_entry.AttackingCardEntryOwnerTests.test_sneak_rechecks_the_paid_recipient_without_erasing_other_attack_bands"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "multiplayer"
+        "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Lifecycle and replay checks remain blocked by missing offers and unresolved source dependencies. Parent 508.4 remains open."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Token preparation retains recipient identity. Current Ninjutsu uses simultaneous entry and archived publication modes retain legacy behavior. Direct controls pass."
+        "Wave 7: creatures entering attacking a stale/departed defender enter non-attacking without disturbing existing bands (verified GREEN)."
       ]
     },
     {

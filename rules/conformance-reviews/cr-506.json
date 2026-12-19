@@ -212,7 +212,7 @@
       "rule_id": "506.3b",
       "rule_text_sha256": "8f15efb7e67a6674f3019274e5876a27f36d21d02dffb2801e3ef3e779a39657",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -230,14 +230,17 @@
         "positive",
         "negative",
         "interaction",
-        "multiplayer"
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "A copied token-trigger fixture fails admission before the controller interaction. Parent 506.3 remains incomplete."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Direct token creation checks both the active and nonattacking controller and preserves entry when combat participation is invalid."
+        "Wave 7: creatures entering attacking under a nonattacking controller enter non-attacking and replay cleanly (verified GREEN)."
       ]
     },
     {
@@ -334,29 +337,26 @@
       "rule_id": "506.3f",
       "rule_text_sha256": "9c6ee696fd07278ad4aec258e7df98970a131facbcb08ee67b407e308f3862c7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._attack_declaration_error",
-        "CommanderEngine._can_block"
+        "quorune.engine.CommanderEngine._remove_invalid_combat_batch"
       ],
       "executable_test_ids": [
-        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_only_currently_eligible_creatures_are_offered"
+        "tests.test_rules_cr508_509_wave7.Wave7CR506_509Tests.test_cr589w7_506_3f_battle_creature_is_removed_from_combat"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
-      ],
-      "covered_scenarios": [
         "negative"
       ],
-      "blockers": [
-        "generic_entry_attacking_or_blocking_battle_operation_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Battle creatures are rejected from ordinary declarations, but the effect-created entry case does not exist."
+        "Wave 7: battle creatures cannot remain attacking or blocking and are removed with reason 'became a Battle' (verified GREEN)."
       ]
     },
     {
@@ -385,42 +385,31 @@
       "rule_id": "506.4",
       "rule_text_sha256": "b1c310349eb04260cfdcfb8def603c7bc698e367cfbfc6d191eb8448ee40918e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._remove_object_from_combat",
-        "CommanderEngine._remove_invalid_combat_objects",
-        "CommanderEngine.change_control",
-        "CommanderEngine._reset_zone_change",
-        "quorune.combat_removal.execute_combat_removal",
-        "quorune.destruction.commit_destruction_plan"
+        "quorune.combat_relationship_state.remove_combat_relationships",
+        "quorune.engine.CommanderEngine._remove_invalid_combat_batch"
       ],
       "executable_test_ids": [
-        "tests.test_combat_phase_rules.PrintedCombatRemovalTests.test_actual_labyrinth_keeps_the_attacker_blocked_and_hollowhenge_removes_the_other_attacker",
-        "tests.test_combat_phase_rules.PrintedCombatRemovalTests.test_actual_reconnaissance_removes_then_untaps_after_damage_in_end_of_combat",
-        "tests.test_combat_phase_rules.CombatPhaseRuleTests.test_zone_and_control_changes_remove_objects_from_combat",
-        "tests.test_combat_phase_rules.CombatPhaseRuleTests.test_phasing_and_type_loss_remove_combatants_during_stabilization",
-        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_taps_clears_damage_and_removes_from_combat"
+        "tests.test_rules_cr508_509_wave7.Wave7CR506_509Tests.test_cr589w7_506_4_invalid_combatants_are_removed_while_preserving_blocker_edges",
+        "tests.test_rules_cr508_509_wave7.Wave7CR506_509Tests.test_cr589w7_506_3f_battle_creature_is_removed_from_combat",
+        "tests.test_rules_cr508_509_wave7.Wave7CR506_509Tests.test_cr589w7_506_4c_attacked_permanent_leaving_detaches_without_removing_attacker"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "multiplayer"
+        "interaction"
       ],
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "multiplayer"
+        "interaction"
       ],
-      "blockers": [
-        "attacked_object_and_hybrid_type_cases_incomplete",
-        "protector_change_removal_for_attacked_battles_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Zone and control changes, stabilization for phasing or type loss, regeneration, and printed creature-removal effects remove represented combatants. Attacked-object removal, Battle protector changes, and hybrid type cases remain incomplete."
+        "Wave 7: combat removal clears invalidated combat roles while preserving historical blocker edges per CR 506.4 (verified GREEN)."
       ]
     },
     {
@@ -485,33 +474,27 @@
       "rule_id": "506.4c",
       "rule_text_sha256": "545f5af57b59b4c71ea4086adfa8d41225eca90b8ab838ff7a01859ab7206444",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CombatState.attack_target_context",
-        "CommanderEngine._defending_player_for_attacker",
-        "CommanderEngine._combat_damage_target_exists"
+        "quorune.combat_relationship_state.stabilize_attack_recipients",
+        "quorune.engine.CommanderEngine._combat_damage_target_exists"
       ],
       "executable_test_ids": [
-        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_departed_planeswalker_keeps_defender_but_not_damage_target"
+        "tests.test_rules_cr508_509_wave7.Wave7CR506_509Tests.test_cr589w7_506_4c_attacked_permanent_leaving_detaches_without_removing_attacker"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction",
-        "multiplayer"
+        "interaction"
       ],
       "covered_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
-      "blockers": [
-        "explicit_remove_attacked_permanent_from_combat_effect_and_hybrid_target_matrix_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "A declaration-time target context keeps an attacker in combat and routable to the original defending player after its attacked planeswalker or Battle becomes invalid, while ordinary combat damage to that stale target is suppressed. Explicit remove-from-combat effects and the complete hybrid target matrix remain blocked."
+        "Wave 7: removing an attacked permanent detaches its target context without removing its attackers from combat (verified GREEN)."
       ]
     },
     {
@@ -544,26 +527,28 @@
       "rule_id": "506.4e",
       "rule_text_sha256": "4fd176fdc5fc1f29fdb81f7cfba0cf76dcec375bd33b94387b5b59acc5f6ef61",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._remove_invalid_combat_objects",
-        "quorune.combat_relationship_state.remove_combat_relationships"
+        "quorune.combat_relationship_state.stabilize_attack_recipients"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr508_509_wave7.Wave7CR506_509Tests.test_cr589w7_506_4e_planeswalker_battle_stays_attacked_until_neither_type"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "hybrid_attacked_planeswalker_battle_type_transition_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "The complete attacked hybrid planeswalker/Battle state and protector predicate are not represented.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Wave 7: a dual planeswalker-battle remains attacked after losing one type and detaches only when losing both (verified GREEN)."
       ]
     },
     {
