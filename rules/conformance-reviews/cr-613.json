@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 613 — Interaction of Continuous Effects",
+  "family": "CR 613 \u2014 Interaction of Continuous Effects",
   "cases": [
     {
       "rule_id": "613.1",
@@ -511,14 +511,19 @@
       "rule_id": "613.7",
       "rule_text_sha256": "1486e2cd8f1bcc9c7c5917744b557c794421a3f3002eb4379bdcc7c88cb5cc36",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.characteristic_evaluation._object_continuous_effects",
         "quorune.continuous_effects.evaluate_continuous_effects",
         "quorune.zone_transitions.ZoneTransitionOwner"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b3w4_613_7_11.Cr6137ZoneTimestampTests.test_types_effect_uses_zone_timestamp_instead_of_effect_count",
+        "tests.test_rules_b3w4_613_7_11.Cr6137ZoneTimestampTests.test_keywords_effect_uses_zone_timestamp_instead_of_effect_count",
+        "tests.test_rules_b3w4_613_7_11.Cr6137ZoneTimestampTests.test_preceding_copy_and_type_effects_do_not_shift_timestamps",
+        "tests.test_rules_b3w4_613_7_11.Cr6137ZoneTimestampTests.test_replay_serialization_and_deterministic_runtime_ordering",
         "tests.test_repair287_time.NativeTimestampTests.test_component_precedes_attachment_and_survives_retry",
         "tests.test_resolution_timestamp_commit.ResolutionTimestampTests.test_single_and_numbered_ids_and_shared_timestamp_survive_serialization"
       ],
@@ -530,13 +535,13 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "serialized zone timestamp moments are not yet consumed by every legacy continuous-effect source"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented continuous effects order within a layer/sublayer by monotonically allocated timestamps."
+        "Legacy :types and :keywords continuous effects in characteristic_evaluation.py now consume serialized card.zone_timestamp instead of len(effects). Remaining timestamp=0 sites are CDAs, Layer 1a/1b base copy/face-down snapshots, Layer 2 initial custody origins, or prototypes overwritten with _next_zone_timestamp()."
       ]
     },
     {
