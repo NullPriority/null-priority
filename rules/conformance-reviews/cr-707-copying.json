@@ -478,8 +478,8 @@
       "rule_id": "707.9e",
       "rule_text_sha256": "67e9a9586df5af18229a831d2c18ba074ac6d34aec0227e82f13210616a1c105",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
@@ -487,27 +487,29 @@
         "quorune.effect_runtime.persistent_public_copy"
       ],
       "executable_test_ids": [
-        "tests.test_copy_exception_masks.CopyExceptionMaskTests.test_legendary_and_artifact_are_independent_and_survive_recopy"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_707_9e_superseded_copy_choice_drops_its_additional_counter_child"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated Altered Ego / nested-copy additional-effect suppression witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "General layer-1 copy exceptions are tested in test_copy_exception_masks.py, but nested replacement-effect additional-effect suppression (707.9e) lacks a verified witness."
+        "finalized_copy_event drops additional counter-placement children authored by superseded copy choices while retaining the final choice's counter child."
       ]
     },
     {
       "rule_id": "707.9f",
       "rule_text_sha256": "f933f8570e029801cf1b18fb525a51ba34e367386b8fe9ec28ca39c70a43f030",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
@@ -515,19 +517,21 @@
         "quorune.effect_runtime.persistent_public_copy"
       ],
       "executable_test_ids": [
-        "tests.test_copy_exception_masks.CopyExceptionMaskTests.test_legendary_and_artifact_are_independent_and_survive_recopy"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_707_9f_conditional_copy_exception_checks_resulting_type_and_origin"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated Moritte of the Frost conditional-exception witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending dedicated test verifying conditional copy exceptions evaluate characteristics without that exception."
+        "Conditional copy exceptions (Moritte legendary_snow creature-only changeling and embalmed origin) evaluate against the resulting permanent's characteristics and source origin."
       ]
     },
     {
@@ -630,8 +634,8 @@
       "rule_id": "707.10b",
       "rule_text_sha256": "f84c5682efeb2b991e73d67ffeb641d258930def41aa04983f49ed77119bcf73",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
@@ -639,19 +643,21 @@
         "quorune.effect_runtime.persistent_public_copy"
       ],
       "executable_test_ids": [
-        "tests.test_copy_objects.CopyObjectLifecycleTests.test_spell_copy_has_a_serialized_stack_object"
+        "tests.test_third_ability_resolution.ThirdAbilityResolutionTests.test_actual_flamekin_copy_counts_only_for_its_source_and_offers_the_third_bonus_once"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated ability-copy same-source resolution-count witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming ability copies retain source identity and share resolution counts."
+        "Copied activated abilities retain their original source identity and share per-source resolution counts while independent same-named sources stay separate."
       ]
     },
     {
@@ -717,8 +723,8 @@
       "rule_id": "707.10e",
       "rule_text_sha256": "1c5cc29e5456a8092aead503ec8f608094219fe0ced07f790d39ec7bf2cb2e9c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
@@ -726,19 +732,21 @@
         "quorune.effect_runtime.persistent_public_copy"
       ],
       "executable_test_ids": [
-        "tests.test_copy_objects.CopyObjectLifecycleTests.test_copy_inherits_announcement_but_starts_its_own_resolution"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_707_10e_fixed_cast_copy_receivers_assign_each_slot_or_skip_illegal"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated token-doubler replacement choosing one copy target (Frontline Heroism + Anointed Procession) witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test verifying replacement-multiplied new targets pick exactly one legal target."
+        "fixed_cast_copy_receivers binds every target slot to each distinct legal receiver, skips illegal receivers, and deduplicates repeated receiver refs."
       ]
     },
     {

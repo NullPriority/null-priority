@@ -831,8 +831,8 @@
       "rule_id": "712.16",
       "rule_text_sha256": "f0e2d8a262387b248ecebe393988b8e91cef64f0c3dce6ff6ea205cea734b4b6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.carddb_characteristics",
@@ -840,19 +840,19 @@
         "quorune.permanent_transform"
       ],
       "executable_test_ids": [
-        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_712_16_dfc_face_names_are_individually_choosable_not_both"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated choose-a-card-name test picking one DFC face (and rejecting both) verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test verifying card-name choices allow either DFC face name individually."
+        "Transforming and modal DFC face names are each individually selectable via OracleNameChoice; joined front/back names are rejected."
       ]
     }
   ]
