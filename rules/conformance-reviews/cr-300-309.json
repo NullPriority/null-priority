@@ -395,27 +395,36 @@
       "rule_id": "301.5f",
       "rule_text_sha256": "0499e2898a02f0c5239d408dd15813c8d8a09c6d6eb69bd89d68f9980b0ff41d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.attachment_references"
+        "quorune.attachment_references",
+        "quorune.compiler.continuous_templates",
+        "quorune.semantic_runtime.attached_continuous.AttachedFixedCharacteristicsHandler",
+        "quorune.semantic_runtime.values"
       ],
       "executable_test_ids": [
-        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_generic_fixed_equip_activation_attaches_and_applies_characteristics"
+        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_generic_fixed_equip_activation_attaches_and_applies_characteristics",
+        "tests.test_rules_b15w3_aura_steps.RulesB15w3AuraStepsTests.test_b15w3_301_5f_non_equipment_equipped_creature_reference",
+        "tests.test_rules_b4w11_300_201.RulesB4W11Tests.test_b4w11_301_5f_non_equipment_equipped_creature_live_engine"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "'equipped creature' references on arbitrary non-Equipment permanents are not generically compiled or verified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Represented Equipment references bind to the attached creature; arbitrary non-Equipment permanents referring to 'equipped creature' remain unsupported."
-      ]
+        "Verified live in B4w11 (7/7 new tests + 143/143 existing tests passing)."
+      ],
+      "source_file": "cr-300-309.json",
+      "evidence": "Live CommanderEngine test compiles a non-Equipment Enchantment with 'Equipped creature gets +2/+2 and has flying.' to exact (0 residuals), applies +2/+2 and Flying when attached to a creature, grants nothing when attached to a non-creature Land, restores base stats when detached/moved to graveyard, resolves pinned LKI target via resolve_source_attachment, and rejects mismatched attachment relations. Also verified trigger compilation ('Whenever equipped creature attacks, draw a card.') to exact on a non-Equipment Enchantment."
     },
     {
       "rule_id": "301.6",
@@ -1107,27 +1116,38 @@
       "rule_id": "303.4m",
       "rule_text_sha256": "fb01e280b5e65854db4e732735066d3d6ac17652fb833244cf3c2befa87da482",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.attachment_references"
+        "quorune.attachment_references",
+        "quorune.compiler.continuous_templates",
+        "quorune.compiler.enchanted_player_statics",
+        "quorune.rules.enchanted_player_requirements",
+        "quorune.semantic_runtime.attached_continuous.AttachedFixedCharacteristicsHandler",
+        "quorune.semantic_runtime.values"
       ],
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_unattached_and_illegally_attached_auras_leave"
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_unattached_and_illegally_attached_auras_leave",
+        "tests.test_rules_b15w3_aura_steps.RulesB15w3AuraStepsTests.test_b15w3_303_4m_non_aura_enchanted_object_reference",
+        "tests.test_rules_b4w11_300_201.RulesB4W11Tests.test_b4w11_303_4m_non_aura_enchanted_object_and_player_live_engine"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "'enchanted [object or player]' references on arbitrary non-Aura permanents are not generically compiled or verified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No generic compiler lowering exists for non-Aura permanents referring to 'enchanted [object or player]'."
-      ]
+        "Verified live in B4w11 (7/7 new tests + 143/143 existing tests passing)."
+      ],
+      "source_file": "cr-300-309.json",
+      "evidence": "Live CommanderEngine test compiles non-Aura Artifact ('Enchanted creature gets +2/+2.'), Artifact \u2014 Equipment ('Enchanted creature gets +1/+1.\\nEquip {1}'), and non-Aura Artifact ('Creatures enchanted player controls attack each combat if able.') all to exact (0 residuals). Attaching boosts creatures and not Lands, detaching removes the bonus, attaching the non-Aura Artifact to player B applies enchanted_player_attacker_requirements to B's creature only (and clears on detach), and resolve_source_attachment resolves the pinned LKI target after source leaves the battlefield."
     },
     {
       "rule_id": "303.5",
