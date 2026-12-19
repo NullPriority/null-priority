@@ -236,7 +236,38 @@ SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION = 8
 TWICE_DAMAGE_MILL_VERSION = 9
 OPPONENTS_DAMAGE_MILL_VERSION = 10
 UNPREVENTABLE_DAMAGE_ATTEMPTS = "unpreventable_damage_attempts"
+COMBAT_DAMAGE_COUNTERS_MILL_APPLIED = "combat_damage_counters_mill_applied"
+COMBAT_DAMAGE_COUNTERS_MILL_OPERATION = "replace_combat_damage_with_counters_mill"
 COUNTER_AFTERMATH_PREVENTION_VERSION = 7
+
+
+@dataclass(frozen=True, slots=True)
+class ReplaceCombatDamageWithCountersMill:
+    """CR 614.1a: replace combat damage from this source to a player with +1/+1 counters and mill.
+
+    Unlike PreventAmount, this is a non-prevention replacement effect: it applies
+    even when damage can't be prevented (CR 120.7, 615.12) and never increments
+    ``prevented``.
+    """
+
+    source_ref: str
+    schema_version: int = OPERATION_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != OPERATION_SCHEMA_VERSION:
+            raise ReplacementOperationError(
+                "Combat damage counters/mill replacement requires the supported operation version"
+            )
+        if type(self.source_ref) is not str or not self.source_ref or self.source_ref != self.source_ref.strip():
+            raise ReplacementOperationError(
+                "Combat damage counters/mill replacement requires a nonempty source ref"
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "op": COMBAT_DAMAGE_COUNTERS_MILL_OPERATION,
+            "source_ref": self.source_ref,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -1117,6 +1148,7 @@ ReplacementOperation: TypeAlias = (
     | MultiplyAmount
     | HalveCounterPlacementAmount
     | PreventAmount
+    | ReplaceCombatDamageWithCountersMill
     | PreventUsingShield
     | RedirectDamage
     | AppendValues
@@ -1163,6 +1195,7 @@ _TYPED_OPERATION_TYPES = (
     MultiplyAmount,
     HalveCounterPlacementAmount,
     PreventAmount,
+    ReplaceCombatDamageWithCountersMill,
     PreventUsingShield,
     RedirectDamage,
     AppendValues,
@@ -1571,6 +1604,9 @@ def operation_from_dict(value: Mapping[str, Any]) -> ReplacementOperation:
         return HalveCounterPlacementAmount()
     if op == "prevent":
         return _prevent_amount_from_dict(value)
+    if op == COMBAT_DAMAGE_COUNTERS_MILL_OPERATION:
+        _exact_fields(value, {"op", "source_ref"}, operation=op)
+        return ReplaceCombatDamageWithCountersMill(source_ref=value["source_ref"])
     if op == "prevent_using_shield":
         _exact_fields(
             value,
