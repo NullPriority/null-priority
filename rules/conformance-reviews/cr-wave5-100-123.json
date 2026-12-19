@@ -8,7 +8,7 @@
       "rule_id": "100.2a",
       "rule_text_sha256": "1e5702236b90f2c3ed3720313c183137bb8f9deb817f2f22c25b51a625d255d8",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -24,18 +24,19 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_100_2a_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 100.2a (constructed deck/sideboard rules) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "DeckLoader.validate_match, MatchBoards.reserve_slots, and CommanderDeckConstraints.copy_issue enforce constructed 60-card minimum, unlimited basic lands, 4-copy limit per English name, interchangeable names via oracle_id union-find (CR 201.3), and printed copy-limit overrides (Relentless Rats).",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w5_100_107.RulesCiaW5DeckSideboardTests.test_cia_w5_cr100_2a_constructed_size_basic_and_four_copy_limit",
+        "tests.test_repair275_rules.Setup.test_equivalent_printings"
       ]
     },
     {
       "rule_id": "100.4a",
       "rule_text_sha256": "74c4e3017446a7a5e35d3812b180c9e14c9329e4ca810216aa2aac73ef10afa7",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -51,11 +52,12 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_100_4a_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 100.4a (constructed deck/sideboard rules) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "DeckLoader.validate_match, MatchBoards.reserve_slots, and MatchBoards.exchange enforce the 15-card constructed sideboard cap, combined mainboard+sideboard 4-copy limit, and between-games sideboarding boundary.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w5_100_107.RulesCiaW5DeckSideboardTests.test_cia_w5_cr100_4a_constructed_sideboard_cap_and_combined_limit",
+        "tests.test_repair275_rules.Setup.test_equivalent_printings"
       ]
     },
     {
@@ -246,7 +248,7 @@
       "rule_id": "101.4c",
       "rule_text_sha256": "a8dff14cd7cd0a36f2a9058602d29dd820de91efbe142ac3553af1a40ae42e07",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -262,11 +264,15 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_101_4c_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 101.4c (golden rule precedence and APNAP choice ordering) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "Simultaneous replacement choices by one player without a specified order expose event_order_options so the player chooses order (failing closed on tampered event_id and replaying identically); specified choice order is enforced by ordered_sacrifice_stages.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w5_100_107.RulesCiaW5ChoiceOrderingTests.test_cia_w5_cr101_4c_simultaneous_choice_order_and_specified_order",
+        "tests.test_rules_cia_w5_100_107.RulesCiaW5ChoiceOrderingTests.test_cia_w5_cr101_4c_live_combat_event_order_replays",
+        "tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_chooser_selects_which_simultaneous_event_uses_next_instance_shield",
+        "tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_event_order_selection_fails_closed_for_unknown_event",
+        "tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_combat_event_order_is_seat_scoped_and_replays_exactly"
       ]
     },
     {
@@ -328,7 +334,7 @@
       "rule_id": "103.1",
       "rule_text_sha256": "025bde04aa0393651bfefac14f2347b1e6dc11c408f294b6df76cc638e1e434c",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -344,11 +350,12 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_103_1_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 103.1 (starting-game procedure) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "FirstChoice, commander._match_start, and SeatingPlan.rotate enforce game-1 mutually agreeable chooser, multi-game previous_loser chooser, draw fallback to previous_chooser, fail-closed rejection of unauthorized/missing prior decisions, and clockwise turn order from the starting seat.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_1_first_player_and_multi_game_chooser_rules",
+        "tests.test_repair276_match.Match.test_start"
       ]
     },
     {
@@ -376,7 +383,7 @@
       "rule_id": "103.2a",
       "rule_text_sha256": "2402a5550c524b1dbc1ef49c8321c1b6a60c667e19190c50c109fc50bd332234",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -392,18 +399,21 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_103_2a_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 103.2a (starting-game procedure) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "initial_review_state emits SetupEvent(103.2a) per seat before commander registration and shuffling; sideboards stay out of starting libraries and only distinct DFC/meld starting slots may use substitute cards.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_2a_sideboards_and_substitutes_set_aside_before_shuffle",
+        "tests.test_repair276_match.Match.test_substitute",
+        "tests.test_repair278_integrated_session.Integrated.test_repair278_integrated_session_Integrated_match",
+        "tests.test_repair278_integrated_session.Integrated.test_repair278_integrated_session_Integrated_brawl"
       ]
     },
     {
       "rule_id": "103.2b",
       "rule_text_sha256": "dbfa7c9b4ade4365f222e25904f33bfb717665a20ef76009f4b4050c64960b38",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -419,11 +429,12 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_103_2b_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 103.2b (starting-game procedure) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "register_companion enforces at most one companion card, validates starting-deck qualification (activated-permanent condition for Zirda, the Dawnwaker; uncompiled companion clauses fail closed), and keeps the revealed card in the outside zone visible to all seats.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_2b_companion_reveal_stays_outside_and_enforces_rules",
+        "tests.test_repair276_match.Match.test_companion"
       ]
     },
     {
@@ -509,7 +520,7 @@
       "rule_id": "103.3a",
       "rule_text_sha256": "be8d6a97986d6a8c1537156f9cbdc0f37a30103c5b36d0f74455eb86e55cc8ce",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -525,11 +536,12 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_103_3a_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 103.3a (starting-game procedure) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "shuffle_opening supplement stream and VariantSetup.resolve shuffle each owner supplementary deck on an independent deterministic RNG stream, apply legal opponent shuffles/cuts, and reject self/duplicate/invalid-cut operations.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_3a_supplementary_deck_shuffle_and_opponent_cut",
+        "tests.test_repair276_match.Match.test_repair276_match_Match_pool"
       ]
     },
     {
@@ -973,7 +985,7 @@
       "rule_id": "104.6",
       "rule_text_sha256": "e31a0ba91806cde63d4500a8c634d4d724c01f99214201e4c72213de716fd0f2",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -989,11 +1001,15 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_104_6_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.6 (game-ending and draw rules) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "GameFrame and RestartInstruction align with CR 728 (already passing in cr-728-restarting-game.json): remaining in-game players begin a new game with fresh game_id and no predecessor outcome, eliminated seats are excluded, exempted commanders stay in exile with commander designation, and restart tails cannot end the game before turn 1.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w5_100_107.RulesCiaW5RestartGameTests.test_cia_w5_cr104_6_restart_starts_new_game_with_remaining_players",
+        "tests.test_subgame_transfer.TransferTests.test_restart_uses_controller_and_every_remaining_seat",
+        "tests.test_wave_b2e_subgame_restart_stickers.WaveB2eSubgameRestartTests.test_commander_exemption_keeps_commander_designation_in_exile",
+        "tests.test_wave_b2e_subgame_restart_stickers.WaveB2eSubgameRestartTests.test_restart_tail_cannot_end_game_before_first_turn",
+        "tests.test_wave_b2e_subgame_restart_stickers.WaveB2eSubgameRestartTests.test_nested_subgame_restart_keeps_parent_suspension_and_returns_once"
       ]
     },
     {
