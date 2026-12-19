@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import primary_types as _primary_types
 
 CAPABILITY_HAMMERHEAD_BOUNCE = "trigger.cast_spell.return_nonland_opponent_mv_lte"
 CAPABILITY_INFANTRY_SHIELD = "static.equipped.menace_and_mobilize_power"
@@ -32,9 +33,6 @@ FAMILY_CARDS: tuple[str, ...] = (
 ALREADY_EXACT_CARDS: tuple[str, ...] = ("Lord of the Forsaken",)
 
 
-def _primary_types(type_line: str) -> frozenset[str]:
-    left = str(type_line or "").split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
 
 
 def _is_legendary(type_line: str) -> bool:

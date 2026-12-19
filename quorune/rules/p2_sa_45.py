@@ -37,6 +37,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import (
+    PERMANENT_TYPES,
+    is_land as _is_land_type_line,
+    normalize_tokens as _normalize_tokens,
+    split_type_line as _split_type_line,
+)
 
 FAMILY_ID = "p2-sa-45"
 SCHEMA_VERSION = 1
@@ -67,35 +73,9 @@ REALMBREAKER_EXILE_RIDER_TEXT = (
 OUTLAW_CREATURE_TYPES: frozenset[str] = frozenset(
     {"assassin", "mercenary", "pirate", "rogue", "warlock"}
 )
-PERMANENT_TYPES: frozenset[str] = frozenset(
-    {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
-)
 INSTANT_SPEED_TYPES: frozenset[str] = frozenset({"instant"})
 
 
-def _normalize_tokens(raw: Iterable[str]) -> frozenset[str]:
-    return frozenset(
-        item.strip().casefold()
-        for item in raw
-        if isinstance(item, str) and item.strip()
-    )
-
-
-def _split_type_line(type_line: str) -> tuple[frozenset[str], frozenset[str]]:
-    """Split a Magic type line into ``(primary_types, subtypes)`` lowercased sets."""
-    text = str(type_line or "")
-    if "—" in text:
-        left, right = text.split("—", 1)
-    elif " - " in text:
-        left, right = text.split(" - ", 1)
-    else:
-        left, right = text, ""
-    return _normalize_tokens(left.split()), _normalize_tokens(right.split())
-
-
-def _is_land_type_line(type_line: str) -> bool:
-    primary, _ = _split_type_line(type_line)
-    return "land" in primary
 
 
 def _is_permanent_type_line(type_line: str) -> bool:

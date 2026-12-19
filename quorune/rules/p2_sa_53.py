@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import primary_types as _primary_card_types
 
 FAMILY_ID = "p2-sa-53"
 
@@ -168,9 +169,6 @@ def rampaging_aetherhood_upkeep_trigger(
     }
 
 
-def _primary_card_types(type_line: str) -> frozenset[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return frozenset(tok.strip().casefold() for tok in left.split() if tok.strip())
 
 
 def rhet_tomb_mystic_grants_cycling(

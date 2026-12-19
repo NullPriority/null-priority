@@ -36,6 +36,8 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
+from .p2_common import PERMANENT_TYPES as _PERMANENT_TYPES, primary_types
+
 FAMILY_CARDS: tuple[str, ...] = (
     "Jegantha, the Wellspring",
     "Necroskitter",
@@ -55,9 +57,6 @@ REAPER_CAPABILITY = "trigger.dies.opponent_minus_one_counter_reanimate_once_per_
 
 _SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 _NON_GENERIC_SINGLE = frozenset({"C", "W", "U", "B", "R", "G"})
-_PERMANENT_TYPES = frozenset(
-    {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
-)
 
 
 def _extract_mana_symbols(mana_cost: str) -> tuple[str, ...]:
@@ -65,9 +64,7 @@ def _extract_mana_symbols(mana_cost: str) -> tuple[str, ...]:
 
 
 def _is_permanent_type_line(type_line: str) -> bool:
-    left = (type_line or "").split("—", 1)[0].split("-", 1)[0]
-    tokens = {tok.strip().casefold() for tok in left.split() if tok.strip()}
-    return bool(tokens & _PERMANENT_TYPES)
+    return bool(primary_types(type_line) & _PERMANENT_TYPES)
 
 
 # ---------------------------------------------------------------------------

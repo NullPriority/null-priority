@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import normalize_tokens as _norm_types
 
 COLORS_FIVE: frozenset[str] = frozenset({"W", "U", "B", "R", "G"})
 
@@ -177,8 +178,6 @@ P2_SA_44_CARDS: dict[str, P2Sa44CardSpec] = {
 }
 
 
-def _norm_types(types: Iterable[str]) -> frozenset[str]:
-    return frozenset(t.strip().casefold() for t in types if isinstance(t, str) and t.strip())
 
 
 # ---------------------------------------------------------------------------

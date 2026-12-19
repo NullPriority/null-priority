@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import GameRuleError
+from .p2_common import PERMANENT_TYPES as _PERMANENT_TYPES
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Cache Grab",
@@ -84,7 +85,6 @@ OCTOPUS_TOKEN_SPEC: dict[str, Any] = {
     "abilities": (),
 }
 
-_PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
 
 
 def _has_type(card: Mapping[str, Any], target_type: str) -> bool:
