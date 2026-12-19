@@ -228,6 +228,12 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_grouped_combat_draw_discard(host, item, raw_effect)
         if raw_effect.get("op") == OPPONENT_LAND_PREFIX:
             return item, bind_opponent_land_prefix(host, item, raw_effect)
+        from ..rules.spreading_plague import OPERATION as SPREADING_PLAGUE_OP, bind as bind_spreading_plague
+        if raw_effect.get("op") == SPREADING_PLAGUE_OP:
+            return item, bind_spreading_plague(host, item, raw_effect)
+        from ..rules.indulgent_tormentor import OPERATION as INDULGENT_TORMENTOR_OP, bind as bind_indulgent_tormentor
+        if raw_effect.get("op") == INDULGENT_TORMENTOR_OP:
+            return item, bind_indulgent_tormentor(host, item, raw_effect)
         if raw_effect.get("op") == CONVOKED_CONNIVE:
             return item, bind_convoked_connive(host, item, raw_effect)
     except (TypeError, ValueError, KeyError) as exc:

@@ -47,6 +47,9 @@ from .extort import ExtortChoiceHandler
 from .cast_x_nonland import CastXNonlandHandler
 from .cast_x_reveal_creatures import CastXCreatureRevealHandler
 from .damage_discard_sacrifice import DamageDiscardSacrificeHandler
+from .spreading_plague import SpreadingPlagueChoiceHandler
+from .great_unclean_one import GreatUncleanOneChoiceHandler
+from .indulgent_tormentor import IndulgentTormentorChoiceHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
 from .optional_hand_plot import OptionalHandPlotChoice
 from .saga_treasure_sacrifice import SagaTreasureSacrificeChoice
@@ -417,4 +420,7 @@ def _selection_and_replacement_handlers():
         ChampionExileChoiceHandler(),
         CipherEncodingChoiceHandler(),
         ChampionReturnChoiceHandler(),
+        SpreadingPlagueChoiceHandler(),
+        GreatUncleanOneChoiceHandler(),
+        IndulgentTormentorChoiceHandler(),
     )
