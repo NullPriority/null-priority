@@ -50,8 +50,8 @@ def state_replay_hash(payload: Any) -> str:
 def _is_creature(obj: Mapping[str, Any]) -> bool:
     if obj.get("is_creature") is True:
         return True
-    types = obj.get("types") or ()
-    if isinstance(types, (list, tuple, set)):
+    types = obj.get("types")
+    if isinstance(types, (list, tuple, set)) and types:
         return any(str(t).strip().casefold() == "creature" for t in types)
     type_line = str(obj.get("type_line", "")).casefold()
     return "creature" in type_line
@@ -60,8 +60,8 @@ def _is_creature(obj: Mapping[str, Any]) -> bool:
 def _is_artifact(obj: Mapping[str, Any]) -> bool:
     if obj.get("is_artifact") is True:
         return True
-    types = obj.get("types") or ()
-    if isinstance(types, (list, tuple, set)):
+    types = obj.get("types")
+    if isinstance(types, (list, tuple, set)) and types:
         return any(str(t).strip().casefold() == "artifact" for t in types)
     type_line = str(obj.get("type_line", "")).casefold()
     return "artifact" in type_line
