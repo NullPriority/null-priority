@@ -501,8 +501,10 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
 
     if ring_search := fixed_ring_legendary_color_search_template(text):
         return ring_search
-    from .crew_nodes import targeted_vehicle_animation_template
+    from .crew_nodes import self_vehicle_animation_template, targeted_vehicle_animation_template
 
+    if self_animation := self_vehicle_animation_template(text):
+        return self_animation
     if vehicle_animation := targeted_vehicle_animation_template(text):
         return vehicle_animation
     from .permanent_protection_life import permanent_protection_then_life_template

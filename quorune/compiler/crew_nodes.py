@@ -76,6 +76,16 @@ def crew_toughness_handler(text: str):
     )
 
 
+def self_vehicle_animation_template(text):
+    """Lower a self-Vehicle animation line to the shared additive type result."""
+    if re.fullmatch(r"This Vehicle becomes an artifact creature until end of turn\.?", text, re.IGNORECASE) is None:
+        return None
+    from ..rules.crew_capability_shapes import SELF_VEHICLE_ANIMATION_MECHANIC, self_vehicle_animation_effect
+
+    return ("self-vehicle-animation-v1", (self_vehicle_animation_effect(),), None,
+            (SELF_VEHICLE_ANIMATION_MECHANIC, "cr-611-continuous-effects"))
+
+
 def targeted_vehicle_animation_template(text):
     """Lower a printed Vehicle target to the shared additive type result."""
     match = re.fullmatch(

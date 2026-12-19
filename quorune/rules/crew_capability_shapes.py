@@ -10,11 +10,27 @@ from ..saddle import SADDLE_CAPABILITY, SADDLE_OPERATION
 
 VEHICLE_ANIMATION_CAPABILITY = "continuous.resolution.target_vehicle_animation"
 VEHICLE_ANIMATION_MECHANIC = "fixed-targeted-vehicle-animation"
+SELF_VEHICLE_ANIMATION_MECHANIC = "fixed-self-vehicle-animation"
 VEHICLE_ANIMATION_OPERATION = "add_types_until_end_of_turn"
 
 
 def vehicle_animation_effect() -> dict[str, Any]:
     return {"op": VEHICLE_ANIMATION_OPERATION, "card": "$target.0", "types": ["Artifact", "Creature"]}
+
+
+def self_vehicle_animation_effect() -> dict[str, Any]:
+    return {"op": VEHICLE_ANIMATION_OPERATION, "card": "$source.zone_object", "types": ["Artifact", "Creature"]}
+
+
+def self_vehicle_animation_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if (SELF_VEHICLE_ANIMATION_MECHANIC not in mechanic_ids or target_schema is not None
+            or len(effects) != 1):
+        return ()
+    from ..replacement.immutable import thaw_value
+
+    if thaw_value(effects[0]) != self_vehicle_animation_effect():
+        return ()
+    return ("continuous.resolution.fixed_characteristics_until_end_of_turn",)
 
 
 def vehicle_animation_node_capabilities(*, effects, target_schema, mechanic_ids):
@@ -160,6 +176,9 @@ def resolved_crew_runtime_dependencies(program):
 def is_closed_vehicle_animation_program(program):
     owned = vehicle_animation_node_capabilities(effects=program.effects, target_schema=program.target_schema,
                                                mechanic_ids=program.coverage)
+    if not owned:
+        owned = self_vehicle_animation_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+                                                         mechanic_ids=program.coverage)
     return bool(owned) and set(owned).issubset(program.capability_dependencies)
 
 

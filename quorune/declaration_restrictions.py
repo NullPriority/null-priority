@@ -229,7 +229,8 @@ _SELF_ATTACKING_ALONE_EVASION = re.compile(
     r"this creature can't be blocked as long as it's attacking alone\."
 )
 _ATTACHED_ATTACKING_ALONE_EVASION = re.compile(
-    r"enchanted creature can't be blocked as long as it's attacking alone\."
+    r"(?:enchanted creature can't be blocked as long as it's attacking alone\."
+    r"|as long as enchanted creature is attacking alone, it can't be blocked\.)"
 )
 _SELF_NO_OTHER_CREATURE_EVASION = re.compile(
     r"this creature can't be blocked as long as you control no other creatures\."

@@ -847,9 +847,19 @@ def _activated_effect_dependency_gate(
 
 def _shape_based_activation_gate(effects, active_zone, capability_profile, capability_registry, cost_schema, mechanics, target_schema, trusted_mechanics):
     from ..rules.crew_capability_shapes import (
-        VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC, vehicle_animation_node_capabilities,
+        SELF_VEHICLE_ANIMATION_MECHANIC, VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC,
+        self_vehicle_animation_node_capabilities, vehicle_animation_node_capabilities,
     )
 
+    if SELF_VEHICLE_ANIMATION_MECHANIC in mechanics:
+        required = self_vehicle_animation_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if not required:
+            return DependencyGate(blockers=("capability:continuous.resolution.fixed_characteristics_until_end_of_turn",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
     if VEHICLE_ANIMATION_MECHANIC in mechanics:
         required = vehicle_animation_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
