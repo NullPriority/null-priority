@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 715.3 — Saga Progress",
+  "family": "CR 715.3 \u2014 Saga Progress",
   "cases": [
     {
       "rule_id": "715.3",
@@ -70,14 +70,18 @@
       "rule_id": "715.3b",
       "rule_text_sha256": "aa36981271255cba96958f8bb93426bb787b309faa93e22f95ddd98b995265eb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_counter_model.intrinsic_entry_counters",
         "quorune.compiler.card_form_rules.compile_intrinsic_entry_counter_forms"
       ],
       "executable_test_ids": [
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_compiles_one_exact_source_pinned_choice",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_choice_is_private_and_replays_exactly",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_quantity_replacement_uses_exact_chapter_gate",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_runtime_boundaries_fail_before_mutation",
         "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_and_untrusted_chapters_fail_closed"
       ],
       "required_scenarios": [
@@ -89,14 +93,16 @@
         "hidden_information"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
       ],
-      "blockers": [
-        "Read Ahead chapter-number choice and linked entry-counter amount are not implemented",
-        "final chapter number is not yet derived through the complete effective-ability layer system"
-      ],
+      "blockers": [],
       "notes": [
-        "Read Ahead remains a precise material CardProgram residual and cannot enter through the ordinary Saga self-replacement path."
+        "Verified live in B12-w2: Read Ahead compiles source-pinned intrinsic entry replacement choice (1..final chapter), keeps choice private with exact replay, integrates with quantity replacement effects (Doubling Season), and fails closed on invalid boundaries."
       ]
     },
     {

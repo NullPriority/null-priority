@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 700 — General terminology, modal, pile, and game-event rules",
+  "family": "CR 700 \u2014 General terminology, modal, pile, and game-event rules",
   "cases": [
     {
       "rule_id": "700.1",
@@ -550,75 +550,91 @@
       "rule_id": "700.8a",
       "rule_text_sha256": "a839e9710170b0e1289bc9599eb8a95e56e8b60129b8693e888b5ad086262f5c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.self_cast_reductions"
       ],
       "executable_test_ids": [
-        "tests.test_gandalf_party_guest_native.GandalfPartyGuestNativeTests.test_complete_original_binds_only_the_own_combat_hand_cast",
-        "tests.test_gandalf_party_guest_native.GandalfPartyGuestNativeTests.test_actual_own_combat_counts_legendary_wizards_and_casts_a_sorcery"
+        "tests.test_rules_b12w2_closure.B12w2PartyMatchingTests.test_b12w2_700_8abc_party_count_matching_and_full_party",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_counts_automatically_from_zero_to_four",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_candidates_require_unique_identities_and_closed_roles",
+        "tests.test_a290_4_test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_full_requires_four_distinct_compatible_creatures"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "automatic party-size calculation (0-4) is not implemented as a general reusable query across all party cards"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No global party-count calculation engine owner covers all party-referencing spells and abilities."
+        "Verified live in B12-w2: PartyRoles.for_player(host, seat).size automatically computes 0..4 from effective creature subtypes on the battlefield without player declaration, excluding phased-out permanents and noncreatures."
       ]
     },
     {
       "rule_id": "700.8b",
       "rule_text_sha256": "fb9843baf228aca25a4208641fdffbf6fdff4d94551195e5f4115751431b8913",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.self_cast_reductions"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b12w2_closure.B12w2PartyMatchingTests.test_b12w2_700_8abc_party_count_matching_and_full_party",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_multitype_count_matches_exhaustive_assignments",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_candidates_require_unique_identities_and_closed_roles"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "maximum-cardinality matching for multi-typed party creatures is not implemented as a general game query"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No general bipartite matching owner ensures optimal party-member assignment across arbitrary creature-type grants."
+        "Verified live in B12-w2: PartyRoles.size bitmask DP assigns each multi-typed creature to at most one role to achieve maximum cardinality, matching exhaustive enumeration across all subtype profiles and orders."
       ]
     },
     {
       "rule_id": "700.8c",
       "rule_text_sha256": "e363852a32db241c0ea6d98fe1407d92abc3b1d0fc41c40831eab44b7aef7023",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.self_cast_reductions"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b12w2_closure.B12w2PartyMatchingTests.test_b12w2_700_8abc_party_count_matching_and_full_party",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_counts_automatically_from_zero_to_four",
+        "tests.test_a290_4_test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_full_requires_four_distinct_compatible_creatures"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "full-party (count == 4) predicate depends on the unclosed general party calculation (CR 700.8a-b)"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Blocked pending general party calculation."
+        "Verified live in B12-w2: PartyRoles.full returns True iff PartyRoles.size == 4 across automatic counting, multi-type optimal matching, and capped 5+ creature rosters."
       ]
     },
     {
