@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, MutableMapping, Protocol
+from typing import Any, Mapping, MutableMapping, Protocol, Sequence
 
 from .rules.mana_pool_payment import ManaPoolAllocation, PoolManaUnit, mana_pool_units
 from .spell_mana_counts import TREASURE_MANA_ORIGIN_VERSION_FIELD
@@ -210,6 +210,16 @@ def push_mana_undo(
     entry: ReversibleManaActivation,
 ) -> None:
     store_mana_undo_stack(stats, (*mana_undo_stack(stats), entry))
+
+
+def extend_mana_undo(
+    stats: MutableMapping[str, Any],
+    entries: Sequence[ReversibleManaActivation] | tuple[ReversibleManaActivation, ...],
+) -> None:
+    """Append multiple reversible mana activations in one load/store pass."""
+    if not entries:
+        return
+    store_mana_undo_stack(stats, (*mana_undo_stack(stats), *entries))
 
 
 def pop_mana_undo(

@@ -339,6 +339,60 @@ def add_mana(
     _store_lots(player, lots)
 
 
+def append_mana_lots(
+    player: Any,
+    entries: Sequence[tuple[Mapping[str, int], Mapping[str, Any]]],
+) -> None:
+    """Batch-credit mana pool and provenance lots in one load/store pass."""
+    if not entries:
+        return
+    lots = list(mana_origin_lots(player))
+    pool = normalize_mana_bundle(player.mana_pool)
+    changed = False
+    for bundle, traits in entries:
+        normalized = normalize_mana_bundle(bundle)
+        if not any(normalized.values()):
+            continue
+        changed = True
+        for color in _COLORS:
+            pool[color] += normalized[color]
+        snow = bool(traits.get("snow", False))
+        restriction = traits.get("restriction")
+        retention = traits.get("retention")
+        treasure = bool(traits.get("treasure", False))
+        source_ref = traits.get("source_ref")
+        producer_identity = traits.get("producer_identity")
+        if (
+            snow
+            or restriction is not None
+            or retention is not None
+            or treasure
+            or source_ref is not None
+            or producer_identity is not None
+        ):
+            lot = ManaProvenanceLot.create(
+                normalized,
+                snow=snow,
+                restriction=restriction,
+                retention=retention,
+                treasure=treasure,
+                source_ref=source_ref,
+                producer_identity=producer_identity,
+            )
+            if lots and replace(lots[-1], bundle=lot.bundle) == lot:
+                merged = normalize_mana_bundle(dict(lots[-1].bundle))
+                for color, amount in lot.bundle:
+                    merged[color] += amount
+                lots[-1] = replace(
+                    lot, bundle=tuple((c, merged[c]) for c in _COLORS if merged[c])
+                )
+            else:
+                lots.append(lot)
+    if changed:
+        player.mana_pool = pool
+        _store_lots(player, lots)
+
+
 def mark_existing_mana_restricted(
     player: Any,
     restriction: str,
