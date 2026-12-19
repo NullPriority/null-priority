@@ -26,11 +26,12 @@ SOURCE_ENTRY_CAST_HAND_MECHANIC='source-entry-cast-hand-condition'
 _CAST_ORIGINS=frozenset({'hand','library','graveyard','exile','command','outside'})
 
 
-def source_entry_cast_condition(*,origin=None,any_caster=False,spent_color=None):
+def source_entry_cast_condition(*,origin=None,any_caster=False,spent_color=None,graveyard_subtype_minimum=None):
     value={'field':SOURCE_ENTRY_CAST_CONDITION,'op':'eq','value':True}
     if origin is not None:value['origin']=origin
     if any_caster:value['caster']='any'
     if spent_color is not None:value['spent_color']=spent_color
+    if graveyard_subtype_minimum is not None:value['graveyard_subtype_minimum']=graveyard_subtype_minimum
     validate_source_entry_cast_condition(value)
     return value
 
@@ -41,6 +42,20 @@ def validate_source_entry_cast_condition(value):
         if type(count) is not int or count != 5 or value.get("origin") != "hand":
             raise ValueError("Only the hand-cast five-other-creatures condition is supported")
         value = {k: v for k, v in value.items() if k != "minimum_other_creatures"}
+    if isinstance(value, Mapping) and "graveyard_subtype_minimum" in value:
+        spec = value["graveyard_subtype_minimum"]
+        if (
+            not isinstance(spec, Mapping)
+            or set(spec) != {"subtypes", "minimum"}
+            or type(spec["minimum"]) is not int
+            or spec["minimum"] < 1
+            or not isinstance(spec["subtypes"], (list, tuple))
+            or not spec["subtypes"]
+            or any(type(s) is not str or not s or s != s.casefold().strip() for s in spec["subtypes"])
+            or list(spec["subtypes"]) != sorted(set(spec["subtypes"]))
+        ):
+            raise ValueError("Graveyard subtype minimum requires sorted unique subtypes and a positive minimum")
+        value = {k: v for k, v in value.items() if k != "graveyard_subtype_minimum"}
     if isinstance(value, Mapping) and "spent_color" in value:
         color = value["spent_color"]
         if type(color) is not str or len(color) != 1 or color not in MANA_TYPES:

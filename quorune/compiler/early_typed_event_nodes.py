@@ -383,6 +383,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (_curse_of_shaken_faith_node, False),
         (_mindblade_render_node, False),
         (_base_power_zero_combat_token_node, False),
+        (_cast_entry_graveyard_subtype_nonlegendary_copy_node, True),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -817,6 +818,97 @@ def _base_power_zero_combat_token_node(*, node_id, line, material_line, span,
         effects=(effect,),
         mechanics=("cr-603-handling-triggered-abilities", CREATED_TOKEN_COUNTER_MECHANIC, *token.mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_CAST_ENTRY_GY_SUBTYPE_NONLEGENDARY_COPY = re.compile(
+    r"When (?P<enter_ref>.+?) enters?, if you cast (?P<pronoun>it|them) and there are "
+    r"(?P<minimum>one|two|three|four|five|six|seven|eight|nine|ten|[1-9][0-9]*) or more "
+    r"(?P<first>[A-Za-z][A-Za-z'-]*) and/or (?P<second>[A-Za-z][A-Za-z'-]*) cards in your graveyard, "
+    r"create a token that['’]s a copy of (?P<copy_ref>.+?), except it['’]s not legendary\.?",
+    re.IGNORECASE,
+)
+
+
+def _cast_entry_graveyard_subtype_nonlegendary_copy_node(
+    *, node_id, line, material_line, span, card_name,
+    capability_registry, capability_profile, residuals,
+):
+    match = _CAST_ENTRY_GY_SUBTYPE_NONLEGENDARY_COPY.fullmatch(" ".join(material_line.split()))
+    if match is None:
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..creature_subtypes import canonical_creature_subtype
+    from ..rules.source_references import SourceReferenceSpec
+    from ..rules.token_creation_capability_shapes import (
+        FIXED_TOKEN_COPY_CAPABILITY_ID, FIXED_TOKEN_PRODUCTION_MECHANIC_ID,
+    )
+    from ..source_entry_cast_information import (
+        SOURCE_ENTRY_CAST_CAPABILITY, SOURCE_ENTRY_CAST_MECHANIC,
+        source_entry_cast_condition, source_entry_cast_runtime_coverage,
+    )
+    from ..token_copy_recipes import TokenCopyExceptionSpec, TokenCopyRecipeSpec
+    from .dependency_gate import explicit_capabilities_gate
+    from .fixed_numbers import fixed_number
+    from .ir_model import OracleNode, append_residual
+
+    ref = SourceReferenceSpec(card_name)
+    enter_ref = match.group("enter_ref")
+    copy_ref = match.group("copy_ref")
+    if not (enter_ref.casefold() == "this creature" or ref.matches(enter_ref)):
+        return None
+    if not (copy_ref.casefold() in {"it", "them", "this creature"} or ref.matches(copy_ref)):
+        return None
+    _EXTRA_SUBTYPES = {"lesson"}
+    subtypes = []
+    for raw in (match.group("first"), match.group("second")):
+        canon = canonical_creature_subtype(raw)
+        if canon is None and raw.casefold() in _EXTRA_SUBTYPES:
+            canon = raw.casefold()
+        if canon is None:
+            return None
+        subtypes.append(canon)
+    minimum = fixed_number(match.group("minimum"))
+    if minimum is None or minimum < 1:
+        return None
+    condition = source_entry_cast_condition(
+        graveyard_subtype_minimum={"subtypes": sorted(set(subtypes)), "minimum": minimum},
+    )
+    recipe = TokenCopyRecipeSpec("source", TokenCopyExceptionSpec(remove_legendary=True))
+    effect = {"op": "create_token", "controller": "$controller", "quantity": 1, "copy_spec": recipe.to_dict()}
+    needs = (
+        "trigger.event.normalized_zone_change",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        SOURCE_ENTRY_CAST_CAPABILITY,
+        FIXED_TOKEN_COPY_CAPABILITY_ID,
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Cast-entry graveyard-subtype nonlegendary self-copy requires entry-cast and token-copy capabilities",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="permanent.enter.self", event_condition=condition, lowerable=True, exact=not blocked,
+        template_id="cast-entry-graveyard-subtype-nonlegendary-copy-v1", effects=(effect,),
+        mechanics=(
+            "cr-603-handling-triggered-abilities",
+            SOURCE_ENTRY_CAST_MECHANIC,
+            "cr-111-tokens",
+            FIXED_TOKEN_PRODUCTION_MECHANIC_ID,
+            "fixed-token-copy",
+            "cr-707-copying-objects",
+        ),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, *source_entry_cast_runtime_coverage(condition)),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None,
