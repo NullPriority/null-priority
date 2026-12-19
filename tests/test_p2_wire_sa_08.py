@@ -6,20 +6,19 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_08 import (
-    BOTANY_BAY_EXILE_CAPABILITY,
-    BOTANY_BAY_EXILE_CAPS,
-    BOTANY_BAY_RETURN_CAPABILITY,
-    BOTANY_BAY_RETURN_CAPS,
-    REG_BARCLAY_CAPABILITY,
-    REG_BARCLAY_CAPS,
-    RIGHT_OF_VENGEANCE_CAPABILITY,
-    RIGHT_OF_VENGEANCE_CAPS,
-    RITE_OF_ASCENSION_CAPABILITY,
-    RITE_OF_ASCENSION_CAPS,
-    SHUTTLECRAFT_GALILEO_CAPABILITY,
-    SHUTTLECRAFT_GALILEO_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+BOTANY_BAY_EXILE_CAPABILITY = 'activation.linked_graveyard_exile_each_opponent_and_optional_self'
+BOTANY_BAY_EXILE_CAPS = ('activation.linked_graveyard_exile_each_opponent_and_optional_self', 'card.exile.public_graveyard')
+BOTANY_BAY_RETURN_CAPABILITY = 'trigger.combat_damage.linked_exile_return_owned_creatures'
+BOTANY_BAY_RETURN_CAPS = ('activation.linked_graveyard_exile_each_opponent_and_optional_self', 'trigger.combat_damage.linked_exile_return_owned_creatures', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.reanimate.fixed_target_set')
+REG_BARCLAY_CAPABILITY = 'trigger.second_draw.temporary_nonlegendary_illusion_artifact_haste_copy_token'
+REG_BARCLAY_CAPS = ('token.creation.fixed_definition', 'trigger.event.active_player_second_draw_or_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.second_draw.temporary_nonlegendary_illusion_artifact_haste_copy_token')
+RIGHT_OF_VENGEANCE_CAPABILITY = 'spell.delayed_combat_damage_destroy_and_klingon_token'
+RIGHT_OF_VENGEANCE_CAPS = ('permanent.destroy.effect', 'spell.delayed_combat_damage_destroy_and_klingon_token', 'token.creation.fixed_definition', 'trigger.delayed.combat_damage_controller_reflection', 'trigger.delayed.controlled_opponent_combat_token', 'trigger.placement.apnap')
+RITE_OF_ASCENSION_CAPABILITY = 'trigger.attack.battlefront_klingon_warrior_tokens'
+RITE_OF_ASCENSION_CAPS = ('token.creation.fixed_definition', 'trigger.attack.battlefront_klingon_warrior_tokens', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SHUTTLECRAFT_GALILEO_CAPABILITY = 'trigger.attack.up_to_seven_attacking_creatures_flying'
+SHUTTLECRAFT_GALILEO_CAPS = ('combat.block.flying', 'continuous.ability.fixed_query_keyword_grant', 'trigger.attack.up_to_seven_attacking_creatures_flying', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_08 import (
@@ -100,7 +99,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_08",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_08",
                 ],
                 "applicability": {
@@ -125,7 +124,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_08_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_08.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -159,7 +158,7 @@ class P2WireSa08CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_08"
+            if handler.source.startswith("p2_wire_specs.sa_01_14:sa-08-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(RESIDUAL_CARDS))

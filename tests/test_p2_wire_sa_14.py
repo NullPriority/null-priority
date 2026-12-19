@@ -7,20 +7,19 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_14 import (
-    FATEHOLD_CHARM_CAPABILITY,
-    FATEHOLD_CHARM_CAPS,
-    GINGER_QUEEN_CAPABILITY,
-    GINGER_QUEEN_CAPS,
-    JACE_ARCHITECT_CAPABILITY,
-    JACE_ARCHITECT_CAPS,
-    JHOIRA_CORSAIR_CAPABILITY,
-    JHOIRA_CORSAIR_CAPS,
-    MASS_POLYMORPH_CAPABILITY,
-    MASS_POLYMORPH_CAPS,
-    NISSA_LEYLINE_CAPABILITY,
-    NISSA_LEYLINE_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+FATEHOLD_CHARM_CAPABILITY = 'spell.modal.fatehold_charm_draw_empower_bounce_pump'
+FATEHOLD_CHARM_CAPS = ('keyword_action.empower_jace.fixed', 'spell.modal.fatehold_charm_draw_empower_bounce_pump')
+GINGER_QUEEN_CAPABILITY = 'trigger.upkeep.monarch_create_gingerbrute_token'
+GINGER_QUEEN_CAPS = ('token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.upkeep.monarch_create_gingerbrute_token', 'variant.monarch.designate')
+JACE_ARCHITECT_CAPABILITY = 'planeswalker.jace_multiverse_architect_tax_draw_polymorph'
+JACE_ARCHITECT_CAPS = ('activation.loyalty.fixed_spell_results', 'activation.loyalty.positive_counter_cost', 'planeswalker.jace_multiverse_architect_tax_draw_polymorph', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+JHOIRA_CORSAIR_CAPABILITY = 'trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss'
+JHOIRA_CORSAIR_CAPS = ('library.reveal.announced_permanent_set', 'life.change.effect', 'trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+MASS_POLYMORPH_CAPABILITY = 'spell.polymorph.exile_all_creatures_reveal_same_count_shuffle'
+MASS_POLYMORPH_CAPS = ('library.reveal.announced_permanent_set', 'spell.polymorph.exile_all_creatures_reveal_same_count_shuffle')
+NISSA_LEYLINE_CAPABILITY = 'trigger.landfall.draw_first_time_reveal_creature_to_battlefield'
+NISSA_LEYLINE_CAPS = ('library.reveal.announced_permanent_set', 'trigger.event.normalized_public_action', 'trigger.landfall.draw_first_time_reveal_creature_to_battlefield', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_14 import (
@@ -97,7 +96,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_14",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_14",
                 ],
                 "applicability": {
@@ -122,7 +121,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_14_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_14.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -156,7 +155,7 @@ class P2WireSA14CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_14"
+            if handler.source.startswith("p2_wire_specs.sa_01_14:sa-14-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(FAMILY_CARDS))

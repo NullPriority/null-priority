@@ -6,22 +6,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_02 import (
-    BORG_INCURSION_CAPABILITY,
-    BORG_INCURSION_CAPS,
-    CAPTAIN_KIRK_ANTHEM_CAPABILITY,
-    CAPTAIN_KIRK_ANTHEM_CAPS,
-    CAPTAIN_KIRK_SEARCH_CAPABILITY,
-    CAPTAIN_KIRK_SEARCH_CAPS,
-    CHIEF_MONTGOMERY_SCOTT_CAPABILITY,
-    CHIEF_MONTGOMERY_SCOTT_CAPS,
-    CHRONOMANTIC_ESCAPE_CAPABILITY,
-    CHRONOMANTIC_ESCAPE_CAPS,
-    CMDR_TROI_CAPABILITY,
-    CMDR_TROI_CAPS,
-    COLOSSAL_CLONE_MASTER_CAPABILITY,
-    COLOSSAL_CLONE_MASTER_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+BORG_INCURSION_CAPABILITY = 'spell.tokens_and_artifact_creature_protection_choice'
+BORG_INCURSION_CAPS = ('continuous.ability.temporary_each_color_protection', 'spell.tokens_and_artifact_creature_protection_choice', 'token.creation.fixed_definition')
+CAPTAIN_KIRK_ANTHEM_CAPABILITY = 'static.anthem.spacecraft_creatures_plus_three'
+CAPTAIN_KIRK_ANTHEM_CAPS = ('continuous.power_toughness.fixed_anthem', 'static.anthem.spacecraft_creatures_plus_three')
+CAPTAIN_KIRK_SEARCH_CAPABILITY = 'trigger.etb_or_attack.search_basic_land_or_named_card_to_hand'
+CAPTAIN_KIRK_SEARCH_CAPS = ('library.search.basic_land_after_shuffle_untap', 'trigger.etb_or_attack.search_basic_land_or_named_card_to_hand', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+CHIEF_MONTGOMERY_SCOTT_CAPABILITY = 'activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters'
+CHIEF_MONTGOMERY_SCOTT_CAPS = ('activation.condition.shared_land_name', 'activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters', 'zone.reanimate.entry_counters')
+CHRONOMANTIC_ESCAPE_CAPABILITY = 'spell.prevent_attacks_until_next_turn_and_exile_with_time_counters'
+CHRONOMANTIC_ESCAPE_CAPS = ('combat.attack.chosen_set_next_turn', 'spell.prevent_attacks_until_next_turn_and_exile_with_time_counters', 'stack.exile.resolving_spell_suspend')
+CMDR_TROI_CAPABILITY = 'activation.target_active_opponent_free_hand_cast_copy_or_draw'
+CMDR_TROI_CAPS = ('activation.target_active_opponent_free_hand_cast_copy_or_draw', 'casting.permission.one_shot_exile_without_mana', 'stack.copy.cast_event_spell')
+COLOSSAL_CLONE_MASTER_CAPABILITY = 'replacement.entry.copy_creature_nonlegendary_distinct_lands_pt'
+COLOSSAL_CLONE_MASTER_CAPS = ('activation.condition.shared_land_name', 'continuous.characteristics.composition_copiable_values', 'replacement.entry.copy_creature_nonlegendary_distinct_lands_pt', 'zone.change.destination_replacement')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_02 import (
@@ -102,7 +101,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_02",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_02",
                 ],
                 "applicability": {
@@ -127,7 +126,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_02_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_02.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }

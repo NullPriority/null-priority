@@ -6,18 +6,17 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_06 import (
-    KANG_ATTACK_CAPABILITY,
-    KANG_ATTACK_CAPS,
-    KANG_ETB_CAPABILITY,
-    KANG_ETB_CAPS,
-    KES_END_STEP_CAPABILITY,
-    KES_END_STEP_CAPS,
-    KOLOTH_STATIC_CAPABILITY,
-    KOLOTH_STATIC_CAPS,
-    KOR_ATTACK_CAPABILITY,
-    KOR_ATTACK_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+KANG_ATTACK_CAPABILITY = 'trigger.attack.goaded_creatures_plus_one_counter'
+KANG_ATTACK_CAPS = ('combat.goad.fixed_instruction', 'trigger.attack.goaded_creatures_plus_one_counter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+KANG_ETB_CAPABILITY = 'trigger.etb.kang_goad_self_and_target_while_controlled'
+KANG_ETB_CAPS = ('combat.goad.fixed_instruction', 'trigger.etb.kang_goad_self_and_target_while_controlled', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+KES_END_STEP_CAPABILITY = 'trigger.end_step.time_counter_draw_x_sacrifice_at_nine'
+KES_END_STEP_CAPS = ('trigger.effect.fixed_event', 'trigger.end_step.time_counter_draw_x_sacrifice_at_nine', 'trigger.placement.apnap')
+KOLOTH_STATIC_CAPABILITY = 'static.all_tribbles_plus_one_zero_and_goaded'
+KOLOTH_STATIC_CAPS = ('combat.goad.fixed_instruction', 'continuous.characteristics.fixed_public_state', 'static.all_tribbles_plus_one_zero_and_goaded')
+KOR_ATTACK_CAPABILITY = 'trigger.attack.optional_sacrifice_draw_klingon_warrior_pump'
+KOR_ATTACK_CAPS = ('trigger.attack.optional_sacrifice_draw_klingon_warrior_pump', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_06 import (
@@ -72,7 +71,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_06",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_06",
                 ],
                 "applicability": {
@@ -97,7 +96,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_06_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_06.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -131,7 +130,7 @@ class P2WireSa06CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_06"
+            if handler.source.startswith("p2_wire_specs.sa_01_14:sa-06-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(FAMILY_CARDS))

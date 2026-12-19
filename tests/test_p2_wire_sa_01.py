@@ -6,18 +6,17 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_01 import (
-    ALEXANDER_CAPABILITY,
-    ALEXANDER_CAPS,
-    ASSIMILATE_THE_WOUNDED_CAPABILITY,
-    ASSIMILATE_THE_WOUNDED_CAPS,
-    ASSIMILATION_ASSESSOR_CAPABILITY,
-    ASSIMILATION_ASSESSOR_CAPS,
-    BATTLE_OF_WOLF_359_CAPABILITY,
-    BATTLE_OF_WOLF_359_CAPS,
-    BELANNA_TORRES_CAPABILITY,
-    BELANNA_TORRES_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+ALEXANDER_CAPABILITY = 'activation.reveal_top_each_player_draw_random_opponent_max_mv_damage'
+ALEXANDER_CAPS = ('activation.reveal_top_each_player_draw_random_opponent_max_mv_damage', 'damage.result.random_opponent_creature', 'zone.draw.library_to_hand')
+ASSIMILATE_THE_WOUNDED_CAPABILITY = 'spell.assimilate.each_opponent_graveyard_died_this_turn'
+ASSIMILATE_THE_WOUNDED_CAPS = ('spell.assimilate.each_opponent_graveyard_died_this_turn', 'zone.reanimate.entry_counters', 'zone.reanimate.fixed_target_set')
+ASSIMILATION_ASSESSOR_CAPABILITY = 'trigger.attack.assimilate_linked_exiled_creature'
+ASSIMILATION_ASSESSOR_CAPS = ('trigger.attack.assimilate_linked_exiled_creature', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.reanimate.entry_counters')
+BATTLE_OF_WOLF_359_CAPABILITY = 'spell.pump.nonartifact_creatures_minus_controlled_artifact_creatures'
+BATTLE_OF_WOLF_359_CAPS = ('spell.pump.nonartifact_creatures_minus_controlled_artifact_creatures',)
+BELANNA_TORRES_CAPABILITY = 'activation.surveil_two_optional_reveal_artifact_draw_or_counters'
+BELANNA_TORRES_CAPS = ('activation.surveil_two_optional_reveal_artifact_draw_or_counters', 'counter.producer.fixed_effect', 'library.surveil.fixed_controller', 'zone.draw.library_to_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_01 import (
@@ -92,7 +91,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_01",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_01",
                 ],
                 "applicability": {
@@ -117,7 +116,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_01_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_01.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -151,7 +150,7 @@ class P2WireSa01CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_01"
+            if handler.source.startswith("p2_wire_specs.sa_01_14:sa-01-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(RESIDUAL_CARDS))

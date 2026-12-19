@@ -6,20 +6,19 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_11 import (
-    UNIFICATION_CH1_CAPABILITY,
-    UNIFICATION_CH1_CAPS,
-    UNIFICATION_CH2_CAPABILITY,
-    UNIFICATION_CH2_CAPS,
-    USS_FARRAGUT_CAPABILITY,
-    USS_FARRAGUT_CAPS,
-    USS_STARGAZER_CAPABILITY,
-    USS_STARGAZER_CAPS,
-    VOX_CAPABILITY,
-    VOX_CAPS,
-    WORLD_AT_WAR_CAPABILITY,
-    WORLD_AT_WAR_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+UNIFICATION_CH1_CAPABILITY = 'saga.chapter.target_owner_draws_two_then_shuffles_into_library'
+UNIFICATION_CH1_CAPS = ('counter.producer.saga_lore', 'saga.chapter.target_owner_draws_two_then_shuffles_into_library', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+UNIFICATION_CH2_CAPABILITY = 'saga.chapter.optional_put_spacecraft_from_hand_or_graveyard'
+UNIFICATION_CH2_CAPS = ('counter.producer.saga_lore', 'saga.chapter.optional_put_spacecraft_from_hand_or_graveyard', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.reanimate.fixed_target_set')
+USS_FARRAGUT_CAPABILITY = 'trigger.landfall.optional_hand_creature_haste_delayed_bottom_draw'
+USS_FARRAGUT_CAPS = ('combat.attack.haste', 'library.move.bottom_committed_creature_result', 'trigger.event.normalized_public_action', 'trigger.landfall.optional_hand_creature_haste_delayed_bottom_draw', 'trigger.placement.apnap')
+USS_STARGAZER_CAPABILITY = 'trigger.attack.create_tapped_attacking_spacecraft_illusion_exile_eoc'
+USS_STARGAZER_CAPS = ('token.creation.fixed_definition', 'trigger.attack.create_tapped_attacking_legendary_token_exile_eoc', 'trigger.attack.create_tapped_attacking_spacecraft_illusion_exile_eoc', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+VOX_CAPABILITY = 'trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft'
+VOX_CAPS = ('casting.cost.undaunted', 'trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+WORLD_AT_WAR_CAPABILITY = 'spell.extra_combat_and_main_after_second_main_delayed_untap_attackers'
+WORLD_AT_WAR_CAPS = ('spell.extra_combat_and_main_after_second_main_delayed_untap_attackers', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'turn.phase.extra_combat_and_main_after_main')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_11 import (
@@ -100,7 +99,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_11",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_11",
                 ],
                 "applicability": {
@@ -125,7 +124,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_11_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_11.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -159,7 +158,7 @@ class P2WireSA11CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_11"
+            if handler.source.startswith("p2_wire_specs.sa_01_14:sa-11-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(WIRED_CARDS))
