@@ -42,12 +42,20 @@ def _record_raw_ref(raw_active: dict[str, tuple[str, ...]], raw: str) -> None:
 
 
 def _is_safe_raw_sub(pattern: str, needle: str) -> bool:
-    """Return True iff every literal needle occurrence sits outside [], escapes, and quantifiers."""
+    """Return True iff every literal needle occurrence sits outside [], escapes, group headers, and quantifiers."""
     in_class = False
+    meta_end: str | None = None
     i = 0
     n = len(pattern)
     m = len(needle)
     while i < n:
+        if meta_end is not None:
+            if pattern.startswith(needle, i):
+                return False
+            if pattern[i] == meta_end:
+                meta_end = None
+            i += 1
+            continue
         if pattern.startswith(needle, i):
             if in_class:
                 return False
@@ -67,6 +75,19 @@ def _is_safe_raw_sub(pattern: str, needle: str) -> bool:
         if ch == "\\":
             i += 2
             continue
+        if not in_class and ch == "(":
+            if pattern.startswith("(?P<", i):
+                meta_end = ">"
+                i += 4
+                continue
+            if pattern.startswith("(?P=", i):
+                meta_end = ")"
+                i += 4
+                continue
+            if pattern.startswith("(?(", i) or pattern.startswith("(?#", i):
+                meta_end = ")"
+                i += 3
+                continue
         if ch == "[" and not in_class:
             in_class = True
             i += 1
