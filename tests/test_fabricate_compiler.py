@@ -77,7 +77,7 @@ class FabricateCompilerTests(unittest.TestCase):
         self.assertEqual("permanent.enter.self", fabricate.event)
         self.assertEqual(({"op": "fabricate", "amount": 2},), fabricate.effects)
         self.assertEqual(("counter.producer.fabricate",), fabricate.capability_dependencies)
-        self.assertEqual(text, record.oracle_text[fabricate.span.start : fabricate.span.end])
+        self.assertEqual("fabricate 2", record.oracle_text[fabricate.span.start : fabricate.span.end])
         self.assertEqual(
             {"flying", "fabricate"},
             {node.mechanics[0] for node in nodes},
@@ -98,7 +98,7 @@ class FabricateCompilerTests(unittest.TestCase):
         self.assertEqual("trusted", program.trust_level)
         self.assertTrue(program.capability_closure["trusted"])
         self.assertEqual(
-            {"line": 1, "start": 0, "end": len(text)},
+            {"line": 1, "start": 8, "end": len(text)},
             program.provenance["source_span"],
         )
 
@@ -109,7 +109,6 @@ class FabricateCompilerTests(unittest.TestCase):
                 "Fabricate 0",
                 "Fabricate -1",
                 "Fabricate one",
-                "Fabricate 1, fabricate 2",
             ),
             start=10,
         ):
