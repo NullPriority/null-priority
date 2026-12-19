@@ -781,46 +781,73 @@
       "rule_id": "613.7i",
       "rule_text_sha256": "01477fe0a6da651d9ce6ab5a8778009340785db20bccd271af234151b39f3184",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.continuous_effects"
+        "quorune.vanguard.VanguardTable.open_table",
+        "quorune.vanguard.VanguardTable.avatar_timestamp",
+        "quorune.vanguard.VanguardTable.avatars_in_timestamp_order"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7i_vanguard_apnap_start_timestamps_and_json_roundtrip",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7i_vanguard_negative_rejections",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7hij_shared_clock_total_order_interaction",
+        "tests.test_vanguard_avatar.VanguardTests.test_placement_precedes_draw_and_stays_public",
+        "tests.test_closure273_join_schemes.JoinedVariants.test_deal"
+      ],
       "required_scenarios": [
         "positive",
         "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "vanguard cards are nontraditional card types outside the Commander runtime"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "No Vanguard start-of-game timestamp allocator is implemented."
+        "Promoted in B3 Wave 10: VanguardTable.open_table allocates monotonic CR 613.7i start-of-game timestamps in APNAP turn_order (CR 613.7m) via host._next_zone_timestamp() (backed by state.timestamp_sequence), persists them on OwnerControlledCommandCard.zone_timestamp across VanguardEngine JSON save/load, and fails closed on corrupt clocks, missing timestamps, or duplicates in avatar_timestamp() and avatars_in_timestamp_order()."
       ]
     },
     {
       "rule_id": "613.7j",
       "rule_text_sha256": "d825a3f5cc13e50663d78ceff8dafee971075b50061ec38ebb6d8de55a23c483",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.continuous_effects"
+        "quorune.conspiracies._allocate_timestamp",
+        "quorune.conspiracies.ConspiracyGame.start",
+        "quorune.conspiracies.ConspiracyGame.reveal",
+        "quorune.conspiracies.ConspiracyGame.timestamp_of",
+        "quorune.conspiracies.ConspiracyGame.sources_in_timestamp_order",
+        "quorune.conspiracies.ConspiracyTable"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7j_conspiracy_start_and_reveal_ordering",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7j_conspiracy_negative_and_replay_determinism",
+        "tests.test_rules_b3w10_613_7hij.Cr6137hijTimestampTests.test_b3w10_613_7hij_shared_clock_total_order_interaction",
+        "tests.test_conspiracies.ConspiracyTests.test_four_seat_replay_preserves_public_and_private_prefixes",
+        "tests.test_conspiracies.ConspiracyTests.test_rejected_second_reveal_preserves_prior_commit_and_future_choice"
+      ],
       "required_scenarios": [
         "positive",
         "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "conspiracy cards are nontraditional card types outside the Commander runtime"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "No Conspiracy start-of-game or face-up timestamp allocator is implemented."
+        "Promoted in B3 Wave 10: ConspiracyGame.start and ConspiracyTable.start allocate monotonic CR 613.7j start-of-game timestamps for all placed conspiracies (both face-up and face-down) in APNAP order from setup.first and slot order via state.timestamp_sequence (or the immutable game sequence when detached). ConspiracyGame.reveal and ConspiracyTable.reveal allocate a new strictly later timestamp only after reveal validation succeeds, and sources_in_timestamp_order() orders active sources ascending while failing closed on unstarted, departed, ended, missing, or duplicate timestamps."
       ]
     },
     {
