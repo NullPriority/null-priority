@@ -467,8 +467,27 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(marker=marker), self.assertRaises(ValueError):
                 validate_hideaway_selection({**expected, "nonland_source": marker}, player="$controller")
 
+    def _registry_without(self, *capability_ids):
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        excluded = set(capability_ids)
+        while True:
+            dependents = {
+                row["id"] for row in raw["capabilities"]
+                if row["id"] not in excluded and excluded.intersection(row.get("dependencies", ()))
+            }
+            if not dependents:
+                break
+            excluded.update(dependents)
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        return stripped
+
     def test_hideaway_numbered_keyword_requires_independent_authority(self):
         record = self.db.lookup(NAME)
+        stripped = self._registry_without("trigger.keyword.hideaway_numbered")
         for text in ("Hideaway 5", record.oracle_text.splitlines()[0].replace(
                 "Hideaway 4", "Hideaway 5").replace("top four", "top five")):
             ir = compile_oracle_card(replace(record, oracle_text=text),
@@ -476,8 +495,13 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             trigger, = [node for node in ir.faces[0].nodes if node.event == "permanent.enter.self"]
             self.assertEqual(5, trigger.effects[0]["look_count"])
             self.assertIn("trigger.keyword.hideaway_numbered", trigger.capability_dependencies)
-            self.assertFalse(trigger.exact)
-            self.assertTrue(ir.material_residuals)
+            self.assertTrue(trigger.exact)
+            self.assertFalse(ir.material_residuals)
+            stripped_ir = compile_oracle_card(replace(record, oracle_text=text),
+                                              capability_registry=stripped, capability_profile="commander_review")
+            stripped_trigger, = [node for node in stripped_ir.faces[0].nodes if node.event == "permanent.enter.self"]
+            self.assertFalse(stripped_trigger.exact)
+            self.assertTrue(stripped_ir.material_residuals)
         for text in ("Hideaway", "Hideaway 0", "Hideaway 05", "Hideaway X"):
             with self.subTest(text=text):
                 ir = compile_oracle_card(replace(record, oracle_text=text),
@@ -520,10 +544,15 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         record = replace(self.db.lookup(NAME), type_line=type_line, oracle_text=text, produced_mana=())
         ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
         trigger, = [node for node in ir.faces[0].nodes if node.event == "permanent.enter.self"]
-        self.assertTrue(ir.material_residuals)
-        self.assertFalse(trigger.exact)
+        self.assertFalse(ir.material_residuals)
+        self.assertTrue(trigger.exact)
         self.assertIn("trigger.keyword.hideaway_nonland", trigger.capability_dependencies)
         self.assertNotIn("trigger.keyword.hideaway", trigger.capability_dependencies)
+        stripped = self._registry_without("trigger.keyword.hideaway_nonland")
+        stripped_ir = compile_oracle_card(record, capability_registry=stripped, capability_profile="commander_review")
+        stripped_trigger, = [node for node in stripped_ir.faces[0].nodes if node.event == "permanent.enter.self"]
+        self.assertTrue(stripped_ir.material_residuals)
+        self.assertFalse(stripped_trigger.exact)
         return trigger
 
     def test_hideaway_nonland_producer_and_payload_minimum_agree(self):

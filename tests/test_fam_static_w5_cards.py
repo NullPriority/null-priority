@@ -53,6 +53,7 @@ def _synthetic_registry(default_registry):
             "blockers": [],
         }
     )
+    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY]
     raw["capabilities"].append(template_row)
     synth = CapabilityRegistry(raw)
     synth.mark_evidence_verified(default_registry.evidence_fingerprint)
@@ -76,17 +77,30 @@ class FamilyStaticWave5Tests(unittest.TestCase):
 
     def test_fam_static_w5_all_four_equipment_cards_fail_closed_default_and_exact_with_cap(self):
         expected_cap_blocker = f"capability:missing:{ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY}"
+        stripped_raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        stripped_raw["capabilities"] = [
+            r for r in stripped_raw["capabilities"] if r["id"] != ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY
+        ]
+        stripped_registry = CapabilityRegistry(stripped_raw)
+        stripped_registry.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         for name in ("Armed with Proof", "Arterial Alchemy", "Dan Lewis", "Gemcutter Buccaneer"):
             with self.subTest(card=name):
                 record = self.db.lookup(name, fuzzy=False)
+                stripped_ir = compile_oracle_card(
+                    record,
+                    capability_registry=stripped_registry,
+                    capability_profile="commander_review",
+                )
+                self.assertNotEqual("exact", stripped_ir.status)
+                blockers = {b for r in stripped_ir.material_residuals for b in r.blockers}
+                self.assertIn(expected_cap_blocker, blockers)
+
                 default_ir = compile_oracle_card(
                     record,
                     capability_registry=self.default_registry,
                     capability_profile="commander_review",
                 )
-                self.assertNotEqual("exact", default_ir.status)
-                blockers = {b for r in default_ir.material_residuals for b in r.blockers}
-                self.assertIn(expected_cap_blocker, blockers)
+                self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
 
                 synth_ir = compile_oracle_card(
                     record,
