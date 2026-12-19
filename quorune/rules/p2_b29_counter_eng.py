@@ -64,7 +64,7 @@ class CounterEngineCardSpec:
 P2_B29_COUNTER_ENG_CARDS: dict[str, CounterEngineCardSpec] = {
     "Arixmethes, Slumbering Isle": CounterEngineCardSpec(
         name="Arixmethes, Slumbering Isle",
-        oracle_id="8e98967c-f1b6-46d2-b4cb-e81e3f5b5835",
+        oracle_id="caeb39ee-f0bb-4305-9e8b-b30ba0a74c78",
         mana_cost="{2}{G}{U}",
         mana_value=4,
         type_line="Legendary Creature — Kraken",
@@ -76,7 +76,7 @@ P2_B29_COUNTER_ENG_CARDS: dict[str, CounterEngineCardSpec] = {
     ),
     "Bespoke Battlewagon": CounterEngineCardSpec(
         name="Bespoke Battlewagon",
-        oracle_id="3a45b9b9-a6f6-4a76-b7a5-6c36d9b120e1",
+        oracle_id="cdfcfd2b-966a-4e03-8ed5-4fa7fab423d0",
         mana_cost="{3}{U}",
         mana_value=4,
         type_line="Artifact — Vehicle",
@@ -88,7 +88,7 @@ P2_B29_COUNTER_ENG_CARDS: dict[str, CounterEngineCardSpec] = {
     ),
     "Empowered Autogenerator": CounterEngineCardSpec(
         name="Empowered Autogenerator",
-        oracle_id="e0f69e01-7cf5-4919-8385-5f2a2a8f7a01",
+        oracle_id="6832f9e2-294a-44a2-8af9-eb16ccfdfc36",
         mana_cost="{4}",
         mana_value=4,
         type_line="Artifact",
@@ -97,7 +97,7 @@ P2_B29_COUNTER_ENG_CARDS: dict[str, CounterEngineCardSpec] = {
     ),
     "Fractal Harness": CounterEngineCardSpec(
         name="Fractal Harness",
-        oracle_id="b0e89036-79a5-4d34-93f8-f5e6e8f0c812",
+        oracle_id="09342fd7-3dad-431e-8b87-de8a9287e757",
         mana_cost="{X}{2}{G}",
         mana_value=3,
         type_line="Artifact — Equipment",
@@ -106,7 +106,7 @@ P2_B29_COUNTER_ENG_CARDS: dict[str, CounterEngineCardSpec] = {
     ),
     "Gavel of the Righteous": CounterEngineCardSpec(
         name="Gavel of the Righteous",
-        oracle_id="9f02a4b0-2a0e-4f1d-a2b6-9c2d1f73c201",
+        oracle_id="204a5616-9f19-4d4c-aeb0-d1ec486b9ace",
         mana_cost="{2}",
         mana_value=2,
         type_line="Artifact — Equipment",
@@ -116,7 +116,7 @@ P2_B29_COUNTER_ENG_CARDS: dict[str, CounterEngineCardSpec] = {
     ),
     "Hamletback Goliath": CounterEngineCardSpec(
         name="Hamletback Goliath",
-        oracle_id="2b4a5e40-80f5-4c8d-b243-b9931a3d7f01",
+        oracle_id="ae45b04e-c52d-45e1-a752-0b76f64d7c8d",
         mana_cost="{6}{R}",
         mana_value=7,
         type_line="Creature — Giant Warrior",
