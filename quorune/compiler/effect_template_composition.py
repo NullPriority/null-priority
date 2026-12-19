@@ -542,6 +542,16 @@ def _reviewed_effect_template_composition(
 
         if public_top_reveal := public_top_reveal_template(text, folded=folded, compile_literal=compile_atomic):
             return public_top_reveal
+    if "if that land was nonbasic," in folded and "damage to the land" in folded:
+        from .destruction_followup_templates import _destroy_nonbasic_land_damage
+
+        compile_literal = partial(
+            reviewed_effect_template_composition, source_name=source_name,
+            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
+        )
+        if land_dmg := _destroy_nonbasic_land_damage(text, compile_literal=compile_literal, source_name=source_name):
+            return land_dmg
     if "if another creature died this turn, draw a card" in folded:
         from .destruction_followup_templates import _destroy_other_died_draw
 

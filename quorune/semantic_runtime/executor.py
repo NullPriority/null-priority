@@ -539,6 +539,7 @@ def _destroy_permanent_with_result(sink, intent):
     from ..object_query import exact_numeric_characteristic
     from ..rules.destroyed_creature_copy import DestroyedCreatureCopy, commit_destroyed_creature_copy
     from ..rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
+    from ..rules.destroy_nonbasic_land_damage import DestroyNonbasicLandDamage
     from ..rules.destroy_other_died_draw import DestroyOtherDiedDraw, any_creature_died_before_destruction
     from ..rules.destroy_subtype_toughness_life import DestroySubtypeToughnessLife
 
@@ -548,6 +549,7 @@ def _destroy_permanent_with_result(sink, intent):
     original = None
     if isinstance(intent.followup, TargetControllerLibraryReveal):
         original = (target.object_id, target.logical_object_id, target_controller_library_facts(sink, target))
+    land_controller = target.controller
     other_creature_died = (
         any_creature_died_before_destruction(sink, actor=intent.actor)
         if isinstance(intent.followup, DestroyOtherDiedDraw)
@@ -567,6 +569,11 @@ def _destroy_permanent_with_result(sink, intent):
             target_object_id=object_id, target_identity=identity, caster=intent.actor, before=facts)
     if isinstance(intent.followup, NonbasicLandSourceUntap):
         return intent.followup.committed_result(target_was_basic="basic" in supertypes)
+    if isinstance(intent.followup, DestroyNonbasicLandDamage):
+        return intent.followup.committed_result(
+            nonbasic="basic" not in supertypes,
+            controller=land_controller,
+        )
     if isinstance(intent.followup, DestroyOtherDiedDraw):
         return intent.followup.committed_result(other_creature_died=other_creature_died)
     if isinstance(intent.followup, DestroySubtypeToughnessLife):

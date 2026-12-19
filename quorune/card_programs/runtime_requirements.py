@@ -305,6 +305,7 @@ def _target_shape_runtime_requirements(program, required, blockers):
         linked_death_token_copy_program_dependencies, source_death_copy_program_dependencies,
     )
     from ..rules.destroyed_creature_toughness_life import optional_destroyed_creature_toughness_dependencies
+    from ..rules.destroy_nonbasic_land_damage import destroy_nonbasic_land_damage_program_dependencies
     from ..rules.destroy_other_died_draw import destroy_other_died_draw_program_dependencies
     from ..rules.destroy_subtype_toughness_life import destroy_subtype_toughness_program_dependencies
 
@@ -312,6 +313,10 @@ def _target_shape_runtime_requirements(program, required, blockers):
         required.update(optional_destroyed_creature_toughness_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_destroyed_creature_toughness:invalid:{exc}")
+    try:
+        required.update(destroy_nonbasic_land_damage_program_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_destroy_nonbasic_land_damage:invalid:{exc}")
     try:
         required.update(destroy_other_died_draw_program_dependencies(program))
     except (TypeError, ValueError) as exc:

@@ -295,6 +295,39 @@ def _optional_destroyed_creature_toughness(text, *, compile_literal):
     ).compiled()
 
 
+def _destroy_nonbasic_land_damage(text, *, compile_literal, source_name=""):
+    match = re.fullmatch(
+        r"destroy target non-swamp land\. if that land was nonbasic, "
+        r"(?P<source>.+?) deals (?P<amount>[1-9]\d*) damage to the land['’]s controller\.",
+        " ".join(text.split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+    if source_name and not SourceReferenceSpec(source_name).matches(match["source"]):
+        return None
+    from ..rules.destroy_nonbasic_land_damage import (
+        DestroyNonbasicLandDamage, destroy_nonbasic_land_damage_dependencies,
+    )
+
+    _, destroy, schema, mechanics = compile_literal("Destroy target non-Swamp land.")
+    if destroy != ({"op": "destroy", "card": "$target.0"},) or schema is None:
+        return None
+    try:
+        followup = DestroyNonbasicLandDamage(amount=int(match["amount"]))
+        effect = followup.effect()
+        destroy_nonbasic_land_damage_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return (
+        "destroy-nonbasic-land-damage-v1",
+        (effect,),
+        schema,
+        (*mechanics, DESTRUCTION_RESULT_MECHANIC, "cr-120-damage"),
+    )
+
+
 def _destroy_other_died_draw(text, *, compile_literal):
     if " ".join(text.split()).casefold() != "destroy target creature. if another creature died this turn, draw a card.":
         return None
@@ -368,6 +401,8 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
             )
     if toughness := _optional_destroyed_creature_toughness(normalized, compile_literal=compile_literal):
         return toughness
+    if land_dmg := _destroy_nonbasic_land_damage(normalized, compile_literal=compile_literal, source_name=source_name):
+        return land_dmg
     if other_died := _destroy_other_died_draw(normalized, compile_literal=compile_literal):
         return other_died
     if subtype_life := _destroy_subtype_toughness_life(normalized, compile_literal=compile_literal):

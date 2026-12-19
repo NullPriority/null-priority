@@ -600,6 +600,14 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
 
 
 def _source_and_public_object_result_capabilities(*, effects, target_schema, mechanics, cost_schema):
+    from .destroy_nonbasic_land_damage import (
+        destroy_nonbasic_land_damage_dependencies, uses_destroy_nonbasic_land_damage,
+    )
+    if len(effects) == 1 and uses_destroy_nonbasic_land_damage(effects[0]):
+        try:
+            return destroy_nonbasic_land_damage_dependencies(effects[0], target_schema)
+        except (TypeError, ValueError):
+            return ()
     from .destroy_other_died_draw import (
         destroy_other_died_draw_dependencies, uses_destroy_other_died_draw,
     )
