@@ -86,8 +86,11 @@ def _controller_end_step_hand_refill_result(binding, body):
 
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
     from ..rules.legend_of_yangchen import yangchen_second_spell_airbend_result
+    from ..rules.liliana_heretical_healer import liliana_front_result
     if yangchen := yangchen_second_spell_airbend_result(binding, body):
         return yangchen, False
+    if liliana := liliana_front_result(binding, body, card_name=card_name):
+        return liliana, False
     if ((binding.event.value, binding.variant, binding.active_zone) ==
             ("step.begin", "your end step", "battlefield") and body == binding.body
             and body.casefold().removesuffix(".") == "return this creature to its owner's hand"):

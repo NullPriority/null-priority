@@ -311,6 +311,9 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
         return grouped_tap
     if loyalty_result := loyalty_surveil_or_stun_template(ability, text, public_timing=public_timing):
         return loyalty_result
+    from ..rules.liliana_heretical_healer import liliana_minus_x_template
+    if liliana := liliana_minus_x_template(ability, text):
+        return liliana
 
     if damage := loyalty_damage_activation_template(ability, text, source_name=source_name, public_timing=public_timing):
         return damage

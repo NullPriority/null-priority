@@ -456,6 +456,16 @@ def fixed_optional_mana_payment_node_capabilities(
     if any(effect.get("action") == "etb_discard_draw_nonland_tokens" for effect in effects):
         from .etb_discard_draw_nonland_tokens import DEPS, closed
         return DEPS if target_schema is None and closed(effects) else ()
+    from .liliana_heretical_healer import (
+        LILIANA_FRONT_BINDING,
+        LILIANA_MINUS_X_SCHEMA_FIELD,
+        liliana_front_dependencies,
+        liliana_minus_x_dependencies,
+    )
+    if any(effect.get("binding_id") == LILIANA_FRONT_BINDING for effect in effects):
+        return liliana_front_dependencies(effects, target_schema)
+    if isinstance(target_schema, Mapping) and LILIANA_MINUS_X_SCHEMA_FIELD in target_schema:
+        return liliana_minus_x_dependencies(effects, target_schema)
     if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .commander_learn_shapes import commander_learn_node_capabilities
         return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
