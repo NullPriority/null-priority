@@ -5085,6 +5085,1312 @@
       "notes": [
         "Verified live via test_power_up (task-23 PASS) & test_recent_keyword_obligations (task-101 PASS): colored/colorless reductions match type first and apply excess to generic."
       ]
+    },
+    {
+      "rule_id": "702.5a",
+      "rule_text_sha256": "b53a610a75c0703132b48997139a56ee141be41a49b826fdb14f1e1a9a98491a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.aura.runtime.legal_aura_target_refs",
+        "quorune.aura.runtime.simple_aura_attachment_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_aura_offer_requires_and_projects_one_legal_spell_target",
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_spell_resolution_attaches_and_illegal_target_counters_by_rule",
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_tapped_creature_enchant_rechecks_live_attachment_state"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Enchant restricts both Aura spell targeting and live attachment legality, including SBA removal when restriction stops matching."
+      ]
+    },
+    {
+      "rule_id": "702.5d",
+      "rule_text_sha256": "a6a2ca6c096ce863b1e00ecf5cf5fab7feb5dfd72ab8998f310df7ea89a6743a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.aura.runtime.legal_aura_target_refs",
+        "quorune.enchant_spec"
+      ],
+      "executable_test_ids": [
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_nonspell_player_aura_entry_uses_seat_choice",
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_opponent_player_aura_is_four_player_seat_scoped",
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_player_aura_cast_attachment_projection_and_replay",
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_player_protection_makes_attached_aura_illegal"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Enchant player Auras target and attach exclusively to player seats (exact legal_refs == {'A', 'B'} excludes all permanents) and replay cleanly."
+      ]
+    },
+    {
+      "rule_id": "702.6c",
+      "rule_text_sha256": "6571a3f71cd67aa2ac98a571a2ae364216edbe96baf545ba7982d30c463c5dc1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attachment_actions.FixedEquipAbilitySpec",
+        "quorune.rules.attachment_actions.artifact_attachment_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_commander_equip_requires_its_target_query_and_replays_both_equip_abilities"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Equip commander restricts targeting to controlled commanders (rejecting ordinary creatures) while artifact_attachment_is_legal validates attachment independently of equip target restrictions."
+      ]
+    },
+    {
+      "rule_id": "702.6d",
+      "rule_text_sha256": "8c7087efe799facbdfc2f9bcfcf09e8da4a7cae6748d7e9be7ada4faed167b89",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attachment_actions.FixedEquipAbilitySpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_actual_luxior_counts_live_counters_and_keeps_loyalty_and_both_equips",
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_commander_equip_requires_its_target_query_and_replays_both_equip_abilities"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Permanents with two distinct equip abilities expose both and allow activating either independently with full replay."
+      ]
+    },
+    {
+      "rule_id": "702.6e",
+      "rule_text_sha256": "28759a7420a77606de93cce15b6779601dd17b24ff501ee7436f452e44ceca13",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attachment_actions.PLANESWALKER_EQUIP_CAPABILITY",
+        "quorune.rules.attachment_actions.artifact_attachment_is_legal"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_actual_luxior_counts_live_counters_and_keeps_loyalty_and_both_equips",
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_commander_equip_requires_its_target_query_and_replays_both_equip_abilities",
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_complete_source_rejects_changed_or_open_equip_and_retains_ordinary_equip",
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_omitted_attached_counter_scaling_mutant_fails_the_native_stat_witness",
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_planeswalker_equip_rejects_opponent_or_creature_and_revalidates_a_paid_target",
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_source_departure_revokes_the_types_without_erasing_walkers_existing_counters",
+        "tests.test_fixed_planeswalker_equip.PlaneswalkerEquipTests.test_withdrawn_verified_equip_authority_blocks_the_original"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Equip planeswalker attaches only to controlled planeswalkers, rejects opponents/creatures, revalidates paid targets, and replays cleanly."
+      ]
+    },
+    {
+      "rule_id": "702.11b",
+      "rule_text_sha256": "daedc6374f4e2c808595af407130564d89a58cda6a682d7c60428f06314267ce",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.target_protection.target_protection_verdict",
+        "quorune.target_protection_engine_adapter"
+      ],
+      "executable_test_ids": [
+        "tests.test_hexproof_targeting.HexproofTargetingIntegrationTests.test_control_change_recomputes_offer_and_resolution_legality",
+        "tests.test_hexproof_targeting.HexproofTargetingIntegrationTests.test_hexproof_does_not_prohibit_nontarget_attachment_checks",
+        "tests.test_hexproof_targeting.HexproofTargetingIntegrationTests.test_offer_command_rollback_privacy_and_replay_share_hexproof_legality",
+        "tests.test_hexproof_targeting.TargetProtectionTests.test_malformed_snapshot_fails_closed",
+        "tests.test_hexproof_targeting.TargetProtectionTests.test_plain_hexproof_depends_on_current_controller",
+        "tests.test_hexproof_targeting.TargetProtectionTests.test_plain_hexproof_holds_across_controller_keyword_grid",
+        "tests.test_hexproof_targeting.TargetProtectionTests.test_targeting_restrictions_are_closed_and_cumulative"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Hexproof on a permanent blocks opponent targeting while allowing its controller, updates on control change, ignores nontarget checks, and replays."
+      ]
+    },
+    {
+      "rule_id": "702.11c",
+      "rule_text_sha256": "efe6337d0138ac2a9e83044c9f0064e7a820adf49b4813db2706f07d669ab2f9",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.semantic_runtime.player_target_protection.PlayerTargetProtectionHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_controller_player_and_permanent_hexproof.ControllerPlayerAndPermanentHexproofTests.test_actual_shalai_shares_target_legality_and_keeps_paid_counters",
+        "tests.test_controller_player_and_permanent_hexproof.ControllerPlayerAndPermanentHexproofTests.test_actual_sigarda_protects_pending_human_target_and_paid_token",
+        "tests.test_controller_player_and_permanent_hexproof.ControllerPlayerAndPermanentHexproofTests.test_actual_source_offer_kills_the_lost_exclusion_mutation",
+        "tests.test_controller_player_and_permanent_hexproof.ControllerPlayerAndPermanentHexproofTests.test_complete_original_grants_keep_exact_groups_and_both_paid_siblings",
+        "tests.test_controller_player_and_permanent_hexproof.ControllerPlayerAndPermanentHexproofTests.test_raw_pairs_reject_omitted_player_wrong_scope_and_lost_source_exclusion"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Hexproof on a player (Shalai/Sigarda) blocks opponent targeting of the player while leaving controller targeting unaffected and updates on source departure."
+      ]
+    },
+    {
+      "rule_id": "702.11h",
+      "rule_text_sha256": "3e9c5a69fad7d6e1954de936f3f0f780df6ca4d6821bb1d90665fc36850e0400",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.target_protection.target_protection_verdict",
+        "quorune.continuous_native"
+      ],
+      "executable_test_ids": [
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_later_plain_hexproof_grant_invalidates_a_previously_legal_blue_spell",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_literal_hexproof_removal_removes_qualified_variants",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_printed_plain_and_qualified_hexproof_coexist_through_normal_registration"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Plain and qualified hexproof coexist cleanly as keyword set semantics (frozenset), literal removal clears qualified variants, and redundant plain grants preserve blocking without stacking side effects."
+      ]
+    },
+    {
+      "rule_id": "702.16a",
+      "rule_text_sha256": "2e62b8d315a650f12117f12440494dc477ecb354150bce7de57238e64ab5a340",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ability_fragments.ProtectionSpec",
+        "quorune.protection.protection_verdict",
+        "quorune.protection.protection_verdict_for_ref"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionSourceTests.test_departure_pins_last_name_and_controller_before_reentry",
+        "tests.test_702_protection.ProtectionSourceTests.test_explicit_name_is_distinct_from_subtype_even_off_field",
+        "tests.test_702_protection.ProtectionSourceTests.test_player_set_controller_precedes_owner_and_only_uncontrolled_uses_owner",
+        "tests.test_702_protection.ProtectionSourceTests.test_printed_lists_round_trip_and_lose_one_independent_grant",
+        "tests.test_702_protection.ProtectionSourceTests.test_private_and_legacy_sources_do_not_gain_name_fields",
+        "tests.test_702_protection.ProtectionSourceTests.test_unknown_is_distinct_from_absent_and_known_mismatch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Protection qualities cover colors, types, subtypes, supertypes (on-field and off-field), players, and explicit card names distinct from subtypes, with unknown/unresolved handling."
+      ]
+    },
+    {
+      "rule_id": "702.16b",
+      "rule_text_sha256": "b24c65cbf655aff999b8d8046d2a67b9c26df8f32fd88a119ceb9a3a9ef21867",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.protection.protection_verdict",
+        "quorune.target_protection_engine_adapter.target_protection_verdict_for_row"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionEngineTests.test_bound_ability_checks_actor_and_source_independently_after_departure",
+        "tests.test_702_protection.ProtectionEngineTests.test_duplicate_grants_survive_one_loss_and_prevent_once",
+        "tests.test_702_protection.ProtectionEngineTests.test_equipment_and_fortification_detach_without_changing_zone",
+        "tests.test_702_protection.ProtectionEngineTests.test_everything_includes_colorless_and_spares_life_loss_and_unpreventable_damage",
+        "tests.test_702_protection.ProtectionEngineTests.test_own_target_and_blocker_share_quality_with_aura_rejection",
+        "tests.test_702_protection.ProtectionEngineTests.test_protection_gain_removes_only_matching_aura_from_permanent",
+        "tests.test_702_protection.ProtectionReplayTests.test_borrowed_player_aura_goes_to_owner_and_illegal_recast_rolls_back",
+        "tests.test_702_protection.ProtectionReplayTests.test_everything_rejects_own_player_aura_and_prevents_only_one_damage_event"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Protection blocks targeting by spells and abilities from matching sources (including after source departure LKI capture), detaches illegal attachments, and replays."
+      ]
+    },
+    {
+      "rule_id": "702.16g",
+      "rule_text_sha256": "f07947c22fb8daae78a9ba0540c4c85e9ab089c017ba71fb326235aa71f7ab12",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ability_fragments.parse_protection_line",
+        "quorune.protection.protection_verdict"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionSourceTests.test_printed_lists_round_trip_and_lose_one_independent_grant",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_actual_elite_cast_retains_stats_first_strike_vigilance_and_all_protections",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_actual_elite_subtype_blocking_preserves_first_strike_and_vigilance",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_actual_oversoul_cast_rejects_all_matching_targets_and_allows_white_draw",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_actual_oversoul_rejects_three_colored_blockers_and_accepts_white_blocker",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_actual_red_sweeper_prevents_damage_only_to_matching_protected_object",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_actual_white_ability_loss_ends_protection_and_allows_a_blue_bounce",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_closed_list_grammar_retains_each_quality_and_rejects_ambiguous_continuations",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_complete_keyword_line_keeps_siblings_and_rejects_unowned_list_grammar",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_complete_originals_bind_every_quality_and_preserve_sibling_keywords",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_protection_runtime_minimum_cannot_be_stripped_from_list_programs",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_verified_protection_owner_withdrawal_leaves_both_originals_residual",
+        "tests.test_printed_protection_lists.PrintedProtectionListTests.test_whole_original_list_producer_and_combat_protection_omissions_are_killed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Compound 'protection from A and from B' (and 3-quality lists) expand into separate independent ProtectionSpec abilities, losing one leaves the rest intact."
+      ]
+    },
+    {
+      "rule_id": "702.16h",
+      "rule_text_sha256": "8aebc8f433b2d44cd3cdb57cfca6b0d28184260fab0615c408a3086654dbfa16",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ability_fragments.parse_protection_line",
+        "quorune.rules.temporary_ability_grant"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionSourceTests.test_printed_lists_round_trip_and_lose_one_independent_grant",
+        "tests.test_temporary_each_color_protection.TemporaryEachColorProtectionTests.test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless",
+        "tests.test_temporary_each_color_protection.TemporaryEachColorProtectionTests.test_actual_paid_overload_grants_to_controlled_creatures_at_resolution",
+        "tests.test_temporary_each_color_protection.TemporaryEachColorProtectionTests.test_exact_correlated_bodies_and_closed_five_color_shape"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: 'Protection from each color' expands to five independent WUBRG protection specs, protects against colored spells/sources while allowing colorless, and loses one independently."
+      ]
+    },
+    {
+      "rule_id": "702.16n",
+      "rule_text_sha256": "4a403f994dfecb4712efc26dd7c74651d39f10b62ca8e6d5dd7724a85ede89ba",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.protection_attachment_exceptions"
+      ],
+      "executable_test_ids": [
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_actual_aura_families_finish_independent_protection_destination_choices_before_any_move",
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_actual_bounce_and_recast_binds_the_returned_aura_instead_of_its_old_incarnation",
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_actual_colorless_steppe_protection_is_an_independent_instance_that_removes_white_ward",
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_actual_red_ward_blocks_red_targeting_and_prevents_nontargeted_red_damage",
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_actual_red_ward_rejects_a_red_blocker_without_preventing_the_attack",
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_actual_white_ward_cast_survives_its_own_grant_and_blue_bounce_ends_it",
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_five_original_fixed_color_wards_have_complete_cast_and_attachment_results",
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_fixed_exception_codec_retains_only_its_aura_and_preserves_other_debt_checks",
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_fresh_compiler_binder_and_actual_retention_omissions_are_killed",
+        "tests.test_attached_protection_exceptions.AttachedProtectionExceptionTests.test_verified_exception_and_owner_withdrawals_and_runtime_stripping_reject"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Aura 'this effect doesn't remove this Aura' exemptions retain only the specified Aura incarnation while other instances of the same protection still remove it."
+      ]
+    },
+    {
+      "rule_id": "702.16p",
+      "rule_text_sha256": "21417ec47a83868c353fff5dda5e1938e12a53d6ea4d6fd2d73f6f7938a5e231",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.protection_attachment_exceptions"
+      ],
+      "executable_test_ids": [
+        "tests.test_chosen_aura_protection.BenevolentBlessingTests.test_actual_benevolent_blessing_keeps_prior_own_attachments_and_rechecks_control",
+        "tests.test_chosen_aura_protection.BenevolentBlessingTests.test_actual_benevolent_blessing_prevents_matching_combat_damage",
+        "tests.test_chosen_aura_protection.BenevolentBlessingTests.test_actual_benevolent_blessing_rejects_new_attachment_targets_and_white_blockers",
+        "tests.test_chosen_aura_protection.BenevolentBlessingTests.test_benevolent_blessing_requires_versioned_grant_and_owner_minimum",
+        "tests.test_chosen_aura_protection.BenevolentBlessingTests.test_benevolent_blessing_retention_codec_preserves_other_protection",
+        "tests.test_chosen_aura_protection.BenevolentBlessingTests.test_benevolent_blessing_same_event_attachment_cutoff_and_new_incarnation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Benevolent Blessing retains already-attached permanents (rechecking control), rejects new matching attachments and blockers, prevents matching combat damage, and preserves other protection instances."
+      ]
+    },
+    {
+      "rule_id": "702.19b",
+      "rule_text_sha256": "3d1ac52b63989172a6ee1b63c02f8ae5077c44453c3093260b38e50afec4d8e6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_trample.TrampleDestinations",
+        "quorune.combat_damage_trample.trample_assignment_error"
+      ],
+      "executable_test_ids": [
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_four_player_trample_task_is_seat_scoped_and_replays",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_pilot_sees_deathtouch_default_and_fixed_sources_without_changing_state",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_trample_does_not_change_a_blockers_damage_recipient",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_trample_to_attacked_permanent_never_spills_to_controller"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Trample enforces lethal blocker assignment (accounting for deathtouch) before spilling excess to attacked player, planeswalker, or battle, with 4-player replay."
+      ]
+    },
+    {
+      "rule_id": "702.19c",
+      "rule_text_sha256": "b45f8cece32175092cc5a35c7d918e50a61aa384d5956b5c48ccbc27b7e8157b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_trample.TrampleDestinations",
+        "quorune.combat_damage_trample.trample_assignment_error"
+      ],
+      "executable_test_ids": [
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_double_strike_recomputes_walker_loyalty_after_blocker_leaves",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_unblocked_walker_uses_current_loyalty_and_immutable_proposal",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_walker_loyalty_combines_simultaneous_assignments"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Trample over planeswalkers enforces lethal blockers plus damage equal to loyalty (combining simultaneous assignments and recomputing across damage steps) before spilling to controller."
+      ]
+    },
+    {
+      "rule_id": "702.19d",
+      "rule_text_sha256": "e22f3cee51b9a9b7573fab2d0f6e72012b41d9c801ac6530d5ba298fff47c5c5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_trample.TrampleDestinations"
+      ],
+      "executable_test_ids": [
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_double_strike_trample_recomputes_after_blocker_leaves",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_duplicate_grants_and_final_blocker_departure",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_removed_walker_preserves_attack_and_blocker_gate"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: When all blockers leave before damage assignment, trample and trample over planeswalkers assign damage to the attacked player/planeswalker as though all blockers received lethal damage."
+      ]
+    },
+    {
+      "rule_id": "702.19e",
+      "rule_text_sha256": "f5754f888cedb9fa495ff66c8365f4d79acc01a48464fe66486458f9cc7b3958",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_trample.TrampleDestinations"
+      ],
+      "executable_test_ids": [
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_departed_defender_transfers_choice_but_not_walker_damage",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_double_strike_loses_walker_without_retargeting_attack",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_reentered_attack_target_is_not_replaced_by_controller",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_removed_walker_preserves_attack_and_blocker_gate"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Trample over planeswalkers spills to defending player after blockers receive lethal (or all damage if unblocked) when the attacked planeswalker leaves combat, without retargeting the attack."
+      ]
+    },
+    {
+      "rule_id": "702.19f",
+      "rule_text_sha256": "c8fe6f7b4475a23c071ee6fabc258273eae0a39320f55bcfc1eb23068fff69c8",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_trample.TrampleDestinations"
+      ],
+      "executable_test_ids": [
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_duplicate_grants_and_final_blocker_departure",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_trample_to_attacked_permanent_never_spills_to_controller"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Creatures with ordinary trample (without trample over planeswalkers) attacking a planeswalker or battle can never assign excess combat damage to the defending player."
+      ]
+    },
+    {
+      "rule_id": "702.19g",
+      "rule_text_sha256": "87c35aff718e0cee14977bc4e31ef52fafda386777c9a2020aa3e51eab49b880",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_damage_trample.TrampleDestinations"
+      ],
+      "executable_test_ids": [
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_duplicate_grants_and_final_blocker_departure",
+        "tests.test_trample_assignment_integration.TrampleAssignmentIntegrationTests.test_four_player_trample_task_is_seat_scoped_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Multiple instances of trample and trample over planeswalkers produce identical assignment proposals and legal targets as single instances."
+      ]
+    },
+    {
+      "rule_id": "702.27a",
+      "rule_text_sha256": "113eb5891c58d45d0c6541f22d2a20ed8513579bfb97e749df637562873cfe66",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.nonmana_buyback_costs",
+        "quorune.cast_lifecycles"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_actual_collusion_keeps_search_private_after_selected_discard",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_actual_flowstone_pays_life_then_random_hand_card_and_destroys_land",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_actual_forbid_discards_two_before_countering_and_returns_to_hand",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_actual_mists_pays_land_and_prevents_real_combat_damage",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_actual_pegasus_pays_land_and_creates_the_complete_flying_token",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_actual_rewards_pays_land_before_return_and_normal_recast_does_not_keep_buyback",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_actual_slaughter_pays_four_life_and_retains_nonblack_destruction",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_actual_walk_sacrifices_three_islands_including_nonbasic_and_adds_targeted_turn",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_all_eight_originals_have_complete_normal_admission",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_all_targets_illegal_does_not_return_the_paid_buyback_spell",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_borrowed_paid_spell_returns_to_owner_after_control_change_and_reload",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_buyback_payment_receipt_requires_current_resolving_card_and_graveyard_move",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_canonically_verified_nonmana_owner_withdrawal_blocks_all_originals",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_copy_resolves_without_moving_the_original_card_or_paying_again",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_countered_nonmana_buyback_does_not_return_or_refund_its_cost",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_fresh_producer_price_and_return_omissions_are_killed",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_new_buyback_and_composed_random_owners_are_independent_runtime_minima",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_optional_buyback_invalid_or_unpayable_choices_reject_before_any_payment",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_optional_cost_metadata_preserves_existing_base_price",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_paid_buyback_and_graveyard_exile_compete_only_as_spell_resolves",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_paid_flashback_replaces_the_original_graveyard_proposal_before_buyback",
+        "tests.test_nonmana_buyback_costs.NonmanaBuybackCostTests.test_typed_schema_roundtrip_and_legacy_wire_contract_remain_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Full Buyback suite (22 tests) covers optional additional cost payment, resolution return to owner's hand, countered/illegal-target graveyard outcome, flashback interaction, copies, rollback, and replay."
+      ]
+    },
+    {
+      "rule_id": "702.29e",
+      "rule_text_sha256": "24feb5085e7857863952737b2e54aac15d928b8f2135dc78eb73fdf12ba4d1cd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cycling_abilities",
+        "quorune.compiler.cycling_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_typecycling.PairedTypecyclingRuntimeTests.test_halflingcycling_discards_land_and_searches_subtype_privately",
+        "tests.test_typecycling.PairedTypecyclingRuntimeTests.test_original_jhessian_offers_distinct_searches_with_private_choices_and_replay",
+        "tests.test_typecycling.TypecyclingCompilerTests.test_fixed_typecycling_categories_compile_source_spanned_searches",
+        "tests.test_typecycling.TypecyclingCompilerTests.test_typecycling_compiler_mutant_is_killed",
+        "tests.test_typecycling.TypecyclingCompilerTests.test_typecycling_variants_and_dependencies_fail_closed",
+        "tests.test_typecycling.TypecyclingModelTests.test_paired_printed_typecycling_has_independent_source_spanned_abilities",
+        "tests.test_typecycling.TypecyclingModelTests.test_paired_typecycling_open_siblings_and_missing_producer_remain_residual",
+        "tests.test_typecycling.TypecyclingModelTests.test_typecycling_descriptor_is_strict_immutable_and_round_trips",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_descriptor_only_activates_from_hand",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_discard_replacement_resumes_before_private_search",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_search_continuation_tampering_is_atomic",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_search_destination_replacement_resumes_atomically",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_search_is_private_revealed_and_replays_exactly",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_unpayable_typecycling_is_not_offered_and_is_atomic"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Typecycling compiles and executes hand-only activation with discard cost, private filtered library search, reveal, shuffle, replacements, and exact replay."
+      ]
+    },
+    {
+      "rule_id": "702.29f",
+      "rule_text_sha256": "91d3352a0abd7441c33d54120dad4694927f986022060ecee6cec56c6149da6f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cycling_abilities",
+        "quorune.semantic_runtime.cycling_abilities"
+      ],
+      "executable_test_ids": [
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_fluctuator_reduces_typecycling_but_does_not_discount_another_seat",
+        "tests.test_closure273_added_cycling.CyclingBoundaryTests.test_price_is_independent_of_activation_payment",
+        "tests.test_closure273_added_cycling.CyclingBoundaryTests.test_redirected_payment_requires_new_incarnation",
+        "tests.test_closure273_added_cycling.CyclingBoundaryTests.test_unbound_discard_cannot_supply_cycling_identity",
+        "tests.test_recovered265_03.KeywordInstanceBoundaryTests.test_typecycling_shares_hand_discard_and_mana_but_keeps_its_search",
+        "tests.test_recovered265_03.KeywordTransactionBoundaryTests.test_typecycling_and_cycling_share_one_discard_event_including_pre_discard_facts"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Typecycling abilities are recognized as cycling abilities for cost reduction (Fluctuator), share hand discard/event emission with cycling, and reject unbound discards."
+      ]
+    },
+    {
+      "rule_id": "702.34a",
+      "rule_text_sha256": "4682fa0c2c91847b907e6ea3293a217618ed08e4158ac718f9e5bd7e2dcc0d52",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.flashback",
+        "quorune.compiled_flashback"
+      ],
+      "executable_test_ids": [
+        "tests.test_flashback_rules.FixedManaFlashbackCompilerTests.test_actual_dread_return_cost_binding_and_dependency_omission",
+        "tests.test_flashback_rules.FixedManaFlashbackCompilerTests.test_discard_and_mana_flashback_have_separate_source_spans",
+        "tests.test_flashback_rules.FixedManaFlashbackCompilerTests.test_fixed_life_flashback_adds_the_existing_payment_capability",
+        "tests.test_flashback_rules.FixedManaFlashbackCompilerTests.test_fixed_mana_flashback_compiles_source_spanned_typed_program",
+        "tests.test_flashback_rules.FixedManaFlashbackCompilerTests.test_flashback_dependency_and_compiler_mutations_fail_closed",
+        "tests.test_flashback_rules.FixedManaFlashbackCompilerTests.test_nonordinary_flashback_costs_remain_residual",
+        "tests.test_flashback_rules.FixedManaFlashbackModelTests.test_flashback_descriptor_and_registry_are_strict",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_actual_dread_return_loses_target_and_still_exiles",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_actual_dread_return_pays_three_sacrifices_and_replays",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_actual_dread_return_requires_existing_graveyard_target_and_full_payment",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_countered_flashback_uses_self_replacement_before_competing_destination",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_fixed_life_flashback_pays_life_and_exiles",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_flashback_and_independent_graveyard_permission_offer_distinct_costs",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_flashback_cast_resolves_to_exile_and_replays",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_laughing_mad_both_cast_routes_require_discard_and_replay",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_normal_cast_does_not_apply_flashback_departure",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_partial_card_withholds_flashback_permission",
+        "tests.test_flashback_rules.FixedManaFlashbackRuntimeTests.test_stale_flashback_contract_rolls_back",
+        "tests.test_flashback_rules.GrantedFlashbackCompilerTests.test_granted_flashback_keeps_the_original_entry_target_and_rejects_mutants",
+        "tests.test_flashback_rules.GrantedFlashbackRuntimeTests.test_actual_lost_in_memories_grants_flashback_on_attached_creatures_combat_damage",
+        "tests.test_flashback_rules.GrantedFlashbackRuntimeTests.test_actual_snapcaster_offers_distinct_flashback_prices_and_replays_exile",
+        "tests.test_flashback_rules.GrantedFlashbackRuntimeTests.test_actual_snapcaster_uses_chosen_printed_x_and_expires_with_incarnation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Flashback suite covers graveyard alternative casting, mana/life/sacrifice/discard costs, mandatory exile on leave-stack (resolution, counter, lost targets), granted flashback, and replay."
+      ]
+    },
+    {
+      "rule_id": "702.59a",
+      "rule_text_sha256": "94a2186773dd69b473ee1eebf02aef95064eeb22aa0ffdfe762ee7fa7d3a1bcf",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_templates",
+        "quorune.rules.capabilities"
+      ],
+      "executable_test_ids": [
+        "tests.test_recover.RecoverCompilerTests.test_all_six_pinned_fixed_prices_match_with_and_without_the_exact_reminder",
+        "tests.test_recover.RecoverCompilerTests.test_complete_spell_parent_keeps_recover_out_of_its_ordinary_resolution",
+        "tests.test_recover.RecoverCompilerTests.test_keyword_node_uses_owner_graveyard_death_and_never_skips_missing_authority",
+        "tests.test_recover.RecoverCompilerTests.test_other_prices_changed_timing_and_material_reminder_riders_stay_unrepresented",
+        "tests.test_recover.RecoverCompilerTests.test_raw_recover_frame_requires_every_owner_without_using_coverage",
+        "tests.test_recover.RecoverModelTests.test_closed_cost_rejects_unknown_versions_fields_and_nonmana_interpretations",
+        "tests.test_recover.RecoverModelTests.test_fixed_price_is_immutable_and_roundtrips_without_reinterpreting_existing_payment",
+        "tests.test_recover.RecoverNativeTests.test_actual_controvert_counter_result_and_four_mana_recover_price",
+        "tests.test_recover.RecoverNativeTests.test_actual_copied_trigger_pays_separately_and_old_decline_cannot_exile_returned_source",
+        "tests.test_recover.RecoverNativeTests.test_actual_creature_graveyard_owner_selects_recover_not_last_controller",
+        "tests.test_recover.RecoverNativeTests.test_actual_creature_spell_only_mana_cannot_pay_recover_resolution_cost",
+        "tests.test_recover.RecoverNativeTests.test_actual_departed_source_keeps_optional_payment_without_moving_exiled_card",
+        "tests.test_recover.RecoverNativeTests.test_actual_grim_harvest_return_result_and_three_mana_recover_price",
+        "tests.test_recover.RecoverNativeTests.test_actual_icefall_artifact_result_and_two_red_recover_price",
+        "tests.test_recover.RecoverNativeTests.test_actual_krovikan_rot_power_restricted_result_and_recover_price",
+        "tests.test_recover.RecoverNativeTests.test_actual_paid_return_fault_rolls_back_mana_zone_events_and_retries_once",
+        "tests.test_recover.RecoverNativeTests.test_actual_printed_bounty_cast_creature_death_pay_or_decline_preserves_privacy_and_replay",
+        "tests.test_recover.RecoverNativeTests.test_actual_recast_recover_source_has_a_new_lifetime_and_triggers_again",
+        "tests.test_recover.RecoverNativeTests.test_actual_recover_can_pay_with_untapped_lands_after_cast_spent_its_mana",
+        "tests.test_recover.RecoverNativeTests.test_actual_reentered_source_is_not_returned_or_exiled_by_old_recover",
+        "tests.test_recover.RecoverNativeTests.test_actual_replaced_creature_departure_is_not_a_recover_death",
+        "tests.test_recover.RecoverNativeTests.test_actual_resize_temporary_modifier_and_recover_price",
+        "tests.test_recover.RecoverNativeTests.test_actual_simultaneous_deaths_do_not_trigger_newly_arriving_manifested_recover",
+        "tests.test_recover.RecoverNativeTests.test_actual_token_death_triggers_but_nontoken_artifact_sacrifice_does_not",
+        "tests.test_recover.RecoverNativeTests.test_actual_unpayable_recover_rejects_payment_and_exiles_on_decline",
+        "tests.test_recover.RecoverNativeTests.test_all_six_complete_originals_close_normally_with_their_printed_spell_results",
+        "tests.test_recover.RecoverNativeTests.test_fresh_native_paid_return_exile_mutant_is_killed_after_real_grim_harvest_price",
+        "tests.test_recover.RecoverNativeTests.test_genuinely_verified_recover_trigger_and_result_withdrawals_block_complete_parents",
+        "tests.test_recover.RecoverPaymentAndResultTests.test_changed_frame_cost_actor_identity_and_response_fields_fail_closed",
+        "tests.test_recover.RecoverPaymentAndResultTests.test_departed_source_does_not_remove_the_optional_payment_choice",
+        "tests.test_recover.RecoverPaymentAndResultTests.test_fresh_decline_branch_mutant_is_killed_after_positive_original_source_return",
+        "tests.test_recover.RecoverPaymentAndResultTests.test_prepare_and_complete_share_payment_authority_and_preserve_decline_result",
+        "tests.test_recover.RecoverPaymentAndResultTests.test_result_uses_original_incarnation_after_cost_and_distinguishes_copied_controller_return"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Recover suite covers graveyard-only creature-death trigger, optional payment returning card to hand vs decline exiling card, token deaths, departure/reentry identity, copied triggers, rollback, and replay."
+      ]
+    },
+    {
+      "rule_id": "702.60a",
+      "rule_text_sha256": "a51e1928bc10b71fc0de4c778596c712ceaaa1a1b78a5b1f4d548b10eaa42c18",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ripple_model",
+        "quorune.rules.ripple_resolution_model",
+        "quorune.compiler.ripple_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_ripple.RippleChoiceFlowTests.test_decline_does_not_reveal_and_accepted_reveal_is_the_actual_clamped_top_prefix",
+        "tests.test_ripple.RippleChoiceFlowTests.test_finishing_casts_orders_only_original_surviving_identities_and_never_the_hidden_suffix",
+        "tests.test_ripple.RippleChoiceFlowTests.test_issued_cast_repeats_same_captured_reveal_set_and_rejects_changed_price_or_unrevealed_option",
+        "tests.test_ripple.RippleChoiceFlowTests.test_no_legal_free_cast_moves_to_private_bottom_order_without_an_exile_or_hand_detour",
+        "tests.test_ripple.RippleCopiedControllerTests.test_copied_trigger_uses_current_controller_library_without_rewriting_original_cast_names",
+        "tests.test_ripple.RippleInstructionTests.test_cast_snapshot_captures_public_rules_name_before_source_moves_or_changes",
+        "tests.test_ripple.RippleInstructionTests.test_closed_instruction_and_program_require_actual_source_cast_and_independent_trigger",
+        "tests.test_ripple.RippleKeywordCompilerTests.test_default_keyword_classifier_recognizes_numeric_ripple_and_keeps_unknown_keyword_closed",
+        "tests.test_ripple.RippleKeywordCompilerTests.test_multiple_printed_instances_compile_to_separate_self_cast_triggers",
+        "tests.test_ripple.RippleKeywordCompilerTests.test_numeric_keyword_and_complete_printed_reminder_match_without_ignoring_unknown_tail",
+        "tests.test_ripple.RippleKeywordCompilerTests.test_source_spanned_node_stays_blocked_without_registered_runtime_and_uses_self_cast_condition",
+        "tests.test_ripple.RippleLiveBridgeReplayTests.test_cast_and_bottom_identities_and_cost_replacement_preserve_copied_controller",
+        "tests.test_ripple.RippleLiveBridgeReplayTests.test_library_name_reader_uses_both_split_names_and_front_mdfc_name_outside_stack",
+        "tests.test_ripple.RippleLiveBridgeReplayTests.test_partial_completed_choice_round_trip_keeps_full_ripple_values_and_cast_response",
+        "tests.test_ripple.RippleModelTests.test_fixed_count_and_captured_names_round_trip_without_current_card_or_mutation",
+        "tests.test_ripple.RippleModelTests.test_fresh_first_name_only_mutant_is_killed_by_multiple_public_names",
+        "tests.test_ripple.RippleModelTests.test_numeric_and_snapshot_codecs_reject_open_versions_unknown_names_and_mutable_data",
+        "tests.test_ripple.RippleNativeTests.test_actual_drannith_prohibits_revealed_library_cast_but_keeps_paid_hand_spell_and_replays",
+        "tests.test_ripple.RippleNativeTests.test_actual_empty_library_finishes_ripple_without_a_choice_or_draw_loss_and_replays",
+        "tests.test_ripple.RippleNativeTests.test_actual_lithoform_spell_copy_is_uncast_and_creates_no_additional_ripple_trigger",
+        "tests.test_ripple.RippleNativeTests.test_actual_mandatory_tax_still_blocks_or_charges_revealed_free_casts_and_replays",
+        "tests.test_ripple.RippleNativeTests.test_actual_original_counter_leaves_ripple_while_countered_ripple_leaves_original_spell_and_replays",
+        "tests.test_ripple.RippleNativeTests.test_actual_other_four_printed_original_bodies_remain_paid_and_execute_after_ripple_decline",
+        "tests.test_ripple.RippleNativeTests.test_actual_paid_original_declines_reveal_without_changing_library_then_deals_printed_damage_and_replays",
+        "tests.test_ripple.RippleNativeTests.test_actual_post_cast_fault_restores_library_spell_mana_trigger_and_pending_choice_then_retries",
+        "tests.test_ripple.RippleNativeTests.test_actual_reveal_casts_named_library_card_without_mana_orders_only_remainder_and_replays_nested_trigger",
+        "tests.test_ripple.RippleNativeTests.test_actual_reveal_with_no_same_name_cast_orders_only_top_four_and_keeps_hidden_suffix_private",
+        "tests.test_ripple.RippleNativeTests.test_actual_short_library_reveals_all_without_choosing_a_smaller_count_and_replays",
+        "tests.test_ripple.RippleNativeTests.test_all_five_complete_originals_bind_normally_and_keep_existing_spell_or_permanent_bodies",
+        "tests.test_ripple.RippleNativeTests.test_canonical_opponent_trigger_copy_preserves_cast_names_and_uses_own_library_during_native_cast_and_replay",
+        "tests.test_ripple.RippleNativeTests.test_fresh_native_name_match_mutant_is_killed_after_real_library_cast_witness",
+        "tests.test_ripple.RippleRegistrationTests.test_genuinely_verified_ripple_and_library_owner_withdrawals_block_all_originals_and_keep_vanilla",
+        "tests.test_ripple.RippleRegistrationTests.test_independent_runtime_minimum_rejects_removed_fine_owner_without_trusting_coverage",
+        "tests.test_ripple.RippleRevealStateTests.test_bottom_rejects_changed_identity_before_any_library_placement",
+        "tests.test_ripple.RippleRevealStateTests.test_cast_and_bottom_intents_require_exact_controller_stack_stage_and_reveal_set",
+        "tests.test_ripple.RippleRevealStateTests.test_private_bottom_uses_current_revealed_set_after_shuffle_preserving_unseen_order_and_incarnations",
+        "tests.test_ripple.RippleRevealStateTests.test_reveal_state_round_trip_skips_cast_or_reincarnated_cards_without_fetching_them_back",
+        "tests.test_ripple.RippleStackRulesNameTests.test_canonical_stack_names_distinguish_one_split_half_both_fused_names_and_face_down"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Ripple suite covers cast trigger on stack, optional reveal clamped to library size (including empty/short library), free same-name casts, mandatory tax/prohibition interactions, private bottom ordering, copies, rollback, and replay."
+      ]
+    },
+    {
+      "rule_id": "702.60b",
+      "rule_text_sha256": "19116282252ae2dd75d73ffb55f830f80337dc2d311988e5f434e14a0f02ccdf",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.ripple_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_ripple.RippleKeywordCompilerTests.test_multiple_printed_instances_compile_to_separate_self_cast_triggers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Multiple printed Ripple instances compile to separate self-cast triggered abilities on the stack with distinct node IDs."
+      ]
+    },
+    {
+      "rule_id": "702.61c",
+      "rule_text_sha256": "56bcadf8cee89445c20b5f0e53dc0b50a71c4aef81b25df5b5247bb5e643214a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.semantic_runtime.static_cast_rules.split_second_is_active"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_8_test_split_second_rules.SplitSecondRuntimeTests.test_repeated_split_second_sources_preserve_mana_during_trigger_priority",
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_split_second_copy_restricts_until_last_spell_copy_leaves"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Duplicate/repeated split second static handlers and spell copies preserve the single boolean restriction (still permitting mana abilities) until the last split second spell leaves the stack."
+      ]
+    },
+    {
+      "rule_id": "702.72a",
+      "rule_text_sha256": "99ca942e7ba75c783143f7d4496420bd62e7d2858c5594c42ceee5d5c7c6d0ce",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.champion_model",
+        "quorune.champion_state",
+        "quorune.compiler.champion_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_champion_choices.ChampionChoiceContractTests.test_choice_is_optional_untargeted_controlled_and_not_owned",
+        "tests.test_champion_choices.ChampionChoiceContractTests.test_decline_and_impossible_choice_keep_original_source_identity",
+        "tests.test_champion_choices.ChampionChoiceContractTests.test_decline_cannot_sacrifice_a_new_incarnation_or_another_controller",
+        "tests.test_champion_choices.ChampionChoiceContractTests.test_malformed_instruction_and_retained_actor_fail_before_mutation",
+        "tests.test_champion_choices.ChampionChoiceContractTests.test_replacement_identities_are_closed_and_selections_keep_the_original_binding",
+        "tests.test_champion_choices.ChampionChoiceContractTests.test_return_resolves_without_live_source_or_a_player_choice",
+        "tests.test_champion_choices.ChampionChoiceContractTests.test_stale_zone_control_and_unoffered_references_reject",
+        "tests.test_champion_native.ChampionCompilerTests.test_keyword_has_two_distinct_linked_source_spanned_abilities",
+        "tests.test_champion_native.ChampionCompilerTests.test_missing_link_choice_or_zone_dependency_rejects_with_unrelated_control",
+        "tests.test_champion_native.ChampionCompilerTests.test_paired_shapes_reject_targets_extra_fields_and_wrong_trigger",
+        "tests.test_champion_native.ChampionNativeTests.test_championed_relation_tracks_exact_exile_through_replay_and_return",
+        "tests.test_champion_native.ChampionNativeTests.test_decline_completion_retains_sacrifice_across_destination_replacement_choice",
+        "tests.test_champion_native.ChampionNativeTests.test_early_leaving_trigger_does_not_return_a_later_exiled_card",
+        "tests.test_champion_native.ChampionNativeTests.test_exile_link_omission_mutant_is_killed",
+        "tests.test_champion_native.ChampionNativeTests.test_kindred_permanent_matches_subtype_only_champion",
+        "tests.test_champion_native.ChampionNativeTests.test_missing_direct_link_rolls_back_then_allows_retry",
+        "tests.test_champion_native.ChampionNativeTests.test_native_decline_and_impossible_choice_sacrifice_only_original_source",
+        "tests.test_champion_native.ChampionNativeTests.test_native_entry_exiles_borrowed_creature_and_return_uses_its_owner",
+        "tests.test_champion_native.ChampionNativeTests.test_other_link_from_same_source_is_not_champion",
+        "tests.test_champion_native.ChampionNativeTests.test_owner_entry_replacement_choice_resumes_only_the_linked_return",
+        "tests.test_champion_native.ChampionNativeTests.test_redirected_champion_move_does_not_create_a_relation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Champion native and choice suites cover linked ETB exile-or-sacrifice trigger, LTB return to owner's control, early departure, decline/impossible choice, subtype matching, replacement interactions, rollback, and replay."
+      ]
+    },
+    {
+      "rule_id": "702.75a",
+      "rule_text_sha256": "e5def791e3bce3b4aa4383fb02853227979027980fcb3044c7212301fffc680e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.hideaway_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_clives_hideaway_legendary_creature_threshold_and_guards",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_does_not_follow_reentered_source_or_reexiled_card",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_five_cannot_commit_through_live_four_trigger",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_five_private_partition_and_wrong_window_rollback",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_five_short_and_empty_library",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_four_needs_independent_tapped_entry",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_land_program_preserves_reviewed_wire_contract",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_nonland_producer_and_payload_minimum_agree",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_nonland_rejects_wrong_subject_count_and_spell",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_numbered_keyword_requires_independent_authority",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_hideaway_program_cannot_change_count_or_privacy",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_linked_spell_intent_requires_exact_pair_and_source",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_linked_spell_sacrifice_rollback_and_replay",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_linked_spell_withdrawal_and_mutation",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_below_threshold_leaves_exile_private",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_copied_trigger_keeps_both_exact_linked_results",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_fixed_selection_keeps_revealed_creature_version_separate",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_new_controller_can_see_and_cast_foreign_exile",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_phased_source_grants_look_when_control_returns",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_play_land_uses_current_land_quota",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_private_random_partition_and_free_spell",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_strict_shape_and_unrepresented_neighbors",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_mosswort_transfer_before_resolution_keeps_the_window_private",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_spinerock_recipient_damage_replay",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_spinerock_withdrawal_and_mutation",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_windbrisk_closed_price_and_history_mutation",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_windbrisk_repeated_or_entered_attacking_does_not_qualify",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_windbrisk_resolution_privacy_rollback_and_replay",
+        "tests.test_hideaway_linked_play.HideawayLinkedPlayTests.test_windbrisk_three_distinct_attackers_across_combats"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Hideaway suite covers ETB look at top N (4 and 5, short/empty library), face-down private exile, random bottom partition, controller look permission (including control change and phasing), linked play, copied triggers, rollback, and replay."
+      ]
+    },
+    {
+      "rule_id": "702.76a",
+      "rule_text_sha256": "5c115ef2319fef7db01e4683f757b272ff3ae078ea391c1610d9ae54374437ab",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_alternative_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_prowl_recipient.ProwlRecipientTests.test_prowl_accepts_any_recorded_player_but_rejects_unknown_recipients",
+        "tests.test_prowl_recipient.ProwlRecipientTests.test_prowl_matches_one_controller_and_combat_snapshot_against_current_creature_types",
+        "tests.test_prowl_recipient.ProwlRecipientTests.test_prowl_rechecks_withdrawn_history_and_preserves_normal_price",
+        "tests.test_prowl_recipient.ProwlRecipientTests.test_prowl_self_damage_denial_privacy_source_departure_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Prowl suite covers combat-damage-time controller and creature subtype snapshot against current spell creature types, self/opponent damage recipients, noncombat rejection, privacy, source departure, withdrawn history rollback, and replay."
+      ]
+    },
+    {
+      "rule_id": "702.78a",
+      "rule_text_sha256": "89eaff64b7e908f9232ca2fc647c5192257378207b1e7b903d0a9a1f91340bed",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.conspire",
+        "quorune.conspire_model",
+        "quorune.semantic_runtime.conspire"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_conspire_committed_subset_drives_only_matching_copy_templates",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_conspire_ledger_keeps_disjointness_after_wire_mutation",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_conspire_producer_omission_fails_the_independent_positive_contract",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_conspire_source_span_handler_and_unsupported_payment_combinations",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_conspire_spec_and_paid_pair_have_closed_distinct_incarnations",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_multiple_payments_reject_shared_creatures_and_duplicate_instances",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_payment_context_preserves_singletons_and_isolates_replay_payloads",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_printed_conspire_instances_preserve_distinct_lines_and_admission_boundary",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_three_declarations_enumerate_all_independent_disjoint_pairs",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_actual_rally_spell_and_copy_create_two_untapped_independent_creature_tokens",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_actual_sabotage_taps_newly_cast_creatures_and_retargets_one_copy",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_conspirators_cannot_also_produce_cast_mana_and_manual_double_use_rolls_back",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_countered_original_keeps_one_paid_conspire_copy_and_no_extra_cast",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_departed_and_returned_conspirator_invalidates_old_pair_option",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_free_base_keeps_conspire_tap_cost_and_independent_mill_targets",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_multicolored_source_accepts_different_shared_colors_and_rejects_ineligible_pairs",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_omitted_tap_commit_keeps_admission_but_fails_actual_cost_consequence",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_original_conspire_cards_require_complete_normal_registration",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_red_blue_pair_retargets_without_reusing_a_creature",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_separate_conspire_payments_and_independent_triggers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Conspire suite covers optional additional tap cost of two untapped creatures sharing a color, cast trigger copying the spell with new targets, countered original keeping paid copy, mana double-use rollback, and replay."
+      ]
+    },
+    {
+      "rule_id": "702.78b",
+      "rule_text_sha256": "6a1060b3bb66668f799701cef005e25871e558c877ab38f3d2e5ed2eb9824c44",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.conspire",
+        "quorune.conspire_model",
+        "quorune.rules.casting.conspire_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_multiple_payments_reject_shared_creatures_and_duplicate_instances",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_printed_conspire_instances_preserve_distinct_lines_and_admission_boundary",
+        "tests.test_fixed_conspire.FixedConspireModelCompilerTests.test_three_declarations_enumerate_all_independent_disjoint_pairs",
+        "tests.test_fixed_conspire.FixedConspireRuntimeTests.test_separate_conspire_payments_and_independent_triggers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 1: Multiple conspire instances preserve distinct instance IDs, require disjoint creature pairs per payment, and fire independent copy triggers tied to each paid instance."
+      ]
+    },
+    {
+      "rule_id": "702.81a",
+      "rule_text_sha256": "98ba68cfdef879fc9358aa900470d4afb0cf5d2f4be83bf78f8fe4b17e04c1f8",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_lifecycles",
+        "quorune.compiled_cast_lifecycles"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_01.KeywordEngineBoundaryTests.test_retrace_private_rejection_then_retry_with_a_different_land",
+        "tests.test_recovered265_01.KeywordIdentityTests.test_retrace_decorates_only_normal_graveyard_cost_with_land_discard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Directly verified in Batch 2: Retrace permits casting from graveyard with land-card discard as an additional cost on the normal cost route, rejects non-land/invalid discards privately without mutation, and allows retry with a different land."
+      ]
     }
   ]
 }
