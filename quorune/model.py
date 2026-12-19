@@ -1621,6 +1621,7 @@ class GameState:
     mana_source_counter_payment_version: int | None = 1
     mana_cost_order_version: int | None = 1
     mana_auto_payment_preference_version: int | None = MANA_AUTO_PAYMENT_PREFERENCE_VERSION
+    mana_undo_version: int | None = 2
     ability_source_information_version: int | None = ABILITY_SOURCE_INFORMATION_VERSION
     declare_attack_cast_version: int | None = 1
     upkeep_completed: bool | None = False
@@ -1926,6 +1927,7 @@ class GameState:
             **mana_source_counter_payment_fields(self.mana_source_counter_payment_version),
             **mana_cost_order_fields(self.mana_cost_order_version),
             **mana_auto_payment_preference_fields(self.mana_auto_payment_preference_version),
+            **({"mana_undo_version": self.mana_undo_version} if self.mana_undo_version is not None else {}),
             **({'ability_source_information_version':self.ability_source_information_version} if self.ability_source_information_version is not None else {}),
             **({'declare_attack_cast_version':self.declare_attack_cast_version} if self.declare_attack_cast_version is not None else {}),
             **({"upkeep_completed": self.upkeep_completed}
@@ -2096,6 +2098,7 @@ class GameState:
             treasure_mana_origin_version=treasure_mana_origin_version(data.get(TREASURE_MANA_ORIGIN_VERSION_FIELD)),
             mana_origin_version=origin_version,
             **read_mana_payment_state_versions(data),
+            mana_undo_version=data.get("mana_undo_version"),
             ability_source_information_version=ability_source_information_version(data.get('ability_source_information_version')),
             declare_attack_cast_version=declare_attack_cast_version(data.get('declare_attack_cast_version')),
             upkeep_completed=read_upkeep_completion(data),

@@ -50,6 +50,12 @@ class ReversibleManaActivation:
     step: str
     priority_epoch: int
     previous_activation: tuple[str, int] | None = None
+    # CR 734.1 mana_undo_version = 2 fields (omitted when empty / v1):
+    spent_allocation: tuple[tuple[str, int], ...] = ()
+    spent_lots: tuple[dict[str, Any], ...] = ()
+    produced_snow: bool = False
+    produced_treasure: bool = False
+    produced_restriction: str | None = None
 
     def __post_init__(self) -> None:
         if not all(
@@ -97,8 +103,18 @@ class ReversibleManaActivation:
         step: str,
         priority_epoch: int,
         previous_activation: tuple[str, int] | None = None,
+        spent_allocation: Mapping[str, int] | tuple[tuple[str, int], ...] = (),
+        spent_lots: Sequence[Mapping[str, Any]] = (),
+        produced_snow: bool = False,
+        produced_treasure: bool = False,
+        produced_restriction: str | None = None,
     ) -> "ReversibleManaActivation":
         normalized = normalize_mana_bundle(bundle)
+        if isinstance(spent_allocation, Mapping):
+            spent_norm = normalize_mana_bundle(spent_allocation)
+        else:
+            spent_norm = normalize_mana_bundle(dict(spent_allocation))
+        spent_tuple = tuple((c, spent_norm[c]) for c in "WUBRGC" if spent_norm[c])
         return cls(
             source_object_id=source_object_id,
             source_logical_object_id=source_logical_object_id,
@@ -114,6 +130,11 @@ class ReversibleManaActivation:
             step=str(step),
             priority_epoch=int(priority_epoch),
             previous_activation=previous_activation,
+            spent_allocation=spent_tuple,
+            spent_lots=tuple(dict(lot) for lot in spent_lots),
+            produced_snow=bool(produced_snow),
+            produced_treasure=bool(produced_treasure),
+            produced_restriction=produced_restriction,
         )
 
     @classmethod
@@ -137,11 +158,22 @@ class ReversibleManaActivation:
             if type(value["previous_activation"]) is not list:
                 raise ManaUndoError("Invalid previous activation")
             previous = tuple(value["previous_activation"])
-        if set(value) != expected:
+        optional_v2 = {
+            "spent_allocation", "spent_lots", "produced_snow",
+            "produced_treasure", "produced_restriction",
+        }
+        present_optional = set(value) & optional_v2
+        if set(value) - present_optional != expected:
             raise ManaUndoError("Mana rollback entry fields are invalid")
         bundle = value["bundle"]
         if not isinstance(bundle, Mapping):
             raise ManaUndoError("Mana rollback bundle must be an object")
+        raw_spent = value.get("spent_allocation", {})
+        if not isinstance(raw_spent, Mapping):
+            raise ManaUndoError("Mana rollback spent allocation must be an object")
+        raw_lots = value.get("spent_lots", [])
+        if not isinstance(raw_lots, list):
+            raise ManaUndoError("Mana rollback spent lots must be a list")
         return cls.create(
             source_object_id=str(value["source_object_id"]),
             source_logical_object_id=str(
@@ -155,10 +187,15 @@ class ReversibleManaActivation:
             step=str(value["step"]),
             priority_epoch=int(value["priority_epoch"]),
             previous_activation=previous,
+            spent_allocation={str(k): int(v) for k, v in raw_spent.items()},
+            spent_lots=raw_lots,
+            produced_snow=bool(value.get("produced_snow", False)),
+            produced_treasure=bool(value.get("produced_treasure", False)),
+            produced_restriction=value.get("produced_restriction"),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result: dict[str, Any] = {
             "source_object_id": self.source_object_id,
             "source_logical_object_id": self.source_logical_object_id,
             "source_ref": self.source_ref,
@@ -171,6 +208,17 @@ class ReversibleManaActivation:
             **({"previous_activation": list(self.previous_activation)}
                if self.previous_activation is not None else {}),
         }
+        if self.spent_allocation:
+            result["spent_allocation"] = dict(self.spent_allocation)
+        if self.spent_lots:
+            result["spent_lots"] = [dict(lot) for lot in self.spent_lots]
+        if self.produced_snow:
+            result["produced_snow"] = True
+        if self.produced_treasure:
+            result["produced_treasure"] = True
+        if self.produced_restriction is not None:
+            result["produced_restriction"] = self.produced_restriction
+        return result
 
 
 def mana_undo_stack(
@@ -263,10 +311,31 @@ def available_mana_undo(
     if any(pool[color] < amount for color, amount in entry.bundle):
         return None
     if records_mana_origins(state):
-        from .mana_provenance import undo_production_balance
+        if (
+            entry.spent_allocation
+            or entry.spent_lots
+            or entry.produced_snow
+            or entry.produced_treasure
+            or entry.produced_restriction is not None
+        ):
+            from .mana_provenance import undo_chain_balance
 
-        if undo_production_balance(state.players[seat], entry.source_ref, dict(entry.bundle)) is None:
-            return None
+            if undo_chain_balance(
+                state.players[seat],
+                entry.source_ref,
+                dict(entry.bundle),
+                spent_allocation=entry.spent_allocation,
+                spent_lots=entry.spent_lots,
+                produced_snow=entry.produced_snow,
+                produced_treasure=entry.produced_treasure,
+                produced_restriction=entry.produced_restriction,
+            ) is None:
+                return None
+        else:
+            from .mana_provenance import undo_production_balance
+
+            if undo_production_balance(state.players[seat], entry.source_ref, dict(entry.bundle)) is None:
+                return None
     return entry
 
 
@@ -316,13 +385,39 @@ def undo_mana_activation(
         raise ManaUndoError("That mana activation can no longer be undone")
     source = host.state.cards[entry.source_object_id]
     if records_mana_origins(host.state):
-        from .mana_provenance import reverse_mana_production
+        if (
+            entry.spent_allocation
+            or entry.spent_lots
+            or entry.produced_snow
+            or entry.produced_treasure
+            or entry.produced_restriction is not None
+        ):
+            from .mana_provenance import reverse_mana_production_with_restore
 
-        reverse_mana_production(host.state.players[seat], entry.source_ref, dict(entry.bundle))
+            reverse_mana_production_with_restore(
+                host.state.players[seat],
+                entry.source_ref,
+                dict(entry.bundle),
+                spent_allocation=entry.spent_allocation,
+                spent_lots=entry.spent_lots,
+                produced_snow=entry.produced_snow,
+                produced_treasure=entry.produced_treasure,
+                produced_restriction=entry.produced_restriction,
+            )
+        else:
+            from .mana_provenance import reverse_mana_production
+
+            reverse_mana_production(host.state.players[seat], entry.source_ref, dict(entry.bundle))
     else:
         allocation = _undo_with_treasure_in_pool(host.state, seat, entry.bundle)
         host._apply_mana_spend(seat, dict(entry.bundle), None,
                               **({"pool_allocation": allocation} if allocation is not None else {}))
+        if entry.spent_allocation:
+            player = host.state.players[seat]
+            pool = normalize_mana_bundle(player.mana_pool)
+            for color, amount in entry.spent_allocation:
+                pool[color] += amount
+            player.mana_pool = pool
     set_permanent_tapped(
         host,
         source.ref,
@@ -349,3 +444,115 @@ def undo_mana_activation(
         changed_objects=[source.object_id],
         changed_players=[seat],
     )
+
+
+def mana_tag_for_ability(
+    ability: Any,
+    *,
+    state: Any = None,
+    side_effects: Sequence[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
+    """Authoritative CR 605.3a classification shared between solver, actions, and preview."""
+    mana_cost = {c: int(v) for c, v in getattr(ability, "mana", {}).items() if isinstance(v, int) and v > 0}
+    spends_mana = bool(mana_cost or getattr(ability, "mana_cost_options", ()))
+    has_other_cost = any((
+        getattr(ability, "untap_source", False),
+        getattr(ability, "discard_source", False),
+        getattr(ability, "sacrifice_source", False),
+        getattr(ability, "exile_source", False),
+        getattr(ability, "life_payment", 0),
+        getattr(ability, "energy_payment", 0),
+        getattr(ability, "random_discard_payment", False),
+        getattr(ability, "loyalty_delta", None) is not None,
+        getattr(ability, "source_counter_removal_cost", None) is not None,
+    ))
+    has_choice = bool(getattr(ability, "choices", ()))
+    fixed_output = len(getattr(ability, "fixed_mana_outputs", ())) == 1 and not (
+        getattr(ability, "dynamic_mana_output", None)
+        or getattr(ability, "color_set_mana_output", None)
+    )
+    has_side_effect = bool(side_effects or getattr(ability, "fixed_mana_result", None))
+    tap_source = bool(getattr(ability, "tap_source", False))
+    if has_other_cost or not tap_source:
+        kind = "costed_other"
+    elif spends_mana:
+        kind = "filtered_tap"
+    elif has_choice or not fixed_output:
+        kind = "choice_tap"
+    else:
+        kind = "pure_tap"
+    v2 = getattr(state, "mana_undo_version", None) == 2
+    reversible_if_unspent = bool(
+        tap_source
+        and not has_other_cost
+        and not has_choice
+        and not has_side_effect
+        and getattr(ability, "activation_limit", None) is None
+        and (v2 or (not spends_mana and not getattr(ability, "mana_spend_restriction", None)))
+    )
+    tag: dict[str, Any] = {
+        "cr_rule": "605.3a",
+        "kind": kind,
+        "self_funding": not spends_mana,
+        "spends_mana": spends_mana,
+        "reversible_if_unspent": reversible_if_unspent,
+        "has_side_effect": has_side_effect,
+        "fixed_output": fixed_output,
+    }
+    if mana_cost:
+        tag["mana_cost"] = mana_cost
+    return tag
+
+
+def project_mana_undo_state(
+    state: Any,
+    seat: str,
+    legal_actions: Sequence[Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    """Build pilot-only `decision.ctx.mana_undo` summary matching CR 734.1 LIFO state."""
+    try:
+        entries = mana_undo_stack(state.players[seat].stats)
+    except (KeyError, ManaUndoError):
+        return None
+    if not entries:
+        return None
+    top_available = available_mana_undo(state, seat)
+    undo_action_by_source = {
+        row.get("source"): row.get("id")
+        for row in legal_actions
+        if row.get("action") == "undo_mana" and isinstance(row.get("source"), str)
+    }
+    chain: list[dict[str, Any]] = []
+    undoable_depth = 0
+    for index, entry in enumerate(entries):
+        is_top = index == len(entries) - 1
+        card = state.cards.get(entry.source_object_id)
+        name = getattr(card, "name", None) or entry.source_ref
+        if is_top and top_available is not None:
+            status = "reversible"
+            undoable = True
+            undoable_depth = 1
+        elif not is_top and top_available is not None:
+            status = "blocked_by_later_step"
+            undoable = False
+        else:
+            status = "locked"
+            undoable = False
+        item: dict[str, Any] = {
+            "source_ref": entry.source_ref,
+            "source_name": name,
+            "ability_id": entry.ability_id,
+            "bundle": dict(entry.bundle),
+            "spent_bundle": dict(entry.spent_allocation),
+            "undoable": undoable,
+            "status": status,
+        }
+        action_id = undo_action_by_source.get(entry.source_ref)
+        if undoable and isinstance(action_id, str):
+            item["action_id"] = action_id
+        chain.append(item)
+    return {
+        "chain": chain,
+        "locked": top_available is None,
+        "undoable_depth": undoable_depth,
+    }
