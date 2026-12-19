@@ -14,9 +14,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, rewrite_residual_nodes
 
 JEGANTHA_COMPANION_CAPABILITY = "setup.commander.companion_unique_mana_symbols"
 JEGANTHA_MANA_CAPABILITY = "mana.activated.wubrg_no_generic_spend"
@@ -146,10 +146,6 @@ _REAPER_TEXT = (
 )
 
 
-def _normalize(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
 def _replace_single_node(
     faces: Sequence[OracleFaceIR],
     *,
@@ -168,84 +164,27 @@ def _replace_single_node(
     mechanics: tuple[str, ...],
     reason: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != face_name:
-            updated.append(face)
-            continue
-        target_idx = next(
-            (idx for idx, node in enumerate(face.nodes) if node.node_id == node_id),
-            None,
-        )
-        if target_idx is None:
-            updated.append(face)
-            continue
-        target = face.nodes[target_idx]
-        line_text = material_line_for(target.text)
-        if (
-            _normalize(line_text) != _normalize(expected_text)
-            and _normalize(target.text) != _normalize(expected_text)
-        ):
-            updated.append(face)
-            continue
-
-        target_residuals = set(target.residual_ids)
-        kept_residuals = [
-            res for res in face.residuals if res.residual_id not in target_residuals
-        ]
-        gate = explicit_capabilities_gate(
-            capabilities,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span = SourceSpan(target.span.start, target.span.end, target.span.line)
-        text = face.oracle_text[span.start:span.end]
-        blocked = (
-            (
-                append_residual(
-                    kept_residuals,
-                    kind="dependency_contract",
-                    text=text,
-                    span=span,
-                    reason=reason,
-                    blockers=gate.blockers,
-                ),
-            )
-            if gate.blockers
-            else ()
-        )
-        new_node = OracleNode(
-            node_id=target.node_id,
-            kind=kind,
-            text=text,
-            span=span,
-            active_zone=active_zone,
-            event=event,
-            event_condition=target.event_condition,
-            lowerable=False,
-            exact=not blocked,
-            template_id=template_id,
-            effects=({"op": op_name, _MARKER_FIELD: 1},),
-            mechanics=mechanics,
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        new_nodes = list(face.nodes)
-        new_nodes[target_idx] = new_node
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(kept_residuals),
-            )
-        )
-    return tuple(updated)
+    spec = NodeWireSpec(
+        node_id=node_id,
+        exact_text=expected_text,
+        kind=kind,
+        active_zone=active_zone,
+        event=event,
+        template_id=template_id,
+        effects=({"op": op_name, _MARKER_FIELD: 1},),
+        mechanics=mechanics,
+        capability_deps=capabilities,
+        reason=reason,
+        preserve_fields=frozenset({"event_condition"}),
+    )
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=(spec,),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
 
 
 def compile_jegantha_faces(

@@ -36,9 +36,9 @@ from ..rules.p2_sa_44 import (
     TEKUTHAL_NAME,
     WIRED_CAPABILITIES,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 MARKER_FIELD = "p2_sa_44_version"
 
@@ -80,7 +80,7 @@ _TEKUTHAL_NODE2 = (
 
 
 def _norm(material_line_for: Any, text: str) -> str:
-    return " ".join(material_line_for(text).split()).casefold()
+    return normalize_line(material_line_for(text))
 
 
 def _wire_node(
@@ -100,47 +100,42 @@ def _wire_node(
     kind: str | None = None,
     active_zone: str | None = None,
 ) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        dependencies,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start:span.end]
-    blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
-    return OracleNode(
+    preserve: set[str] = set()
+    if kind is None:
+        preserve.add("kind")
+    if active_zone is None:
+        preserve.add("active_zone")
+    spec = NodeWireSpec(
         node_id=node.node_id,
         kind=node.kind if kind is None else kind,
-        text=text,
-        span=span,
         active_zone=node.active_zone if active_zone is None else active_zone,
         event=event,
         event_condition=event_condition,
-        lowerable=False,
-        exact=not blocked,
         template_id=template_id,
         effects=(effect,),
         mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        capability_deps=dependencies,
+        reason=reason,
+        preserve_fields=frozenset(preserve),
     )
+    new_face = rewrite_residual_nodes(
+        (face,),
+        face_name=face.face_name,
+        node_specs=(spec,),
+        material_line_for=lambda text: text,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_all_specs_matched=True,
+    )[0]
+    for cand in new_face.nodes:
+        if cand.node_id == node.node_id:
+            if cand.residual_ids:
+                existing_ids = {r.residual_id for r in residuals}
+                for res in new_face.residuals:
+                    if res.residual_id in cand.residual_ids and res.residual_id not in existing_ids:
+                        residuals.append(res)
+            return cand
+    return node
 
 
 def compile_lux_artillery_faces(

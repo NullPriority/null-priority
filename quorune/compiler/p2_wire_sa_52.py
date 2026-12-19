@@ -15,12 +15,11 @@ already-exact node untouched:
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any
 
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, rewrite_residual_nodes
 
 GATE_TO_THE_AFTERLIFE_NAME = "Gate to the Afterlife"
 GOD_PHARAOHS_GIFT_NAME = "God-Pharaoh's Gift"
@@ -70,22 +69,33 @@ PEEMA_AETHER_SEER_DEPS = (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class _NodeWireSpec:
-    kind: str
-    active_zone: str
-    event: str | None
-    template_id: str
-    effect: dict[str, Any]
-    mechanics: tuple[str, ...]
-    dependencies: tuple[str, ...]
-    reason: str
-    expected_prefix: str
-    event_condition: dict[str, Any] | None = None
-
-
-def _norm(text: str) -> str:
-    return " ".join(text.split()).casefold()
+def _make_node_spec(
+    *,
+    kind: str,
+    active_zone: str,
+    event: str | None,
+    template_id: str,
+    effect: dict[str, Any],
+    mechanics: tuple[str, ...],
+    dependencies: tuple[str, ...],
+    reason: str,
+    expected_prefix: str = "",
+    event_condition: dict[str, Any] | None = None,
+    node_index: int | None = None,
+) -> NodeWireSpec:
+    return NodeWireSpec(
+        kind=kind,
+        active_zone=active_zone,
+        event=event,
+        template_id=template_id,
+        effects=(effect,),
+        mechanics=mechanics,
+        capability_deps=dependencies,
+        reason=reason,
+        startswith=expected_prefix or None,
+        event_condition=event_condition,
+        node_index=node_index,
+    )
 
 
 def _rewrite_residual_nodes(
@@ -93,90 +103,37 @@ def _rewrite_residual_nodes(
     *,
     face_name: str,
     expected_node_count: int,
-    specs_by_index: dict[int, _NodeWireSpec],
+    specs_by_index: dict[int, NodeWireSpec],
     material_line_for: Any,
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != face_name or len(nodes) != expected_node_count:
-            updated.append(face)
-            continue
-        if any(nodes[i].residual_ids for i in range(expected_node_count) if i not in specs_by_index):
-            updated.append(face)
-            continue
-        matched = True
-        for idx, spec in specs_by_index.items():
-            line = _norm(material_line_for(nodes[idx].text))
-            if not line.startswith(_norm(spec.expected_prefix)):
-                matched = False
-                break
-        if not matched:
-            updated.append(face)
-            continue
-
-        residuals: list[Any] = []
-        new_nodes: list[OracleNode] = []
-        for idx, node in enumerate(nodes):
-            spec = specs_by_index.get(idx)
-            if spec is None:
-                new_nodes.append(node)
-                continue
-            gate = explicit_capabilities_gate(
-                spec.dependencies,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-            closure = gate.closure
-            span = SourceSpan(node.span.start, node.span.end, node.span.line)
-            text = face.oracle_text[span.start:span.end]
-            blocked = (
-                (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=text,
-                        span=span,
-                        reason=spec.reason,
-                        blockers=gate.blockers,
-                    ),
-                )
-                if gate.blockers
-                else ()
-            )
-            new_nodes.append(
-                OracleNode(
-                    node_id=node.node_id,
-                    kind=spec.kind,
-                    text=text,
-                    span=span,
-                    active_zone=spec.active_zone,
-                    event=spec.event,
-                    event_condition=spec.event_condition,
-                    lowerable=False,
-                    exact=not blocked,
-                    template_id=spec.template_id,
-                    effects=(spec.effect,),
-                    mechanics=spec.mechanics,
-                    residual_ids=blocked,
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure else (),
-                    capability_profile=closure.profile if closure else None,
-                    capability_fingerprint=closure.fingerprint if closure else None,
-                )
-            )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
+    node_specs = tuple(
+        NodeWireSpec(
+            kind=spec.kind,
+            active_zone=spec.active_zone,
+            event=spec.event,
+            template_id=spec.template_id,
+            effects=spec.effects,
+            mechanics=spec.mechanics,
+            capability_deps=spec.capability_deps,
+            reason=spec.reason,
+            startswith=spec.startswith,
+            event_condition=spec.event_condition,
+            node_index=idx,
         )
-    return tuple(updated)
+        for idx, spec in sorted(specs_by_index.items())
+    )
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=node_specs,
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        expected_node_count=expected_node_count,
+        require_siblings_exact=True,
+    )
 
 
 def compile_gate_to_the_afterlife_faces(
@@ -186,7 +143,7 @@ def compile_gate_to_the_afterlife_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    spec = _NodeWireSpec(
+    spec = _make_node_spec(
         kind="activated_ability",
         active_zone="battlefield",
         event="activate",
@@ -215,7 +172,7 @@ def compile_god_pharaohs_gift_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    spec = _NodeWireSpec(
+    spec = _make_node_spec(
         kind="triggered_ability",
         active_zone="battlefield",
         event="step.begin",
@@ -245,7 +202,7 @@ def compile_lost_monarch_of_ifnir_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    spec = _NodeWireSpec(
+    spec = _make_node_spec(
         kind="triggered_ability",
         active_zone="battlefield",
         event="phase.begin",
@@ -275,7 +232,7 @@ def compile_nissa_worldsoul_speaker_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    spec = _NodeWireSpec(
+    spec = _make_node_spec(
         kind="static_ability",
         active_zone="battlefield",
         event="continuous",
@@ -304,7 +261,7 @@ def compile_on_wings_of_gold_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    spec = _NodeWireSpec(
+    spec = _make_node_spec(
         kind="static_ability",
         active_zone="battlefield",
         event="continuous",
@@ -333,7 +290,7 @@ def compile_peema_aether_seer_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    spec = _NodeWireSpec(
+    spec = _make_node_spec(
         kind="triggered_ability",
         active_zone="battlefield",
         event="permanent.enter.self",
