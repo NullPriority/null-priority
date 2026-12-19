@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import re
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -48,13 +48,10 @@ class FixedConspireSpec:
 
     @classmethod
     def from_dict(cls, value):
-        if cls is FixedConspireSpec:
-            native = _generated_decode("decode_fixed_conspire_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {'schema_version', 'instance_id'}:
+        fields = _native_codecs.decode_fixed_conspire_spec(value)
+        if fields is None:
             raise ValueError('Conspire declaration fields are closed')
-        return cls(**dict(value))
+        return cls(**fields)
 
     def payment_fact(self, objects):
         return validate_conspire_fact({**self.to_dict(), 'objects': list(objects)})

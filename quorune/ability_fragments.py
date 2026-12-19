@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from quorune.native_rules import native as _native, translated_wire as _generated_wire
+from quorune.native_rules import native as _native
 
 from .riot import GrantedRiotSpec, RIOT_GRANTED_FRAGMENT
 

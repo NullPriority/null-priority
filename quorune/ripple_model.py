@@ -1,7 +1,7 @@
 """Immutable Ripple count and cast-time public names; existing owners cast and move."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 RIPPLE_CAPABILITY = 'keyword.ripple.fixed_count'
@@ -28,13 +28,10 @@ class RippleSpec:
 
     @classmethod
     def from_dict(cls,value):
-        if cls is RippleSpec:
-            native = _generated_decode("decode_ripple_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','count'}:
+        fields = _native_codecs.decode_ripple_spec(value)
+        if fields is None:
             raise ValueError('Ripple has a closed numeric descriptor')
-        return cls(**value)
+        return cls(**fields)
 
 
 @dataclass(frozen=True,slots=True)

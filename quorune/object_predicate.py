@@ -6,7 +6,7 @@ from typing import Any, Iterable, Mapping
 from .counter_names import CounterStateError, normalized_counter_name
 from .target_numeric import TargetNumericCharacteristicSpec
 from .counter_snapshot import permanent_counter_total, ANY_COUNTER_QUERY_CAPABILITY, COUNTER_TOTAL_CAPABILITY
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -122,13 +122,10 @@ class CounterAbsenceSpec:
 
     @classmethod
     def from_dict(cls, value: Any) -> "CounterAbsenceSpec":
-        if cls is CounterAbsenceSpec:
-            native = _generated_decode("decode_counter_absence_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"counter_name"}:
-            raise ObjectQueryError("Counter absence requires its exact counter kind field")
-        return cls(value["counter_name"])
+        fields = _native_codecs.decode_counter_absence_spec(value)
+        if fields is None:
+            raise ObjectQueryError('Counter absence requires its exact counter kind field')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)

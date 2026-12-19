@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 from .counter_names import CounterStateError, normalized_counter_name
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -50,16 +50,10 @@ class CounterMaximumSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "CounterMaximumSpec":
-        if cls is CounterMaximumSpec:
-            native = _generated_decode("decode_counter_maximum_spec", value)
-            if native is not None:
-                return cls(**native)
-        expected = {"schema_version", "counter_name", "maximum"}
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise CounterMaximumError(
-                "Counter-maximum fragments have a closed schema"
-            )
-        return cls(**dict(value))
+        fields = _native_codecs.decode_counter_maximum_spec(value)
+        if fields is None:
+            raise CounterMaximumError('Counter-maximum fragments have a closed schema')
+        return cls(**fields)
 
 
 def effective_counter_maximums(

@@ -5,14 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Mapping, Sequence
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .characteristic_fragments import CharacteristicQuantitySpec
 from .public_characteristic_aggregate_model import (
     CONTROLLED_CREATURES_POWER_QUERY,
     PublicCharacteristicAggregateSpec,
 )
-from quorune.native_rules import translated_wire as _generated_decode
 
 
 
@@ -39,21 +38,14 @@ class DamageAllocationSpec:
             raise ValueError("Damage allocation total is outside its versioned range")
 
     def to_dict(self) -> dict[str, int]:
-        if type(self) is DamageAllocationSpec:
-            native = _generated_wire("wire_damage_allocation_spec", self)
-            if native is not None:
-                return native
-        return {"schema_version": self.schema_version, "total": self.total}
+        return _native_codecs.wire_damage_allocation_spec(self)
 
     @classmethod
     def from_dict(cls, value: Any) -> DamageAllocationSpec:
-        if cls is DamageAllocationSpec:
-            native = _generated_decode("decode_damage_allocation_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version", "total"}:
-            raise ValueError("Bound damage allocation fields are malformed")
-        return cls(value["total"], value["schema_version"])
+        fields = _native_codecs.decode_damage_allocation_spec(value)
+        if fields is None:
+            raise ValueError('Bound damage allocation fields are malformed')
+        return cls(**fields)
 
     def _validate_shares(self, shares: Any, *, count: int) -> tuple[int, ...]:
         if (not isinstance(shares, (list, tuple)) or len(shares) != count
@@ -338,21 +330,14 @@ class AllocatedDamageRecipient:
             raise ValueError("Allocated damage recipient is malformed")
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is AllocatedDamageRecipient:
-            native = _generated_wire("wire_allocated_damage_recipient", self)
-            if native is not None:
-                return native
-        return {"ref": self.ref, "logical_object_id": self.logical_object_id, "amount": self.amount}
+        return _native_codecs.wire_allocated_damage_recipient(self)
 
     @classmethod
     def from_dict(cls, value: Any) -> AllocatedDamageRecipient:
-        if cls is AllocatedDamageRecipient:
-            native = _generated_decode("decode_allocated_damage_recipient", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"ref", "logical_object_id", "amount"}:
-            raise ValueError("Allocated damage recipient fields are missing or unknown")
-        return cls(**dict(value))
+        fields = _native_codecs.decode_allocated_damage_recipient(value)
+        if fields is None:
+            raise ValueError('Allocated damage recipient fields are missing or unknown')
+        return cls(**fields)
 
 
 def bind_announced_damage_recipients(host, effect, item) -> tuple[int, list[dict[str, Any]]]:

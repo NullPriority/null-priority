@@ -14,8 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 
-from quorune.native_rules import translated_wire as _generated_wire
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 REQUIRES_COMPLETE_CARD_PROGRAM_FIELD = "requires_complete_card_program"
@@ -65,34 +64,13 @@ class CompleteCardProgramAdmission:
         cls,
         value: Mapping[str, Any],
     ) -> "CompleteCardProgramAdmission":
-        if cls is CompleteCardProgramAdmission:
-            native = _generated_decode("decode_complete_card_program_admission", value)
-            if native is not None:
-                return cls(**native)
-        if set(value) != {
-            "schema_version",
-            "oracle_ir_status",
-            "material_residual_count",
-        }:
-            raise CardProgramAdmissionError(
-                "Complete-card admission certificates have a closed shape"
-            )
-        return cls(
-            schema_version=value["schema_version"],
-            oracle_ir_status=value["oracle_ir_status"],
-            material_residual_count=value["material_residual_count"],
-        )
+        fields = _native_codecs.decode_complete_card_program_admission(value)
+        if fields is None:
+            raise CardProgramAdmissionError('Complete-card admission certificates have a closed shape')
+        return cls(**fields)
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is CompleteCardProgramAdmission:
-            native = _generated_wire("wire_complete_card_program_admission", self)
-            if native is not None:
-                return native
-        return {
-            "schema_version": self.schema_version,
-            "oracle_ir_status": self.oracle_ir_status,
-            "material_residual_count": self.material_residual_count,
-        }
+        return _native_codecs.wire_complete_card_program_admission(self)
 
 
 def descriptor_requires_complete_card_program(

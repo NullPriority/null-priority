@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import hashlib
 from typing import Any, Mapping, Protocol, Sequence
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .attack_recipient_model import AttackRecipient, AttackRecipientKind, AttackTransitionError, _exact_mapping, _identity
 from .ability_fragments import (
@@ -59,15 +59,7 @@ class AttackObjectIdentity:
         _identity(self.reference, field="Attack object reference")
 
     def to_dict(self) -> dict[str, str]:
-        if type(self) is AttackObjectIdentity:
-            native = _generated_wire("wire_attack_object_identity", self)
-            if native is not None:
-                return native
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "reference": self.reference,
-        }
+        return _native_codecs.wire_attack_object_identity(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AttackObjectIdentity":

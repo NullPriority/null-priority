@@ -7,7 +7,7 @@ from typing import Any, Mapping
 from .counter_names import CounterStateError, normalized_counter_name
 from .creature_subtypes import canonical_creature_subtype
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, object_query_capabilities
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -1013,15 +1013,10 @@ class ColorlessCharacteristicDefinitionSpec:
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "ColorlessCharacteristicDefinitionSpec":
-        if cls is ColorlessCharacteristicDefinitionSpec:
-            native = _generated_decode("decode_colorless_characteristic_definition_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
-            raise CharacteristicFragmentError(
-                "Colorless characteristic definitions have a closed schema"
-            )
-        return cls(schema_version=value["schema_version"])
+        fields = _native_codecs.decode_colorless_characteristic_definition_spec(value)
+        if fields is None:
+            raise CharacteristicFragmentError('Colorless characteristic definitions have a closed schema')
+        return cls(**fields)
 
 
 FIXED_CREATURE_SUBTYPES_CAPABILITY = "continuous.characteristics.fixed_creature_subtypes_definition"
@@ -1076,15 +1071,10 @@ class AllCreatureTypesCharacteristicDefinitionSpec:
         cls,
         value: Mapping[str, Any],
     ) -> "AllCreatureTypesCharacteristicDefinitionSpec":
-        if cls is AllCreatureTypesCharacteristicDefinitionSpec:
-            native = _generated_decode("decode_all_creature_types_characteristic_definition_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
-            raise CharacteristicFragmentError(
-                "All-creature-types definitions have a closed schema"
-            )
-        return cls(schema_version=value["schema_version"])
+        fields = _native_codecs.decode_all_creature_types_characteristic_definition_spec(value)
+        if fields is None:
+            raise CharacteristicFragmentError('All-creature-types definitions have a closed schema')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1121,20 +1111,10 @@ class ConditionalKeywordSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ConditionalKeywordSpec":
-        if cls is ConditionalKeywordSpec:
-            native = _generated_decode("decode_conditional_keyword_spec", value)
-            if native is not None:
-                return cls(**native)
-        expected = {
-            "schema_version",
-            "keyword",
-            "opponent_life_at_most",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise CharacteristicFragmentError(
-                "Conditional-keyword fragments have a closed schema"
-            )
-        return cls(**dict(value))
+        fields = _native_codecs.decode_conditional_keyword_spec(value)
+        if fields is None:
+            raise CharacteristicFragmentError('Conditional-keyword fragments have a closed schema')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)

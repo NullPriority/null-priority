@@ -1,5 +1,6 @@
 from __future__ import annotations
-from quorune.native_rules import native as _native, translated_wire as _generated_wire
+from quorune.native_rules import native as _native
+import _quorune_rules_native as _native_codecs
 
 from ..entry_copy import copiable_oracle_id
 from ..team import TeamLedger
@@ -132,17 +133,7 @@ class ContinuousEffectCollectionMetrics:
     effects_produced: int = 0
 
     def to_dict(self) -> dict[str, int]:
-        if type(self) is ContinuousEffectCollectionMetrics:
-            native = _generated_wire("wire_continuous_effect_collection_metrics", self)
-            if native is not None:
-                return native
-        return {
-            "collection_calls": self.collection_calls,
-            "battlefield_objects_inspected": self.battlefield_objects_inspected,
-            "card_program_lookups": self.card_program_lookups,
-            "descriptors_inspected": self.descriptors_inspected,
-            "effects_produced": self.effects_produced,
-        }
+        return _native_codecs.wire_continuous_effect_collection_metrics(self)
 
 
 @dataclass(slots=True)

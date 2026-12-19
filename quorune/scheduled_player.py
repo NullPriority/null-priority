@@ -12,7 +12,7 @@ from .rules.scheduled_player_shapes import (
     scheduled_player_result_step,
     scheduled_player_subject_instruction,
 )
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -65,13 +65,10 @@ class UpkeepHandDeparture:
 
     @classmethod
     def from_dict(cls, value: Any) -> UpkeepHandDeparture:
-        if cls is UpkeepHandDeparture:
-            native = _generated_decode("decode_upkeep_hand_departure", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {'schema_version', 'seat', 'count'}:
+        fields = _native_codecs.decode_upkeep_hand_departure(value)
+        if fields is None:
             raise GameRuleError('Upkeep hand departure is missing or malformed')
-        return cls(value['seat'], value['count'], value['schema_version'])
+        return cls(**fields)
 
 
 def is_upkeep_hand_condition(value: Any) -> bool:

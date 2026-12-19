@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping, Sequence
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .attachments import attached_object_identity
 from .model import CardInstance, PlayerState
@@ -128,15 +128,7 @@ class AttachmentObjectIdentity:
         _identity(self.reference, field="Attachment public reference")
 
     def to_dict(self) -> dict[str, str]:
-        if type(self) is AttachmentObjectIdentity:
-            native = _generated_wire("wire_attachment_object_identity", self)
-            if native is not None:
-                return native
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "reference": self.reference,
-        }
+        return _native_codecs.wire_attachment_object_identity(self)
 
     @classmethod
     def from_dict(

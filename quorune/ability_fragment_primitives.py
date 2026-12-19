@@ -4,8 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 
-from quorune.native_rules import translated_wire as _generated_wire
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 PARTNER_WITH_FRAGMENT_HANDLER_ID = "ability.static.partner-with.v1"
@@ -118,21 +117,14 @@ class CrewToughnessSpec:
         return CREW_SADDLE_TOUGHNESS_CAPABILITY if self.saddle_mounts else CREW_TOUGHNESS_CAPABILITY
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is CrewToughnessSpec:
-            native = _generated_wire("wire_crew_toughness_spec", self)
-            if native is not None:
-                return native
-        return {"schema_version": self.schema_version, "saddle_mounts": self.saddle_mounts}
+        return _native_codecs.wire_crew_toughness_spec(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "CrewToughnessSpec":
-        if cls is CrewToughnessSpec:
-            native = _generated_decode("decode_crew_toughness_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version", "saddle_mounts"}:
-            raise AbilityFragmentError("Toughness contribution fragments have a closed schema")
-        return cls(**dict(value))
+        fields = _native_codecs.decode_crew_toughness_spec(value)
+        if fields is None:
+            raise AbilityFragmentError('Toughness contribution fragments have a closed schema')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,27 +145,14 @@ class ToxicSpec:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is ToxicSpec:
-            native = _generated_wire("wire_toxic_spec", self)
-            if native is not None:
-                return native
-        return {
-            "schema_version": self.schema_version,
-            "value": self.value,
-        }
+        return _native_codecs.wire_toxic_spec(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ToxicSpec":
-        if cls is ToxicSpec:
-            native = _generated_decode("decode_toxic_spec", value)
-            if native is not None:
-                return cls(**native)
-        expected = {"schema_version", "value"}
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise AbilityFragmentError(
-                "Toxic fragments have a closed schema"
-            )
-        return cls(**dict(value))
+        fields = _native_codecs.decode_toxic_spec(value)
+        if fields is None:
+            raise AbilityFragmentError('Toxic fragments have a closed schema')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,29 +179,14 @@ class PartnerWithSpec:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is PartnerWithSpec:
-            native = _generated_wire("wire_partner_with_spec", self)
-            if native is not None:
-                return native
-        return {
-            "schema_version": self.schema_version,
-            "partner_name": self.partner_name,
-        }
+        return _native_codecs.wire_partner_with_spec(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "PartnerWithSpec":
-        if cls is PartnerWithSpec:
-            native = _generated_decode("decode_partner_with_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {
-            "schema_version",
-            "partner_name",
-        }:
-            raise AbilityFragmentError(
-                "Partner with fragments have a closed schema"
-            )
-        return cls(**dict(value))
+        fields = _native_codecs.decode_partner_with_spec(value)
+        if fields is None:
+            raise AbilityFragmentError('Partner with fragments have a closed schema')
+        return cls(**fields)
 
 
 __all__ = [

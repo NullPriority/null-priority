@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Mapping
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 CAPABILITY = 'counter.producer.cumulative_upkeep_graveyard_library'
@@ -42,13 +42,10 @@ class GraveyardLibraryCostSpec:
 
     @classmethod
     def from_dict(cls, value):
-        if cls is GraveyardLibraryCostSpec:
-            native = _generated_decode("decode_graveyard_library_cost_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {'schema_version', 'unit_size'}:
+        fields = _native_codecs.decode_graveyard_library_cost_spec(value)
+        if fields is None:
             raise ValueError('Grouped graveyard costs have a closed specification')
-        return cls(**value)
+        return cls(**fields)
 
     def total_cards(self, age):
         if type(age) is not int or age < 0:
