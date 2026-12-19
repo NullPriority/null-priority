@@ -72,6 +72,8 @@ from .lazav_dimir_mastermind import LazavCopyChoiceHandler
 from .thousand_moons_smithy import ThousandMoonsSmithyTransformChoiceHandler
 from .ashling_the_limitless import AshlingEndStepPaymentChoiceHandler
 from .unbound_flourishing import UnboundFlourishingRetargetChoiceHandler
+from .player_draw_mana_tax import PlayerDrawManaTaxChoiceHandler
+from .etb_mana_spent_return import EtbManaSpentReturnChoiceHandler
 from .mishra_claimed_by_gix import MishraMeldChoiceHandler
 from .redoubled_stormsinger import RedoubledStormsingerChoiceHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
@@ -475,6 +477,8 @@ def _selection_and_replacement_handlers():
         ThousandMoonsSmithyTransformChoiceHandler(),
         AshlingEndStepPaymentChoiceHandler(),
         UnboundFlourishingRetargetChoiceHandler(),
+        PlayerDrawManaTaxChoiceHandler(),
+        EtbManaSpentReturnChoiceHandler(),
         MishraMeldChoiceHandler(),
         RedoubledStormsingerChoiceHandler(),
         EndStepSacrificeRevealLesserHandler(),

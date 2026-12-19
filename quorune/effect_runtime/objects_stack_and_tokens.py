@@ -1649,4 +1649,12 @@ def apply_effect(
         handled, result = apply_versioned_characteristic_effect(host, effect, actor=actor, reason=reason)
         if handled:
             return result
+    if "player_draw_mana_tax_version" in effect:
+        from ..rules.player_draw_mana_tax import apply_draw_mana_tax
+
+        return apply_draw_mana_tax(host, effect, actor=actor, operation=operation, reason=reason)
+    if "etb_mana_spent_return_version" in effect:
+        from ..rules.etb_mana_spent_return import apply_etb_mana_spent_return
+
+        return apply_etb_mana_spent_return(host, effect, actor=actor, operation=operation, reason=reason)
     return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)

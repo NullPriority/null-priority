@@ -96,6 +96,8 @@ _m2_rules_boonweaver_giant: Any = None
 _m2_rules_sycorax_commander: Any = None
 _m2_rules_cait_sith_fortune_teller: Any = None
 _m2_rules_mysterious_stranger: Any = None
+_m2_rules_player_draw_mana_tax: Any = None
+_m2_rules_etb_mana_spent_return: Any = None
 _m2_rules_noncreature_cast_collection_sacrifice: Any = None
 _m2_rules_draw_step_exile_land_or_free_cast: Any = None
 _m2_rules_linked_exile_counter_reanimate: Any = None
@@ -468,6 +470,8 @@ def _load_lazy_modules() -> None:
     global _m2_rules_sycorax_commander
     global _m2_rules_cait_sith_fortune_teller
     global _m2_rules_mysterious_stranger
+    global _m2_rules_player_draw_mana_tax
+    global _m2_rules_etb_mana_spent_return
     global _m2_rules_noncreature_cast_collection_sacrifice
     global _m2_rules_draw_step_exile_land_or_free_cast
     global _m2_rules_linked_exile_counter_reanimate
@@ -834,6 +838,8 @@ def _load_lazy_modules() -> None:
     from ..rules import sycorax_commander as _m2_rules_sycorax_commander
     from ..rules import cait_sith_fortune_teller as _m2_rules_cait_sith_fortune_teller
     from ..rules import mysterious_stranger as _m2_rules_mysterious_stranger
+    from ..rules import player_draw_mana_tax as _m2_rules_player_draw_mana_tax
+    from ..rules import etb_mana_spent_return as _m2_rules_etb_mana_spent_return
     from ..rules import noncreature_cast_collection_sacrifice as _m2_rules_noncreature_cast_collection_sacrifice
     from ..rules import draw_step_exile_land_or_free_cast as _m2_rules_draw_step_exile_land_or_free_cast
     from ..rules import linked_exile_counter_reanimate as _m2_rules_linked_exile_counter_reanimate
@@ -1231,6 +1237,8 @@ def _affected_player_choice_runtime_requirements(program):
         (_m2_rules_sycorax_commander.program_dependencies, "sycorax_commander"),
         (_m2_rules_cait_sith_fortune_teller.program_dependencies, "cait_sith_fortune_teller"),
         (_m2_rules_mysterious_stranger.program_dependencies, "mysterious_stranger"),
+        (_m2_rules_player_draw_mana_tax.program_dependencies, "player_draw_mana_tax"),
+        (_m2_rules_etb_mana_spent_return.program_dependencies, "etb_mana_spent_return"),
         (_m2_rules_noncreature_cast_collection_sacrifice.program_dependencies, "noncreature_cast_collection_sacrifice"),
         (_m2_rules_draw_step_exile_land_or_free_cast.program_dependencies, "draw_step_exile_land_or_free_cast"),
         (_m2_rules_linked_exile_counter_reanimate.program_dependencies, "linked_exile_counter_reanimate"),
