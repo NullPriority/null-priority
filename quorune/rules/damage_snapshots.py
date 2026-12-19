@@ -63,6 +63,113 @@ def _source_creature_token(host, source, card_types):
     return None
 
 
+def _resolve_frame_source(
+    host: Any,
+    *,
+    card_object_id: str | None,
+    source_object_id: str | None,
+    expected_logical: str | None,
+    context: Mapping[str, Any] | None,
+) -> tuple[Any | None, bool, DamageSourceSnapshot | None]:
+    """Resolve one stack/pending/delayed frame to a live source or LKI snapshot.
+
+    Enforces CR 400.7 incarnation checks on both ``card_object_id`` and
+    ``source_object_id`` so a departed/re-entered object never leaks its new
+    incarnation's characteristics into a prior frame.
+    """
+    source = None
+    via_ability_source = False
+    if card_object_id:
+        candidate = host.state.cards.get(card_object_id)
+        if candidate is not None and (
+            expected_logical is None
+            or candidate.logical_object_id == expected_logical
+        ):
+            source = candidate
+    elif source_object_id:
+        candidate = host.state.cards.get(source_object_id)
+        if candidate is not None and (
+            expected_logical is None
+            or candidate.logical_object_id == expected_logical
+        ):
+            source = candidate
+            via_ability_source = True
+    if source is None and isinstance(context, Mapping):
+        from ..replacement.immutable import thaw_value
+        from .stack_damage_sources import SOURCE_DAMAGE_CONTEXT
+
+        captured = context.get(SOURCE_DAMAGE_CONTEXT)
+        if captured is not None:
+            return None, via_ability_source, DamageSourceSnapshot.from_dict(thaw_value(captured))
+    return source, via_ability_source, None
+
+
+def _lookup_off_stack_source(
+    host: Any,
+    source_ref: str | None,
+) -> tuple[Any | None, bool, DamageSourceSnapshot | None]:
+    if not source_ref:
+        return None, False, None
+    stack_item = next(
+        (
+            item
+            for item in getattr(host.state, "stack", ())
+            if item.ref == source_ref
+        ),
+        None,
+    )
+    if stack_item is not None:
+        context = getattr(stack_item, "context", None) or {}
+        return _resolve_frame_source(
+            host,
+            card_object_id=stack_item.card_object_id,
+            source_object_id=stack_item.source_object_id,
+            expected_logical=context.get("source_logical_object_id"),
+            context=context,
+        )
+    for batch in getattr(host.state, "pending_trigger_batches", ()):
+        for group in getattr(batch, "groups", ()):
+            for occurrence in getattr(group, "items", ()):
+                if occurrence.ref != source_ref:
+                    continue
+                payload = getattr(occurrence, "payload", None) or {}
+                context = payload.get("context") or {}
+                expected_logical = (
+                    getattr(occurrence, "source_logical_object_id", None)
+                    or context.get("source_logical_object_id")
+                )
+                return _resolve_frame_source(
+                    host,
+                    card_object_id=payload.get("card_object_id"),
+                    source_object_id=(
+                        payload.get("source_object_id")
+                        or getattr(occurrence, "source_object_id", None)
+                    ),
+                    expected_logical=expected_logical,
+                    context=context,
+                )
+    for trigger in getattr(host.state, "delayed_triggers", ()):
+        if not getattr(trigger, "active", False) or trigger.ref != source_ref:
+            continue
+        template = getattr(trigger, "stack_template", None) or {}
+        context = template.get("context") or {}
+        expected_logical = (
+            getattr(trigger, "source_logical_object_id", None)
+            or context.get("source_logical_object_id")
+        )
+        return _resolve_frame_source(
+            host,
+            card_object_id=template.get("card_object_id"),
+            source_object_id=(
+                getattr(trigger, "source_object_id", None)
+                or template.get("source_object_id")
+            ),
+            expected_logical=expected_logical,
+            context=context,
+        )
+    return None, False, None
+
+
 def source_snapshot(
     host: Any,
     source_ref: str | None,
@@ -84,36 +191,11 @@ def source_snapshot(
     )
     via_stack_ability_source = False
     if source is None:
-        stack_item = next(
-            (
-                item
-                for item in host.state.stack
-                if item.ref == source_ref
-            ),
-            None,
+        source, via_stack_ability_source, lki_snapshot = _lookup_off_stack_source(
+            host, source_ref
         )
-        if stack_item is not None:
-            if stack_item.card_object_id:
-                source = host.state.cards.get(stack_item.card_object_id)
-            elif stack_item.source_object_id:
-                candidate = host.state.cards.get(stack_item.source_object_id)
-                expected_logical = (getattr(stack_item, "context", None) or {}).get(
-                    "source_logical_object_id"
-                )
-                if candidate is not None and (
-                    expected_logical is None
-                    or candidate.logical_object_id == expected_logical
-                ):
-                    source = candidate
-                    via_stack_ability_source = True
-            if source is None:
-                from .stack_damage_sources import SOURCE_DAMAGE_CONTEXT
-
-                captured = (getattr(stack_item, "context", None) or {}).get(
-                    SOURCE_DAMAGE_CONTEXT
-                )
-                if captured is not None:
-                    return DamageSourceSnapshot.from_dict(captured)
+        if lki_snapshot is not None:
+            return lki_snapshot
     if source is None:
         # Compatibility fallback for direct low-level effect calls and legacy
         # checkpoints that carry neither a live card handle nor a stack item
