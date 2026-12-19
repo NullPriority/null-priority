@@ -306,6 +306,9 @@ def _graveyard_set_template(text: str) -> PublicZoneMoveSetTemplate | None:
     elif normalized == "exile all creature cards from all graveyards":
         relation = PublicZoneSeatRelation.ANY
         query = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)
+    elif normalized == "exile all creature cards from your graveyard":
+        relation = PublicZoneSeatRelation.ACTOR
+        query = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)
     if relation is None:
         return None
     return PublicZoneMoveSetTemplate(
