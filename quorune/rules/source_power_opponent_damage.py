@@ -46,9 +46,13 @@ def source_power_opponent_damage_node_capabilities(effects, target_schema, mecha
 
 
 def source_power_opponent_damage_program_dependencies(program):
+    from ..creature_power_damage_model import is_occurrence_power_opponent_damage
+
     effects = tuple(program.effects)
-    matches = tuple(effect for effect in nested_effects((effects, program.handlers))
-                    if uses_source_power_opponent_damage(effect))
+    all_effects = tuple(nested_effects((effects, program.handlers)))
+    matches = tuple(effect for effect in all_effects if uses_source_power_opponent_damage(effect))
+    if not matches and any(is_occurrence_power_opponent_damage(effect) for effect in all_effects):
+        return ()
     if (not matches and SOURCE_POWER_OPPONENT_DAMAGE_MECHANIC not in program.coverage
             and SOURCE_POWER_OPPONENT_DAMAGE_CAPABILITY not in program.capability_dependencies):
         return ()

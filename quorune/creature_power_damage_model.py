@@ -15,6 +15,7 @@ OCCURRENCE_POWER_DAMAGE_VERSION = 3
 OCCURRENCE_POWER_DAMAGE_CONTEXT = "occurrence_power_damage_lki"
 OCCURRENCE_POWER_DAMAGE_SOURCE = "$context.card"
 OCCURRENCE_POWER_DAMAGE_LKI = f"$context.{OCCURRENCE_POWER_DAMAGE_CONTEXT}"
+OCCURRENCE_POWER_OPPONENT_DAMAGE_KIND = "each_opponent"
 ORIGINAL_SOURCE_RECIPIENT_VERSION = 4
 CREATURE_SELF_DAMAGE_SET_VERSION = 5
 CREATURE_SELF_DAMAGE_SET_KIND = "self_set"
@@ -115,6 +116,41 @@ def validate_source_power_opponent_damage(effect, *, resolved=False):
         expected["source_lki"] = values["source_lki"]
     if type(values.get("schema_version")) is not int or values != expected:
         raise ValueError("Source-power opponent damage requires its closed original-source result")
+
+
+def occurrence_power_opponent_damage_effect():
+    return {
+        "op": CREATURE_POWER_DAMAGE_OPERATION,
+        "schema_version": OCCURRENCE_POWER_DAMAGE_VERSION,
+        "kind": OCCURRENCE_POWER_OPPONENT_DAMAGE_KIND,
+        "source": OCCURRENCE_POWER_DAMAGE_SOURCE,
+        "source_lki": OCCURRENCE_POWER_DAMAGE_LKI,
+    }
+
+
+def is_occurrence_power_opponent_damage(effect):
+    return (
+        effect.get("op") == CREATURE_POWER_DAMAGE_OPERATION
+        and type(effect.get("schema_version")) is int
+        and effect.get("schema_version") == OCCURRENCE_POWER_DAMAGE_VERSION
+        and effect.get("kind") == OCCURRENCE_POWER_OPPONENT_DAMAGE_KIND
+    )
+
+
+def validate_occurrence_power_opponent_damage(effect, *, resolved=False):
+    expected = occurrence_power_opponent_damage_effect()
+    values = dict(effect)
+    if resolved:
+        for field in ("reason", "_runtime_source", "_replacement_event_ids", "_replacement_selections"):
+            values.pop(field, None)
+        ref = values.get("source")
+        if (type(ref) is not str or not ref or ref.startswith("$")
+                or not isinstance(values.get("source_lki"), Mapping)):
+            raise ValueError("Occurrence-power opponent damage requires its original public source")
+        expected["source"] = ref
+        expected["source_lki"] = values["source_lki"]
+    if type(values.get("schema_version")) is not int or values != expected:
+        raise ValueError("Occurrence-power opponent damage requires its closed entering/departing source result")
 
 TARGET_POWER_DAMAGE_COHORT_VERSION = 8
 TARGET_POWER_DAMAGE_COHORT_KIND = "target_power_creatures_and_opponents"
@@ -223,6 +259,9 @@ def creature_power_damage_runtime_dependencies(effect: Mapping[str, Any]) -> tup
         return TRAMPLE_BITE_DEPENDENCIES
     if uses_source_power_opponent_damage(effect):
         validate_source_power_opponent_damage(effect)
+        return (SOURCE_POWER_OPPONENT_DAMAGE_CAPABILITY,)
+    if is_occurrence_power_opponent_damage(effect):
+        validate_occurrence_power_opponent_damage(effect)
         return (SOURCE_POWER_OPPONENT_DAMAGE_CAPABILITY,)
     if is_creature_self_damage_set(effect):
         validate_creature_self_damage_set(effect)

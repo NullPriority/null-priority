@@ -206,8 +206,28 @@ def occurrence_power_damage_event_is_closed(event, active_zone):
 
 
 def _occurrence_power_damage_capabilities(effect, target_schema, mechanics):
+    from ..creature_power_damage_model import (
+        SOURCE_POWER_OPPONENT_DAMAGE_CAPABILITY,
+        is_occurrence_power_opponent_damage,
+        validate_occurrence_power_opponent_damage,
+    )
     from .damage_capability_shapes import fixed_damage_node_capabilities
 
+    if is_occurrence_power_opponent_damage(effect):
+        if target_schema is not None or "cr-120-damage" not in mechanics:
+            return ()
+        try:
+            validate_occurrence_power_opponent_damage(effect)
+        except (TypeError, ValueError):
+            return ()
+        return tuple(sorted({
+            CREATURE_POWER_DAMAGE_CAPABILITY,
+            SOURCE_POWER_OPPONENT_DAMAGE_CAPABILITY,
+            "resolution.event_object.fixed_result",
+            "damage.amount.positive",
+            "damage.result.player_life",
+            "damage.source.event_object_current_or_lki",
+        }))
     schema = thaw_value(target_schema)
     if not isinstance(schema, Mapping) or type(effect.get("schema_version")) is not int:
         return ()
@@ -423,6 +443,9 @@ def fixed_creature_power_damage_node_capabilities(
         return target_power_damage_cohort_node_capabilities(effects, target_schema)
     if any(uses_source_power_opponent_damage(effect) for effect in effects):
         return source_power_opponent_damage_node_capabilities(effects, target_schema, mechanics)
+    from ..creature_power_damage_model import is_occurrence_power_opponent_damage
+    if len(effects) == 1 and is_occurrence_power_opponent_damage(effects[0]):
+        return _occurrence_power_damage_capabilities(effects[0], target_schema, mechanics)
     if any(is_creature_self_damage_set(effect) or is_creature_controller_damage_set(effect) for effect in effects):
         return _creature_self_damage_set_capabilities(effects, target_schema, mechanics)
     from ..reciprocal_power_damage import RECIPROCAL_POWER_MECHANIC, reciprocal_power_damage_capabilities
