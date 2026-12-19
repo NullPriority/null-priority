@@ -931,6 +931,22 @@ def typed_resolution_effect_template(
             from ..rules.paid_exile_creature_power import PAID_EXILE_POWER_TEMPLATE, corpse_explosion_effect
 
             return (PAID_EXILE_POWER_TEMPLATE, (corpse_explosion_effect(),), None, ("cr-120-damage",))
+    if source_is_permanent is False and text.casefold().replace("’", "'") == (
+        "tap target untapped creature you control. if you do, add an amount of {c} equal to that creature's mana value."
+    ):
+        return (
+            "tap-target-creature-you-untapped-add-mana-value-v1",
+            ({"op": "tap", "card": "$target.0", "if_tapped_add_colorless_mana_value": 1},),
+            {
+                "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                "types_any": ["creature"], "controller_relation": "you",
+                "state_predicate": {
+                    "entered_this_turn": False, "tapped": False,
+                    "counter_name": None, "minimum_counter_count": None,
+                },
+            },
+            ("tap-and-untap", "cr-115-targets"),
+        )
     if source_is_permanent is False and text.casefold() in {
         "draw a card for each spell you've cast this turn from anywhere other than your hand.",
         "draw a card for each spell you’ve cast this turn from anywhere other than your hand.",
