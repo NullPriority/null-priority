@@ -177,6 +177,27 @@ def apply_move_if_in_zone(
 
     if NONLAND_DISCARD_MOVE_FIELD in effect:
         return apply_nonland_discard_exile_cast(host, effect, actor=actor, reason=reason)
+    if "graveyard_arrival_exile_v1" in effect:
+        arrival_id = effect.get("arrival_identity")
+        card_ref = effect.get("card")
+        if (effect.get("graveyard_arrival_exile_v1") != 1
+                or effect.get("from") != "graveyard"
+                or effect.get("destination") != "exile"
+                or type(arrival_id) is not str or not arrival_id
+                or type(card_ref) is not str or not card_ref):
+            raise GameRuleError("Graveyard-arrival exile requires its sealed arrival identity")
+        target_card = next(
+            (row for row in host.state.cards.values() if row.ref == card_ref),
+            None,
+        )
+        if (target_card is None or target_card.zone != "graveyard"
+                or target_card.logical_object_id != arrival_id):
+            return None
+        return _apply_move_if_in_zone(
+            host,
+            {"op": "move_if_in_zone", "card": card_ref, "from": "graveyard", "destination": "exile"},
+            actor=actor, operation=operation, reason=reason,
+        )
     if uses_discarded_card_exile(effect):
         try:
             movement = discarded_card_exile_movement(effect, actor=actor)

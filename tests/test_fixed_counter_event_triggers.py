@@ -4966,3 +4966,117 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(rs, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w6_planar_void_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.discarded_card_exile import discarded_card_exile_runtime_dependencies
+        from quorune.semantics import SemanticRegistry
+
+        void_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b144",
+            "name": "Planar Void",
+            "mana_cost": "{B}",
+            "cmc": 1.0,
+            "type_line": "Enchantment",
+            "oracle_text": "Whenever another card is put into a graveyard from anywhere, exile that card.",
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "1998-10-12",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w6.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [void_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w6.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                void_orig = local_db.lookup("Planar Void")
+                ir = compile_oracle_card(void_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, void_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                # Fail-closed negative check: wrong event rejected by runtime dependency validator.
+                from types import SimpleNamespace
+                from quorune.rules.discarded_card_exile import graveyard_arrival_exile_effect
+                bad_prog = SimpleNamespace(
+                    event="creature.dies", active_zone="battlefield",
+                    effects=(graveyard_arrival_exile_effect(),),
+                    target_schema=None, cost_schema=None, handlers=(), trigger_limit=None,
+                )
+                with self.assertRaises(ValueError):
+                    discarded_card_exile_runtime_dependencies(bad_prog)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def move_to_gy(session, card_obj):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        eng.move_card(card_obj.object_id, "graveyard", semantic_events=True)
+                        eng.pump()
+
+                    s = self.session(366001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (void_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    pvoid = self.add(eng, "Planar Void", seat="A", ref="planar-void")
+                    body_a = self.add(eng, "Generic Bound Body", seat="A", ref="body-a")
+                    body_b = self.add(eng, "Generic Bound Body", seat="B", zone="library", ref="body-b")
+                    body_lki = self.add(eng, "Generic Bound Body", seat="A", zone="hand", ref="body-lki")
+
+                    # 1. Battlefield -> graveyard (own card) triggers Planar Void -> exiles.
+                    move_to_gy(s, body_a)
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("exile", body_a.zone)
+                    self.replay(s, load=True)
+
+                    # 2. Library -> graveyard (opponent card) triggers Planar Void -> exiles.
+                    move_to_gy(s, body_b)
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("exile", body_b.zone)
+                    self.replay(s, load=True)
+
+                    # 3. CR 400.7: card leaves graveyard before trigger resolves -> stays in hand, NOT exiled.
+                    move_to_gy(s, body_lki)
+                    self.assertEqual(1, len(eng.state.stack))
+                    eng.move_card(body_lki.object_id, "hand", semantic_events=False)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("hand", body_lki.zone)
+                    self.replay(s, load=True)
+
+                    # 4. Self-exclusion: Planar Void itself going to graveyard does NOT trigger itself.
+                    move_to_gy(s, pvoid)
+                    self.assertEqual([], eng.state.stack)
+                    self.assertEqual("graveyard", pvoid.zone)
+                    self.checkpoint(s)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()

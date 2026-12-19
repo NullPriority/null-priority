@@ -61,7 +61,7 @@ _PUBLIC_DAMAGE_TRIGGER = re.compile(
 ANYWHERE_GRAVEYARD_VARIANT = 'public_anywhere_graveyard_card'
 ANYWHERE_GRAVEYARD_CAPABILITY = 'trigger.event.normalized_anywhere_graveyard'
 _ANYWHERE_GRAVEYARD = re.compile(
-    r'^(?:When|Whenever) a(?:n)? (?P<quality>(?:[a-z][a-z\' -]*? )?)'
+    r'^(?:When|Whenever) (?:(?P<another>another)|a(?:n)?) (?P<quality>(?:[a-z][a-z\' -]*? )?)'
     r'card is put into (?P<owner>your|an opponent\'s|a) graveyard from anywhere, (?P<body>.+)$', re.I,
 )
 
@@ -72,6 +72,8 @@ def _anywhere_graveyard_spec(material_line):
         return None
     quality = match['quality'].strip().casefold()
     conditions = [{'field': 'token', 'op': 'eq', 'value': False}]
+    if match['another'] is not None:
+        conditions.append({'field': 'card', 'op': 'ne', 'value': '$source.ref'})
     colors = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
     card_types = {
         'artifact', 'battle', 'creature', 'enchantment', 'instant',
