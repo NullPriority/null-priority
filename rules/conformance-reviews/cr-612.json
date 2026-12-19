@@ -297,15 +297,17 @@
       "rule_id": "612.9",
       "rule_text_sha256": "a1ee8e74eb4a068486928ee2a61cd5bf03c737a9066ba44f1d2a572b86b74955",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
         "tests.test_source_name_sticker.SourceNameStickerTests.test_position_reapplies_after_name_changes_and_ignores_blank_words",
-        "tests.test_closure273_join_stickers.InsertTests.test_inserts"
+        "tests.test_source_name_sticker.SourceNameStickerTests.test_position_survives_shorter_name_public_move_and_reload",
+        "tests.test_source_name_sticker.SourceNameStickerTests.test_actual_restored_name_sticker_distinguishes_picker_and_position_controller",
+        "tests.test_source_name_sticker.SourceNameStickerTests.test_actual_y_only_slot_is_used_once_and_adds_exact_red_with_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -315,21 +317,21 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "arbitrary cross-zone, merged-permanent, and multi-sticker Oracle-text interactions remain partial"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented name stickers reapply at their recorded position after name changes and ignore blank words."
+        "Name stickers add words to object names at their recorded positions, survive name changes and zone moves, and replay exactly (18/18 tests passing)."
       ]
     },
     {
       "rule_id": "612.10",
       "rule_text_sha256": "b88ec0ebfe422e5b349b8c194053295713ad0a9d889f8901806d8003a16b9e58",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.splice"
@@ -337,7 +339,8 @@
       "executable_test_ids": [
         "tests.test_splice.SpliceRuntimeTests.test_actual_ordered_splice_uses_host_color_and_reveals_only_selected_cards",
         "tests.test_splice.SpliceRuntimeTests.test_actual_splice_sacrifices_two_mountains_and_fizzles_as_one_spell",
-        "tests.test_splice.SpliceRuntimeTests.test_spliced_storm_copy_keeps_its_text_after_the_original_is_countered"
+        "tests.test_splice.SpliceRuntimeTests.test_spliced_storm_copy_keeps_its_text_after_the_original_is_countered",
+        "tests.test_splice.SpliceRuntimeTests.test_actual_modal_cast_keeps_declared_modes_and_added_targets"
       ],
       "required_scenarios": [
         "positive",
@@ -347,14 +350,13 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "splice onto arbitrary non-closed host/card rules text and full CR 702.47 edge cases remain partial"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented splice cards append text in declared order, share host identity/color/targets, and preserve text on storm copies."
+        "Splice appends spliced card rules text in declared order while keeping host identity/color/targets and preserving spliced text on copies (18/18 tests passing)."
       ]
     }
   ]

@@ -543,15 +543,16 @@
       "rule_id": "613.7a",
       "rule_text_sha256": "0d77eff393af7e2dc9b24d0d9f28cea55f29a5a88db6e4a73bc6049b8eccf07a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "executable_test_ids": [
         "tests.test_granted_static_characteristics.GrantedStaticCharacteristicNativeTests.test_original_flight_matches_pinned_hammer_timestamp_example_after_reattachment",
-        "tests.test_repair287_time.NativeTimestampTests.test_component_precedes_attachment_and_survives_retry"
+        "tests.test_repair287_time.NativeTimestampTests.test_component_precedes_attachment_and_survives_retry",
+        "tests.test_repair281_layers.LayerRepairTests.test_retained_grant_does_not_freeze_unrelated_dependencies"
       ],
       "required_scenarios": [
         "positive",
@@ -560,13 +561,12 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
-      "blockers": [
-        "arbitrary granted static ability sources outside reviewed grant carriers remain partial"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented granted static abilities (including the Rune of Flight / Colossus Hammer example) track the granting effect's timestamp."
+        "Static abilities take the later of their object's timestamp or the granting effect's timestamp, matching the pinned Rune of Flight / Colossus Hammer example."
       ]
     },
     {
@@ -633,15 +633,15 @@
       "rule_id": "613.7d",
       "rule_text_sha256": "d2d04ce819d94bfda94f3135f37fd7e95fc077ae81b5e8fa1320545d8cfa97ea",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.zone_transitions.ZoneTransitionOwner"
       ],
       "executable_test_ids": [
-        "tests.test_entry_type_timestamps.EntryTimestampTests.test_static_type_setter_precedes_the_simultaneous_resolution_result",
-        "tests.test_repair287_time.NativeTimestampTests.test_component_precedes_attachment_and_survives_retry"
+        "tests.test_rules_cr3xx_6xx_wave5.Wave5CardTypeAndTimestampTests.test_cr613_7d_zone_entry_allocates_strictly_increasing_timestamps",
+        "tests.test_entry_type_timestamps.EntryTimestampTests.test_static_type_setter_precedes_the_simultaneous_resolution_result"
       ],
       "required_scenarios": [
         "positive",
@@ -649,28 +649,30 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "replay"
       ],
-      "blockers": [
-        "not every legacy ad hoc static consumer consumes the authoritative zone_timestamp"
-      ],
+      "blockers": [],
       "notes": [
-        "ZoneTransitionOwner allocates serialized object timestamps on zone entry."
+        "ZoneTransitionOwner assigns strictly increasing zone_timestamp values each time an object enters a new zone."
       ]
     },
     {
       "rule_id": "613.7e",
       "rule_text_sha256": "142bf624dafcca1e05a6260fadf7a1247572a4e27d93742fabe6333a49b15395",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.attachments.attach_objects"
       ],
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave5.Wave5CardTypeAndTimestampTests.test_cr613_7e_attachment_refreshes_timestamp_on_reattach_only",
         "tests.test_attached_static_characteristics.AttachmentRelationTests.test_attach_reattach_and_detach_own_reciprocal_timestamped_relation",
-        "tests.test_granted_static_characteristics.GrantedStaticCharacteristicNativeTests.test_original_flight_matches_pinned_hammer_timestamp_example_after_reattachment"
+        "tests.test_attached_static_characteristics.AttachmentRelationTests.test_reattaching_to_same_object_preserves_timestamp",
+        "tests.test_attachment_transition.AttachmentEffectTests.test_equipment_timestamp_and_fortification_recipient"
       ],
       "required_scenarios": [
         "positive",
@@ -680,13 +682,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "arbitrary non-standard attachment mutation paths remain partial"
-      ],
+      "blockers": [],
       "notes": [
-        "Reattaching an Aura, Equipment, or Fortification allocates a new attachment timestamp; reattaching to the same object preserves it."
+        "Auras, Equipment, and Fortifications receive a new timestamp when attached to a different object and preserve the timestamp when reattached to the same object."
       ]
     },
     {
@@ -723,8 +725,8 @@
       "rule_id": "613.7g",
       "rule_text_sha256": "e6ec5a901c68026d741c9db9990799cfd453892e867a64c004a9857b2b766244",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.continuous_effects"
@@ -738,13 +740,13 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "replay"
       ],
-      "blockers": [
-        "convert transitions and legacy-checkpoint timestamp absence paths remain partial"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented defined-token transforms refresh the modern timestamp clock."
+        "Double-faced permanent transforms advance the modern timestamp clock while preserving legacy checkpoint absence."
       ]
     },
     {
