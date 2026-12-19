@@ -1277,7 +1277,7 @@ class CommanderEngine(
         discard_batch_member: bool = False,
         origin_copy_snapshot: Mapping[str, Any] | None = None,
         discard_was_revealed: bool = False,
-        committed_reveals: Sequence[Any] = (),
+        committed_reveals: Sequence[Any] = (), exiling_controller: str | None = None,
     ) -> None:
         """Game Record v3 compatibility facade for normalized zone events."""
 
@@ -1296,7 +1296,7 @@ class CommanderEngine(
                     source_zones=departure_source_zones,
                     source_characteristics=departure_source_characteristics,
                     putting_player=putting_player,
-                    copy_snapshot=origin_copy_snapshot,
+                    copy_snapshot=origin_copy_snapshot, exiling_controller=exiling_controller,
                 ),
                 destination=destination,
                 reason=reason,
