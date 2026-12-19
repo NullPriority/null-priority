@@ -9,6 +9,7 @@ from typing import Any, Mapping, Protocol, Sequence
 from .errors import GameRuleError
 from .model import LAND_ENTRY_PAYMENT_VALIDATION_FIELD, land_entry_affordability_version
 from .life_state import LifeStateError, prepare_life_payment
+from .team import TeamLedger
 from .mana_undo import clear_mana_undo_stack
 from .replacement.operations import AddAmount
 from .replacement.ordering import (
@@ -61,12 +62,24 @@ def validate_batched_entry_life_requests(changes, prepared_replacements, entry_p
 
 def preflight_batched_entry_life_payments(host, prepared, paid_objects):
     # Prepared batches can bypass explicit request decoding. Their selected
-    # payments still draw on the same pool of life.
+    # payments — including replacement-chosen entry life payments and shared
+    # team life pools — still draw on the same pool of life.
     selected = tuple(key for key, plan in prepared.items() if plan.requested_entry_pay_life is True)
-    if not paid_objects and not selected:
+    explicit = tuple(dict.fromkeys((*(paid_objects or ()), *selected)))
+    explicit_set = set(explicit)
+    replacement_paid = tuple(
+        key for key, plan in prepared.items()
+        if key not in explicit_set
+        and plan.destination == "battlefield"
+        and type(plan.entry_life_payment) is int
+        and plan.entry_life_payment > 0
+    )
+    if not explicit and not replacement_paid:
         return
+    ledger = TeamLedger.read(getattr(host, "state", None))
     totals = {}
-    for object_id in dict.fromkeys((*(paid_objects or ()), *selected)):
+    representative = {}
+    for object_id in explicit:
         plan = prepared.get(object_id)
         if plan is None:
             raise GameRuleError("A selected life payment has no prepared entry")
@@ -78,10 +91,20 @@ def preflight_batched_entry_life_payments(host, prepared, paid_objects):
                 or plan.destination_controller is None):
             raise GameRuleError("A selected battlefield entry cannot authorize its life payment")
         controller = plan.destination_controller
-        totals[controller] = totals.get(controller, 0) + plan.entry_life_payment
-    for controller, amount in totals.items():
+        owner = ledger.owner(controller)
+        representative.setdefault(owner, controller)
+        totals[owner] = totals.get(owner, 0) + plan.entry_life_payment
+    for object_id in replacement_paid:
+        plan = prepared[object_id]
+        if plan.object_id != object_id or plan.destination_controller is None:
+            raise GameRuleError("A selected battlefield entry cannot authorize its life payment")
+        controller = plan.destination_controller
+        owner = ledger.owner(controller)
+        representative.setdefault(owner, controller)
+        totals[owner] = totals.get(owner, 0) + plan.entry_life_payment
+    for owner, amount in totals.items():
         try:
-            prepare_life_payment(host, controller, amount)
+            prepare_life_payment(host, representative[owner], amount)
         except LifeStateError as exc:
             raise GameRuleError(str(exc)) from exc
 
