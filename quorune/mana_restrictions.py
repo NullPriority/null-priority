@@ -191,12 +191,14 @@ def acquired_ability_any_color_payer(context):
 def ability_mana_spend_context(
     type_line: str, *, source_zone: str | None = None, source_type_line: str | None = None,
     activation_id: str | None = None, payer: str | None = None,
-    source_colors=None, has_x: bool = False,
+    source_colors=None, has_x: bool = False, has_c: bool = False,
 ) -> str:
     """Encode the ability's source and any payment permission of its current occurrence."""
     context = _typed_context("ability", type_line, source_zone=source_zone, source_type_line=source_type_line)
     if has_x:
         context += ";has-x=1"
+    if has_c:
+        context += ";has-c=1"
     if source_colors is not None:
         context += ";ability-colors=" + "".join(color for color in "WUBRG" if color in source_colors)
     if activation_id is not None:
@@ -227,17 +229,39 @@ def ability_has_x_if_relevant(host, seat, ability) -> bool:
     )
 
 
-def ability_source_colors_if_relevant(host, seat, source):
-    """Return source colors only when a colorless-Eldrazi restriction is live."""
+def ability_has_c_if_relevant(host, seat, ability) -> bool:
+    """Return True only for {C}-cost abilities when a colorless_or_c_cost_only restriction is live."""
+    mana = getattr(ability, "mana", None) or {}
+    if int(mana.get("C", 0)) <= 0:
+        return False
     from .mana_provenance import mana_provenance_lots
 
     player = host.state.players.get(seat)
     if player is None:
+        return False
+    if any(lot.restriction == "colorless_or_c_cost_only" for lot in mana_provenance_lots(player)):
+        return True
+    return any(
+        candidate.mana_spend_restriction == "colorless_or_c_cost_only"
+        for oid in player.zones["battlefield"]
+        for card in (host.state.cards[oid],)
+        if not card.phased_out and card.controller == seat
+        for candidate in host._activated_abilities(card)
+    )
+
+
+def ability_source_colors_if_relevant(host, seat, source):
+    """Return source colors only when a colorless-permanent mana restriction is live."""
+    from .mana_provenance import mana_provenance_lots
+
+    tracked = ("colorless_eldrazi_spell_or_ability", "colorless_or_c_cost_only")
+    player = host.state.players.get(seat)
+    if player is None:
         return None
-    if any(lot.restriction == "colorless_eldrazi_spell_or_ability" for lot in mana_provenance_lots(player)):
+    if any(lot.restriction in tracked for lot in mana_provenance_lots(player)):
         return tuple(host._effective_card_data(source).get("colors") or ())
     if any(
-        ability.mana_spend_restriction == "colorless_eldrazi_spell_or_ability"
+        ability.mana_spend_restriction in tracked
         for oid in player.zones["battlefield"]
         for card in (host.state.cards[oid],)
         if not card.phased_out and card.controller == seat
@@ -281,7 +305,7 @@ def split_spell_colors(context):
     return rest, tuple(colors)
 
 
-_CAST_FLAG_ORDER = "KDFGV"
+_CAST_FLAG_ORDER = "KDFGVCM"
 
 
 def _valid_cast_flags(cast_flags: str) -> bool:
@@ -379,6 +403,8 @@ def _context_facts(
             base, _, raw_colors = spend_context.rpartition(";ability-colors=")
             if raw_colors == "".join(color for color in "WUBRG" if color in raw_colors):
                 spend_context = base
+        if spend_context.endswith(";has-c=1"):
+            spend_context = spend_context.removesuffix(";has-c=1")
         if spend_context.endswith(";has-x=1"):
             spend_context = spend_context.removesuffix(";has-x=1")
         if spend_context.endswith(";power-up=1"):
@@ -454,7 +480,7 @@ def mana_restriction_allows(
                        "face_down_or_turn_creature_up",
                        "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
                        "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only",
-                       "graveyard_spell_only", "devoid_spell_only",
+                       "graveyard_spell_only", "devoid_spell_only", "commander_spell_only", "colorless_or_c_cost_only",
                        "spell_five_or_x", "creature_four_or_x", "x_cost_only"}:
         from .native_rules import native
 

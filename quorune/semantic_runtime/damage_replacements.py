@@ -1302,11 +1302,12 @@ def collect_damage_replacement_effects(
     registry = default_damage_replacement_registry()
     effects: list[ReplacementEffect] = []
     qualified_entry_ids = None
-    qualified_counter_ids_by_controller: dict[str, tuple[str, ...]] = {}
+    qualified_counter_ids_by_controller: dict[tuple[str, str | None], tuple[str, ...]] = {}
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.source_qualified_damage_double import (
         HANDLER as QUALIFIED_DAMAGE_HANDLER, current_committed_entry_incarnations,
         current_counter_source_ids, current_replacement_chosen_subtype,
+        required_counter_type, requires_chosen_subtype,
         requires_committed_entry_incarnations, requires_counter_source_ids,
     )
     from .current_ability_components import program_has_current_ability_fragments
@@ -1346,12 +1347,14 @@ def collect_damage_replacement_effects(
                             qualified_entry_ids = current_committed_entry_incarnations(host.state)
                         source_entries = qualified_entry_ids
                     elif requires_counter_source_ids(descriptor):
-                        if source.controller not in qualified_counter_ids_by_controller:
-                            qualified_counter_ids_by_controller[source.controller] = current_counter_source_ids(
-                                host.state, source.controller,
+                        counter_type = required_counter_type(descriptor)
+                        cache_key = (source.controller, counter_type)
+                        if cache_key not in qualified_counter_ids_by_controller:
+                            qualified_counter_ids_by_controller[cache_key] = current_counter_source_ids(
+                                host.state, source.controller, counter_type,
                             )
-                        source_counter_ids = qualified_counter_ids_by_controller[source.controller]
-                    else:
+                        source_counter_ids = qualified_counter_ids_by_controller[cache_key]
+                    elif requires_chosen_subtype(descriptor):
                         chosen_source_subtype = current_replacement_chosen_subtype(source)
                 linked_player = None
                 if descriptor.get("handler_id") == LINKED_PLAYER_DAMAGE_HANDLER_ID:

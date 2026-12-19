@@ -775,7 +775,10 @@ def _activation_choice_schema(host, seat, source, ability, hint):
     choices = _activation_intrinsic_choice_schema(host, seat, source, ability, hint)
     if not (hint.get("m") or hint.get("mana_options") or ability.chooses_activation_x):
         return choices
-    from ...mana_restrictions import ability_has_x_if_relevant, ability_mana_spend_context, ability_source_colors_if_relevant
+    from ...mana_restrictions import (
+        ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+        ability_source_colors_if_relevant,
+    )
     from ..hand_artifact_mana import artifact_hand_mana_payment_fields
 
     cost_type = str(host._effective_card_data(source).get("type_line") or "")
@@ -784,6 +787,7 @@ def _activation_choice_schema(host, seat, source, ability, hint):
         cost_type, source_zone=source.zone, activation_id=ability.ability_id, payer=seat,
         source_colors=ability_source_colors_if_relevant(host, seat, source),
         has_x=ability_has_x_if_relevant(host, seat, ability),
+        has_c=ability_has_c_if_relevant(host, seat, ability),
     )
     fields = artifact_hand_mana_payment_fields(
         host, seat, spend_context=class_level_context(host,source,ability,base_context),

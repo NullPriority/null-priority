@@ -242,6 +242,10 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
         "cast a spell from anywhere other than your hand" => Some("nonhand_spell_only"),
         "cast a spell from your graveyard" => Some("graveyard_spell_only"),
         "cast a spell with devoid" => Some("devoid_spell_only"),
+        "cast your commander" => Some("commander_spell_only"),
+        "cast a colorless spell, activate an ability of a colorless permanent, or pay a cost that contains {c}" => {
+            Some("colorless_or_c_cost_only")
+        }
         "cast spells you don't own" => Some("nonowned_spell_only"),
         "cast an instant or sorcery spell or a kicked spell" => Some("instant_sorcery_or_kicked"),
         "pay a disturb cost or cast an instant or sorcery spell" => {
@@ -298,6 +302,14 @@ fn native_special_mana_allowed(
         }
         "graveyard_spell_only" => kind == "spell" && flags.contains('G'),
         "devoid_spell_only" => kind == "spell" && flags.contains('V'),
+        "commander_spell_only" => kind == "spell" && flags.contains('M'),
+        "colorless_or_c_cost_only" => {
+            (kind == "spell" && (context.ends_with(";spell-colors=") || flags.contains('C')))
+                || (kind == "ability"
+                    && (context.contains(";ability-colors=;")
+                        || context.ends_with(";ability-colors=")
+                        || context.split(';').any(|f| f == "has-c=1")))
+        }
         "kicked_spell_only" => kind == "spell" && flags.contains('K'),
         "nonowned_spell_only" => kind == "spell" && flags.contains('F'),
         "instant_sorcery_or_kicked" => {

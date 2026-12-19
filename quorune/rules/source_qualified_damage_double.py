@@ -37,12 +37,20 @@ def requires_counter_source_ids(descriptor):
     return SourceQualifiedDamageDouble.requires_counters(descriptor)
 
 
+def requires_chosen_subtype(descriptor):
+    return SourceQualifiedDamageDouble.requires_chosen_subtype(descriptor)
+
+
+def required_counter_type(descriptor):
+    return SourceQualifiedDamageDouble.counter_type(descriptor)
+
+
 def current_committed_entry_incarnations(state):
     return SourceQualifiedDamageDouble.entry_ids(state)
 
 
-def current_counter_source_ids(state, controller):
-    return SourceQualifiedDamageDouble.counter_ids(state, controller)
+def current_counter_source_ids(state, controller, counter_type=None):
+    return SourceQualifiedDamageDouble.counter_ids(state, controller, counter_type)
 
 
 def current_replacement_chosen_subtype(source):
