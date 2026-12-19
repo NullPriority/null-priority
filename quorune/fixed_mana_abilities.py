@@ -229,6 +229,7 @@ class FixedActivatedManaAbilitySpec:
     activation_limit: ActivationLimit | None = None
     activation_conditions: tuple[ActivationCondition, ...] = ()
     source_counter_removal_cost: SourceCounterRemovalCost | None = None
+    source_counter_placement_cost: Any = None
     result: FixedManaResultSpec | None = None
     choices: tuple[Any,...] = ()
     mana_cost_options: tuple[ActivationManaCostOption, ...] = ()
@@ -514,6 +515,10 @@ class FixedActivatedManaAbilitySpec:
             value["source_counter_removal_cost"] = (
                 self.source_counter_removal_cost.to_dict()
             )
+        if self.source_counter_placement_cost is not None:
+            value["source_counter_placement_cost"] = (
+                self.source_counter_placement_cost.to_dict()
+            )
         return value
 
     @classmethod
@@ -545,6 +550,8 @@ class FixedActivatedManaAbilitySpec:
             expected.add("spend_restriction")
         if "source_counter_removal_cost" in value:
             expected.add("source_counter_removal_cost")
+        if "source_counter_placement_cost" in value:
+            expected.add("source_counter_placement_cost")
         if 'result' in value:
             expected.add('result')
         if 'choices' in value:expected.add('choices')
@@ -620,6 +627,13 @@ class FixedActivatedManaAbilitySpec:
                     raw_source_counter_cost
                 )
             ),
+            source_counter_placement_cost=(
+                None
+                if "source_counter_placement_cost" not in value
+                else __import__(
+                    "quorune.activated_ability_descriptor", fromlist=("decode_source_counter_placement_cost")
+                ).decode_source_counter_placement_cost(value["source_counter_placement_cost"])
+            ),
             result=FixedManaResultSpec.from_dict(value['result']) if 'result' in value else None,
             luck_counter_color_choice=value.get("luck_counter_color_choice", False),
             exile_source_from_hand=value.get("exile_source_from_hand", False),
@@ -650,6 +664,7 @@ class FixedActivatedManaAbilitySpec:
             activation_limit=self.activation_limit,
             activation_conditions=self.activation_conditions,
             source_counter_removal_cost=self.source_counter_removal_cost,
+            source_counter_placement_cost=self.source_counter_placement_cost,
             fixed_mana_result=self.result,
             choices=self.choices,
             mana_cost_options=self.mana_cost_options,
@@ -1041,7 +1056,8 @@ def compile_fixed_activated_mana_ability(
             life_payment=ability.life_payment, modes=(), result=FixedManaResultSpec(DOUBLE_UNSPENT_MANA, schema_version=7),
             spend_restriction=ability.mana_spend_restriction, choices=ability.choices,
             activation_limit=ability.activation_limit, activation_conditions=ability.activation_conditions,
-            source_counter_removal_cost=ability.source_counter_removal_cost, mana_cost_options=ability.mana_cost_options,
+            source_counter_removal_cost=ability.source_counter_removal_cost,
+        source_counter_placement_cost=ability.source_counter_placement_cost, mana_cost_options=ability.mana_cost_options,
         )
     if has_forage_mana_choice(ability):
         return _compile_forage_mana_ability(ability)
@@ -1163,6 +1179,7 @@ def compile_fixed_activated_mana_ability(
         activation_limit=ability.activation_limit,
         activation_conditions=tuple(ability.activation_conditions),
         source_counter_removal_cost=ability.source_counter_removal_cost,
+        source_counter_placement_cost=ability.source_counter_placement_cost,
         result=result,
         choices=tuple(ability.choices),
         mana_cost_options=ability.mana_cost_options,

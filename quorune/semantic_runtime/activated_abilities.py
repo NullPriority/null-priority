@@ -160,6 +160,7 @@ def fixed_source_destination_runtime_dependencies(program):
 def source_counter_placement_runtime_dependencies(program):
     from ..activated_ability_descriptor import (
         SOURCE_COUNTER_PLACEMENT_CAPABILITY, SOURCE_COUNTER_PLACEMENT_FIELD,
+        SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY, SOURCE_MINUS_ZERO_MINUS_ONE_COST,
         decode_source_counter_placement_cost,
     )
 
@@ -169,6 +170,35 @@ def source_counter_placement_runtime_dependencies(program):
                 if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
     if field not in cost and not any(field in ability for ability in catalogs):
         return ()
+    if (
+        field in cost
+        and decode_source_counter_placement_cost(cost[field]) == SOURCE_MINUS_ZERO_MINUS_ONE_COST
+    ):
+        required_mana = {
+            "text", "mana", "complex_symbols", "tap_source", "untap_source",
+            "discard_source", "sacrifice_source", "exile_source", "life_payment",
+            "energy_payment", "loyalty_delta", "source_counter_removal_cost",
+            "choices", "uncompiled_costs", "activation_limit", field,
+        }
+        handler_ids = {handler.get("handler_id") for handler in program.handlers}
+        if (
+            program.event != "activate" or program.active_zone != "battlefield"
+            or program.target_schema is not None or program.event_condition is not None
+            or len(catalogs) != 1 or len(program.handlers) != 2
+            or handler_ids != {ACTIVATED_ABILITY_CATALOG_HANDLER_ID, "ability.activated.mana.fixed-output.v1"}
+            or tuple(program.effects) != ()
+            or set(cost) != required_mana
+            or cost["loyalty_delta"] is not None
+            or cost["activation_limit"] != "once_per_turn"
+            or not isinstance(cost["mana"], Mapping)
+            or cost["mana"] != catalogs[0]["mana"] or any(cost["mana"].values())
+            or cost["text"] != catalogs[0]["cost_text"]
+            or any(cost[name] for name in required_mana - {"text", "mana", "loyalty_delta", "activation_limit", field})
+            or decode_source_counter_placement_cost(cost[field])
+                != ActivatedAbility.from_dict(thaw_value(catalogs[0])).source_counter_placement_cost
+        ):
+            raise ValueError("The -0/-1 source counter mana ability must retain its exact price and limit")
+        return (SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY, "activation.usage.once_per_turn", "mana.activated.fixed_output")
     required = {"text", "mana", "complex_symbols", "tap_source", "untap_source",
                 "discard_source", "sacrifice_source", "exile_source", "life_payment",
                 "energy_payment", "loyalty_delta", "source_counter_removal_cost",

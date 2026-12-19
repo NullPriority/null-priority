@@ -148,7 +148,7 @@ def activation_availability(
     if ability.source_counter_placement_cost is not None:
         from .counter_costs import source_counter_placement_is_payable
 
-        if not source_counter_placement_is_payable(host, seat, card):
+        if not source_counter_placement_is_payable(host, seat, card, cost=ability.source_counter_placement_cost):
             return "unpayable", "source_counter_placement_prohibited"
     if ability.source_counter_removal_cost is not None:
         cost = ability.source_counter_removal_cost
