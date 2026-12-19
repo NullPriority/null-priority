@@ -1266,6 +1266,9 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if effect.get("schema_version") == 61:
             from .energy_entry import prepare
             return prepare(effect, context)
+        if effect.get("schema_version") == 63:
+            from .energy_source_maintenance import prepare
+            return prepare(effect, context)
         if effect.get('schema_version') in {4, ENTRANT_X_PAYMENT_VERSION}:
             from .reflexive_payment import prepare_reflexive_payment
             return prepare_reflexive_payment(effect,context)
@@ -1337,6 +1340,9 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if continuation.effect.get("schema_version") == 61:
             from .energy_entry import complete
             return complete(continuation, response, query)
+        if continuation.effect.get("schema_version") == 63:
+            from .energy_source_maintenance import complete
+            return complete(continuation, response, query)
         if continuation.effect.get('schema_version') in {4, ENTRANT_X_PAYMENT_VERSION}:
             from .reflexive_payment import complete_reflexive_payment
             return complete_reflexive_payment(continuation,response,query)
@@ -1385,6 +1391,7 @@ PAYMENT_CHOICE_HANDLERS = (
             "upkeep_effect_cost", "effect_cost_age", "effect_cost_recipients",
             "upkeep_graveyard_library_cost", "graveyard_cost_state",
             "energy_result", "_energy_enabled",
+            "energy_cost",
             "reflexive_program",
             ENTRY_PLAYER_COUNTER_PAYMENT_FIELD,
             OPPONENT_EVENT_MANA_PAYMENT_FIELD, "beneficiary",

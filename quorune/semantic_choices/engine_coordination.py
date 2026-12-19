@@ -1272,6 +1272,8 @@ class SemanticChoiceCoordinationMixin:
             effect = bind_entrant_x_payment(self, item, bind_capped_life_gain_draw(self, item, effect))
             from .energy_entry import bind as bind_energy_entry
             effect = bind_energy_entry(self, item, effect)
+            from .energy_source_maintenance import bind as bind_energy_source_maintenance
+            effect = bind_energy_source_maintenance(self, item, effect)
             effect = bind_departure_x_choice(self, item, effect)
             bind_life_gain_life_draw(self, item, effect)
             check_dungeon_choice_instruction(self, item, effect)

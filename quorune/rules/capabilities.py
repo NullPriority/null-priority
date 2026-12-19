@@ -1469,6 +1469,12 @@ def capability_covered_mechanics(
     from .foretold_spell_conditions import FORETOLD_CAST_CAPABILITY, FORETOLD_CAST_MECHANIC
     if FORETOLD_CAST_CAPABILITY in supplied:
         covered.add(FORETOLD_CAST_MECHANIC)
+    from ..semantic_choices.energy_source_maintenance import (
+        ENERGY_SOURCE_MAINTENANCE_CAPABILITY,
+        ENERGY_SOURCE_MAINTENANCE_MECHANIC,
+    )
+    if ENERGY_SOURCE_MAINTENANCE_CAPABILITY in supplied:
+        covered.add(ENERGY_SOURCE_MAINTENANCE_MECHANIC)
     if "continuous.characteristics.changeling" in supplied:
         covered.add("changeling")
     if 'permanent.transform.face_change' in supplied:

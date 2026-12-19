@@ -408,6 +408,9 @@ def fixed_optional_mana_payment_node_capabilities(
     if any("energy_result" in effect for effect in effects):
         from ..semantic_choices.energy_entry import requirements
         return requirements(effects, target_schema)
+    if any(effect.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION and effect.get("schema_version") == 63 for effect in effects):
+        from ..semantic_choices.energy_source_maintenance import requirements
+        return requirements(effects, target_schema)
     if any(uses_entrant_x_payment(effect) for effect in effects):
         return entrant_x_node_capabilities(effects=effects, target_schema=target_schema)
     if any(uses_capped_life_gain_draw(effect) for effect in effects):
