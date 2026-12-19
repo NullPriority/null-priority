@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 
-from ..replacement.immutable import FrozenMap
+from .self_entry_reveal_contract import (
+    reveal_effect, reveal_node_capabilities, reveal_runtime_dependencies, reveal_template,
+)
 
 CAPABILITY = "library.reveal_until.opponent_count_creature_goad_control"
 MECHANIC = "reveal-until-opponent-creatures-goad-control"
@@ -30,39 +32,26 @@ _PATTERN = re.compile(
 
 
 def effect() -> dict[str, object]:
-    return {"op": OPERATION, "schema_version": 1, "player": "$controller"}
+    return reveal_effect(OPERATION)
 
 
 def template(text: str):
-    if not _PATTERN.fullmatch(" ".join(str(text or "").split())):
-        return None
-    return "dack-fayden-helping-hand-v1", (effect(),), None, (MECHANIC,)
+    return reveal_template(
+        text, pattern=_PATTERN, template_id="dack-fayden-helping-hand-v1",
+        operation=OPERATION, mechanic=MECHANIC,
+    )
 
 
 def node_capabilities(*, effects, target_schema, mechanic_ids):
-    if (
-        target_schema is None
-        and MECHANIC in set(mechanic_ids or ())
-        and len(effects) == 1
-        and FrozenMap(effects[0]) == FrozenMap(effect())
-    ):
-        return DEPENDENCIES
-    return ()
+    return reveal_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        operation=OPERATION, mechanic=MECHANIC, dependencies=DEPENDENCIES,
+    )
 
 
 def runtime_dependencies(program) -> tuple[str, ...]:
-    effects = getattr(program, "effects", ()) or ()
-    has_op = any(isinstance(e, dict) or hasattr(e, "get") for e in effects) and any(
-        e.get("op") == OPERATION for e in effects if hasattr(e, "get")
+    return reveal_runtime_dependencies(
+        program, capability=CAPABILITY, operation=OPERATION, mechanic=MECHANIC,
+        dependencies=DEPENDENCIES,
+        error_message="Dack Fayden reveal requires its exact untargeted self-entry trigger",
     )
-    has_cap = CAPABILITY in set(getattr(program, "capability_dependencies", ()) or ())
-    if not has_op and not has_cap:
-        return ()
-    required = node_capabilities(
-        effects=effects,
-        target_schema=getattr(program, "target_schema", None),
-        mechanic_ids=getattr(program, "coverage", ()),
-    )
-    if not required or (getattr(program, "event", None), getattr(program, "active_zone", None)) != ("permanent.enter.self", "battlefield"):
-        raise ValueError("Dack Fayden reveal requires its exact untargeted self-entry trigger")
-    return required
