@@ -14,6 +14,8 @@ _FACTORY_CODE = getattr(_FACTORY, '__code__', None)
 _ENTRYPOINT = _stdlib_re._compile
 _ENTRYPOINT_CODE = getattr(_ENTRYPOINT, '__code__', None)
 _VERBOSE_FLAG = int(_stdlib_re.VERBOSE)
+_REGEX_FLAG = _stdlib_re.RegexFlag
+_HAS_PLAIN_CODES = _FACTORY_CODE is not None and _ENTRYPOINT_CODE is not None
 _ACTIVE_SOURCE_REFS: ContextVar[dict[str, tuple[tuple[str, ...], tuple[str, ...]]] | None] = ContextVar(
     "_ACTIVE_SOURCE_REFS", default=None,
 )
@@ -30,7 +32,13 @@ def _record_raw_ref(raw_active: dict[str, tuple[str, ...]], raw: str) -> None:
         return
     cleaned = " ".join(raw.split())
     if len(cleaned) >= 4:
-        raw_active.setdefault(escape(cleaned), (cleaned.lower(),))
+        key = escape(cleaned)
+        if key not in raw_active:
+            raw_active[key] = (cleaned.lower(),)
+            if len(raw_active) > 1:
+                ordered = sorted(raw_active.items(), key=lambda kv: len(kv[0]), reverse=True)
+                raw_active.clear()
+                raw_active.update(ordered)
 
 
 def _is_safe_raw_sub(pattern: str, needle: str) -> bool:
@@ -231,11 +239,14 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
         active = _ACTIVE_SOURCE_REFS.get()
     if raw_active is None:
         raw_active = _ACTIVE_RAW_REFS.get()
-    if ((not active and not raw_active) or "(?:" not in pattern or not isinstance(string, str)
+    flag_val = flags._value_ if type(flags) is _REGEX_FLAG else (
+        flags.value if isinstance(flags, _REGEX_FLAG) else flags
+    )
+    if ((not active and not raw_active) or "(?:" not in pattern or type(string) is not str
             or "\u017f" in string or "\u212a" in string
-            or "(?x" in pattern or (isinstance(flags, int) and flags & _VERBOSE_FLAG)):
-        compiled = _compile_stock(pattern, flags)
-        return getattr(compiled, method)(string)
+            or "(?x" in pattern or (type(flag_val) is int and flag_val & _VERBOSE_FLAG)):
+        compiled = _compile_stock(pattern, flag_val)
+        return compiled.fullmatch(string) if method == "fullmatch" else getattr(compiled, method)(string)
 
     s_low: str | None = None
     pruned = pattern
@@ -253,18 +264,17 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
                 matched_refs.append((needle, ordered))
 
     if raw_active and not matched_refs:
-        for needle in sorted(raw_active, key=len, reverse=True):
+        for needle, lowered in raw_active.items():
             if needle not in pruned:
                 continue
             if s_low is None:
                 s_low = string.lower()
-            lowered = raw_active[needle]
             if not any(name in s_low for name in lowered) and _is_safe_raw_sub(pruned, needle):
                 pruned = pruned.replace(needle, "(?:(?!))")
 
     if not matched_refs:
-        compiled = _compile_stock(pruned, flags)
-        return getattr(compiled, method)(string)
+        compiled = _compile_stock(pruned, flag_val)
+        return compiled.fullmatch(string) if method == "fullmatch" else getattr(compiled, method)(string)
 
     # Case B: only normalize a single active source ref when safe (no char classes / boundaries / sentinels / inline flags).
     if (method == "fullmatch"
@@ -273,28 +283,31 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
             and _SENTINEL_FULL not in pruned and _SENTINEL_SHORT not in pruned
             and "(?i" not in pruned and "(?a" not in pruned and "(?u" not in pruned
             and "(?L" not in pruned and "(?s" not in pruned and "(?m" not in pruned
-            and not any(tok in pruned for tok in _UNSAFE_CASE_B_MARKERS)
+            and r"\b" not in pruned and r"\B" not in pruned and r"\w" not in pruned
+            and r"\W" not in pruned and r"\d" not in pruned and r"\D" not in pruned
+            and "[" not in pruned
             and _stdlib_re.compile is _FACTORY
-            and getattr(_stdlib_re.compile, "__code__", None) is _FACTORY_CODE
             and _stdlib_re._compile is _ENTRYPOINT
-            and getattr(_stdlib_re._compile, "__code__", None) is _ENTRYPOINT_CODE):
+            and _HAS_PLAIN_CODES
+            and _FACTORY.__code__ is _FACTORY_CODE
+            and _ENTRYPOINT.__code__ is _ENTRYPOINT_CODE):
         needle, ordered = matched_refs[0]
         remainder_low = pruned.replace(needle, "").lower()
-        if len(ordered) <= 2 and not any(name.lower() in remainder_low for name in ordered):
-            flag_val = flags.value if isinstance(flags, _stdlib_re.RegexFlag) else flags
-            if isinstance(flag_val, int) and not (flag_val & _UNCACHED_FLAGS):
-                norm = _normalize_placeholder_string(string, ordered, flag_val)
-                if norm is not None:
-                    norm_string, pos_map, replacements, sentinels = norm
-                    placeholder = "(?:" + "|".join(sentinels) + ")"
-                    norm_pattern = pruned.replace(needle, placeholder)
-                    raw_match = _compiled(str, norm_pattern, flag_val).fullmatch(norm_string)
-                    if raw_match is None:
-                        return None
-                    return _RestoringMatch(raw_match, string, norm_string, pos_map, replacements)
+        if (len(ordered) <= 2
+                and not any(name.lower() in remainder_low for name in ordered)
+                and type(flag_val) is int and not (flag_val & _UNCACHED_FLAGS)):
+            norm = _normalize_placeholder_string(string, ordered, flag_val)
+            if norm is not None:
+                norm_string, pos_map, replacements, sentinels = norm
+                placeholder = "(?:" + "|".join(sentinels) + ")"
+                norm_pattern = pruned.replace(needle, placeholder)
+                raw_match = _compiled(str, norm_pattern, flag_val).fullmatch(norm_string)
+                if raw_match is None:
+                    return None
+                return _RestoringMatch(raw_match, string, norm_string, pos_map, replacements)
 
-    compiled = _compile_stock(pruned, flags)
-    return getattr(compiled, method)(string)
+    compiled = _compile_stock(pruned, flag_val)
+    return compiled.fullmatch(string) if method == "fullmatch" else getattr(compiled, method)(string)
 
 
 class _LazySourceRefPattern:
@@ -341,16 +354,30 @@ def _compiled(pattern_type, pattern, flags):
 def _compile_stock(pattern, flags=0):
     """Retain only stock immutable patterns; changed compile policies stay live."""
     factory = _stdlib_re.compile
-    if (factory is not _FACTORY or getattr(factory, '__code__', None) is not _FACTORY_CODE
-            or _stdlib_re._compile is not _ENTRYPOINT
-            or getattr(_ENTRYPOINT, '__code__', None) is not _ENTRYPOINT_CODE):
+    if (factory is not _FACTORY or _stdlib_re._compile is not _ENTRYPOINT
+            or not _HAS_PLAIN_CODES
+            or factory.__code__ is not _FACTORY_CODE
+            or _ENTRYPOINT.__code__ is not _ENTRYPOINT_CODE):
+        if (factory is not _FACTORY or getattr(factory, '__code__', None) is not _FACTORY_CODE
+                or _stdlib_re._compile is not _ENTRYPOINT
+                or getattr(_ENTRYPOINT, '__code__', None) is not _ENTRYPOINT_CODE):
+            return factory(pattern, flags)
+    flag_type = type(flags)
+    if flag_type is _REGEX_FLAG:
+        flags = flags._value_
+    elif flag_type is not int:
+        if isinstance(flags, _REGEX_FLAG):
+            flags = flags.value
+        else:
+            return factory(pattern, flags)
+    if flags & _UNCACHED_FLAGS:
         return factory(pattern, flags)
-    if isinstance(flags, _stdlib_re.RegexFlag):
-        flags = flags.value
-    if (not isinstance(pattern, (str, bytes, Pattern)) or not isinstance(flags, int)
-            or flags & _UNCACHED_FLAGS):
-        return factory(pattern, flags)
-    return _compiled(type(pattern), pattern, flags)
+    pat_type = type(pattern)
+    if pat_type is str or pat_type is bytes:
+        return _compiled(pat_type, pattern, flags)
+    if isinstance(pattern, Pattern):
+        return _compiled(pat_type, pattern, flags)
+    return factory(pattern, flags)
 
 
 def compile(pattern, flags=0):
@@ -366,7 +393,7 @@ def compile(pattern, flags=0):
 
 
 def fullmatch(pattern, string, flags=0):
-    if isinstance(pattern, str) and "(?:" in pattern:
+    if type(pattern) is str and "(?:" in pattern:
         active = _ACTIVE_SOURCE_REFS.get()
         raw_active = _ACTIVE_RAW_REFS.get()
         if active or raw_active:
