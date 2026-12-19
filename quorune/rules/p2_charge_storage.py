@@ -239,12 +239,15 @@ def mana_spend_allowed(
     is_ability: bool = False,
     subtypes: Iterable[str] = (),
     has_x_in_cost: bool = False,
+    is_on_battlefield: bool = True,
 ) -> bool:
     """Evaluate storage/charge mana spending restrictions."""
     if not restriction:
         return True
     if restriction == RESTRICTION_DRAGON_SPELL_OR_ABILITY:
         if is_spell == is_ability:
+            return False
+        if is_ability and not is_on_battlefield:
             return False
         return "dragon" in _lower_tokens(subtypes)
     if restriction == RESTRICTION_X_COST_ONLY:
@@ -292,7 +295,11 @@ def elena_cast_counter_gain(
     subtypes: Iterable[str] = (),
 ) -> int:
     """Return +1/+1 counters placed on Elena when a spell is cast."""
-    if controller_is_caster and is_historic(supertypes=supertypes, types=types, subtypes=subtypes):
+    if (
+        controller_is_caster
+        and "land" not in _lower_tokens(types)
+        and is_historic(supertypes=supertypes, types=types, subtypes=subtypes)
+    ):
         return 1
     return 0
 
