@@ -123,7 +123,10 @@ def counter_then_phase_out_capabilities(effects, target_schema, *, cost_schema=N
 
 def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
     if len(effects) == 2:
-        return counter_then_phase_out_capabilities(effects, target_schema, cost_schema=cost_schema)
+        from .battlefield_phase_hold import activated_battlefield_phase_hold_capabilities
+
+        return (counter_then_phase_out_capabilities(effects, target_schema, cost_schema=cost_schema)
+                or activated_battlefield_phase_hold_capabilities(effects, target_schema, cost_schema=cost_schema))
     if len(effects) != 1:
         return ()
     effect = effects[0]
@@ -241,6 +244,13 @@ def phase_out_runtime_dependencies(program):
 
     if required := next_personal_turn_protection_runtime_dependencies(program):
         return required
+    if len(program.effects) == 2:
+        from ..phasing_model import ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT
+
+        if program.effects[1].get("subject") == ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT:
+            from .battlefield_phase_hold import activated_battlefield_phase_hold_runtime_dependencies
+
+            return activated_battlefield_phase_hold_runtime_dependencies(program)
     if COUNTER_THEN_PHASE_OUT_CAPABILITY in getattr(program, "capability_dependencies", ()) or (
         len(program.effects) == 2 and PHASE_OUT_OPERATION in nested_effect_operations(program.effects)
     ):

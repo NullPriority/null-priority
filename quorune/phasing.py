@@ -418,8 +418,9 @@ def apply_phase_out_effect(host, effect, *, actor, operation, reason):
     from .continuous_effect_state import ResolutionEffectSource
     from .errors import GameRuleError
     from .phasing_model import (
-        CONTROLLED_LAND_PHASE_OUT_SUBJECT, CONTROLLED_PERMANENT_PHASE_OUT_SUBJECT,
-        BATTLEFIELD_PHASE_OUT_SUBJECT, CREATURE_SET_PHASE_HOLD_SUBJECT, PHASE_OUT_TARGET_SET_SUBJECT, PROLIFERATE_PHASE_OUT_SUBJECT,
+        ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT, CONTROLLED_LAND_PHASE_OUT_SUBJECT,
+        CONTROLLED_PERMANENT_PHASE_OUT_SUBJECT, BATTLEFIELD_PHASE_OUT_SUBJECT,
+        CREATURE_SET_PHASE_HOLD_SUBJECT, PHASE_OUT_TARGET_SET_SUBJECT, PROLIFERATE_PHASE_OUT_SUBJECT,
         SPELL_TARGET_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT,
         TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT, validate_phase_out_effect,
     )
@@ -434,6 +435,14 @@ def apply_phase_out_effect(host, effect, *, actor, operation, reason):
             return None
         target, source = ticket
         result = phase_out_permanents(host, (_identity(target),), actor=actor, reason=reason, departure_hold=source)
+        return result[0] if result else None
+    if subject == ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT:
+        ticket = battlefield_phase_hold_ticket(host, effect, actor=actor, activated=True)
+        if ticket is None:
+            return None
+        target, source = ticket
+        result = phase_out_permanents(host, (_identity(target),), actor=actor, reason=reason,
+                                      departure_hold=source, linked_phase_in_tapped=False)
         return result[0] if result else None
     if subject == CREATURE_SET_PHASE_HOLD_SUBJECT:
         from .rules.counted_creature_phase_hold import apply_counted_creature_phase_hold
