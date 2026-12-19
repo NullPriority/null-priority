@@ -926,18 +926,36 @@ class ChosenCreatureTypeResult(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class ChosenCreatureTypeModifier:
-    """Equal power and toughness boosts with optional Trample."""
+    """Power and toughness modifiers (equal v1 or signed asymmetric v2) with optional Trample."""
 
     amount: int | CastXAmountSpec
     trample: bool = False
+    toughness: int | None = None
 
     def __post_init__(self) -> None:
-        if (type(self.trample) is not bool
-                or not (type(self.amount) is int and self.amount >= 0 or self.amount == CastXAmountSpec())
-                or self.trample and type(self.amount) is not int):
-            raise ValueError("A chosen-type modifier needs matching nonnegative stats or its closed Trample boost")
+        if type(self.trample) is not bool:
+            raise ValueError("A chosen-type modifier needs a boolean Trample flag")
+        if self.toughness is None:
+            if (not (type(self.amount) is int and self.amount >= 0 or self.amount == CastXAmountSpec())
+                    or self.trample and type(self.amount) is not int):
+                raise ValueError("A chosen-type modifier needs matching nonnegative stats or its closed Trample boost")
+        else:
+            if (type(self.amount) is not int or type(self.toughness) is not int
+                    or not -99 <= self.amount <= 99 or not -99 <= self.toughness <= 99
+                    or (self.amount == 0 and self.toughness == 0)):
+                raise ValueError("A signed chosen-type modifier needs bounded nonzero integer stats")
 
     def choice_effect(self) -> dict[str, Any]:
+        if self.toughness is not None:
+            return {
+                "op": "choose_creature_type",
+                CHOSEN_CREATURE_TYPE_MODIFIER_FIELD: {
+                    "schema_version": 2,
+                    "amount": self.amount,
+                    "toughness": self.toughness,
+                    "trample": self.trample,
+                },
+            }
         return {
             "op": "choose_creature_type",
             CHOSEN_CREATURE_TYPE_MODIFIER_FIELD: {
@@ -953,8 +971,13 @@ class ChosenCreatureTypeModifier:
                 or effect["op"] != "choose_creature_type"):
             raise ValueError("Chosen-type modifiers require their exact choice envelope")
         raw = effect[CHOSEN_CREATURE_TYPE_MODIFIER_FIELD]
-        if (not isinstance(raw, Mapping) or set(raw) != {"schema_version", "amount", "trample"}
-                or type(raw["schema_version"]) is not int or raw["schema_version"] != 1):
+        if not isinstance(raw, Mapping) or type(raw.get("schema_version")) is not int:
+            raise ValueError("Chosen-type modifiers require their closed versioned payload")
+        if raw["schema_version"] == 2:
+            if set(raw) != {"schema_version", "amount", "toughness", "trample"}:
+                raise ValueError("Chosen-type modifiers v2 require schema_version, amount, toughness, and trample")
+            return cls(raw["amount"], raw["trample"], toughness=raw["toughness"])
+        if set(raw) != {"schema_version", "amount", "trample"} or raw["schema_version"] != 1:
             raise ValueError("Chosen-type modifiers require their closed versioned payload")
         amount = raw["amount"]
         if not resolved and isinstance(amount, Mapping):
@@ -976,10 +999,11 @@ class ChosenCreatureTypeModifier:
     def modifier_effect(self, subtype: str) -> dict[str, Any]:
         if type(self.amount) is not int or type(subtype) is not str or subtype not in CREATURE_SUBTYPES:
             raise ValueError("The chosen-type result requires its concrete amount and canonical subtype")
+        toughness = self.amount if self.toughness is None else self.toughness
         predicate = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), subtypes_all=(subtype,))
         return {
             "op": "modify_all_matching_permanents_until_end_of_turn",
-            "predicate": predicate.to_dict(), "power": self.amount, "toughness": self.amount,
+            "predicate": predicate.to_dict(), "power": self.amount, "toughness": toughness,
             **({"keywords": ["Trample"]} if self.trample else {}),
         }
 
