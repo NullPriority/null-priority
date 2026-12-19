@@ -86,7 +86,7 @@ def holds(source, predicate, context):
         raise ValueError("Legendary coattacker requires its exact declared condition")
     if context.get("card") != source.ref or context.get("controller") != source.controller:
         return False
-    rows = _sealed_rows(context)
+    rows, _groups = _sealed_rows(context)
     candidates = tuple((row["logical_object_id"], row["controller"],
                         row["characteristics"][ATTACK_FACT_PREFIX + "supertypes"]) for row in rows)
     return native.has_sealed_legendary_coattacker(candidates, source.logical_object_id, source.controller)
@@ -102,7 +102,7 @@ def declared_holds(host, source, predicate, context):
     attacker = host.state.cards.get(source.attached_to or "") if equipped else source
     if attacker is None or attacker.ref != context.get("card"):
         return False
-    rows = _sealed_rows(context)
+    rows, _groups = _sealed_rows(context)
     candidates = tuple((row["reference"], row["logical_object_id"], row["controller"]) for row in rows)
     return native.native_has_declared_coattacker(
         candidates, attacker.ref, attacker.logical_object_id, attacker.controller,
