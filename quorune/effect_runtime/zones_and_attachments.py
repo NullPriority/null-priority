@@ -84,6 +84,15 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
             return apply_self_death_exile_reflexive(
                 host, effect, actor=actor, operation=op, reason=reason,
             )
+    if op == "sacrifice":
+        from ..rules.sacrifice_reveal_creature_demon import (
+            FIELD as SACRIFICE_REVEAL_DEMON_FIELD, apply_sacrifice_reveal_creature_demon,
+        )
+
+        if SACRIFICE_REVEAL_DEMON_FIELD in effect:
+            return apply_sacrifice_reveal_creature_demon(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
     if op == "move":
         from ..rules.selected_commander_entry import FIELD, apply_selected_commander_entry
         from ..rules.mixed_owner_library_choice import MOVE_FIELD
