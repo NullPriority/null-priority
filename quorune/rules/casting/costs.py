@@ -1153,6 +1153,63 @@ def _validate_random_leaf(option):
         raise CastProposalError("Random payment selection changed", reason="additional_cost_malformed")
 
 
+def _select_counter_additional_cost(
+    host: CastCostHost,
+    seat: str,
+    option: dict[str, Any],
+    mandatory_costs: Sequence[Mapping[str, Any]],
+    additional: Mapping[str, Any],
+    response: Mapping[str, Any],
+    *,
+    index: int,
+    hint: bool,
+    choice_schema: dict[str, Any],
+    spend_context: Any,
+    exclude_sources: set[str],
+) -> tuple[bool, dict[str, Any] | None] | None:
+    try:
+        counter_cost = fixed_counter_additional_cost(additional)
+    except AdditionalCostError:
+        return False, None
+    if counter_cost is None:
+        return None
+    from ..graveyard_three_cast import is_kotis_use
+    if len(mandatory_costs) != 1 and not (is_kotis_use(option) and len(mandatory_costs) == 2):
+        return False, None
+    if counter_cost.schema_version == 2:
+        from .blight_costs import payable_blight_cast_candidates
+
+        if option.get("kind") != "additional_alternative":
+            return False, None
+        candidates = list(payable_blight_cast_candidates(
+            host, seat, counter_cost, option["requirements"],
+            spend_context=spend_context, exclude_sources=exclude_sources,
+            **cast_snow_payment_kwargs(option),
+        ))
+    else:
+        candidates = list(fixed_counter_cost_candidates(host, actor=seat, cost=counter_cost))
+    if not candidates:
+        return False, None
+    choice_schema[counter_cost.choice_field] = {
+        "type": "object_ref",
+        "legal_refs": candidates,
+        "zone": "battlefield",
+        "payment": "counter_placement",
+        "counter": counter_cost.counter_name,
+        "amount": counter_cost.amount,
+    }
+    if hint:
+        return True, None
+    selected = response.get(counter_cost.choice_field)
+    if type(selected) is not str or selected not in candidates:
+        return False, None
+    return True, {
+        "kind": counter_cost.kind,
+        "card": selected,
+        "cost_position": index,
+    }
+
+
 def _apply_additional_costs(
     host: CastCostHost,
     seat: str,
@@ -1177,48 +1234,16 @@ def _apply_additional_costs(
             if not nonmoving[0]:return False
             if nonmoving[1] is not None:selected_nonmana.append(nonmoving[1])
             continue
-        try:
-            counter_cost = fixed_counter_additional_cost(additional)
-        except AdditionalCostError:
-            return False
-        if counter_cost is not None:
-            from ..graveyard_three_cast import is_kotis_use
-            if len(mandatory_costs) != 1 and not (is_kotis_use(option) and len(mandatory_costs)==2):
+        counter_selection = _select_counter_additional_cost(
+            host, seat, option, mandatory_costs, additional, response,
+            index=index, hint=hint, choice_schema=choice_schema,
+            spend_context=spend_context, exclude_sources=exclude_sources,
+        )
+        if counter_selection is not None:
+            if not counter_selection[0]:
                 return False
-            if counter_cost.schema_version == 2:
-                from .blight_costs import payable_blight_cast_candidates
-
-                if option.get("kind") != "additional_alternative":
-                    return False
-                candidates = list(payable_blight_cast_candidates(
-                    host, seat, counter_cost, option["requirements"],
-                    spend_context=spend_context, exclude_sources=exclude_sources,
-                    **cast_snow_payment_kwargs(option),
-                ))
-            else:
-                candidates = list(fixed_counter_cost_candidates(host, actor=seat, cost=counter_cost))
-            if not candidates:
-                return False
-            choice_schema[counter_cost.choice_field] = {
-                "type": "object_ref",
-                "legal_refs": candidates,
-                "zone": "battlefield",
-                "payment": "counter_placement",
-                "counter": counter_cost.counter_name,
-                "amount": counter_cost.amount,
-            }
-            if hint:
-                continue
-            selected = response.get(counter_cost.choice_field)
-            if type(selected) is not str or selected not in candidates:
-                return False
-            selected_nonmana.append(
-                {
-                    "kind": counter_cost.kind,
-                    "card": selected,
-                    "cost_position": index,
-                }
-            )
+            if counter_selection[1] is not None:
+                selected_nonmana.append(counter_selection[1])
             continue
         zone_selection=select_zone_change_additional_cost(host,seat,card,option,mandatory_costs,response,
             position=index,hint=hint,choice_schema=choice_schema)

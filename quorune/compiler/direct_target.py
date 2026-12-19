@@ -378,17 +378,9 @@ def _nontoken_subject_body(phrase: str) -> str | None:
     return None if {'token', 'nontoken'}.intersection(body.split()) else body
 
 
-def _closed_direct_characteristic_fields(
+def _special_direct_characteristic_fields(
     phrase: str,
 ) -> dict[str, Any] | None:
-    """Parse the bounded reusable public-characteristic target grammar."""
-    if phrase in FLYING_CREATURE_ALTERNATIVES:
-        return _simple_direct_type_fields(phrase)
-
-    body = _nontoken_subject_body(phrase)
-    if body is not None:
-        fields = _closed_direct_characteristic_fields(body)
-        return {**fields, 'token': False} if fields is not None and 'token' not in fields else None
     if phrase == (
         "legendary permanent that's an artifact, creature, or enchantment"
     ):
@@ -437,6 +429,23 @@ def _closed_direct_characteristic_fields(
     token_type = phrase.removesuffix(" token")
     if token_type != phrase and token_type in _DIRECT_TYPE_ANY_VALUES:
         return {"types_any": (token_type,), "token": True}
+    return None
+
+
+def _closed_direct_characteristic_fields(
+    phrase: str,
+) -> dict[str, Any] | None:
+    """Parse the bounded reusable public-characteristic target grammar."""
+    if phrase in FLYING_CREATURE_ALTERNATIVES:
+        return _simple_direct_type_fields(phrase)
+
+    body = _nontoken_subject_body(phrase)
+    if body is not None:
+        fields = _closed_direct_characteristic_fields(body)
+        return {**fields, 'token': False} if fields is not None and 'token' not in fields else None
+    special = _special_direct_characteristic_fields(phrase)
+    if special is not None:
+        return special
 
     keyword_fields: dict[str, tuple[str, ...]] = {}
     keyword_match = _DIRECT_KEYWORD_SUBJECT.fullmatch(phrase)

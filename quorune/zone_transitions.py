@@ -487,6 +487,82 @@ class ZoneTransitionOwner:
     def _preflight_departure(self, card):
         validate_departure_attachments(self.state.cards, card, players=self.state.players)
 
+    @staticmethod
+    def _validate_face_down_entry_move(
+        card: CardInstance,
+        destination: str,
+        *,
+        controller: str | None,
+        enter_face: str | None,
+        entry_instruction: str | None,
+        manifest_entry: bool,
+        cloak_entry: bool,
+        effect_face_down: bool,
+    ) -> None:
+        if type(effect_face_down) is not bool or effect_face_down and (
+            card.zone != "graveyard" or destination != "battlefield" or card.owner != controller
+            or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
+            or entry_instruction is not None
+        ):
+            raise ValueError("Effect-only face-down entry requires its owner's graveyard card")
+        validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
+
+    def _validate_private_move_options(
+        self,
+        card: CardInstance,
+        destination: str,
+        *,
+        controller: str | None,
+        putting_player: str | None,
+        reveal_to: Iterable[str] | None,
+        unviewed_library_exile: bool,
+        private_library_exile_viewer: str | None,
+        private_library_cast_source: str | PrivateLibrarySearchPlaySource | None,
+        private_replacement_journal: bool,
+        hidden_search_result_viewer: str | None,
+    ) -> None:
+        validate_library_face_down_exile_move(
+            card, destination=destination, reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
+            private_library_exile_viewer=private_library_exile_viewer, private_library_cast_source=private_library_cast_source,
+            active_seats=self.host.active_seats, stack=self.state.stack, private_replacement_journal=private_replacement_journal,
+        )
+        validate_hidden_search_result_journal(card, destination, reveal_to=reveal_to, controller=controller,
+                                              putting_player=putting_player, hidden_search_result_viewer=hidden_search_result_viewer)
+
+    def _move_entry_characteristics(
+        self,
+        card: CardInstance,
+        destination: str,
+        *,
+        enter_face: str | None,
+        library_face_down_entry: bool,
+        cloak_entry: bool,
+        meld_entry: Any,
+        resolution_entry_subtype: EntrySubtypeGrant | None,
+        resolution_entry_enchantment: EntryEnchantmentSetting | None,
+    ) -> tuple[dict[str, Any], str]:
+        if resolution_entry_subtype is not None and destination == "battlefield":
+            from .continuous_effect_state import ResolutionEffectSource
+            from .continuous_effect_model import ContinuousEffectOrigin
+
+            if (not isinstance(resolution_entry_subtype, EntrySubtypeGrant)
+                    or resolution_entry_subtype.origin is not ContinuousEffectOrigin.RESOLUTION
+                    or library_face_down_entry or meld_entry is not None or resolution_entry_enchantment is not None):
+                raise GameRuleError("Expected one typed resolving subtype on a face-up entry")
+            # Use the simultaneous-entry Rust projection before replacement discovery.
+            addition = entry_results.EntryCharacteristicAddition(
+                ResolutionEffectSource(resolution_entry_subtype.effect_id), (),
+                (resolution_entry_subtype.subtype,), prospective=True,
+            )
+            entry_characteristics = entry_results.prospective_entry_characteristics(
+                self.host, card=card, enter_face=enter_face, addition=addition,
+            )
+            return entry_characteristics, entry_characteristics["type_line"]
+        return prepare_move_entry_characteristics(
+            self.host, card, enter_face, library_face_down_entry, destination, cloaked=cloak_entry, meld_entry=meld_entry,
+            type_setting=resolution_entry_enchantment,
+        )
+
     def move_card(
         self,
         object_id: str,
@@ -540,13 +616,14 @@ class ZoneTransitionOwner:
             return card
         if zone_transition_is_prohibited(self.host, card, destination, transition_kind, triggered_movement_cause):
             return card
-        validate_library_face_down_exile_move(
-            card, destination=destination, reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
-            private_library_exile_viewer=private_library_exile_viewer, private_library_cast_source=private_library_cast_source,
-            active_seats=self.host.active_seats, stack=self.state.stack, private_replacement_journal=private_replacement_journal,
+        self._validate_private_move_options(
+            card, destination, controller=controller, putting_player=putting_player,
+            reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
+            private_library_exile_viewer=private_library_exile_viewer,
+            private_library_cast_source=private_library_cast_source,
+            private_replacement_journal=private_replacement_journal,
+            hidden_search_result_viewer=hidden_search_result_viewer,
         )
-        validate_hidden_search_result_journal(card, destination, reveal_to=reveal_to, controller=controller,
-                                              putting_player=putting_player, hidden_search_result_viewer=hidden_search_result_viewer)
         # Staying on the battlefield is not an entry event.
         if card.zone == destination == "battlefield":
             if putting_player is not None and putting_player not in self.host.active_seats:
@@ -565,13 +642,11 @@ class ZoneTransitionOwner:
                 replacement_selections=replacement_selections,transition_kind=transition_kind,
                 prepared_replacement=prepared_replacement)
             return next((member for member in moved if member.object_id==object_id),card)
-        if type(effect_face_down) is not bool or effect_face_down and (
-            card.zone != "graveyard" or destination != "battlefield" or card.owner != controller
-            or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
-            or entry_instruction is not None
-        ):
-            raise ValueError("Effect-only face-down entry requires its owner's graveyard card")
-        validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
+        self._validate_face_down_entry_move(
+            card, destination, controller=controller, enter_face=enter_face,
+            entry_instruction=entry_instruction, manifest_entry=manifest_entry,
+            cloak_entry=cloak_entry, effect_face_down=effect_face_down,
+        )
         # Reject broken graphs before offering replacement choices.
         # The batch path checks the complete graph before detachment.
         if not _devour_batch:
@@ -754,28 +829,12 @@ class ZoneTransitionOwner:
         if self._departed_token_cannot_move(card, requested_destination):
             journal_prevented_token_move(self.host, card, origin, requested_destination, log=log)
             return card
-        if resolution_entry_subtype is not None and destination == "battlefield":
-            from .continuous_effect_state import ResolutionEffectSource
-            from .continuous_effect_model import ContinuousEffectOrigin
-
-            if (not isinstance(resolution_entry_subtype, EntrySubtypeGrant)
-                    or resolution_entry_subtype.origin is not ContinuousEffectOrigin.RESOLUTION
-                    or library_face_down_entry or meld_entry is not None or resolution_entry_enchantment is not None):
-                raise GameRuleError("Expected one typed resolving subtype on a face-up entry")
-            # Use the simultaneous-entry Rust projection before replacement discovery.
-            addition = entry_results.EntryCharacteristicAddition(
-                ResolutionEffectSource(resolution_entry_subtype.effect_id), (),
-                (resolution_entry_subtype.subtype,), prospective=True,
-            )
-            entry_characteristics = entry_results.prospective_entry_characteristics(
-                self.host, card=card, enter_face=enter_face, addition=addition,
-            )
-            destination_type_line = entry_characteristics["type_line"]
-        else:
-            entry_characteristics, destination_type_line = prepare_move_entry_characteristics(
-                self.host, card, enter_face, library_face_down_entry, destination, cloaked=cloak_entry, meld_entry=meld_entry,
-                type_setting=resolution_entry_enchantment,
-            )
+        entry_characteristics, destination_type_line = self._move_entry_characteristics(
+            card, destination, enter_face=enter_face, library_face_down_entry=library_face_down_entry,
+            cloak_entry=cloak_entry, meld_entry=meld_entry,
+            resolution_entry_subtype=resolution_entry_subtype,
+            resolution_entry_enchantment=resolution_entry_enchantment,
+        )
         if (
             destination == "battlefield"
             and card.is_card_object
