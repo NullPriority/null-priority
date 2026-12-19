@@ -1481,6 +1481,12 @@ def capability_covered_mechanics(
     )
     if TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY in supplied:
         covered.add(TARGET_ANNOUNCEMENT_AIRBEND_MECHANIC)
+    from .announced_x_decayed_counters import (
+        ANNOUNCED_X_DECAYED_CAPABILITY,
+        ANNOUNCED_X_DECAYED_MECHANIC,
+    )
+    if ANNOUNCED_X_DECAYED_CAPABILITY in supplied:
+        covered.add(ANNOUNCED_X_DECAYED_MECHANIC)
     if "continuous.characteristics.changeling" in supplied:
         covered.add("changeling")
     if 'permanent.transform.face_change' in supplied:

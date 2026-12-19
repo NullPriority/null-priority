@@ -121,7 +121,8 @@ def announced_x_activation_cost(ability):
         return specialize_energy_reanimation_price(ability)
     symbols = activation_x_symbols(ability.cost_text, allow_source_sacrifice=True, allow_fixed_discard=True,
         allow_source_discard=ability.discard_source is True,
-        allow_controlled_land_return=has_controlled_land_return_x_price(ability))
+        allow_controlled_land_return=has_controlled_land_return_x_price(ability),
+        allow_source_exile=ability.exile_source is True)
     if symbols is not None and activation_x_discard_count(ability.cost_text) is not None:
         from .activated_zone_change_costs import fixed_activated_zone_change_cost
         printed_cost = ability.cost_text
@@ -188,6 +189,10 @@ def announced_x_activation_effect(ability, *, source_name, compile_fixed, text):
 
     if target := announced_activation_mana_value_target_template(ability, text):
         return target
+    from ..rules.announced_x_decayed_counters import announced_x_decayed_counters_template
+
+    if decayed := announced_x_decayed_counters_template(ability, text):
+        return decayed
     from .variable_library_selection_templates import variable_up_to_two_hand_selection_template
 
     selection = variable_up_to_two_hand_selection_template(
