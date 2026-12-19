@@ -542,9 +542,17 @@ def resolve_possibility_storm_trigger(
         )
 
     item, spell_card = live
-    # Step 1: Exile the triggering spell from the stack.
-    host.state.stack.remove(item)
-    exiled_spell = _move_to_exile(host, spell_card, reason=POSSIBILITY_STORM_NAME)
+    # Step 1: Exile the triggering spell from the stack via canonical Beam me up redirect.
+    from ..beam_me_up import remove_and_move_stack_item
+
+    _, exiled_spell = remove_and_move_stack_item(
+        host,
+        item,
+        "exile",
+        reason=POSSIBILITY_STORM_NAME,
+    )
+    if exiled_spell is None:
+        exiled_spell = _move_to_exile(host, spell_card, reason=POSSIBILITY_STORM_NAME)
     exiled_cards: list[Any] = []
     if exiled_spell.zone == "exile":
         _record_exile_link(host, binding.source, exiled_spell)

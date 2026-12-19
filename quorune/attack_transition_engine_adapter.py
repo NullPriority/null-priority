@@ -421,6 +421,16 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
     return tuple(stack_items)
 
 
+def _controller_matches_occurrence(item: Any, occurrence_controller: str) -> bool:
+    """Allow cross-controller resolution only for explicit stack copies (CR 707.10)."""
+    if item.controller == occurrence_controller:
+        return True
+    context = getattr(item, "context", None)
+    return getattr(item, "kind", None) == "triggered_ability_copy" or (
+        isinstance(context, Mapping) and bool(context.get("copied_from_stack"))
+    )
+
+
 def prepare_attack_keyword_trigger_resolution(
     engine: Any,
     item: Any,
@@ -442,7 +452,7 @@ def prepare_attack_keyword_trigger_resolution(
         except (TypeError, AttackTransitionError) as exc:
             raise StateInvariantError(str(exc)) from exc
         if (
-            occurrence.controller != item.controller
+            not _controller_matches_occurrence(item, occurrence.controller)
             or occurrence.source.object_id != item.source_object_id
         ):
             raise StateInvariantError(
@@ -484,7 +494,7 @@ def prepare_attack_keyword_trigger_resolution(
         except (TypeError, AttackTransitionError) as exc:
             raise StateInvariantError(str(exc)) from exc
         if (
-            occurrence.controller != item.controller
+            not _controller_matches_occurrence(item, occurrence.controller)
             or occurrence.source.object_id != item.source_object_id
         ):
             raise StateInvariantError(
@@ -513,14 +523,19 @@ def prepare_attack_keyword_trigger_resolution(
     except (TypeError, AttackTransitionError) as exc:
         raise StateInvariantError(str(exc)) from exc
     if (
-        occurrence.controller != item.controller
+        not _controller_matches_occurrence(item, occurrence.controller)
         or occurrence.source.object_id != item.source_object_id
     ):
         raise StateInvariantError(
             "An attack-keyword trigger no longer matches its stack identity"
         )
     try:
-        resolve_attack_keyword_trigger(engine, occurrence, stack_ref=item.ref)
+        resolve_attack_keyword_trigger(
+            engine,
+            occurrence,
+            stack_ref=item.ref,
+            controller=item.controller,
+        )
     except AttackTransitionError as exc:
         raise StateInvariantError(str(exc)) from exc
     engine._begin_resolve_item(

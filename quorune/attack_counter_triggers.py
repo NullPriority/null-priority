@@ -742,9 +742,12 @@ def record_training_placed_counters(host, results) -> None:
         occurrence = AttackCounterTriggerOccurrence.from_dict(raw_occurrence)
     except (TypeError, AttackTransitionError):
         return
+    is_copy = getattr(item, "kind", None) == "triggered_ability_copy" or bool(
+        context.get("copied_from_stack")
+    )
     if (
         item.source_object_id != occurrence.source.object_id
-        or item.controller != occurrence.controller
+        or (item.controller != occurrence.controller and not is_copy)
     ):
         return
     card = host.state.cards.get(occurrence.source.object_id)
@@ -934,16 +937,19 @@ class TrainingResolvedOccurrence:
         )
         if occurrence.kind is not CombatKeywordTriggerKind.TRAINING:
             return None
+        is_copy = item.kind == "triggered_ability_copy" or (
+            isinstance(item.context, Mapping) and bool(item.context.get("copied_from_stack"))
+        )
         if (
             item.source_object_id != occurrence.source.object_id
-            or item.controller != occurrence.controller
+            or (item.controller != occurrence.controller and not is_copy)
         ):
             raise AttackTransitionError(
                 "Resolved Training lost its source or controller"
             )
         return cls.create(
             transition_id=occurrence.transition_id,
-            controller=occurrence.controller,
+            controller=item.controller,
             source=occurrence.source,
             resolved_ability=item.ref,
             instance_index=occurrence.instance_index,
