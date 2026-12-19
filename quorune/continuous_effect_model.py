@@ -7,7 +7,7 @@ from typing import Any, Mapping
 from quorune.native_rules import translated_wire as _generated_wire
 
 from .activated_ability_descriptor import validate_activated_ability_descriptor
-from .attachment_duration import AttachmentDuration
+from .attachment_duration import AttachmentDuration, validate_attachment_duration
 from .granted_activation_model import GrantedActivatedAbilitySpec
 from .object_predicate import ObjectQuerySpec
 from .source_continuity import SourceContinuitySnapshot
@@ -613,7 +613,6 @@ def _validate_continuous_effect_duration(
     effect: "ContinuousEffect",
     locked: tuple[ContinuousObjectIdentity, ...],
 ) -> None:
-    from .attachment_duration import validate_attachment_duration
     try:
         validate_attachment_duration(effect, locked)
     except ValueError as exc:

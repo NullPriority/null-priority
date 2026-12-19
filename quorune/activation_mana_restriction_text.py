@@ -14,7 +14,13 @@ from .mana_restrictions import (
 def _mana_spend_restriction(effect_text: str) -> str | None:
     lower = " ".join(effect_text.casefold().split())
     marker = "spend this mana only to "
+    on_marker = "spend this mana only on "
     prohibited_marker = "this mana can't be spent to "
+    if on_marker in lower:
+        if lower.count(on_marker) != 1 or marker in lower or prohibited_marker in lower:
+            return None
+        body = lower.rsplit(on_marker, 1)[1].rstrip(".")
+        return legacy_mana_spend_restriction_for_tail(on_marker, body)
     if prohibited_marker in lower:
         if lower.count(prohibited_marker) != 1 or marker in lower:
             return None

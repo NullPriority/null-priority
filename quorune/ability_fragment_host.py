@@ -22,6 +22,28 @@ from .enchant_spec import EnchantSpec
 from .characteristic_read_frames import read_characteristic_field
 from .continuous_effect_model import Layer
 
+_BASE_CHAR_HELPERS: tuple | None = None
+
+
+def _base_char_helpers():
+    global _BASE_CHAR_HELPERS
+    if _BASE_CHAR_HELPERS is None:
+        from .preparation import compiled_prepare_spell
+        from .preparation_model import PREPARE_SPELL_FIELD
+        from .rules import current_face_keywords
+        from .rules.fuse import fuse_characteristic_values
+        from .rules.prototype import prototype_characteristic_values
+        from .rules.station_symbols import compiled_station_symbols
+        _BASE_CHAR_HELPERS = (
+            compiled_station_symbols,
+            compiled_prepare_spell,
+            PREPARE_SPELL_FIELD,
+            prototype_characteristic_values,
+            fuse_characteristic_values,
+            current_face_keywords,
+        )
+    return _BASE_CHAR_HELPERS
+
 
 class AbilityFragmentHostMixin:
     """Narrow runtime facade for trusted compiled ability fragments."""
@@ -148,21 +170,24 @@ class AbilityFragmentHostMixin:
                 getattr(self, "state", None), "split_permanent_face_values_version", None,
             ),
         )
-        from .rules.station_symbols import compiled_station_symbols
+        (
+            compiled_station_symbols,
+            compiled_prepare_spell,
+            prepare_spell_field,
+            prototype_characteristic_values,
+            fuse_characteristic_values,
+            current_face_keywords_mod,
+        ) = _base_char_helpers()
         if compiled_station_symbols(self, card, record=record) is not None:
             # CR721.2: the P/T box belongs to the symbol's static effect,
             # rather than unconditional printed characteristics.
             base.update(power=None, toughness=None)
-        from .preparation import compiled_prepare_spell
-        from .preparation_model import PREPARE_SPELL_FIELD
-        prepare_spell=compiled_prepare_spell(self,card,record=record)
-        if prepare_spell is not None:base[PREPARE_SPELL_FIELD]=prepare_spell.to_dict()
-        from .rules.prototype import prototype_characteristic_values
+        prepare_spell = compiled_prepare_spell(self, card, record=record)
+        if prepare_spell is not None:
+            base[prepare_spell_field] = prepare_spell.to_dict()
         base.update(prototype_characteristic_values(card))
-        from .rules.fuse import fuse_characteristic_values
         base.update(fuse_characteristic_values(card))
-        from .rules.current_face_keywords import current_printed_face_keywords
-        base['keywords']=current_printed_face_keywords(self,card,record,base)
+        base['keywords'] = current_face_keywords_mod.current_printed_face_keywords(self, card, record, base)
         base["ability_fragments"], no_scope = self._compiled_fragment_fields(card, record, error_type)
         scoped_keywords = () if no_scope else {
             keyword.casefold()

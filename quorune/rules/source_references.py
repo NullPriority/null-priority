@@ -10,9 +10,20 @@ residuals.
 """
 
 from dataclasses import dataclass
+from functools import lru_cache
 import re
 
 from ..util import normalize_card_name
+
+_register_source_ref_pattern = None
+
+
+def _get_register_source_ref_pattern():
+    global _register_source_ref_pattern
+    if _register_source_ref_pattern is None:
+        from ..compiler.regex_working_set import register_source_reference_pattern
+        _register_source_ref_pattern = register_source_reference_pattern
+    return _register_source_ref_pattern
 
 
 SOURCE_REFERENCE_SCHEMA_VERSION = 2
@@ -62,6 +73,57 @@ def source_self_permanent_pattern() -> str:
     return '(?:' + '|'.join(re.escape(value) for value in _SOURCE_SELF_PERMANENT_TYPES) + ')'
 
 
+_TITLE_SOURCE_RE = re.compile(
+    r"(?P<leading>.+?)\s+(?:the|of)\s+(?P<title>\S(?:.*\S)?)",
+    re.IGNORECASE,
+)
+_TWO_WORD_SOURCE_RE = re.compile(r"(?P<leading>\S+)\s+(?P<title>\S+)")
+_RANKED_SOURCE_RE = re.compile(
+    r"(?P<rank>Admiral|Captain|Commander|Ensign|Lieutenant)\s+\S+\s+(?P<surname>\S+)",
+)
+
+
+@lru_cache(maxsize=1024)
+def _parse_source_reference_fields(card_name: str) -> tuple[str, str | None, tuple[str, ...]]:
+    full_name = " ".join(card_name.split())
+    if not full_name:
+        raise SourceReferenceError("Source name must be nonempty")
+    normalized_full = normalize_card_name(full_name)
+    if not normalized_full:
+        raise SourceReferenceError("Source name must be nonempty")
+
+    shortened_name: str | None = None
+    normalized_names = [normalized_full]
+    if "," in full_name:
+        leading, suffix = full_name.split(",", 1)
+        leading = leading.strip()
+        if not leading or not suffix.strip():
+            raise SourceReferenceError("Malformed comma-qualified source name")
+        normalized_leading = normalize_card_name(leading)
+        if normalized_leading and normalized_leading != normalized_full:
+            shortened_name = leading
+            normalized_names.append(normalized_leading)
+    else:
+        title = _TITLE_SOURCE_RE.fullmatch(full_name)
+        two_word = _TWO_WORD_SOURCE_RE.fullmatch(full_name) if title is None else None
+        bounded = title or two_word
+        if bounded is not None:
+            leading = bounded.group("leading").strip()
+            normalized_leading = normalize_card_name(leading)
+            if normalized_leading and normalized_leading != normalized_full:
+                shortened_name = leading
+                normalized_names.append(normalized_leading)
+        else:
+            ranked = _RANKED_SOURCE_RE.fullmatch(full_name)
+            if ranked is not None:
+                leading = f"{ranked.group('rank')} {ranked.group('surname')}"
+                normalized_leading = normalize_card_name(leading)
+                if normalized_leading and normalized_leading != normalized_full:
+                    shortened_name = leading
+                    normalized_names.append(normalized_leading)
+    return full_name, shortened_name, tuple(normalized_names)
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class SourceReferenceSpec:
     """Immutable full and bounded-shortened names for one source object."""
@@ -74,58 +136,11 @@ class SourceReferenceSpec:
     def __init__(self, card_name: str):
         if type(card_name) is not str:
             raise SourceReferenceError("Source name must be a string")
-        full_name = " ".join(card_name.split())
-        if not full_name:
-            raise SourceReferenceError("Source name must be nonempty")
-        normalized_full = normalize_card_name(full_name)
-        if not normalized_full:
-            raise SourceReferenceError("Source name must be nonempty")
-
-        shortened_name: str | None = None
-        normalized_names = [normalized_full]
-        if "," in full_name:
-            leading, suffix = full_name.split(",", 1)
-            leading = leading.strip()
-            if not leading or not suffix.strip():
-                raise SourceReferenceError("Malformed comma-qualified source name")
-            normalized_leading = normalize_card_name(leading)
-            if normalized_leading and normalized_leading != normalized_full:
-                shortened_name = leading
-                normalized_names.append(normalized_leading)
-        else:
-            title = re.fullmatch(
-                r"(?P<leading>.+?)\s+(?:the|of)\s+"
-                r"(?P<title>\S(?:.*\S)?)",
-                full_name,
-                re.IGNORECASE,
-            )
-            two_word = re.fullmatch(
-                r"(?P<leading>\S+)\s+(?P<title>\S+)",
-                full_name,
-            )
-            bounded = title or two_word
-            if bounded is not None:
-                leading = bounded.group("leading").strip()
-                normalized_leading = normalize_card_name(leading)
-                if normalized_leading and normalized_leading != normalized_full:
-                    shortened_name = leading
-                    normalized_names.append(normalized_leading)
-            else:
-                ranked = re.fullmatch(
-                    r"(?P<rank>Admiral|Captain|Commander|Ensign|Lieutenant)\s+\S+\s+(?P<surname>\S+)",
-                    full_name,
-                )
-                if ranked is not None:
-                    leading = f"{ranked.group('rank')} {ranked.group('surname')}"
-                    normalized_leading = normalize_card_name(leading)
-                    if normalized_leading and normalized_leading != normalized_full:
-                        shortened_name = leading
-                        normalized_names.append(normalized_leading)
-
+        full_name, shortened_name, normalized_names = _parse_source_reference_fields(card_name)
         object.__setattr__(self, "schema_version", SOURCE_REFERENCE_SCHEMA_VERSION)
         object.__setattr__(self, "full_name", full_name)
         object.__setattr__(self, "shortened_name", shortened_name)
-        object.__setattr__(self, "normalized_names", tuple(normalized_names))
+        object.__setattr__(self, "normalized_names", normalized_names)
 
     @property
     def display_names(self) -> tuple[str, ...]:
@@ -138,7 +153,9 @@ class SourceReferenceSpec:
     @property
     def regex_pattern(self) -> str:
         values = sorted(self.display_names, key=len, reverse=True)
-        return "(?:" + "|".join(re.escape(value) for value in values) + ")"
+        pattern = "(?:" + "|".join(re.escape(value) for value in values) + ")"
+        _get_register_source_ref_pattern()(pattern, tuple(values))
+        return pattern
 
     def matches(self, candidate: object) -> bool:
         if type(candidate) is not str:

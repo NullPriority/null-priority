@@ -223,6 +223,9 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
     if marker == "this mana can't be spent to" && tail == "cast spells from your hand" {
         return Some("prohibit_spell_from_hand");
     }
+    if marker == "spend this mana only on" && tail == "costs that contain {x}" {
+        return Some("x_cost_only");
+    }
     if marker != "spend this mana only to" {
         return None;
     }
@@ -237,6 +240,12 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
             Some("creature_four_or_x")
         }
         "cast a spell from anywhere other than your hand" => Some("nonhand_spell_only"),
+        "cast a spell from your graveyard" => Some("graveyard_spell_only"),
+        "cast a spell with devoid" => Some("devoid_spell_only"),
+        "cast your commander" => Some("commander_spell_only"),
+        "cast a colorless spell, activate an ability of a colorless permanent, or pay a cost that contains {c}" => {
+            Some("colorless_or_c_cost_only")
+        }
         "cast spells you don't own" => Some("nonowned_spell_only"),
         "cast an instant or sorcery spell or a kicked spell" => Some("instant_sorcery_or_kicked"),
         "pay a disturb cost or cast an instant or sorcery spell" => {
@@ -247,6 +256,9 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
         }
         "cast colorless spells" => Some("colorless_spell_only"),
         "cast a colorless spell or to activate an ability" => Some("colorless_spell_or_ability"),
+        "cast colorless eldrazi spells or activate abilities of colorless eldrazi" => {
+            Some("colorless_eldrazi_spell_or_ability")
+        }
         "cast an equipment spell or activate an equip ability" => Some("equipment_spell_or_equip"),
         _ => None,
     }
@@ -273,6 +285,10 @@ fn native_special_mana_allowed(
         .unwrap_or("");
     match restriction {
         "spell_five_or_x" => kind == "spell" && matches!(value, "5+" | "X"),
+        "x_cost_only" => {
+            (kind == "spell" && value == "X")
+                || (kind == "ability" && context.split(';').any(|f| f == "has-x=1"))
+        }
         "creature_four_or_x" => {
             kind == "spell"
                 && matches!(value, "4" | "5+" | "X")
@@ -283,6 +299,16 @@ fn native_special_mana_allowed(
         }
         "nonhand_spell_only" => {
             kind == "spell" && context.split(';').any(|field| field == "nonhand=1")
+        }
+        "graveyard_spell_only" => kind == "spell" && flags.contains('G'),
+        "devoid_spell_only" => kind == "spell" && flags.contains('V'),
+        "commander_spell_only" => kind == "spell" && flags.contains('M'),
+        "colorless_or_c_cost_only" => {
+            (kind == "spell" && (context.ends_with(";spell-colors=") || flags.contains('C')))
+                || (kind == "ability"
+                    && (context.contains(";ability-colors=;")
+                        || context.ends_with(";ability-colors=")
+                        || context.split(';').any(|f| f == "has-c=1")))
         }
         "kicked_spell_only" => kind == "spell" && flags.contains('K'),
         "nonowned_spell_only" => kind == "spell" && flags.contains('F'),
@@ -305,6 +331,16 @@ fn native_special_mana_allowed(
         "colorless_spell_or_ability" => {
             matches!(kind, "ability" | "class_level")
                 || (kind == "spell" && context.ends_with(";spell-colors="))
+        }
+        "colorless_eldrazi_spell_or_ability" => {
+            let is_eldrazi = subtypes.iter().any(|s| s == "eldrazi");
+            if kind == "spell" {
+                is_eldrazi && context.ends_with(";spell-colors=")
+            } else if kind == "ability" {
+                is_eldrazi && context.split(';').any(|f| f == "ability-colors=")
+            } else {
+                false
+            }
         }
         "equipment_spell_or_equip" => {
             (kind == "spell" && subtypes.iter().any(|s| s == "equipment"))

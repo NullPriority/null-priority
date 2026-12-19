@@ -100,12 +100,14 @@ def borrow_checkpoint_card_fields(
     return None if borrow is None else borrow(card, fields, serialized)
 
 
-def borrow_checkpoint_card_batch(cards, card_type, members, layout):
+def borrow_checkpoint_card_batch(cards, card_type, members, layout, *, identity_type=None):
     """Borrow a stock prefix while preserving the pending row and live iterator."""
     batch = getattr(_native, "borrow_checkpoint_card_batch", None)
     if batch is None or getattr(_native, "borrow_checkpoint_card_fields", None) is not _NATIVE_CARD_BORROW:
         return None
-    return batch(cards, card_type, members, layout)
+    if identity_type is None:
+        return batch(cards, card_type, members, layout)
+    return batch(cards, card_type, members, layout, identity_type=identity_type)
 
 
 def finish_checkpoint_card_rows(cards, card_type, copy_payload, batch):

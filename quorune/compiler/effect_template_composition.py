@@ -38,6 +38,8 @@ EffectCompiler = Callable[[str], CompiledEffectTemplate]
 _NEXT_TURN_DURATION = re.compile(r"\buntil your next turn\b", re.IGNORECASE)
 
 
+_LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION = None
+
 def _next_turn_effect_template(
     text: str, compile_atomic: EffectCompiler, *, card_name: str, allow_source: bool,
 ) -> CompiledEffectTemplate | None:
@@ -403,18 +405,43 @@ def reviewed_effect_template_composition(
     allow_conditions: bool = True,
 ) -> CompiledEffectTemplate:
     """Preserve owned linked instructions before generic clause composition."""
-    from .permanent_resolution_choices import permanent_resolution_choice_template
-    from .mill_templates import committed_mill_card_template
-    from .library_search_templates import spent_colors_library_cast_template
+    global _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION
+    if _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION is None:
+        from .permanent_resolution_choices import permanent_resolution_choice_template
+        from .mill_templates import committed_mill_card_template
+        from .library_search_templates import spent_colors_library_cast_template
+        from .proliferate_templates import counter_snapshot_proliferate_template
+        from .tempt_draw_token_templates import tempt_draw_token_template, upkeep_treasure_offer_template
+        from .graveyard_exile_branch_templates import graveyard_exile_branch_template
+        from .graveyard_exile_token_templates import graveyard_exile_token_template
+        from .graveyard_exile_type_outcome_templates import graveyard_exile_type_outcome_template
+        from .cast_spell_suspend_templates import draw_then_self_suspend_template
+        from .current_life_effect_amounts import current_life_effect_amount_template
+        from .turn_life_loss_recovery import turn_life_loss_recovery_template
+        from .per_player_query_life import per_player_query_life_template
+        from .hand_library_redraw_templates import metalcraft_redraw_damage_template
+        from .per_player_query_damage import per_player_query_damage_template
+        from .per_player_life_damage import per_player_life_damage_template
+        from .target_player_query_amounts import target_player_query_amount_template
+        from .paid_alternative_cast_results import paid_alternative_spell_result_template
+        from .colored_hand_reveal_templates import colored_hand_reveal_template
+        from .named_search_templates import named_zone_search_sequence_template
+        from .optional_target_result_templates import optional_target_result_template
+        from .reanimation_allocation_templates import reanimation_allocation_template
+        from .creature_control_draw_wipe import creature_control_draw_wipe_template
+        from .target_artifact_animation import reviewed_target_artifact_animation
+        from ..rules.vehicle_dwarf_equipment import compiled_result as vehicle_dwarf_equipment_result
+        from ..rules.paid_vehicle_equipment_search import compiled_search as paid_equipment_search_result
+        from ..rules.linked_power_toughness_exile import compiled_result as linked_characteristic_exile_result
+        _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION = (permanent_resolution_choice_template, committed_mill_card_template, spent_colors_library_cast_template, counter_snapshot_proliferate_template, tempt_draw_token_template, upkeep_treasure_offer_template, graveyard_exile_branch_template, graveyard_exile_token_template, graveyard_exile_type_outcome_template, draw_then_self_suspend_template, current_life_effect_amount_template, turn_life_loss_recovery_template, per_player_query_life_template, metalcraft_redraw_damage_template, per_player_query_damage_template, per_player_life_damage_template, target_player_query_amount_template, paid_alternative_spell_result_template, colored_hand_reveal_template, named_zone_search_sequence_template, optional_target_result_template, reanimation_allocation_template, creature_control_draw_wipe_template, reviewed_target_artifact_animation, vehicle_dwarf_equipment_result, paid_equipment_search_result, linked_characteristic_exile_result)
+    (permanent_resolution_choice_template, committed_mill_card_template, spent_colors_library_cast_template, counter_snapshot_proliferate_template, tempt_draw_token_template, upkeep_treasure_offer_template, graveyard_exile_branch_template, graveyard_exile_token_template, graveyard_exile_type_outcome_template, draw_then_self_suspend_template, current_life_effect_amount_template, turn_life_loss_recovery_template, per_player_query_life_template, metalcraft_redraw_damage_template, per_player_query_damage_template, per_player_life_damage_template, target_player_query_amount_template, paid_alternative_spell_result_template, colored_hand_reveal_template, named_zone_search_sequence_template, optional_target_result_template, reanimation_allocation_template, creature_control_draw_wipe_template, reviewed_target_artifact_animation, vehicle_dwarf_equipment_result, paid_equipment_search_result, linked_characteristic_exile_result) = _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION
 
     if paid_colors_search := spent_colors_library_cast_template(text):
         return paid_colors_search
 
-    from .proliferate_templates import counter_snapshot_proliferate_template
 
     if snapshot := counter_snapshot_proliferate_template(text):
         return snapshot
-    from .tempt_draw_token_templates import tempt_draw_token_template, upkeep_treasure_offer_template
 
     if tempting := tempt_draw_token_template(text) or upkeep_treasure_offer_template(text):
         return tempting
@@ -426,64 +453,43 @@ def reviewed_effect_template_composition(
         from .mill_templates import committed_milled_creature_token_template
         if milled := committed_milled_creature_token_template(text):
             return milled
-    from .graveyard_exile_branch_templates import graveyard_exile_branch_template
 
-    from .graveyard_exile_token_templates import graveyard_exile_token_template
-    from .graveyard_exile_type_outcome_templates import graveyard_exile_type_outcome_template
 
     owned_exile = (graveyard_exile_branch_template(text, source_name=source_name) or graveyard_exile_token_template(text)
         or graveyard_exile_type_outcome_template(text))
     if owned_exile is not None:
         return owned_exile
-    from .cast_spell_suspend_templates import draw_then_self_suspend_template
 
     if self_suspend := draw_then_self_suspend_template(text, source_name=source_name):
         return self_suspend
-    from .current_life_effect_amounts import current_life_effect_amount_template
     current_life=current_life_effect_amount_template(text,source_name=source_name,compile_fixed=compile_atomic)
     if current_life is not None:return current_life
-    from .turn_life_loss_recovery import turn_life_loss_recovery_template
     recovery=turn_life_loss_recovery_template(text,compile_fixed=compile_atomic)
     if recovery is not None:return recovery
-    from .per_player_query_life import per_player_query_life_template
     per_player_loss=per_player_query_life_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if per_player_loss is not None:return per_player_loss
-    from .hand_library_redraw_templates import metalcraft_redraw_damage_template
 
     if redraw_damage := metalcraft_redraw_damage_template(text, source_name=source_name):
         return redraw_damage
-    from .per_player_query_damage import per_player_query_damage_template
     per_player_damage=per_player_query_damage_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if per_player_damage is not None:return per_player_damage
-    from .per_player_life_damage import per_player_life_damage_template
     life_damage=per_player_life_damage_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if life_damage is not None:return life_damage
-    from .target_player_query_amounts import target_player_query_amount_template
     target_query=target_player_query_amount_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if target_query is not None:return target_query
-    from .paid_alternative_cast_results import paid_alternative_spell_result_template
     paid_alternative=paid_alternative_spell_result_template(text,compile_component=compile_fixed)
     if paid_alternative is not None:return paid_alternative
-    from .colored_hand_reveal_templates import colored_hand_reveal_template
     colored_reveal=colored_hand_reveal_template(text,compile_fixed=compile_atomic)
     if colored_reveal is not None:return colored_reveal
-    from .named_search_templates import named_zone_search_sequence_template
     context = dict(source_name=source_name, compile_atomic=compile_atomic, compile_fixed=compile_fixed,
         cast_x_available=cast_x_available, forbid_public_x=forbid_public_x,
         allow_declarations=allow_declarations, allow_conditions=allow_conditions)
-    from .optional_target_result_templates import optional_target_result_template
     optional_target = optional_target_result_template(text,
         compile_mandatory=partial(reviewed_effect_template_composition, **context))
     if optional_target is not None:return optional_target.compiled()
     named = named_zone_search_sequence_template(text,
         compile_prefix=partial(reviewed_effect_template_composition, **context))
-    from .reanimation_allocation_templates import reanimation_allocation_template
 
-    from .creature_control_draw_wipe import creature_control_draw_wipe_template
-    from .target_artifact_animation import reviewed_target_artifact_animation
-    from ..rules.vehicle_dwarf_equipment import compiled_result as vehicle_dwarf_equipment_result
-    from ..rules.paid_vehicle_equipment_search import compiled_search as paid_equipment_search_result
-    from ..rules.linked_power_toughness_exile import compiled_result as linked_characteristic_exile_result
 
     return (named or reanimation_allocation_template(text) or creature_control_draw_wipe_template(text)
             or reviewed_target_artifact_animation(text) or vehicle_dwarf_equipment_result(text)

@@ -548,6 +548,22 @@ _CARD_TO_DICT = CardInstance.to_dict
 _CARD_TO_DICT_CODE = _CARD_TO_DICT.__code__
 _CARD_BORROW = borrow_checkpoint_card_fields
 _CARD_BORROW_CODE = _CARD_BORROW.__code__
+_IDENTITY_MEMBERS = vars(IdentitySnapshot)
+_IDENTITY_MRO = IdentitySnapshot.__mro__
+_IDENTITY_TO_DICT = IdentitySnapshot.to_dict
+_IDENTITY_TO_DICT_CODE = _IDENTITY_TO_DICT.__code__
+
+
+def _stock_identity_type():
+    if (
+        IdentitySnapshot.__mro__ is _IDENTITY_MRO
+        and "__getattribute__" not in _IDENTITY_MEMBERS
+        and "__getattr__" not in _IDENTITY_MEMBERS
+        and _IDENTITY_MEMBERS.get("to_dict") is _IDENTITY_TO_DICT
+        and _IDENTITY_TO_DICT.__code__ is _IDENTITY_TO_DICT_CODE
+    ):
+        return IdentitySnapshot
+    return None
 
 
 def _checkpoint_card_rows(cards, copy_payload):
@@ -563,7 +579,10 @@ def _checkpoint_card_rows(cards, copy_payload):
         and borrow_checkpoint_card_fields is _CARD_BORROW
         and _CARD_BORROW.__code__ is _CARD_BORROW_CODE
     ):
-        batch = borrow_checkpoint_card_batch(cards, CardInstance, _CARD_MEMBERS, _CARD_CHECKPOINT_LAYOUT)
+        batch = borrow_checkpoint_card_batch(
+            cards, CardInstance, _CARD_MEMBERS, _CARD_CHECKPOINT_LAYOUT,
+            identity_type=_stock_identity_type(),
+        )
     return finish_checkpoint_card_rows(cards, CardInstance, copy_payload, batch)
 
 

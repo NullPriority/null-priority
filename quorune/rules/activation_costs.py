@@ -590,7 +590,7 @@ def activation_choice_candidates(
     if choice.kind == SELECTED_MINUS_COUNTER_COST_KIND and ability is not None:
         return counter_cost_candidates_with_mana(host, actor, source, ability, choice)
     if choice.kind in SELECTED_COUNTER_COST_CAPABILITIES:
-        return selected_counter_cost_candidates(host, actor, choice)
+        return selected_counter_cost_candidates(host, actor, choice, exclude_object_id=(source.object_id if source is not None else None))
     from .forage import FORAGE_COST_KIND, forage_candidates
 
     if choice.kind == FORAGE_COST_KIND:

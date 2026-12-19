@@ -670,10 +670,29 @@ def targeted_counter_node_capabilities(
         except (ValueError, TypeError):
             return ()
     from ..stack_counter import (
-        ANNOUNCED_X_COUNTER_FIELD, CREATURE_COUNT_COUNTER_FIELD, NO_MANA_SPENT_COUNTER_FIELD,
-        announced_x_counter_capabilities, no_mana_spent_counter_capabilities, resolve_creature_count_counter_capabilities,
+        ANNOUNCED_X_COUNTER_FIELD, CONTROLLER_POISONED_COUNTER_FIELD,
+        CREATURE_COUNT_COUNTER_FIELD, GREATEST_PERMANENT_MV_COUNTER_FIELD,
+        NO_MANA_SPENT_COUNTER_FIELD, SHARED_CREATURE_COLOR_COUNTER_FIELD,
+        announced_x_counter_capabilities, no_mana_spent_counter_capabilities,
+        resolve_controller_poisoned_counter_capabilities, resolve_creature_count_counter_capabilities,
+        resolve_greatest_permanent_mv_counter_capabilities, resolve_shared_creature_color_counter_capabilities,
     )
 
+    if SHARED_CREATURE_COLOR_COUNTER_FIELD in effect:
+        try:
+            return resolve_shared_creature_color_counter_capabilities(effect, target_schema)
+        except (ValueError, TypeError):
+            return ()
+    if GREATEST_PERMANENT_MV_COUNTER_FIELD in effect:
+        try:
+            return resolve_greatest_permanent_mv_counter_capabilities(effect, target_schema)
+        except (ValueError, TypeError):
+            return ()
+    if CONTROLLER_POISONED_COUNTER_FIELD in effect:
+        try:
+            return resolve_controller_poisoned_counter_capabilities(effect, target_schema)
+        except (ValueError, TypeError):
+            return ()
     if CREATURE_COUNT_COUNTER_FIELD in effect:
         try:
             return resolve_creature_count_counter_capabilities(effect, target_schema)

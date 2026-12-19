@@ -179,6 +179,7 @@ class DamageReplacementSourceContext:
     source_tapped: bool | None = None
     linked_player: str | None = None
     qualified_damage_entry_ids: tuple[str, ...] = ()
+    qualified_damage_counter_ids: tuple[str, ...] = field(default=(), kw_only=True)
     qualified_damage_chosen_subtype: str | None = None
     source_power: int | None = field(default=None, kw_only=True)
     source_counters: Mapping[str, int] | None = field(default=None, kw_only=True)
@@ -1301,10 +1302,13 @@ def collect_damage_replacement_effects(
     registry = default_damage_replacement_registry()
     effects: list[ReplacementEffect] = []
     qualified_entry_ids = None
+    qualified_counter_ids_by_controller: dict[tuple[str, str | None], tuple[str, ...]] = {}
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.source_qualified_damage_double import (
         HANDLER as QUALIFIED_DAMAGE_HANDLER, current_committed_entry_incarnations,
-        current_replacement_chosen_subtype, requires_committed_entry_incarnations,
+        current_counter_source_ids, current_replacement_chosen_subtype,
+        required_counter_type, requires_chosen_subtype,
+        requires_committed_entry_incarnations, requires_counter_source_ids,
     )
     from .current_ability_components import program_has_current_ability_fragments
 
@@ -1336,13 +1340,21 @@ def collect_damage_replacement_effects(
                 continue
             for descriptor_index, descriptor in enumerate(program.handlers):
                 handler_id = descriptor.get("handler_id")
-                source_entries, chosen_source_subtype = (), None
+                source_entries, source_counter_ids, chosen_source_subtype = (), (), None
                 if descriptor.get("handler_id") == QUALIFIED_DAMAGE_HANDLER:
                     if requires_committed_entry_incarnations(descriptor):
                         if qualified_entry_ids is None:
                             qualified_entry_ids = current_committed_entry_incarnations(host.state)
                         source_entries = qualified_entry_ids
-                    else:
+                    elif requires_counter_source_ids(descriptor):
+                        counter_type = required_counter_type(descriptor)
+                        cache_key = (source.controller, counter_type)
+                        if cache_key not in qualified_counter_ids_by_controller:
+                            qualified_counter_ids_by_controller[cache_key] = current_counter_source_ids(
+                                host.state, source.controller, counter_type,
+                            )
+                        source_counter_ids = qualified_counter_ids_by_controller[cache_key]
+                    elif requires_chosen_subtype(descriptor):
                         chosen_source_subtype = current_replacement_chosen_subtype(source)
                 linked_player = None
                 if descriptor.get("handler_id") == LINKED_PLAYER_DAMAGE_HANDLER_ID:
@@ -1397,6 +1409,7 @@ def collect_damage_replacement_effects(
                             source_tapped=getattr(source, "tapped", None),
                             linked_player=linked_player,
                             qualified_damage_entry_ids=source_entries,
+                            qualified_damage_counter_ids=source_counter_ids,
                             qualified_damage_chosen_subtype=chosen_source_subtype,
                             source_power=(source_power_damage_floor.current_power(host, source)
                                           if handler_id == source_power_damage_floor.HANDLER else None),

@@ -544,6 +544,7 @@ def _owned_zone_query(
     *,
     types_all: tuple[str, ...] = (),
     types_any: tuple[str, ...] = (),
+    excluded_types: tuple[str, ...] = (),
     colors_any: tuple[str, ...] = (),
 ) -> ObjectQuerySpec:
     return ObjectQuerySpec(
@@ -551,6 +552,7 @@ def _owned_zone_query(
         owner="$actor",
         types_all=types_all,
         types_any=types_any,
+        excluded_types=excluded_types,
         colors_any=colors_any,
         known_to_actor=True,
     )
@@ -730,6 +732,8 @@ def fixed_zone_change_additional_cost_template(
             predicate = _owned_zone_query("hand")
         elif quality in {"land", "creature"}:
             predicate = _owned_zone_query("hand", types_all=(quality,))
+        elif quality in {"nonartifact", "noncreature", "nonland"}:
+            predicate = _owned_zone_query("hand", excluded_types=(quality.removeprefix("non"),))
         else:
             colors = tuple(
                 _COLOR_WORDS.get(value)

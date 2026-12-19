@@ -450,10 +450,12 @@ def _entrant_land_advantage_binding(match, *, card_name, compile_binding):
 
 
 def _opponent_other_land_arrival_binding(match):
-    if tuple(match[field].casefold().replace("’", "'") for field in ("prefix", "condition", "body")) != (
-        "whenever a land enters under an opponent's control",
-        "that player had another land enter the battlefield under their control this turn",
-        "this creature deals 3 damage to that player.",
+    prefix, condition, body = (match[field].casefold().replace("’", "'") for field in ("prefix", "condition", "body"))
+    if condition != "that player had another land enter the battlefield under their control this turn":
+        return None
+    if (prefix, body) not in (
+        ("whenever a land enters under an opponent's control", "this creature deals 3 damage to that player."),
+        ("whenever a land an opponent controls enters", "they return a land they control to its owner's hand."),
     ):
         return None
     from ..land_entry_condition_model import (

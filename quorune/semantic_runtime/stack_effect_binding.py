@@ -166,7 +166,11 @@ def _is_zero_declared_result(host, effect, raw_effect, item):
         raw_amount = raw_effect.get("amount")
         return uses_source_power_combat_counter_set(raw_effect) or (
             effect["op"] == "place_counters_on_set"
-            and isinstance(raw_amount, Mapping) and raw_amount.get("kind") == CAST_X_AMOUNT_KIND
+            and isinstance(raw_amount, Mapping)
+            and (
+                raw_amount.get("kind") == CAST_X_AMOUNT_KIND
+                or raw_amount.get("origin") == "public_turn_history_count"
+            )
         )
     if effect.get("op") != "place_counters_on_targets":
         return False

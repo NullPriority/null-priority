@@ -239,7 +239,7 @@ def _chosen_source_next_instance(
 
 
 def _reflected_source_prevention(normalized, *, card_name):
-    if not card_name:
+    if not card_name or "is prevented this way" not in normalized.casefold():
         return None
     name = SourceReferenceSpec(card_name).regex_pattern
     if re.fullmatch(
@@ -258,6 +258,8 @@ def _reflected_source_prevention(normalized, *, card_name):
 def _chosen_source_damage_aftermath(
     normalized: str,
 ) -> PreventionTemplate | None:
+    if "prevent that damage" not in normalized.casefold():
+        return None
     match = re.fullmatch(
         r"the next time a source of your choice would deal damage to you "
         r"this turn, prevent that damage\. if damage is prevented this way, "
@@ -1112,6 +1114,8 @@ def prevention_trigger_effect_template(
     """Lower closed CR 615.13 battlefield trigger wording."""
 
     normalized = " ".join(text.strip().split())
+    if "is prevented" not in normalized.casefold():
+        return None
     source_reference = (
         rf"(?:this (?:artifact|creature|enchantment|permanent)|"
         rf"{SourceReferenceSpec(card_name).regex_pattern})"

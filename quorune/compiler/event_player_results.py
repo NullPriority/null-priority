@@ -451,12 +451,20 @@ def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
 
         return (TEMPLATE, (effect(),), None, ("cr-120-damage",)), True
     from ..land_entry_condition_model import (
-        OTHER_LAND_ARRIVAL_EVENT, OTHER_LAND_ARRIVAL_VARIANT, other_land_arrival_damage_effect,
+        OTHER_LAND_ARRIVAL_EVENT, OTHER_LAND_ARRIVAL_VARIANT,
+        other_land_arrival_damage_effect, other_land_arrival_return_effect,
     )
     if (binding.event.value == OTHER_LAND_ARRIVAL_EVENT and binding.variant == OTHER_LAND_ARRIVAL_VARIANT
-            and body == binding.body and body.casefold() == "this creature deals 3 damage to that player."):
-        return ("fixed-opponent-land-entry-history-damage-v1", (other_land_arrival_damage_effect(),), None,
-                (EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC)), True
+            and body == binding.body):
+        folded_body = body.casefold().replace("’", "'")
+        if folded_body == "this creature deals 3 damage to that player.":
+            return ("fixed-opponent-land-entry-history-damage-v1", (other_land_arrival_damage_effect(),), None,
+                    (EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC)), True
+        if folded_body == "they return a land they control to its owner's hand.":
+            from .fixed_entry_return_requirements import FIXED_ENTRY_RETURN_MECHANIC
+
+            return ("fixed-opponent-land-entry-history-return-v1", (other_land_arrival_return_effect(),), None,
+                    (FIXED_ENTRY_RETURN_MECHANIC,)), False
 
     from ..triggered_mana_model import (
         LAND_MANA_TAP_EVENT, LAND_MANA_TAP_VARIANT, land_mana_tap_damage_effect,

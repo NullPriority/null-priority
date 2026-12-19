@@ -474,6 +474,23 @@ def target_predicate_matches(
         )
     if predicate == "nonblue_spell":
         return row.get("category") == "spell" and "U" not in colors
+    if predicate == "creature_spell_power_or_toughness_le_2":
+        if row.get("zone") != "stack" or row.get("category") != "spell" or "creature" not in types:
+            return False
+        if not isinstance(card, CardInstance):
+            return False
+        effective = host._effective_card_data(card)
+        for stat in ("power", "toughness"):
+            raw = effective.get(stat)
+            if isinstance(raw, bool):
+                continue
+            if type(raw) is int and raw <= 2:
+                return True
+            if isinstance(raw, str):
+                text = raw.strip()
+                if text and (text.isdigit() or (text.startswith("-") and text[1:].isdigit())) and int(text) <= 2:
+                    return True
+        return False
     return _matches_attachment_target_predicate(host, card, group, predicate, row, source_ref)
 
 

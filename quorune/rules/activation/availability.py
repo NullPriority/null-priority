@@ -9,7 +9,10 @@ from .pricing import payable_activation_mana_options
 from .x_costs import activation_requirements
 from ...crew import CrewAbilityError, activation_power_tap_cost, available_crew_power
 from ...haste import summoning_sickness_prohibits_tap_or_untap_cost
-from ...mana_restrictions import ability_mana_spend_context
+from ...mana_restrictions import (
+    ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+    ability_source_colors_if_relevant,
+)
 from ...paid_activation_card_types import has_bounded_sacrifice
 from ..chosen_color_draw_price import draw_spend_context
 from ...station import (
@@ -209,6 +212,9 @@ def _activation_mana_availability(host, seat, card, ability):
         spend_context = draw_spend_context(host, card, ability, ability_mana_spend_context(
             str(host._effective_card_data(card).get("type_line") or ""), source_zone=card.zone,
             activation_id=ability.ability_id, payer=seat,
+            source_colors=ability_source_colors_if_relevant(host, seat, card),
+            has_x=ability_has_x_if_relevant(host, seat, ability),
+            has_c=ability_has_c_if_relevant(host, seat, ability),
         ))
         from ..class_level_restricted_mana import class_level_context
         spend_context=class_level_context(host,card,ability,spend_context)

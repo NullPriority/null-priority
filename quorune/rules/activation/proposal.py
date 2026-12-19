@@ -775,12 +775,20 @@ def _activation_choice_schema(host, seat, source, ability, hint):
     choices = _activation_intrinsic_choice_schema(host, seat, source, ability, hint)
     if not (hint.get("m") or hint.get("mana_options") or ability.chooses_activation_x):
         return choices
-    from ...mana_restrictions import ability_mana_spend_context
+    from ...mana_restrictions import (
+        ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+        ability_source_colors_if_relevant,
+    )
     from ..hand_artifact_mana import artifact_hand_mana_payment_fields
 
     cost_type = str(host._effective_card_data(source).get("type_line") or "")
     from ..class_level_restricted_mana import class_level_context
-    base_context=ability_mana_spend_context(cost_type,source_zone=source.zone,activation_id=ability.ability_id,payer=seat)
+    base_context = ability_mana_spend_context(
+        cost_type, source_zone=source.zone, activation_id=ability.ability_id, payer=seat,
+        source_colors=ability_source_colors_if_relevant(host, seat, source),
+        has_x=ability_has_x_if_relevant(host, seat, ability),
+        has_c=ability_has_c_if_relevant(host, seat, ability),
+    )
     fields = artifact_hand_mana_payment_fields(
         host, seat, spend_context=class_level_context(host,source,ability,base_context),
         exclude_sources={source.object_id} if ability.tap_source or ability.untap_source else set(),
@@ -839,7 +847,7 @@ def _activation_intrinsic_choice_schema(
         if cost_choice is None or not ability.mana_ability:
             return cost_choice
     else:
-        counter_choice = selected_counter_cost_choice_schema(ability, hint, host=host, actor=seat)
+        counter_choice = selected_counter_cost_choice_schema(ability, hint, host=host, actor=seat, source=source)
         from .source_counter_choices import source_counter_cost_choice_schema
 
         cost_choice = counter_choice if counter_choice is not None else source_counter_cost_choice_schema(source, ability)

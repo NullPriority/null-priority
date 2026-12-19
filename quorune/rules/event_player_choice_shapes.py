@@ -221,11 +221,13 @@ def event_bound_public_choice_recipient_has_left(host, raw_effect, effect):
     from .opponent_damage_source_sacrifice import counted_damage_source_sacrifice_node_capabilities
 
     from .opponent_library_search import is_searcher_creature_sacrifice
+    from ..land_entry_condition_model import other_land_arrival_return_effect_is_closed
 
     if not (is_searcher_creature_sacrifice(raw_effect)
             or counted_damage_source_sacrifice_node_capabilities(effects=(raw_effect,), target_schema=None)
             or attacked_defender_exile_effect_is_closed(raw_effect)
             or spell_caster_land_return_effect_is_closed(raw_effect)
+            or other_land_arrival_return_effect_is_closed(raw_effect)
             or upkeep_creature_return_effect_is_closed(raw_effect)):
         return False
     players = effect.get("players")
@@ -246,6 +248,13 @@ def event_player_choice_node_capabilities(*, effects, target_schema, mechanic_id
         return counted_damage_source_sacrifice_node_capabilities(effects=effects, target_schema=target_schema)
     if len(effects) == 1 and is_opponent_damage_source_sacrifice(effects[0]):
         return opponent_damage_source_sacrifice_node_capabilities(effects=effects, target_schema=target_schema)
+    from ..land_entry_condition_model import other_land_arrival_return_effect_is_closed
+    if len(effects) == 1 and target_schema is None and other_land_arrival_return_effect_is_closed(effects[0]):
+        effect = {**thaw_value(effects[0]), "players": ["$controller"]}
+        base = fixed_entry_return_node_capabilities(
+            effects=(effect,), target_schema=None, mechanic_ids=(FIXED_ENTRY_RETURN_MECHANIC,),
+        )
+        return (*base, "trigger.placement.apnap", "zone.change.destination_replacement") if base else ()
     mechanics = tuple(mechanic_ids)
     if SPELL_CASTER_LAND_RETURN_MECHANIC in mechanics:
         return _spell_caster_land_return_capabilities(effects, target_schema)

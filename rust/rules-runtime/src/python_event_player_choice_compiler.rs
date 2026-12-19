@@ -58,7 +58,7 @@ fn standalone(binding: &Value<'_>, body: &Value<'_>, expected: &str) -> PyResult
 fn sacrifice_clause<'py>(body: &Value<'py>) -> PyResult<Value<'py>> {
     regex(
         body,
-        r"(?P<subject>that player|they|defending player|that creature['’]s controller) sacrifices? (?P<body>.+)",
+        r"(?P<subject>that player|they|defending player|that creature['’]s controller|its controller) sacrifices? (?P<body>.+)",
     )
 }
 
@@ -338,6 +338,11 @@ impl EventPlayerChoiceCompiler {
     #[staticmethod]
     fn attacking_sacrifice_qualifier(text: &str) -> bool {
         text == "attacking creature of their choice"
+    }
+
+    #[staticmethod]
+    fn attacking_or_blocking_sacrifice_qualifier(text: &str) -> bool {
+        text == "attacking or blocking creature of their choice"
     }
 
     #[staticmethod]

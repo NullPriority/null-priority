@@ -13,6 +13,8 @@ _CREATURE_GROWTH_CAST = re.compile(
 )
 
 
+_LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE = None
+
 def _creature_growth_cast_node(*, node_id, line, material_line, span, card_name,
                                capability_registry, capability_profile, residuals):
     match = _CREATURE_GROWTH_CAST.fullmatch(material_line)
@@ -288,48 +290,52 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         )
         if node is not None:
             return node
-    from .linked_damage_nodes import linked_damage_node
-    from .active_turn_ordinal_nodes import active_turn_second_action_node
-    from .affected_player_discard_templates import casting_player_discard_node
-    from .cast_power_discover import cast_creature_discover_node
-    from .cast_spell_color_counter_nodes import cast_spell_color_counter_node
-    from .class_context_nodes import treasure_paid_cast_node
-    from .conditional_search_templates import repeat_plains_search_entry_node
-    from ..rules.combat_return_search import source_return_search_node
-    from .departure_land_search import departure_search_node
-    from .counter_threshold_reset import counter_threshold_reset_node
-    from .damage_templates import off_turn_cast_damage_node, off_turn_cast_draw_node
-    from .death_toughness_return import death_toughness_return_node
-    from .entry_death_shrink import entry_death_shrink_node
-    from .fixed_public_multi_event_bindings import (
-        controlled_commander_proliferate_node, owned_commander_monarch_node, owned_commander_page_node,
-    )
-    from .first_multicolored_cast_draw import first_multicolored_cast_draw_node
-    from .fixed_self_entry_counter_templates import other_subtype_entry_counter_node
-    from .hand_entry_templates import source_departure_land_bounded_hand_node
-    from .landfall_quest_counter import landfall_quest_counter_node
-    from ..rules.grouped_tapped_merfolk import grouped_tap_node
-    from .night_shift_dice import night_shift_token_node
-    from .noncombat_damage_impulse import noncombat_damage_impulse_node
-    from ..rules.combat_hit_results import combat_hit_node
-    from .off_turn_opponent_cast_token import off_turn_opponent_token_node
-    from .one_or_more_combat_proliferate import one_or_more_combat_proliferate_node
-    from .opponent_land_prefix import opponent_land_prefix_node
-    from .opposing_hand_creature_exile import opposing_hand_creature_exile_node
-    from .ordered_upkeep_power_results import ordered_upkeep_power_node
-    from .paired_kicker_triggers import paired_kicker_trigger_node
-    from .per_player_query_damage import entry_nonbasic_damage_node
-    from .committed_nonland_mill import creature_mill_token_node
-    from .enlist_nodes import enlist_scry_node
-    from .qualified_attack_batches import source_commander_attack_node
-    from .retained_die_roll import retained_dice_counter_node
-    from .sacrifice_lesser_return import sacrifice_lesser_return_node
-    from .sacrifice_source_power import sacrifice_source_power_node
-    from .source_death_counter_shuffle import source_death_counter_shuffle_node
-    from .source_blocked_combat import blocked_extra_combat_node
-    from .source_sacrifice_reflexive_search import source_sacrifice_reflexive_search_node
-    from .target_announcement_bindings import target_announcing_player_damage_node
-    from .token_copy_templates import source_death_copy_node
+    global _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE
+    if _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE is None:
+        from .linked_damage_nodes import linked_damage_node
+        from .active_turn_ordinal_nodes import active_turn_second_action_node
+        from .affected_player_discard_templates import casting_player_discard_node
+        from .cast_power_discover import cast_creature_discover_node
+        from .cast_spell_color_counter_nodes import cast_spell_color_counter_node
+        from .class_context_nodes import treasure_paid_cast_node
+        from .conditional_search_templates import repeat_plains_search_entry_node
+        from ..rules.combat_return_search import source_return_search_node
+        from .departure_land_search import departure_search_node
+        from .counter_threshold_reset import counter_threshold_reset_node
+        from .damage_templates import off_turn_cast_damage_node, off_turn_cast_draw_node
+        from .death_toughness_return import death_toughness_return_node
+        from .entry_death_shrink import entry_death_shrink_node
+        from .fixed_public_multi_event_bindings import (
+            controlled_commander_proliferate_node, owned_commander_monarch_node, owned_commander_page_node,
+        )
+        from .first_multicolored_cast_draw import first_multicolored_cast_draw_node
+        from .fixed_self_entry_counter_templates import other_subtype_entry_counter_node
+        from .hand_entry_templates import source_departure_land_bounded_hand_node
+        from .landfall_quest_counter import landfall_quest_counter_node
+        from ..rules.grouped_tapped_merfolk import grouped_tap_node
+        from .night_shift_dice import night_shift_token_node
+        from .noncombat_damage_impulse import noncombat_damage_impulse_node
+        from ..rules.combat_hit_results import combat_hit_node
+        from .off_turn_opponent_cast_token import off_turn_opponent_token_node
+        from .one_or_more_combat_proliferate import one_or_more_combat_proliferate_node
+        from .opponent_land_prefix import opponent_land_prefix_node
+        from .opposing_hand_creature_exile import opposing_hand_creature_exile_node
+        from .ordered_upkeep_power_results import ordered_upkeep_power_node
+        from .paired_kicker_triggers import paired_kicker_trigger_node
+        from .per_player_query_damage import entry_nonbasic_damage_node
+        from .committed_nonland_mill import creature_mill_token_node
+        from .enlist_nodes import enlist_scry_node
+        from .qualified_attack_batches import source_commander_attack_node
+        from .retained_die_roll import retained_dice_counter_node
+        from .sacrifice_lesser_return import sacrifice_lesser_return_node
+        from .sacrifice_source_power import sacrifice_source_power_node
+        from .source_death_counter_shuffle import source_death_counter_shuffle_node
+        from .source_blocked_combat import blocked_extra_combat_node
+        from .source_sacrifice_reflexive_search import source_sacrifice_reflexive_search_node
+        from .target_announcement_bindings import target_announcing_player_damage_node
+        from .token_copy_templates import source_death_copy_node
+        _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE = (linked_damage_node, active_turn_second_action_node, casting_player_discard_node, cast_creature_discover_node, cast_spell_color_counter_node, treasure_paid_cast_node, repeat_plains_search_entry_node, source_return_search_node, departure_search_node, counter_threshold_reset_node, off_turn_cast_damage_node, off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node, controlled_commander_proliferate_node, owned_commander_monarch_node, owned_commander_page_node, first_multicolored_cast_draw_node, other_subtype_entry_counter_node, source_departure_land_bounded_hand_node, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node, noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node, one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node, ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node, creature_mill_token_node, enlist_scry_node, source_commander_attack_node, retained_dice_counter_node, sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node, blocked_extra_combat_node, source_sacrifice_reflexive_search_node, target_announcing_player_damage_node, source_death_copy_node)
+    (linked_damage_node, active_turn_second_action_node, casting_player_discard_node, cast_creature_discover_node, cast_spell_color_counter_node, treasure_paid_cast_node, repeat_plains_search_entry_node, source_return_search_node, departure_search_node, counter_threshold_reset_node, off_turn_cast_damage_node, off_turn_cast_draw_node, death_toughness_return_node, entry_death_shrink_node, controlled_commander_proliferate_node, owned_commander_monarch_node, owned_commander_page_node, first_multicolored_cast_draw_node, other_subtype_entry_counter_node, source_departure_land_bounded_hand_node, landfall_quest_counter_node, grouped_tap_node, night_shift_token_node, noncombat_damage_impulse_node, combat_hit_node, off_turn_opponent_token_node, one_or_more_combat_proliferate_node, opponent_land_prefix_node, opposing_hand_creature_exile_node, ordered_upkeep_power_node, paired_kicker_trigger_node, entry_nonbasic_damage_node, creature_mill_token_node, enlist_scry_node, source_commander_attack_node, retained_dice_counter_node, sacrifice_lesser_return_node, sacrifice_source_power_node, source_death_counter_shuffle_node, blocked_extra_combat_node, source_sacrifice_reflexive_search_node, target_announcing_player_damage_node, source_death_copy_node) = _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE
 
     # The first exact producer owns the original clause.
     ordered = (

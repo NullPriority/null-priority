@@ -159,6 +159,24 @@ impl Writer {
                 self.output.push(':');
                 self.append(&item, depth + 1, limit)?;
             }
+        } else if dict.is_empty() {
+            self.output.push('}');
+            return Some(());
+        } else if dict.len() == 1 {
+            let (key, item) = dict.iter().next()?;
+            let key = key.cast_into_exact::<PyString>().ok()?;
+            let key = self.utf8(&key)?;
+            write_string(&mut self.output, key);
+            self.output.push(':');
+            let child_limit = if depth == 0
+                && self.mode == WireMode::CharacteristicCopy
+                && !matches!(key, "ability_fragments" | "activated_abilities")
+            {
+                2
+            } else {
+                limit
+            };
+            self.append(&item, depth + 1, child_limit)?;
         } else {
             let (keys, rows) = self.sorted_dict_rows(dict)?;
             for (index, (range, item)) in rows.iter().enumerate() {
@@ -362,6 +380,7 @@ pub fn canonical_semantic_program_map<'py>(
     }
 
     let (keys, rows) = writer.sorted_dict_rows(programs)?;
+    writer.output.reserve(programs.len().saturating_mul(3200));
     writer.output.push_str("{\"programs\":{");
     let mut separator = "";
     for (range, program) in rows {

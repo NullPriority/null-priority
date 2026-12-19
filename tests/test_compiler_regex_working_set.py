@@ -129,3 +129,108 @@ class CompilerRegexWorkingSetTests(unittest.TestCase):
             self.assertIs(getattr(re,name),getattr(cached,name),name)
         self.assertEqual(re.sub('alpha','beta','alpha'),cached.sub('alpha','beta','alpha'))
         with self.assertRaises(AttributeError):getattr(cached,'__path__')
+
+    def test_source_reference_scope_prunes_and_restores_matches_exactly(self):
+        from quorune.rules.source_references import SourceReferenceSpec
+
+        with cached.source_reference_cache_scope():
+            pat_hum = SourceReferenceSpec("Humbling Elder").regex_pattern
+            pat_ant = SourceReferenceSpec("Ant-Man, Scott Lang").regex_pattern
+            pat_nissa = SourceReferenceSpec("Nissa, Worldsoul Speaker").regex_pattern
+
+            # Case A: absent self-ref prunes to (?!) and reuses compiled entry across cards
+            expr_hum = rf"(?P<source>(?:{pat_hum}|this creature)) deals (?P<n>\d+) damage\."
+            expr_nissa = rf"(?P<source>(?:{pat_nissa}|this creature)) deals (?P<n>\d+) damage\."
+            m1 = cached.fullmatch(expr_hum, "this creature deals 3 damage.", re.I)
+            m2 = cached.fullmatch(expr_nissa, "this creature deals 5 damage.", re.I)
+            self.assertIsNotNone(m1)
+            self.assertIsNotNone(m2)
+            self.assertEqual(("this creature", "3"), (m1.group("source"), m1.group("n")))
+            self.assertEqual(("this creature", "5"), (m2.group("source"), m2.group("n")))
+
+            # Case B: present self-ref restores exact original text, casing, and spans
+            expr_ant = rf"(?P<source>(?:{pat_ant}|this creature)) attacks, put a counter on (?P<target>.+)\."
+            text = "ant-man attacks, put a counter on Ant-Man, Scott Lang."
+            m = cached.fullmatch(expr_ant, text, re.I)
+            self.assertIsNotNone(m)
+            self.assertEqual(text, m.group(0))
+            self.assertEqual((0, len(text)), m.span(0))
+            self.assertEqual("ant-man", m.group("source"))
+            self.assertEqual((0, 7), m.span("source"))
+            self.assertEqual("Ant-Man, Scott Lang", m.group("target"))
+            self.assertEqual(text[m.start("target"):m.end("target")], m.group("target"))
+            self.assertEqual({"source": "ant-man", "target": "Ant-Man, Scott Lang"}, m.groupdict())
+            self.assertEqual(("ant-man", "Ant-Man, Scott Lang"), m.groups())
+            self.assertEqual("ant-man", m["source"])
+
+            # Fail-safe bypasses preserve exact stdlib behavior
+            for safe_text, safe_flags in (
+                ("Ant-Man attacks\u017f", re.I),
+                ("Ant-Man attacks\ue000", re.I),
+                ("Instant-Man attacks", re.I),
+            ):
+                p = rf"(?P<source>{pat_ant}) attacks.*"
+                self.assertEqual(
+                    self.result(re.fullmatch(p, safe_text, safe_flags)),
+                    self.result(cached.fullmatch(p, safe_text, safe_flags)),
+                )
+
+            # Lazy compile pattern works for .fullmatch(), .match(), .search()
+            lazy = cached.compile(rf"As {pat_hum} enters, choose (?P<choice>.+)\.", re.I)
+            ml = lazy.fullmatch("As Humbling Elder enters, choose a color.")
+            self.assertIsNotNone(ml)
+            self.assertEqual("a color", ml.group("choice"))
+            self.assertIsNone(lazy.fullmatch("As Other Card enters, choose a color."))
+            # Inline flag and word-boundary bypass stay exact
+            wb_pat = rf"\b{pat_ant}\b attacks"
+            self.assertEqual(
+                self.result(re.fullmatch(wb_pat, "Ant-Man attacks", re.I)),
+                self.result(cached.fullmatch(wb_pat, "Ant-Man attacks", re.I)),
+            )
+            inline_pat = rf"(?i){pat_ant} attacks"
+            self.assertEqual(
+                self.result(re.fullmatch(inline_pat, "ant-man attacks")),
+                self.result(cached.fullmatch(inline_pat, "ant-man attacks")),
+            )
+
+    def test_source_reference_raw_name_pruning_is_ordered_and_safe(self):
+        from quorune.rules.source_references import SourceReferenceSpec
+
+        cached.purge()
+        with cached.source_reference_cache_scope(("Nissa, Worldsoul Speaker", "Mine Security")):
+            # Unregistered raw escaped names share one compiled entry when absent.
+            p_nissa = rf"Untap (?:{re.escape('Nissa, Worldsoul Speaker')}|this creature)\."
+            p_mine = rf"Untap (?:{re.escape('Mine Security')}|this creature)\."
+            before = cached._compiled.cache_info().misses
+            m1 = cached.fullmatch(p_nissa, "Untap this creature.", re.I)
+            m2 = cached.fullmatch(p_mine, "Untap this creature.", re.I)
+            self.assertIsNotNone(m1)
+            self.assertIsNotNone(m2)
+            self.assertEqual(1, cached._compiled.cache_info().misses - before)
+            self.assertIsNotNone(cached.fullmatch(p_nissa, "Untap Nissa, Worldsoul Speaker.", re.I))
+            self.assertIsNone(cached.fullmatch(p_nissa, "Untap Mine Security.", re.I))
+
+            # Registered alternation must run before raw full name so shortened alias is also pruned.
+            spec_nissa = SourceReferenceSpec("Nissa, Worldsoul Speaker").regex_pattern
+            spec_ant = SourceReferenceSpec("Ant-Man, Scott Lang").regex_pattern
+            r1 = rf"Target (?:{spec_nissa}|this creature)\."
+            r2 = rf"Target (?:{spec_ant}|this creature)\."
+            before_reg = cached._compiled.cache_info().misses
+            self.assertIsNotNone(cached.fullmatch(r1, "Target this creature.", re.I))
+            self.assertIsNotNone(cached.fullmatch(r2, "Target this creature.", re.I))
+            self.assertEqual(1, cached._compiled.cache_info().misses - before_reg)
+
+        # Unsafe raw occurrences (character class, escaped prefix, quantifier) must stay identical to stdlib.
+        with cached.source_reference_cache_scope(("Abcd",)):
+            for pat, text in (
+                (r"(?:a|b) [Abcd]", "a A"),
+                (r"(?:a|b) Abcd?", "a Abc"),
+                (r"(?:a|b) \Abcd", r"a \Abcd"),
+            ):
+                try:
+                    expected = self.result(re.fullmatch(pat, text, re.I))
+                except re.error as exc:
+                    with self.assertRaises(type(exc)):
+                        cached.fullmatch(pat, text, re.I)
+                else:
+                    self.assertEqual(expected, self.result(cached.fullmatch(pat, text, re.I)))

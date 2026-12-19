@@ -3,28 +3,33 @@
 use std::fmt::Write;
 
 pub fn write_string(out: &mut String, value: &str) {
+    let bytes = value.as_bytes();
+    out.reserve(bytes.len() + 2);
     out.push('"');
     let mut start = 0;
-    for (index, chr) in value.char_indices() {
-        let escaped = match chr {
-            '"' => "\\\"",
-            '\\' => "\\\\",
-            '\u{8}' => "\\b",
-            '\u{c}' => "\\f",
-            '\n' => "\\n",
-            '\r' => "\\r",
-            '\t' => "\\t",
-            ctrl if ctrl < ' ' => {
+    for (index, &byte) in bytes.iter().enumerate() {
+        // UTF-8 continuation/lead bytes are >= 0x80, so only ASCII bytes can need escaping.
+        if byte >= b' ' && byte != b'"' && byte != b'\\' {
+            continue;
+        }
+        let escaped = match byte {
+            b'"' => "\\\"",
+            b'\\' => "\\\\",
+            0x08 => "\\b",
+            0x0c => "\\f",
+            b'\n' => "\\n",
+            b'\r' => "\\r",
+            b'\t' => "\\t",
+            ctrl => {
                 out.push_str(&value[start..index]);
                 write!(out, "\\u{:04x}", u32::from(ctrl)).expect("writing to a String cannot fail");
-                start = index + ctrl.len_utf8();
+                start = index + 1;
                 continue;
             }
-            _ => continue,
         };
         out.push_str(&value[start..index]);
         out.push_str(escaped);
-        start = index + chr.len_utf8();
+        start = index + 1;
     }
     out.push_str(&value[start..]);
     out.push('"');

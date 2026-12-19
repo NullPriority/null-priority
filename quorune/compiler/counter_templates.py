@@ -31,6 +31,7 @@ class CounterTarget(str, Enum):
     NONCREATURE_SPELL = "noncreature spell"
     NONARTIFACT_SPELL = "nonartifact spell"
     NON_FAERIE_SPELL = "non-faerie spell"
+    CREATURE_SPELL_POWER_OR_TOUGHNESS_LE_2 = "creature spell with power or toughness 2 or less"
     CREATURE_SPELL = "creature spell"
     CREATURE_OR_AURA_SPELL = "creature or aura spell"
     RED_INSTANT_OR_SORCERY_SPELL = "red instant or sorcery spell"
@@ -69,6 +70,7 @@ class CounterTarget(str, Enum):
     ACTIVATED_ARTIFACT_SOURCE = "activated ability from an artifact source"
     NONCREATURE_ABILITY_SOURCE = "activated or triggered ability from a noncreature source"
     INSTANT_SORCERY_OR_TRIGGERED_ABILITY = "instant spell, sorcery spell, or triggered ability"
+    INSTANT_SORCERY_OR_ABILITY = "instant spell, sorcery spell, activated ability, or triggered ability"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +83,9 @@ class TargetedCounterEffectTemplate(DirectTargetEffectTemplate):
     only_if_no_mana_spent: bool = False
     only_if_mana_value_equals_x: bool = False
     only_if_controller_has_more_creatures: bool = False
+    only_if_controller_is_poisoned: bool = False
+    only_if_mana_value_le_greatest_permanent: bool = False
+    only_if_shares_color_with_controlled_creature: bool = False
 
     def __post_init__(self):
         _native.native_validate_direct_counter(self, CounterTarget, counter_destination_fields)
@@ -124,6 +129,24 @@ def _creature_count_counter_field():
     from ..stack_counter import CREATURE_COUNT_COUNTER_FIELD
 
     return CREATURE_COUNT_COUNTER_FIELD
+
+
+def _controller_poisoned_counter_field():
+    from ..stack_counter import CONTROLLER_POISONED_COUNTER_FIELD
+
+    return CONTROLLER_POISONED_COUNTER_FIELD
+
+
+def _greatest_permanent_mv_counter_field():
+    from ..stack_counter import GREATEST_PERMANENT_MV_COUNTER_FIELD
+
+    return GREATEST_PERMANENT_MV_COUNTER_FIELD
+
+
+def _shared_creature_color_counter_field():
+    from ..stack_counter import SHARED_CREATURE_COLOR_COUNTER_FIELD
+
+    return SHARED_CREATURE_COLOR_COUNTER_FIELD
 
 
 def _without_parenthetical_reminder(text):

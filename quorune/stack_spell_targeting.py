@@ -18,6 +18,7 @@ class StackSpellTargetPredicate(str, Enum):
     CONTROLLER_OR_CONTROLLED_PERMANENT = "spell_targets_controller_or_controlled_permanent_v1"
     CONTROLLED_CREATURE = "spell_targets_controlled_creature_v1"
     STACK_CONTROLLER_OR_CONTROLLED_CREATURE = "stack_targets_controller_or_controlled_creature_v1"
+    STACK_CREATURE = "stack_targets_creature_v1"
     STACK_CONTROLLED_PERMANENT = "stack_targets_controlled_permanent_v1"
     STACK_CONTROLLED_POWER_SEVEN = "stack_targets_controlled_power_seven_creature_v1"
     CONTROLLED_ARTIFACT_OR_CREATURE = "spell_targets_controlled_artifact_or_creature_v1"

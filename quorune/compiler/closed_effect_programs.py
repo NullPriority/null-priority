@@ -32,7 +32,19 @@ _UNSAFE_LINKAGE = re.compile(
 
 
 def _top_level_positions(text: str, needle: str) -> tuple[int, ...] | None:
-    positions: list[int] = []
+    if '"' not in text and "(" not in text and ")" not in text:
+        if needle not in text:
+            return ()
+        positions: list[int] = []
+        start = 0
+        step = len(needle)
+        while True:
+            found = text.find(needle, start)
+            if found == -1:
+                return tuple(positions)
+            positions.append(found)
+            start = found + step
+    positions = []
     parenthetical_depth = 0
     quoted = False
     index = 0

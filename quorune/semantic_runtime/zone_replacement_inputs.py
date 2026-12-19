@@ -163,8 +163,15 @@ def subject_entry_counter_fields(host, card, destination, controller, characteri
         tags = conditional_counter_entry_types(
             host, entrant, controller, entry_face=getattr(entrant, "active_face", None),
         )
+    raw_colors = characteristics.get("colors") if isinstance(characteristics, Mapping) else None
+    object_colors = (
+        tuple(sorted({str(c).upper() for c in raw_colors if str(c).upper() in {"W", "U", "B", "R", "G"}}))
+        if isinstance(raw_colors, (list, tuple, set, frozenset))
+        else None
+    )
     return {
         "object_types": tags,
+        "object_colors": object_colors,
         "entry_time_counter_types": prospective_impending_entry_types(
             host, card, destination, controller, characteristics, tags, counters,
         ),
@@ -310,6 +317,9 @@ def zone_change_snapshot_event(
     has_linked_graveyard_exile = any(
         effect.effect_id.startswith(REPLACEMENT_HANDLER + ":") for effect in snapshot.effects
     )
+    has_object_colors = any(
+        "object_colors" in effect.conditions for effect in snapshot.effects
+    )
     return ReplaceableEvent(
         event_id=_zone_change_snapshot_event_id(snapshot, subject),
         kind="zone.change",
@@ -339,6 +349,8 @@ def zone_change_snapshot_event(
             "object_kind": "card" if subject.is_card_object else "noncard",
             "object_ref": subject.object_ref,
             "object_types": list(subject.object_types),
+            **({"object_colors": list(subject.object_colors)}
+               if has_object_colors and subject.object_colors is not None else {}),
             **({BATTLEFIELD_ENTRY_COUNTER_SCOPE: True}
                if any(counter.additional for counter in subject.effect_entry_counters) else {}),
             **({ENTRY_TIME_COUNTER_TYPES_FIELD: subject.entry_time_counter_types.to_dict()}

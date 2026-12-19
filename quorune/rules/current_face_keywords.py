@@ -3,14 +3,46 @@ from __future__ import annotations
 """Current trusted face keywords, without runtime Oracle interpretation."""
 
 from ..card_program_faces import program_matches_face
-from ..day_night_model import DayNightBoundMode, bound_program_mode
+from ..day_night_model import (
+    DAYBOUND_TEMPLATE_ID,
+    NIGHTBOUND_TEMPLATE_ID,
+    DayNightBoundMode,
+    bound_program_mode,
+)
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..landwalk import QUALIFIED_LANDWALK_KEYWORDS
+from ..native_rules import native as _native
 from ..qualified_hexproof import QUALIFIED_HEXPROOF_KEYWORDS, keyword_type_terms
 
 _KNOWN_PRINTED_KEYWORDS = frozenset(str(value).casefold() for value in FIXED_CHARACTERISTIC_KEYWORDS) | {"protection"}
 _BOUND_NAMES = frozenset(mode.value for mode in DayNightBoundMode)
 _QUALIFIED_PRINTED_KEYWORDS = frozenset(QUALIFIED_LANDWALK_KEYWORDS) | QUALIFIED_HEXPROOF_KEYWORDS
+_CANONICAL_KEYWORDS = {str(value).casefold(): str(value) for value in FIXED_CHARACTERISTIC_KEYWORDS}
+_NATIVE_TABLES_CLS = getattr(_native, "PrintedFaceKeywordTables", None)
+_NATIVE_TABLES = (
+    _NATIVE_TABLES_CLS(
+        sorted(_KNOWN_PRINTED_KEYWORDS),
+        sorted(_BOUND_NAMES),
+        sorted(_QUALIFIED_PRINTED_KEYWORDS),
+        sorted(QUALIFIED_HEXPROOF_KEYWORDS),
+        _CANONICAL_KEYWORDS,
+        DAYBOUND_TEMPLATE_ID,
+        DayNightBoundMode.DAYBOUND.value,
+        NIGHTBOUND_TEMPLATE_ID,
+        DayNightBoundMode.NIGHTBOUND.value,
+    )
+    if _NATIVE_TABLES_CLS is not None
+    else None
+)
+_conditional_flash_authorship = None
+
+
+def _get_conditional_flash_authorship():
+    global _conditional_flash_authorship
+    if _conditional_flash_authorship is None:
+        from ..compiled_cast_timing import conditional_flash_authorship
+        _conditional_flash_authorship = conditional_flash_authorship
+    return _conditional_flash_authorship
 
 
 def _trusted_printed_face_keywords(host, card, record, *, prospective_name=None):
@@ -41,7 +73,7 @@ def library_card_keyword_abilities(host, card):
     return keyword_type_terms(keywords)
 
 
-def current_printed_face_keywords(host,card,record,base):
+def _current_printed_face_keywords_python(host, card, record, base):
     if card.annotations.get('copy_overrides') is not None or card.is_token or card.object_kind in {'card_copy','spell_copy'}:
         return base.get('keywords',[])
     if record is None:
@@ -65,22 +97,28 @@ def current_printed_face_keywords(host,card,record,base):
                                                   and str(keyword).casefold() not in _BOUND_NAMES)]
         if record.faces else list(base.get('keywords',())))
     present={str(value).casefold() for value in result}
-    canonical = {str(value).casefold(): str(value) for value in FIXED_CHARACTERISTIC_KEYWORDS}
     if record.faces:
         suppressed = {"protection"}
         if qualified.intersection(QUALIFIED_HEXPROOF_KEYWORDS) and "hexproof" not in current:
             suppressed.add("hexproof")
         for keyword in sorted(current - present - suppressed):
-            if keyword in canonical:
-                result.append(canonical[keyword])
+            if keyword in _CANONICAL_KEYWORDS:
+                result.append(_CANONICAL_KEYWORDS[keyword])
                 present.add(keyword)
     if qualified.intersection(QUALIFIED_HEXPROOF_KEYWORDS) and 'hexproof' not in current:
         result=[value for value in result if str(value).casefold() not in {'hexproof', 'hexproof from'}]
     if 'flash' in present:
-        from ..compiled_cast_timing import conditional_flash_authorship
-        conditional,printed=conditional_flash_authorship(host,card)
+        conditional, printed = _get_conditional_flash_authorship()(host, card)
         if conditional and not printed:
             result=[value for value in result if str(value).casefold()!='flash']
     # Pinned indexes can omit Landwalk variants or collapse qualified Hexproof.
     # Exact trusted declarations retain the actual printed keyword values.
     return result + [keyword.title() for keyword in sorted(qualified) if keyword not in present]
+
+
+def current_printed_face_keywords(host, card, record, base):
+    if _NATIVE_TABLES is not None:
+        return _NATIVE_TABLES.resolve(
+            host, card, record, base, program_matches_face, _get_conditional_flash_authorship(),
+        )
+    return _current_printed_face_keywords_python(host, card, record, base)
