@@ -192,11 +192,11 @@ def prepare_composition_transform(host,identity,*,expected_transform_count):
     if (root is None or root.logical_object_id!=identity.logical_object_id or root.zone!='battlefield'
             or root.permanent_composition is None):
         raise ValueError('A composition transform requires its retained current battlefield carrier')
-    from ..permanent_transform import _transform_prohibitions
+    from ..permanent_transform import _has_live_transform_prohibition
     if type(root.transform_count) is not int or root.transform_count < 0:
         raise ValueError("Malformed composition transform count")
     if (root.phased_out or root.face_down or root.transform_count != expected_transform_count
-            or _transform_prohibitions(root)):
+            or _has_live_transform_prohibition(host, root)):
         return None
     storage=root.permanent_composition;storage.validate_carrier(root)
     updated=[];changed=[]

@@ -98,6 +98,9 @@ _ATTACHED_PROHIBITION = re.compile(
     r"enchanted (?:creature|permanent) can't "
     r"(?P<kind>attack|block|attack or block)\."
 )
+_ATTACHED_ATTACK_BLOCK_TRANSFORM_PROHIBITION = re.compile(
+    r"enchanted (?:creature|permanent) can't attack, block, or transform\."
+)
 _GLOBAL_PROHIBITION = re.compile(
     r"creatures can't (?P<kind>attack|block)\."
 )
@@ -1480,6 +1483,19 @@ def parse_declaration_restriction_line(
             ),
             declarations=declarations,
             scope="self",
+        )
+
+    if _ATTACHED_ATTACK_BLOCK_TRANSFORM_PROHIBITION.fullmatch(line):
+        return DeclarationRestrictionParse(
+            True,
+            DeclarationRestrictionTemplate(
+                template_id="attached-attack-block-transform-prohibition-v1",
+                declarations=("attack", "block"),
+                scope="attached",
+                cant_transform=True,
+            ),
+            declarations=("attack", "block"),
+            scope="attached",
         )
 
     match = _ATTACHED_PROHIBITION.fullmatch(line)
