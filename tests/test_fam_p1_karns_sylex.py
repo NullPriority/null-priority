@@ -37,6 +37,8 @@ def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -
                 entry["status"] = "implemented"
     tpl_x = next(c for c in raw["capabilities"] if c["id"] == "activation.mana_cost.announced_x")
     tpl_life = next(c for c in raw["capabilities"] if c["id"] == "life.change.prohibition.controller")
+    sylex_ids = {ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY, CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY}
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in sylex_ids]
     raw["capabilities"].extend([
         {
             **tpl_x,
@@ -106,8 +108,17 @@ class FamP1KarnsSylexTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_p1_karns_sylex_fails_closed_under_default_registry(self):
         rec = self.db.lookup("Karn's Sylex", fuzzy=False)
-        ir = compile_oracle_card(
+        default_ir = compile_oracle_card(
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        sylex_ids = {ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY, CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY}
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in sylex_ids]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            rec, capability_registry=stripped, capability_profile="commander_duel",
         )
         self.assertNotEqual("exact", ir.status)
 

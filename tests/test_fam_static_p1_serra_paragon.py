@@ -55,6 +55,7 @@ def _synthetic_serra_registry(default_registry):
             "blockers": [],
         }
     )
+    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != TURN_CAST_SERRA_CAPABILITY]
     raw["capabilities"].append(template_row)
     synth = CapabilityRegistry(raw)
     synth.mark_evidence_verified(default_registry.evidence_fingerprint)
@@ -122,15 +123,26 @@ class FamilyStaticP1SerraParagonTests(InheritedNativeFixture, unittest.TestCase)
             capability_registry=self.default_registry,
             capability_profile="commander_review",
         )
-        self.assertNotEqual("exact", default_ir.status, "Default registry must keep Serra Paragon fail-closed")
-        # Provisional registration must never raise Unknown runtime handler ID.
-        for program in generated_programs(
-            self.db,
-            serra_rec,
-            capability_registry=self.default_registry,
-            capability_profile="commander_review",
-        ):
-            self.assertNotIn(TURN_CAST_SERRA_HANDLER, {d.get("handler_id") for d in program.handlers})
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != TURN_CAST_SERRA_CAPABILITY]
+        stripped_reg = CapabilityRegistry(raw)
+        stripped_reg.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        with _with_synth_registry(stripped_reg):
+            stripped_ir = compile_oracle_card(
+                serra_rec,
+                capability_registry=stripped_reg,
+                capability_profile="commander_review",
+            )
+            self.assertNotEqual("exact", stripped_ir.status, "Stripped registry must keep Serra Paragon fail-closed")
+            # Provisional registration must never raise Unknown runtime handler ID.
+            for program in generated_programs(
+                self.db,
+                serra_rec,
+                capability_registry=stripped_reg,
+                capability_profile="commander_review",
+            ):
+                self.assertNotIn(TURN_CAST_SERRA_HANDLER, {d.get("handler_id") for d in program.handlers})
 
         with _with_synth_registry(self.synth_registry):
             synth_ir = compile_oracle_card(
