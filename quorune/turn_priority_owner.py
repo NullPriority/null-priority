@@ -223,7 +223,7 @@ class TurnPriorityDecisionOwner:
             cleanup_frame["priority_granted"] = True
 
     def grant_priority(self, seat: str | None) -> None:
-        if not self.host._stabilize():
+        if not self.host._stabilize() and self.state.pending_decision is None and not self.state.game_over:
             self.grant_stabilized_priority(seat)
 
     def grant_stabilized_priority(self, seat: str | None) -> None:
