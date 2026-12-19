@@ -22,7 +22,7 @@ from .source_references import SourceReferenceSpec
 
 
 OPERATION = "etb_mana_spent_graveyard_return"
-EFFECT_OP = "choose_objects"
+EFFECT_OP = OPERATION
 APPLY_FIELD = "etb_mana_spent_return_version"
 TEMPLATE = "etb-return-noncreature-nonland-mv-le-mana-spent-v1"
 EVENT = "permanent.enter.self"

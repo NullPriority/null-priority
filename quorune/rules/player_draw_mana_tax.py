@@ -17,7 +17,7 @@ from .effect_shape_walkers import nested_effects
 
 
 OPERATION = "player_draw_mana_tax"
-EFFECT_OP = "choose_objects"
+EFFECT_OP = OPERATION
 APPLY_FIELD = "player_draw_mana_tax_version"
 TEMPLATE = "any-player-draw-mana-tax-life-loss-v1"
 EVENT = "card.drawn"
