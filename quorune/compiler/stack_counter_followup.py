@@ -10,6 +10,7 @@ from ..rules.stack_counter_followup import (
     STACK_CHARACTERISTIC_FOLLOWUP_VERSION, StackCounterSubject, StackManaValueResult, stack_mana_value_followup,
     shared_type_hand_cast_followup, library_counter_position_followup, next_turn_draw_pair_followup,
     stack_counter_followup_node_capabilities, with_stack_counter_recipient,
+    countered_ability_source_destroy_effect, countered_ability_source_destroy_schema,
     countered_ability_source_loss_effect, countered_ability_source_loss_schema,
     countered_ability_activation_lock_effect, countered_ability_activation_lock_schema,
 )
@@ -60,6 +61,11 @@ _COUNTERED_ABILITY_SOURCE_LOSS = (
     "counter up to one target activated or triggered ability. "
     "if an ability of an artifact, creature, or planeswalker is countered this way, "
     "that permanent loses all abilities for as long as this creature remains on the battlefield."
+)
+
+_COUNTERED_ABILITY_SOURCE_DESTROY = (
+    "counter target activated or triggered ability from an artifact or enchantment source. "
+    "if a permanent's ability is countered this way, destroy that permanent."
 )
 
 
@@ -182,6 +188,9 @@ def stack_counter_followup_template(text, *, compile_component, source_name=None
     if normalized == _COUNTERED_ABILITY_SOURCE_LOSS:
         return ("fixed-countered-ability-source-loss-v1", (countered_ability_source_loss_effect(),),
                 countered_ability_source_loss_schema(), ("counter", "cr-115-targets"))
+    if normalized == _COUNTERED_ABILITY_SOURCE_DESTROY:
+        return ("fixed-countered-ability-source-destroy-v1", (countered_ability_source_destroy_effect(),),
+                countered_ability_source_destroy_schema(), ("counter", "cr-115-targets", "destroy"))
     if text.lstrip()[:7].casefold() != "counter":
         return None
     prefix, separator, tail = " ".join(text.split()).partition(". ")

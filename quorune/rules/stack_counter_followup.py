@@ -11,10 +11,12 @@ from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQu
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..ability_source_information import (
     ACTIVATED_PUBLIC_PERMANENT_SOURCE_FILTER, ABILITY_SOURCE_INFORMATION_CAPABILITY,
+    ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER,
 )
 from .stack_counter_name_scan import COUNTER_NAME_SCAN_OPERATION, counter_name_scan_node_capabilities
 from ..stack_counter import (
-    COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD, COUNTERED_ABILITY_SOURCE_LOSS_FIELD, CounteredAbilityActivationLock,
+    COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD, COUNTERED_ABILITY_SOURCE_DESTROY_FIELD,
+    COUNTERED_ABILITY_SOURCE_LOSS_FIELD, CounteredAbilityActivationLock,
 )
 
 
@@ -366,6 +368,36 @@ def _countered_ability_source_loss_capabilities(effects, target_schema, mechanic
     return STACK_COUNTER_FOLLOWUP_CAPABILITY, "stack.counter.effect", "target.revalidate_resolution"
 
 
+def countered_ability_source_destroy_schema():
+    return {
+        "zones": ["stack"], "categories": ["ability"], "source_exclusion": True,
+        "count": 1, "predicate": ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER,
+    }
+
+
+def countered_ability_source_destroy_effect():
+    return {**_COUNTER, COUNTERED_ABILITY_SOURCE_DESTROY_FIELD: 1}
+
+
+def _is_countered_ability_source_destroy(effect):
+    return effect.get("op") == "counter_stack_target" and COUNTERED_ABILITY_SOURCE_DESTROY_FIELD in effect
+
+
+def _countered_ability_source_destroy_capabilities(effects, target_schema, mechanic_ids):
+    if (
+        len(effects) != 1 or dict(effects[0]) != countered_ability_source_destroy_effect()
+        or type(effects[0].get(COUNTERED_ABILITY_SOURCE_DESTROY_FIELD)) is not int
+        or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+        or thaw_value(FrozenMap(target_schema)) != countered_ability_source_destroy_schema()
+        or not {"counter", "cr-115-targets", "destroy"} <= set(mechanic_ids)
+    ):
+        return ()
+    return (
+        STACK_COUNTER_FOLLOWUP_CAPABILITY, "stack.counter.effect", "target.revalidate_resolution",
+        ABILITY_SOURCE_INFORMATION_CAPABILITY, "permanent.destroy.effect",
+    )
+
+
 def shared_type_hand_cast_followup():
     return ({"op": STACK_COUNTER_FOLLOWUP_OPERATION, "schema_version": STACK_SHARED_TYPE_HAND_CAST_VERSION,
              "stack": "$target.0"}, dict(_SPELL_TARGET))
@@ -439,6 +471,8 @@ def stack_counter_followup_node_capabilities(*, effects, target_schema, mechanic
         return _countered_ability_activation_lock_capabilities(effects, target_schema, mechanic_ids)
     if any(_is_countered_ability_source_loss(effect) for effect in effects):
         return _countered_ability_source_loss_capabilities(effects, target_schema, mechanic_ids)
+    if any(_is_countered_ability_source_destroy(effect) for effect in effects):
+        return _countered_ability_source_destroy_capabilities(effects, target_schema, mechanic_ids)
     if not 1 <= len(effects) <= 2 or effects[0].get("op") != STACK_COUNTER_FOLLOWUP_OPERATION:
         return ()
     from .node_capability_shapes import targeted_counter_node_capabilities
@@ -474,6 +508,7 @@ def _contains_followup(value):
     if isinstance(value, Mapping):
         return (value.get("op") in {STACK_COUNTER_FOLLOWUP_OPERATION, COUNTER_NAME_SCAN_OPERATION}
                 or _is_countered_ability_source_loss(value)
+                or _is_countered_ability_source_destroy(value)
                 or COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD in value
                 or any(map(_contains_followup, value.values())))
     return isinstance(value, (list, tuple)) and any(map(_contains_followup, value))
@@ -503,6 +538,11 @@ def stack_counter_followup_runtime_dependencies(program):
         or program.handlers or program.cost_schema is not None or program.event_condition is not None
     ):
         raise ValueError("Countered ability source loss requires the original source-entry instruction")
+    if _is_countered_ability_source_destroy(program.effects[0]) and (
+        (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+        or program.handlers or program.cost_schema is not None or program.event_condition is not None
+    ):
+        raise ValueError("Countered ability source destruction requires the original source-entry instruction")
     if COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD in program.effects[0] and (
         (program.event, program.active_zone) != ("resolve", "stack")
         or not program.ability_id.startswith("spell:") or program.handlers
