@@ -570,6 +570,28 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
     from ..semantic_runtime.riot_grants import NontokenRiotGrantHandler, OtherSpiderRiotGrantHandler
     from ..semantic_runtime.conditional_flash import OwnedOffBattlefieldFlashHandler, owned_flash_descriptor
 
+    stripped_text = re.sub(r"^[A-Z][A-Za-z' -]+\s+[—–-]\s+", "", text.strip())
+    normalized = " ".join(stripped_text.casefold().replace("’", "'").split()).removesuffix(".")
+    if not source_is_class and normalized == "creatures you control that entered this turn have double strike":
+        from dataclasses import replace
+        from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+
+        compiled_base = fixed_query_keyword_grant_handler("Creatures you control have double strike.")
+        if compiled_base is not None:
+            _, descriptor, capabilities = compiled_base
+            condition = descriptor["condition"]
+            query = ObjectQuerySpec.from_dict(condition["predicate"])
+            entered_query = replace(query, state_predicate=PermanentStatePredicateSpec(entered_this_turn=True))
+            return StaticRuntimeTemplate(
+                compiled=(
+                    "entered-this-turn-creature-double-strike-v1",
+                    {**descriptor, "condition": {**condition, "predicate": entered_query.to_dict()}},
+                    (*capabilities, "state_query.permanent.public_state_predicate"),
+                ),
+                kind="static_ability", event="characteristics.evaluate",
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                dependency_reason="Entered-this-turn Double Strike requires the live continuous-effect query owner",
+            )
     normalized = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
     if not source_is_class and normalized == "creature cards you own that aren't on the battlefield have flash":
         handler = OwnedOffBattlefieldFlashHandler()

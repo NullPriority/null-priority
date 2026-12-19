@@ -36,6 +36,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         *DIRECT_PLAYER_ATTACK_VARIANTS,
         ATTACHED_PLAYER_CREATURE_ENTRY_VARIANT,
         "controlled_face_down_permanent_enters",
+        "source_enters_from_graveyard",
         "controller_turns_up_permanent",
         "controlled_permanent_turned_face_up",
         "permanent_turned_face_up",
