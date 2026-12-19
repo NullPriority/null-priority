@@ -683,81 +683,96 @@
       "rule_id": "103.6",
       "rule_text_sha256": "89cd0f5e654236ae440602c46a88b02b901cf5d7c19d7655fa0b198f2c413d62",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.session.CommanderSession",
-        "quorune.engine.CommanderEngine"
+        "quorune.opening_hand",
+        "quorune.opening_hand_model",
+        "quorune.session.CommanderSession"
       ],
       "executable_test_ids": [
-        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven"
+        "tests.test_opening_hand_battlefield.OpeningHandBattlefieldRuntimeTests.test_starting_player_order_and_entry_trigger_wait_for_first_upkeep",
+        "tests.test_opening_hand_battlefield.OpeningHandBattlefieldRuntimeTests.test_decline_all_retains_original_hand_and_starts_exactly_one_turn",
+        "tests.test_opening_hand_battlefield.OpeningHandBattlefieldRuntimeTests.test_bottomed_leyline_is_not_in_the_final_opening_hand"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_103_6_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 103.6 (starting-game procedure) remains unverified; representative section witness linked."
+        "Verified CR 103.6 opening-hand pregame actions after mulligans complete in starting-player-then-turn order; declining retains hands and starts turn 1 once, and bottomed cards are excluded."
       ]
     },
     {
       "rule_id": "103.6a",
       "rule_text_sha256": "0696d2685f173bcfcbb7156f594771554a84196aca6d77c31c1041417c6fbdaa",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.session.CommanderSession",
-        "quorune.engine.CommanderEngine"
+        "quorune.opening_hand",
+        "quorune.opening_hand_model",
+        "quorune.session.CommanderSession"
       ],
       "executable_test_ids": [
-        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven"
+        "tests.test_opening_hand_battlefield.OpeningHandBattlefieldRuntimeTests.test_actual_kept_leyline_gets_private_atomic_loaded_action_before_first_turn",
+        "tests.test_opening_hand_battlefield.OpeningHandBattlefieldRuntimeTests.test_bottomed_leyline_is_not_in_the_final_opening_hand",
+        "tests.test_opening_hand_battlefield.OpeningHandBattlefieldRuntimeTests.test_starting_player_order_and_entry_trigger_wait_for_first_upkeep"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_103_6a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 103.6a (starting-game procedure) remains unverified; representative section witness linked."
+        "Verified CR 103.6a Leyline-style battlefield start action puts the kept opening-hand card onto the battlefield before turn 1, excludes bottomed cards, and delays entry triggers until first upkeep."
       ]
     },
     {
       "rule_id": "103.6b",
       "rule_text_sha256": "077c58e1af3b7612db2807db5aaf05b01c215343d5f30ff8777ba8aacbb7dc68",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.session.CommanderSession",
-        "quorune.engine.CommanderEngine"
+        "quorune.opening_hand",
+        "quorune.opening_reveal",
+        "quorune.session.CommanderSession"
       ],
       "executable_test_ids": [
-        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven"
+        "tests.test_opening_hand_reveal.OpeningRevealRuntimeTests.test_actual_sphinx_reveal_stays_in_hand_until_start_and_scry_is_private_loaded_and_replayed",
+        "tests.test_opening_hand_reveal.OpeningRevealRuntimeTests.test_declined_and_unclosed_sources_cannot_reveal_and_stale_finish_rolls_back",
+        "tests.test_opening_hand_reveal.OpeningRevealRuntimeTests.test_reveal_once_and_battlefield_action_are_distinct_and_source_departure_keeps_delay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_103_6b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 103.6b (starting-game procedure) remains unverified; representative section witness linked."
+        "Verified CR 103.6b opening-hand reveal keeps the card revealed in hand until turn 1 begins, allows each card to be revealed only once, rejects declined/unclosed/stale reveals, and preserves delayed triggers on departure."
       ]
     },
     {
@@ -7902,27 +7917,31 @@
       "rule_id": "119.10",
       "rule_text_sha256": "834c5d570a1e2e6b56309e45622288dced78e878fc0538457847d1851c8715dd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine",
-        "quorune.life_events"
+        "quorune.life_change",
+        "quorune.player_result_events"
       ],
       "executable_test_ids": [
-        "tests.test_a290_7_test_life_state.LifeStateTests.test_cr118_life_quote_and_announced_x_agree_with_payment_at_negative_life"
+        "tests.test_rules_b11w3_isolated.RulesB11w3LifeGainMatrixTests.test_b11w3_cr119_10_positive_life_gain_applies_replacement_with_source_attribution",
+        "tests.test_rules_b11w3_isolated.RulesB11w3LifeGainMatrixTests.test_b11w3_cr119_10_zero_and_suppressed_gains_never_invoke_replacements",
+        "tests.test_rules_b11w3_isolated.RulesB11w3LifeGainMatrixTests.test_b11w3_cr119_10_mixed_batch_and_reduction_to_zero_interaction"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_119_10_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 119.10 (life total, gain/loss, and life-payment rules) remains unverified; representative section witness linked."
+        "Verified CR 119.10: life-gain replacements apply to positive source-attributed requests, never apply to zero or permission-suppressed requests, and reducing a positive gain to 0 suppresses downstream life.gained triggers."
       ]
     },
     {
@@ -8157,27 +8176,31 @@
       "rule_id": "119.9",
       "rule_text_sha256": "45925349a7ac1869b03a40ea2080938bd4eef1c730873bc7e89e66b125b1c3c3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine",
-        "quorune.life_events"
+        "quorune.player_result_events",
+        "quorune.life_change"
       ],
       "executable_test_ids": [
-        "tests.test_a290_7_test_life_state.LifeStateTests.test_cr118_life_quote_and_announced_x_agree_with_payment_at_negative_life"
+        "tests.test_rules_b11w3_isolated.RulesB11w3LifeGainMatrixTests.test_b11w3_cr119_9_positive_life_gain_dispatches_trigger_and_first_gain",
+        "tests.test_rules_b11w3_isolated.RulesB11w3LifeGainMatrixTests.test_b11w3_cr119_9_zero_and_suppressed_gains_emit_no_trigger_and_preserve_first_gain",
+        "tests.test_rules_b11w3_isolated.RulesB11w3LifeGainMatrixTests.test_b11w3_cr119_9_mixed_batch_dispatches_only_positive_with_source_attribution"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_119_9_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 119.9 (life total, gain/loss, and life-payment rules) remains unverified; representative section witness linked."
+        "Verified CR 119.9: positive source-attributed life gains dispatch life.gained and life.first_gain; zero, suppressed-to-zero, and zero-applied prevention gains emit no trigger and preserve first_gain for a later real gain."
       ]
     },
     {
