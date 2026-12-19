@@ -573,6 +573,28 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
         ),))
     if normalized in fixed:
         return fixed[normalized]
+    opponent_lands = re.fullmatch(
+        rf"if an opponent controls (?P<count>{_NUMBER}) or more lands",
+        normalized,
+    )
+    if opponent_lands is not None:
+        from .continuous_conditions import (
+            FixedPublicStateConditionKind,
+            FixedPublicStateConditionSpec,
+            FixedPublicStateFact,
+        )
+
+        count = _number(opponent_lands.group("count"))
+        if 1 <= count <= 10:
+            return ActivationRestrictionSpec(conditions=(ActivationCondition(
+                ActivationConditionKind.FIXED_PUBLIC_STATE,
+                public_state=FixedPublicStateConditionSpec(
+                    FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
+                    amount=count,
+                    fact=FixedPublicStateFact.OPPONENT_LAND_COUNT_MAXIMUM,
+                    schema_version=4,
+                ),
+            ),))
     if ' and only ' in normalized:
         from .activation_restriction_composition import compound_activation_restriction
         from .compiler.public_state_fact_queries import opponent_graveyard_minimum_condition

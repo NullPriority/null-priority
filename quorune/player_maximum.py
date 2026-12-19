@@ -51,13 +51,25 @@ def opponent_has_greater_metric(state,controller,spec,*,public_object_resolver=N
     return any(value>values[controller] for seat,value in values.items() if seat!=controller)
 
 
-def maximum_opponent_creature_count(state, controller, *, public_object_resolver):
+def _maximum_opponent_metric_count(state, controller, metric: str, *, public_object_resolver, label: str):
     values = dict(current_player_metric_values(
-        state, PlayerMaximumSpec("creature_count"), public_object_resolver=public_object_resolver,
+        state, PlayerMaximumSpec(metric), public_object_resolver=public_object_resolver,
     ))
     if controller not in values:
-        raise ValueError("Opponent creature threshold requires its active original controller")
+        raise ValueError(f"Opponent {label} threshold requires its active original controller")
     return max((count for seat, count in values.items() if seat != controller), default=0)
+
+
+def maximum_opponent_creature_count(state, controller, *, public_object_resolver):
+    return _maximum_opponent_metric_count(
+        state, controller, "creature_count", public_object_resolver=public_object_resolver, label="creature",
+    )
+
+
+def maximum_opponent_land_count(state, controller, *, public_object_resolver):
+    return _maximum_opponent_metric_count(
+        state, controller, "land_count", public_object_resolver=public_object_resolver, label="land",
+    )
 
 
 def resolve_player_maximum(host,value,item):

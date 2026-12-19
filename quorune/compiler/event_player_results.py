@@ -271,6 +271,23 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
             and _event_player(binding, "defending player") == "$context.defending_player"):
         return ("fixed-unblocked-defender-poison-v1", (unblocked_defender_poison_effect(),), None,
                 (UNBLOCKED_DEFENDER_POISON_MECHANIC, "cr-122-counters")), False
+    if (binding.event.value == "creature.attacks" and binding.variant in ATTACHED_CREATURE_ATTACK_VARIANTS
+            and _event_player(binding, "defending player") == "$context.defending_player"):
+        rad_match = re.fullmatch(
+            r"Defending player gets (?P<count>a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) rad counters?[.]?",
+            body.strip(),
+            re.I,
+        )
+        if rad_match is not None:
+            from ..rad_counter_model import defending_player_rad_effect
+            from .fixed_numbers import fixed_number
+
+            count = fixed_number(rad_match.group("count"))
+            if count > 0 and (rad_match.group("count").casefold() in {"a", "an", "one", "1"}) == (
+                "counters" not in body.casefold()
+            ):
+                return ("fixed-attached-attack-defender-rad-v1", (defending_player_rad_effect(count),), None,
+                        (EVENT_PLAYER_RESULT_MECHANIC, "cr-122-counters")), False
     from .controlled_subtype_damage_batch import controlled_subtype_damage_result
     from .subtype_damage_controller import subtype_damage_result
 

@@ -116,6 +116,7 @@ class FixedPublicStateFact(StrEnum):
     CONTROLLER_UNLOCKED_ROOM_DOORS = "controller_unlocked_room_doors"
     OPPONENT_HAS_GREATER_METRIC = 'opponent_has_greater_metric'
     OPPONENT_CREATURE_COUNT_MAXIMUM = "opponent_creature_count_maximum"
+    OPPONENT_LAND_COUNT_MAXIMUM = "opponent_land_count_maximum"
     UNIQUE_PLAYER_MAXIMUM = 'unique_player_maximum'
     CONTROLS_A_GREATEST_MANA_VALUE_ARTIFACT = "controls_a_greatest_mana_value_artifact"
     CONTROLS_A_GREATEST_POWER_CREATURE = "controls_a_greatest_power_creature"
@@ -453,6 +454,10 @@ def _validate_public_fact_fields(
     if fact is FixedPublicStateFact.OPPONENT_CREATURE_COUNT_MAXIMUM:
         if schema_version != 4 or not 1 <= amount <= 10 or parameter is not None:
             raise FixedPublicStateConditionError("Opponent creature thresholds require a fixed positive creature count")
+        return
+    if fact is FixedPublicStateFact.OPPONENT_LAND_COUNT_MAXIMUM:
+        if schema_version != 4 or not 1 <= amount <= 10 or parameter is not None:
+            raise FixedPublicStateConditionError("Opponent land thresholds require a fixed positive land count")
         return
     if fact in {FixedPublicStateFact.UNIQUE_PLAYER_MAXIMUM,FixedPublicStateFact.OPPONENT_HAS_GREATER_METRIC}:
         from .player_maximum_model import validate_player_maximum_fact

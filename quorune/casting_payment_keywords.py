@@ -48,6 +48,7 @@ _SUBTYPE_QUALITIES = {
     "spirits": "spirit",
     "swamps": "swamp",
     "towns": "town",
+    "vulcans": "vulcan",
 }
 _AFFINITY_QUERIES: dict[str, tuple[ObjectQuerySpec, ...]] = {
     "artifact creatures": (_query(types_all=("artifact", "creature")),),
