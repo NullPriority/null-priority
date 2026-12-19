@@ -381,6 +381,13 @@ def _semantic_condition_actual(
             raise GameRuleError(str(exc)) from exc
     if field == "source_controller_is_active_player":
         return source.controller == host.state.active_player
+    if field == "defender_is_source_opponent":
+        defender = context.get("defender")
+        if type(defender) is not str or defender not in host.state.players:
+            return False
+        from .team import TeamLedger
+
+        return TeamLedger.read(host.state).are_opponents(source.controller, defender)
     from .extra_combat_model import (
         MAIN_PHASE_EXTRA_COMBAT_CONDITION_FIELD, main_phase_extra_combat_condition, own_main_phase_for_combat,
     )
@@ -642,7 +649,10 @@ def semantic_event_matches(
         if (not {COVERAGE, DEPARTURE_DRAW_COVERAGE}.intersection(program.coverage)
                 and not uses_distinct_turn_graveyard_modes(program.target_schema)):
             return False
-    if self_event and event == "permanent.enter" and "combat.attack.reselect_recipient" in program.capability_dependencies:
+    if self_event and event == "permanent.enter" and (
+        "combat.attack.reselect_recipient" in program.capability_dependencies
+        or "combat.attack.reselect_batch_recipients" in program.capability_dependencies
+    ):
         if host.state.step != "declare_attackers":
             return False
     if self_event and str(context.get("card") or "") != source.ref:

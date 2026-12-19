@@ -295,6 +295,12 @@ def _bind_event_resolution_results(host, item, raw_effect):
             return item, bind_reselection(host, item, raw_effect)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    if "reselect_attack_batch" in raw_effect:
+        from ..rules.attack_reselection_batch import bind_reselection_batch
+        try:
+            return item, bind_reselection_batch(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if ARTIFACT_COUNTER_CHOICE in raw_effect:
         try:
             return item, bind_artifact_counter_choice(host, item, raw_effect)
@@ -550,6 +556,10 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
                 from ..rules.defending_artifact_damage import bind_damage as bind_defending_artifact_damage
 
                 raw_effect = bind_defending_artifact_damage(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                from ..rules.defending_equipped_damage import bind_damage as bind_defending_equipped_damage
+
+                raw_effect = bind_defending_equipped_damage(host, scoped_item, raw_effect)
             if raw_effect is not None:
                 from ..rules.end_step_nonattacker_damage import bind_end_step_nonattacker_damage
 

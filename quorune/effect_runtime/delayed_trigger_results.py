@@ -99,6 +99,16 @@ def _apply_delayed_trigger(
             return schedule_watched_damage(host, effect, actor=actor)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    from ..rules.combat_damage_controller_reflection import (
+        FIELD as REFLECTION_FIELD,
+        schedule_reflection,
+    )
+
+    if REFLECTION_FIELD in effect:
+        try:
+            return schedule_reflection(host, effect, actor=actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     if TURN_CREATURE_CAST_DRAW_FIELD in effect:
         from ..delayed_triggers import schedule_turn_creature_cast_draw
 

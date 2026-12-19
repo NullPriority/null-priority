@@ -260,6 +260,7 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
     from ..rules.opponent_hand_threshold_draw import runtime_dependencies as hand_threshold_draw_dependencies
     from ..rules.monarch_combat_creatures import runtime_dependencies as monarch_combat_dependencies
     from ..rules.attack_reselection import runtime_dependencies as reselection_dependencies
+    from ..rules.attack_reselection_batch import runtime_dependencies as reselection_batch_dependencies
     from ..rules.combat_artifact_counter_choice import runtime_dependencies as artifact_counter_choice_dependencies
     from ..rules.graveyard_entry_counters import runtime_dependencies as graveyard_entry_counter_dependencies
     from ..rules.controlled_connive_trigger import runtime_dependencies as controlled_connive_dependencies
@@ -278,6 +279,7 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
         (hand_threshold_draw_dependencies, "opponent_hand_threshold_draw"),
         (monarch_combat_dependencies, 'monarch_combat_creatures'),
         (reselection_dependencies, "reselect_attack"),
+        (reselection_batch_dependencies, "reselect_attack_batch"),
         (artifact_counter_choice_dependencies, "combat_artifact_counter_choice"),
         (graveyard_entry_counter_dependencies, 'graveyard_entry_counters'),
         (controlled_connive_dependencies, 'controlled_connive_trigger'),

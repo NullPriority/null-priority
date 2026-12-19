@@ -328,9 +328,12 @@ def _forced_block_status_template(text: str) -> CompiledEffectTemplate | None:
 
 def _turn_damage_resolution_template(text, *, card_name, source_is_permanent):
     from .damage_permission_templates import turn_damage_prevention_template, turn_received_damage_watch_template
+    from ..rules.combat_damage_controller_reflection import reflection_template
 
-    return turn_received_damage_watch_template(text, source_is_permanent=source_is_permanent) or (
-        turn_damage_prevention_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
+    return (
+        reflection_template(text, source_is_permanent=source_is_permanent)
+        or turn_received_damage_watch_template(text, source_is_permanent=source_is_permanent)
+        or turn_damage_prevention_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
     )
 
 
@@ -501,8 +504,10 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
 
     if ring_search := fixed_ring_legendary_color_search_template(text):
         return ring_search
-    from .crew_nodes import targeted_vehicle_animation_template
+    from .crew_nodes import self_vehicle_animation_template, targeted_vehicle_animation_template
 
+    if self_animation := self_vehicle_animation_template(text):
+        return self_animation
     if vehicle_animation := targeted_vehicle_animation_template(text):
         return vehicle_animation
     from .permanent_protection_life import permanent_protection_then_life_template

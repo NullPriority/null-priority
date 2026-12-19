@@ -22,6 +22,7 @@ ATTACKED_PERMANENT_CAPABILITY = "trigger.event.declared_attack_on_source_permane
 ATTACHED_PLAYER_ATTACK_VARIANT = "enchanted_player_attacked"
 DIRECT_PLAYER_ATTACK_VARIANTS = ("controller_attacks_player", "controller_attacks_initiative_holder",
                                  "opponent_attacks_controller", "opponent_attacks_controller_with_two",
+                                 "any_player_attacks_opponent",
                                  ATTACHED_PLAYER_ATTACK_VARIANT)
 
 
@@ -75,6 +76,8 @@ def direct_player_attack_condition(variant: str) -> dict:
         raise ValueError("Direct player attack requires a represented subject")
     if variant == ATTACHED_PLAYER_ATTACK_VARIANT:
         return {"field": "source_attached_player", "op": "eq", "value": "$context.defender"}
+    if variant == "any_player_attacks_opponent":
+        return {"field": "defender_is_source_opponent", "op": "eq", "value": True}
     field = "player" if variant.startswith("controller_attacks_") else "defender"
     relation = {"field": field, "op": "eq", "value": "$source.controller"}
     if variant == "controller_attacks_initiative_holder":

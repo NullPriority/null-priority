@@ -697,6 +697,13 @@ class TriggerProcessingOwner:
             from .rules.received_damage_watch import bind_watched_damage_occurrence
 
             bind_watched_damage_occurrence(self.host, trigger, item, event_context)
+        from .rules.combat_damage_controller_reflection import (
+            FIELD as REFLECTION_FIELD,
+            bind_reflection_occurrence,
+        )
+
+        if REFLECTION_FIELD in trigger.condition:
+            bind_reflection_occurrence(self.host, trigger, item, event_context)
         return item
 
     def issue_trigger_order(
@@ -1816,12 +1823,30 @@ def collect_watched_combat_draw_triggers(host, context, trigger_batch):
 
 
 def expire_watched_combat_draw_triggers(host: TriggerProcessingHost) -> None:
+    from .rules.combat_damage_controller_reflection import FIELD as REFLECTION_FIELD
     from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and WATCHED_COMBAT_DRAW_FIELD in trigger.condition
+        if (trigger.active
+                and (WATCHED_COMBAT_DRAW_FIELD in trigger.condition or REFLECTION_FIELD in trigger.condition)
                 and trigger.expires_turn_sequence < host.state.turn_sequence):
             trigger.active = False
+
+
+def collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch):
+    from .rules.combat_damage_controller_reflection import (
+        FIELD as REFLECTION_FIELD,
+        reflection_occurrence,
+    )
+
+    owner = TriggerProcessingOwner(host)
+    for trigger in owner._active_delays():
+        if REFLECTION_FIELD not in trigger.condition:
+            continue
+        if trigger.expires_turn_sequence is not None and trigger.expires_turn_sequence < host.state.turn_sequence:
+            continue
+        if reflection_occurrence(host, context, trigger.controller) is not None:
+            trigger_batch.append(owner.materialize_delayed_trigger(trigger, event_context=context))
 
 
 def collect_controlled_combat_token_triggers(host, events, trigger_batch):

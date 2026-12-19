@@ -421,6 +421,15 @@ def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
         from ..rules.defending_artifact_damage import TEMPLATE, effect
 
         return (TEMPLATE, (effect(),), None, ("cr-120-damage",)), True
+    if ((binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "source_attacks", "battlefield")
+            and body == binding.body
+            and body.casefold() in {
+                "it deals damage equal to the number of equipped creatures you control to defending player.",
+                "this creature deals damage equal to the number of equipped creatures you control to defending player.",
+            }):
+        from ..rules.defending_equipped_damage import TEMPLATE, effect
+
+        return (TEMPLATE, (effect(),), None, ("cr-120-damage",)), True
     from ..land_entry_condition_model import (
         OTHER_LAND_ARRIVAL_EVENT, OTHER_LAND_ARRIVAL_VARIANT, other_land_arrival_damage_effect,
     )

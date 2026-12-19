@@ -95,6 +95,10 @@ def combat_defending_player_runtime_dependencies(program):
 
     if artifact_damage := artifact_damage_dependencies(program):
         return artifact_damage
+    from .defending_equipped_damage import runtime_dependencies as equipped_damage_dependencies
+
+    if equipped_damage := equipped_damage_dependencies(program):
+        return equipped_damage
     from .counter_scaled_annihilator import counter_scaled_annihilator_program_dependencies
 
     if annihilator := counter_scaled_annihilator_program_dependencies(program):

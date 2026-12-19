@@ -1140,6 +1140,24 @@ def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec 
         )
 
 
+    opponent_attack_match = re.fullmatch(
+        r"Whenever a player attacks one of your opponents, (?P<body>.+)",
+        text, re.IGNORECASE,
+    )
+    if opponent_attack_match is not None:
+        from ..rules.attacker_declared_defender_token import VARIANT as ATTACKER_OPPONENT_VARIANT
+        body = opponent_attack_match["body"]
+        if (re.fullmatch(
+            r"that attacking player creates a tapped .+ creature token(?: .+?)? that['’]s attacking that opponent\.",
+            body, re.IGNORECASE,
+        ) is not None):
+            return _spec(
+                DIRECT_PLAYER_ATTACK_EVENT, ATTACKER_OPPONENT_VARIANT, body,
+                "fixed-counter-direct-player-attack-v1", "trigger-event-normalized-public-action",
+                condition=direct_player_attack_condition(ATTACKER_OPPONENT_VARIANT),
+                capabilities=(DIRECT_PLAYER_ATTACK_CAPABILITY,),
+            )
+
     match = re.fullmatch(
         r"Whenever (?P<head>you attack a player|you attack the player who has the initiative|"
         r"(?:an opponent|a player) attacks you|enchanted player is attacked)"

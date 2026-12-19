@@ -818,6 +818,12 @@ def normalized_source_result_body(body: str) -> str | None:
         return "This creature becomes prepared."
     if re.fullmatch(r"Switch its power and toughness until end of turn\.?", body, re.I):
         return "Switch this creature's power and toughness until end of turn."
+    attach = re.fullmatch(
+        r"(?P<prefix>Attach (?:up to one )?target Equipment(?: you control| an opponent controls)? to )(?:it|him|her)\.?",
+        body.strip(), re.I,
+    )
+    if attach is not None:
+        return f"{attach['prefix']}this creature."
     if re.search(r'\b(?:target|create|choose|another|that)\b',body,re.I):return None
     if not (re.match(r'(?:it|him|her) (?:gets|gains|deals)\b',body,re.I)
             or re.fullmatch(r'(?:Tap|Untap) (?:it|him|her)\.',body,re.I)

@@ -1089,10 +1089,22 @@ def _apply_modify_stats_until_end_of_turn(
     power = int(effect.get("power", 0))
     toughness = int(effect.get("toughness", 0))
     from ..rules.current_combat_blocker_count import CURRENT_BLOCKER_COUNT_FIELD, resolve_current_blocker_bonus
+    from ..rules.defending_land_power_pump import (
+        FIELD as DEFENDING_LAND_PUMP_FIELD,
+        resolve_defending_land_power_pump,
+    )
 
     if CURRENT_BLOCKER_COUNT_FIELD in effect:
         try:
             power = toughness = resolve_current_blocker_bonus(host, effect, card, actor=actor)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+        if not power:
+            return card.ref
+    if DEFENDING_LAND_PUMP_FIELD in effect:
+        try:
+            power = resolve_defending_land_power_pump(host, effect, card, actor=actor)
+            toughness = 0
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         if not power:
