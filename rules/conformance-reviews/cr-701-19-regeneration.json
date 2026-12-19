@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.19 — Regeneration",
+  "family": "CR 701.19 \u2014 Regeneration",
   "cases": [
     {
       "rule_id": "701.19",
@@ -28,11 +28,13 @@
       "rule_id": "701.19a",
       "rule_text_sha256": "a9eaba726cb9ba24bb673533f3d9265cdbd8bd074be9e9105733ecfa24a5abf5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.regeneration.PERMANENT_PROHIBITS_REGENERATION",
         "quorune.regeneration.create_regeneration_shield",
+        "quorune.regeneration.current_regeneration_sources",
         "quorune.destruction.prepare_destructions",
         "quorune.destruction.commit_destruction_plan",
         "CommanderEngine._remove_object_from_combat",
@@ -42,7 +44,10 @@
         "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_replaces_effect_and_state_based_destruction",
         "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_taps_clears_damage_and_removes_from_combat",
         "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_shields_expire_at_cleanup_and_zone_change",
-        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_stale_and_competing_replacements_fail_before_mutation"
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_stale_and_competing_replacements_fail_before_mutation",
+        "tests.test_rules_b14w3_701_fixes.RulesB14W3KeywordAndNameTests.test_b14w3_701_19a_competing_regeneration_and_shield_counter_offers_choice",
+        "tests.test_rules_b14w4_701.RulesB14W4KeywordActionsTests.test_b14w4_701_19a_generic_prohibition_blocks_finite_and_static_regeneration",
+        "tests.test_rules_b14w4_701.RulesB14W4KeywordActionsTests.test_b14w4_701_19a_prohibition_removal_restores_competing_choice_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -58,11 +63,11 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "generic prohibition effects and the affected-player ordering choice between regeneration and shield counters remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "The bounded family creates an until-cleanup shield and atomically replaces represented effect or damage state-based destruction with consumption, tapping, damage removal, and canonical combat removal."
+        "The bounded family creates an until-cleanup shield and atomically replaces represented effect or damage state-based destruction with consumption, tapping, damage removal, and canonical combat removal.",
+        "Verified live in B14-w3: competing regeneration shield and shield counter destruction replacements offer the affected-player ordering choice.",
+        "Verified live in B14-w4: effective generic 'Can't be regenerated' keyword prohibition suppresses both finite regeneration shields and static grants while preserving shield counters and keeping shield creation separate (CR 701.19c); removing the prohibition restores the competing choice with exact replay."
       ]
     },
     {
