@@ -58,13 +58,21 @@ def needs_paired_kicker_entry_fact(host: Any, card: Any) -> bool:
     semantics = getattr(host, "semantics", None)
     if semantics is None:
         return False
-    for program in semantics.runtime_handler_programs_for_oracle(card.oracle_id):
+    for program in semantics.runtime_handler_programs_for_oracle(
+        card.oracle_id,
+        active_zone="battlefield",
+        event="permanent.enter.self",
+    ):
         if any(
             isinstance(effect, Mapping) and PAIRED_KICKER_ENTRY_LIFE_FIELD in effect
             for effect in getattr(program, "effects", ())
         ):
             return True
-    for program in semantics.programs_for_oracle(card.oracle_id):
+    for program in semantics.programs_for_oracle(
+        card.oracle_id,
+        active_zone="battlefield",
+        event="permanent.enter.self",
+    ):
         if any(
             isinstance(effect, Mapping) and PAIRED_KICKER_ENTRY_LIFE_FIELD in effect
             for effect in getattr(program, "effects", ())
