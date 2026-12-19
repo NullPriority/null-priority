@@ -460,7 +460,7 @@ def fixed_prevention_component_capabilities(*,effects,target_schema,mechanic_ids
             and effect.get('op')=='create_damage_prevention_shield'
             and effect.get('source')=='$source' and effect.get('mode')=='all'
             and effect.get('duration')=='until_end_of_turn'
-            and isinstance(effect.get('subject'),str) and effect['subject'] in {'*','$controller'}
+            and isinstance(effect.get('subject'),str) and effect['subject'] in {'*','$controller','$source'}
             and isinstance(effect.get('damage_kind','any'),str)
             and effect.get('damage_kind','any') in {'any','combat','noncombat'}):
         return ('damage.prevention.persistent_amount',)

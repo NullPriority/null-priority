@@ -71,7 +71,7 @@ def target_artifact_creature_controller_sacrifice():
 
 
 _CONTROLLER_PREFIX_OPS = frozenset({
-    "destroy", "exile_permanent", "tap", "place_counters", "modify_stats_until_end_of_turn",
+    "destroy", "exile_permanent", "tap", "place_counters", "modify_stats_until_end_of_turn", "damage",
 })
 
 
@@ -152,11 +152,10 @@ def _shared_player_subject(text: str, compile_component: ComponentCompiler):
 
 
 def target_controller_prefix_matches(effect: Mapping[str, Any]) -> bool:
-    return (
-        isinstance(effect, Mapping)
-        and effect.get("op") in _CONTROLLER_PREFIX_OPS
-        and effect.get("card") == "$target.0"
-    )
+    if not isinstance(effect, Mapping) or effect.get("op") not in _CONTROLLER_PREFIX_OPS:
+        return False
+    field = "target" if effect.get("op") == "damage" else "card"
+    return effect.get(field) == "$target.0"
 
 
 def target_controller_search_prefix_matches(effect: Mapping[str, Any]) -> bool:
@@ -325,7 +324,31 @@ def _returned_creature_copy_tail(first, clause, compile_component):
                        "copy_spec": TokenCopyRecipeSpec("target").to_dict()},), rebound_schema, mechanics
 
 
+def _shared_damage_controller_program(text: str, compile_component: ComponentCompiler):
+    match = re.fullmatch(
+        r"(?P<source>.+?) deals (?P<first>[1-9][0-9]*) damage to (?P<target>target [^.]+?) "
+        r"and (?P<second>[1-9][0-9]*) damage to that "
+        r"(?P<kind>permanent|artifact|battle|creature|enchantment|land|planeswalker)['’]s controller\.",
+        text.strip(),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    first = compile_component(f"{match['source']} deals {match['first']} damage to {match['target']}.")
+    schema = first[2]
+    if first[0] is None or not _public_single_target(schema) or schema.get("categories") != ["permanent"]:
+        return None
+    tail = _target_controller_damage_tail(
+        first,
+        f"{match['source']} deals {match['second']} damage to that {match['kind']}'s controller.",
+        compile_component,
+    )
+    return _program((first, tail), schema=schema) if tail is not None else None
+
+
 def _single_target_reference(text: str, compile_component: ComponentCompiler, *, conditional_tail=None):
+    if conditional_tail is None and (shared_damage := _shared_damage_controller_program(text, compile_component)):
+        return shared_damage
     for clauses in _candidate_partitions(text):
         first = compile_component(clauses[0])
         schema = first[2]

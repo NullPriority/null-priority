@@ -917,15 +917,31 @@ def fixed_effect_clause_sequence_node_capabilities(
         return ()
 
     dependencies = {FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY}
+    doubling_indices = {
+        idx for idx, child in enumerate(effects)
+        if isinstance(child.get("amount"), Mapping)
+        and child["amount"].get("kind") == "existing_named_counter_count"
+    }
     for index, effect in enumerate(effects):
         targeted = index in target_components
+        component_mechanics = set(native.fixed_clause_mechanics(tuple(sorted(mechanics)), targeted))
+        if doubling_indices and index not in doubling_indices:
+            component_mechanics.discard("named-counter-doubling")
         component = closed_effect_component_capabilities(
             (effect,),
             target_schema=target_schema if targeted else None,
-            mechanics=set(native.fixed_clause_mechanics(tuple(sorted(mechanics)), targeted)),
+            mechanics=component_mechanics,
         )
-        if not component and index == 1 and target_land_type_node_capabilities(
-            effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics
+        if not component and index == 1 and (
+            target_land_type_node_capabilities(
+                effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics
+            )
+            or (
+                target_schema is None
+                and fixed_resolution_mana_capabilities(
+                    effects=(effects[0],), target_schema=None, mechanic_ids=mechanics
+                )
+            )
         ):
             component = fixed_next_turn_draw_node_capabilities(
                 effects=(effect,), target_schema=None, mechanic_ids=mechanics
