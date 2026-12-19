@@ -1937,7 +1937,8 @@ class CommanderEngine(
         for seat, player in self.state.players.items():
             clear_mana_undo_stack(player.stats)
             lost = clear_step_mana(
-                player, phase=self.state.phase, step="end_combat" if ending_combat else self.state.step, convert_loss=seat in converting,
+                player, phase=self.state.phase, step="end_combat" if ending_combat else self.state.step,
+                convert_color=converting.get(seat) if isinstance(converting, dict) else ("C" if seat in converting else None),
                 preserve_colors=retention.get(seat, ()), turn_sequence=self.state.turn_sequence,
             )
             if lost:
