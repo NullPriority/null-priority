@@ -34,6 +34,17 @@ KEYWORD_FIXED_ACTIVATION_COSTS: dict[str, tuple[str, ...]] = {
     "embalm": ("exile this card from your graveyard",),
     "eternalize": ("exile this card from your graveyard",),
     "encore": ("exile this card from your graveyard",),
+    "outlast": ("{t}",),
+    "ninjutsu": (
+        "reveal this card from your hand",
+        "return an unblocked attacking creature you control to its owner's hand",
+        "return an unblocked attacker you control to hand",
+    ),
+    "commander ninjutsu": (
+        "reveal this card from your hand",
+        "return an unblocked attacking creature you control to its owner's hand",
+        "return an unblocked attacker you control to hand",
+    ),
 }
 
 _KEYWORD_COST_LINE = re.compile(
@@ -50,7 +61,7 @@ _REINFORCE_LINE = re.compile(
 )
 
 _SAME_IS_TRUE_FOR_LINE = re.compile(
-    r"^The same is true for\s+(?P<items>.+?)\.?$",
+    r"^The same is true for\s+(?P<items>[^.]+?)\.?$",
     re.IGNORECASE,
 )
 
@@ -73,9 +84,9 @@ class KeywordCostSpec:
             type(cost) is not str or not cost.strip() for cost in self.fixed_costs
         ):
             raise KeywordMetaError("Fixed costs must be a tuple of non-empty strings")
-        lowered_var = self.variable_cost.casefold()
+        lowered_var = self.variable_cost.replace("\u2019", "'").casefold()
         for fixed in self.fixed_costs:
-            if fixed.casefold() in lowered_var:
+            if fixed.replace("\u2019", "'").casefold() in lowered_var:
                 raise KeywordMetaError(
                     f"Variable {self.keyword!r} cost must exclude fixed cost {fixed!r}"
                 )
