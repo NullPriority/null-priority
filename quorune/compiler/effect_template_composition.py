@@ -542,6 +542,16 @@ def _reviewed_effect_template_composition(
 
         if public_top_reveal := public_top_reveal_template(text, folded=folded, compile_literal=compile_atomic):
             return public_top_reveal
+    if "if that creature was " in folded and "gain life equal to its toughness" in folded:
+        from .destruction_followup_templates import _destroy_subtype_toughness_life
+
+        compile_literal = partial(
+            reviewed_effect_template_composition, source_name=source_name,
+            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
+        )
+        if subtype_life := _destroy_subtype_toughness_life(text, compile_literal=compile_literal):
+            return subtype_life
     if _has_committed_followup(folded):
         from .destruction_followup_templates import destruction_followup_template
         from .public_exile_followup_templates import public_exile_followup_template

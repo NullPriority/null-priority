@@ -586,11 +586,44 @@ def committed_departure_arrivals(occurrence, parts, *, label):
     return parts
 
 
+def standalone_death_source_exile_node_capabilities(effects, target_schema):
+    if (
+        target_schema is None
+        and len(effects) == 1
+        and type(effects[0].get(DEATH_EXILE_VERSION)) is int
+        and effects[0] == death_source_exile_effect()
+    ):
+        return ("card.exile.public_graveyard", "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+    return ()
+
+
+def is_standalone_death_source_exile_program(program) -> bool:
+    from .replacement.immutable import FrozenMap
+
+    return (
+        program.event == "creature.dies"
+        and program.active_zone == "battlefield"
+        and program.target_schema is None
+        and len(program.effects) == 1
+        and type(program.effects[0].get(DEATH_EXILE_VERSION)) is int
+        and program.effects[0] == death_source_exile_effect()
+        and not program.handlers
+        and program.cost_schema is None
+        and FrozenMap(program.event_condition or {}) == FrozenMap(death_land_exile_condition())
+    )
+
+
 def death_source_exile_context(host, context, occurrence, parts):
     from .rules.event_subscriptions import event_has_capability_subscriber
 
-    if not any(event_has_capability_subscriber(host, "creature.dies", capability)
-               for capability in sorted(DEATH_EXILE_ARRIVAL_CAPABILITIES)):
+    if (
+        not any(event_has_capability_subscriber(host, "creature.dies", capability)
+                for capability in sorted(DEATH_EXILE_ARRIVAL_CAPABILITIES))
+        and not any(
+            is_standalone_death_source_exile_program(program)
+            for program in host.semantics.programs_for_event("creature.dies")
+        )
+    ):
         return context
     arrivals = committed_departure_arrivals(occurrence, parts, label="Death-source exile")
     rows = [
@@ -681,6 +714,8 @@ def death_land_exile_runtime_dependencies(program):
     if (program.event != "creature.dies" or program.active_zone != "battlefield"
             or FrozenMap(program.event_condition or {}) != FrozenMap(death_land_exile_condition())):
         raise ValueError("Death-source exile needs its exact intrinsic dies occurrence")
+    if is_standalone_death_source_exile_program(program):
+        return ("card.exile.public_graveyard", "trigger.event.normalized_zone_change", "trigger.placement.apnap")
     required = (death_land_exile_node_capabilities(program.effects, program.target_schema)
                 or death_exile_then_return_node_capabilities(program.effects, program.target_schema))
     if not required:

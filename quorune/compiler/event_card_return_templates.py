@@ -254,6 +254,11 @@ def source_death_land_exile_binding(material_line, *, card_name=None):
         return _spec("creature.dies", "source_death_exile_then_owned_return", match["body"],
                      "fixed-counter-source-death-exile-then-owned-return-v1", "trigger-event-normalized-zone-change",
                      condition=death_land_exile_condition())
+    if re.fullmatch(r"exile (?:it|this card)\.", match["body"].strip(), re.I):
+        return _spec("creature.dies", "source_death_exile", match["body"],
+                     "fixed-counter-source-death-exile-v1", "trigger-event-normalized-zone-change",
+                     condition=death_land_exile_condition(),
+                     capabilities=("card.exile.public_graveyard", "trigger.event.normalized_zone_change", "trigger.placement.apnap"))
     if _source_death_land_exile_result(match["body"]) is None:
         return None
     return _spec("creature.dies", "source_death_land_exile", match["body"],
@@ -462,6 +467,10 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
                 ("fixed-optional-effect-choice", "return-to-owner-hand", "cr-115-targets"))
     if binding.variant == "source_death_exile_then_owned_return":
         return _source_death_exile_then_owned_return(body) if body == binding.body else None
+    if binding.variant == "source_death_exile" and body == binding.body:
+        from ..event_card_return import death_source_exile_effect
+
+        return (binding.template_id, (death_source_exile_effect(),), None, ("exile",))
     if binding.variant == "source_death_land_exile":
         return _source_death_land_exile_result(body) if body == binding.body else None
     if binding.variant == 'enchanted_creature_dies' and body == binding.body:

@@ -295,6 +295,36 @@ def _optional_destroyed_creature_toughness(text, *, compile_literal):
     ).compiled()
 
 
+def _destroy_subtype_toughness_life(text, *, compile_literal):
+    match = re.fullmatch(
+        r"destroy target creature\. if that creature was (?:a|an) (?P<subtype>[A-Za-z]+), "
+        r"you gain life equal to its toughness\.",
+        " ".join(text.split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..rules.destroy_subtype_toughness_life import (
+        DestroySubtypeToughnessLife, destroy_subtype_toughness_dependencies,
+    )
+
+    _, destroy, schema, mechanics = compile_literal("Destroy target creature.")
+    if destroy != ({"op": "destroy", "card": "$target.0"},) or schema is None:
+        return None
+    try:
+        followup = DestroySubtypeToughnessLife(subtype=match["subtype"])
+        effect = followup.effect()
+        destroy_subtype_toughness_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return (
+        "destroy-subtype-toughness-life-v1",
+        (effect,),
+        schema,
+        (*mechanics, DESTRUCTION_RESULT_MECHANIC, "cr-119-life"),
+    )
+
+
 def destruction_followup_template(text, *, compile_literal, source_name=""):
     from ..native_rules import native
 
@@ -316,6 +346,8 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
             )
     if toughness := _optional_destroyed_creature_toughness(normalized, compile_literal=compile_literal):
         return toughness
+    if subtype_life := _destroy_subtype_toughness_life(normalized, compile_literal=compile_literal):
+        return subtype_life
     if life := affected_artifact_life_template(normalized):
         return life
     if copies := _destroyed_creature_half_copy_template(normalized, compile_literal=compile_literal):

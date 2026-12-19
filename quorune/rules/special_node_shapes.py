@@ -600,6 +600,14 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
 
 
 def _source_and_public_object_result_capabilities(*, effects, target_schema, mechanics, cost_schema):
+    from .destroy_subtype_toughness_life import (
+        destroy_subtype_toughness_dependencies, uses_destroy_subtype_toughness_life,
+    )
+    if len(effects) == 1 and uses_destroy_subtype_toughness_life(effects[0]):
+        try:
+            return destroy_subtype_toughness_dependencies(effects[0], target_schema)
+        except (TypeError, ValueError):
+            return ()
     from .destruction_result_model import (
         NEXT_END_STEP_DESTRUCTION_DEPENDENCIES, NEXT_END_STEP_DESTRUCTION_FIELD,
         validate_next_end_step_destruction,
@@ -619,10 +627,12 @@ def _source_and_public_object_result_capabilities(*, effects, target_schema, mec
     if DEATH_LAND_EXILE_MECHANIC in mechanics:
         return death_land_exile_node_capabilities(effects, target_schema)
     if effects and has_death_source_exile(effects[0]):
+        from ..event_card_return import standalone_death_source_exile_node_capabilities
         from .opponent_death_exile_counters import node_capabilities as opponent_death_exile_counters
 
         return (opponent_death_exile_counters(effects, target_schema)
-                or death_exile_then_return_node_capabilities(effects, target_schema))
+                or death_exile_then_return_node_capabilities(effects, target_schema)
+                or standalone_death_source_exile_node_capabilities(effects, target_schema))
     if any(e.get("op") == "look_top_shared_type_reveal" for e in effects):
         from .shared_type_library import shared_type_library_node_capabilities
         return shared_type_library_node_capabilities(
