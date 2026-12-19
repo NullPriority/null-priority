@@ -354,76 +354,106 @@
       "rule_id": "500.9",
       "rule_text_sha256": "af126d8b55ce0e3608088ff950c2f71aa3a3025f71fece8ac7a8e58a01dc34b9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.turn_step_owner.TurnStepOwner.schedule_additional_end_step",
-        "quorune.turn_step_owner.TurnStepOwner._next_start_or_end_index"
+        "quorune.turn_step_owner.TurnStepOwner.schedule_beginning_step",
+        "quorune.turn_step_owner.TurnStepOwner._step_plan",
+        "quorune.turn_step_owner.TurnStepOwner._advance_insertions",
+        "quorune.turn_step_owner.TurnStepOwner.schedule_additional_end_step"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b15w3_aura_steps.RulesB15w3AuraStepsTests.test_b15w3_500_9_step_insertion_lifo_before_anchor_and_replay",
+        "tests.test_closure273_join_turns.TurnConnections.test_steps",
+        "tests.test_repair278_turn.TeamTurn.test_repair278_turn_TeamTurn_nested",
+        "tests.test_repair280_turn.Repair.test_insert"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "extra_step_before_after_schedule_not_implemented",
-        "same_point_step_lifo_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "The state model does not represent step insertion before or after an existing step.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "TurnStepOwner.schedule_beginning_step supports adding beginning steps directly after the current anchor in LIFO order or directly before a specified next beginning step, persists in GameState annotations for exact JSON replay, and rejects invalid before anchors without mutating state. TurnStepOwner.schedule_additional_end_step queues extra end steps after the current end step."
       ]
     },
     {
       "rule_id": "500.10",
       "rule_text_sha256": "58cf979916bcf2af77022b1c345d205fbd036dbb3a18d32aab8f08b6ebae6542",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.turn_step_owner._INSERTION_ANCHORS",
+        "quorune.turn_step_owner.TurnStepOwner.schedule_beginning_step",
+        "quorune.turn_step_owner.TurnStepOwner._advance_insertions"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b15w3_aura_steps.RulesB15w3AuraStepsTests.test_b15w3_500_10_step_after_phase_skips_other_beginning_steps",
+        "tests.test_rules_b15w3_aura_steps.RulesB15w3AuraStepsTests.test_b15w3_500_9_step_insertion_lifo_before_anchor_and_replay",
+        "tests.test_closure273_join_turns.TurnConnections.test_combat",
+        "tests.test_repair280_turn.Repair.test_insert"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "step_after_phase_constructor_not_implemented",
-        "partial_phase_step_skip_schedule_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Obeka's additional-upkeep construction requires a dynamic beginning phase containing only upkeep. That schedule is not represented."
+        "TurnStepOwner.schedule_beginning_step accepts precombat_main, postcombat_main, and end_combat anchors and schedules only the requested beginning steps, effectively skipping the unscheduled untap/upkeep/draw steps of that inserted beginning phase before resuming at the ordinary successor."
       ]
     },
     {
       "rule_id": "500.10a",
       "rule_text_sha256": "7a95fa95db5d553d476e00d3c876db507f4bbdb9aed0f3e89ba01d3cfa37a5b3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner._qualified_step",
+        "quorune.turn_step_owner.TurnStepOwner.schedule_beginning_step",
+        "quorune.turn_step_owner.TurnStepOwner.schedule_additional_end_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b15w3_aura_steps.RulesB15w3AuraStepsTests.test_b15w3_500_10a_controller_only_suppresses_non_turn_player_steps",
+        "tests.test_closure273_join_turns.TurnConnections.test_steps",
+        "tests.test_repair278_turn.TeamTurn.test_repair278_turn_TeamTurn_nested",
+        "tests.test_repair280_turn.Repair.test_insert"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "additional_step_controller_relative_suppression_not_implemented",
-        "controlled_turn_interaction_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "No generic additional-step or additional-phase producer exists from which to apply the controller-versus-turn-player restriction."
+        "TurnStepOwner._qualified_step checks TeamCombat.turn_members(state, state.active_player) for controller_only=True requests across both schedule_beginning_step and schedule_additional_end_step, adding no step when the controller is not taking the current turn (and allowing Two-Headed Giant teammates)."
       ]
     },
     {
