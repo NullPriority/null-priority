@@ -780,35 +780,35 @@
       "rule_id": "701.12h",
       "rule_text_sha256": "67d4ab1140f30041b63cc6f74517812d51ea84286d052db588b1faed1d4a5b1d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.control_exchange_model",
-        "quorune.entry_control_exchange_model",
-        "quorune.rules.zone_exchange"
+        "quorune.rules.text_box_exchange.build_text_box_exchange_effect",
+        "quorune.rules.text_box_exchange.apply_text_box_exchange",
+        "quorune.rules.text_box_exchange.install_text_box_exchange",
+        "quorune.rules.text_box_exchange.evaluate_text_box_exchange_pair",
+        "quorune.continuous_effects.project_text_transfer"
       ],
       "executable_test_ids": [
-        "tests.test_impl244_07.ExchangePreflightTests.test_reciprocal_locks_in_both_orders",
-        "tests.test_impl244_07.ExchangePreflightTests.test_redistribution_rejects_only_the_forbidden_assignment",
-        "tests.test_permanent_control_exchange.PermanentControlExchangeTests.test_complete_originals_bind_to_the_closed_control_exchange",
-        "tests.test_permanent_control_exchange.PermanentControlExchangeTests.test_actual_foreign_creatures_exchange_with_one_layer_timestamp",
-        "tests.test_player_life_exchange.PlayerLifeExchangeTests.test_actual_conduit_only_swaps_its_two_distinct_revalidated_players",
-        "tests.test_player_life_exchange.PlayerLifeExchangeTests.test_actual_conduit_cancels_both_requests_for_an_unavailable_gain",
-        "tests.test_zone_exchange.ZoneExchangeTests.test_exchange_with_empty_group_rechecks_owners_and_incarnations",
-        "tests.test_zone_exchange.ZoneExchangeTests.test_partial_batch_rolls_back_and_empty_hand_receives_library"
+        "tests.test_rules_b9w6_701.CR70112hTextBoxExchangeTests.test_positive_live_engine_exchange_swaps_text_only_and_round_trips",
+        "tests.test_rules_b9w6_701.CR70112hTextBoxExchangeTests.test_negative_stale_off_battlefield_phased_noncreature_and_self_fail_closed",
+        "tests.test_rules_b9w6_701.CR70112hTextBoxExchangeTests.test_interaction_visibility_guard_and_chained_timestamp_order",
+        "tests.test_rules_b12w6_copy_xfrm.TextBoxExchange70112hTests.test_exchange_swaps_only_text_boxes_symmetrically_and_round_trips"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general all-or-nothing exchange semantics across permanents, life totals, zones, attached objects, numerical values, and Exchange of Words text boxes are not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Individual exchange fixtures exist; universal CR 701.12a-h closure remains blocked."
+        "Promoted by B9-w6: live CommanderEngine verifies CR 701.12h Layer-3 text-box exchange swaps text boxes symmetrically while preserving non-text characteristics, fails closed on self/stale/off-battlefield/phased/non-creature pairs, honors visibility guards, and composes in timestamp order."
       ]
     },
     {
@@ -1653,24 +1653,33 @@
       "rule_id": "701.29a",
       "rule_text_sha256": "00ddd0db75335a8079372098a3962fecf73b5f110009f25f9f579951b5c8c043",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.semantic_choices.scry"
+        "quorune.semantic_choices.scry.LibraryPartitionRound.fateseal",
+        "quorune.semantic_choices.scry.LibraryPartitionRound.begin_instruction",
+        "quorune.zone_transitions.ZoneTransitionOwner.commit_library_partition"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b9w6_701.CR70129aFatesealTests.test_positive_fateseal_looks_privately_and_partitions_opponent_top",
+        "tests.test_rules_b9w6_701.CR70129aFatesealTests.test_negative_fateseal_rejects_self_non_opponent_and_tampered_checkpoint",
+        "tests.test_rules_b9w6_701.CR70129aFatesealTests.test_interaction_fateseal_short_library_and_replay_determinism",
+        "tests.test_scry_rules.ScryRuntimeTests.test_fateseal_scopes_view_and_orders_only_bound_opponent"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general fateseal N (opponent-library top/bottom scry) is not globally implemented and verified across targeting, privacy, and replay"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No complete fateseal card/engine closure exists."
+        "Promoted by B9-w6: live CommanderEngine verifies CR 701.29a fateseal privately projects an opponent library top N to the controller only, partitions top/bottom in chosen order, rejects self/non-opponent/negative/tampered checkpoints, handles short libraries, and replays identically."
       ]
     },
     {
@@ -1838,72 +1847,94 @@
       "rule_id": "701.31a",
       "rule_text_sha256": "a2d02a14fd54bbfc839493f0faf1215489b1d10145819bad83ba0a7ac6c7c2b8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.variant_setup"
+        "quorune.planar.PlanarTable.resolve_walk",
+        "quorune.planar.PlanarTable._walk",
+        "quorune.planar.PlanarTable._reveal"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b9w6_701.CR70131abcPlaneswalkTests.test_701_31a_b_walk_moves_away_and_reveals_next_plane_with_new_generation",
+        "tests.test_rules_b9w6_701.CR70131abcPlaneswalkTests.test_701_31b_non_planar_controller_trigger_does_not_planeswalk",
+        "tests.test_planar_roll.PlanarRollTests.test_sourceless_stack_and_walk"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Planechase planar decks, planar controller, and planeswalk action (CR 901) are outside supported Commander profiles"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Planechase variant action CR 701.31a-d is not implemented."
+        "Promoted by B9-w6: PlanarTable.resolve_walk implements CR 701.31a-b, moving face-up planar cards to the bottom of their owners decks and revealing the next top card of the planar controller deck with a new object generation."
       ]
     },
     {
       "rule_id": "701.31b",
       "rule_text_sha256": "19eba77e4893bc541a51a3f1580e6b595753facce430f1662247453119d837d4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.variant_setup"
+        "quorune.planar.PlanarTable.resolve_walk",
+        "quorune.planar.PlanarTable._walk",
+        "quorune.planar.PlanarTable._reveal"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b9w6_701.CR70131abcPlaneswalkTests.test_701_31a_b_walk_moves_away_and_reveals_next_plane_with_new_generation",
+        "tests.test_rules_b9w6_701.CR70131abcPlaneswalkTests.test_701_31b_non_planar_controller_trigger_does_not_planeswalk",
+        "tests.test_planar_roll.PlanarRollTests.test_forced_roller_does_not_gain_priority_or_plane_control"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Planechase planar decks, planar controller, and planeswalk action (CR 901) are outside supported Commander profiles"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Planechase variant action CR 701.31a-d is not implemented."
+        "Promoted by B9-w6: PlanarTable.resolve_walk enforces that only the planar controller trigger planeswalks, moves and reveals atomically with new generation, and rejects stale triggers."
       ]
     },
     {
       "rule_id": "701.31c",
       "rule_text_sha256": "842178e9ab170aa909980b6afe6987d7b429a3bbb8412483ffab66cf8813f662",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.variant_setup"
+        "quorune.planar.PlanarTable._walk",
+        "quorune.planar._bottom_zone"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b9w6_701.CR70131abcPlaneswalkTests.test_701_31c_multiple_face_up_planes_require_exact_owner_bottom_order",
+        "tests.test_repair274_planar.PlanarRepair.test_multiple"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Planechase planar decks, planar controller, and planeswalk action (CR 901) are outside supported Commander profiles"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Planechase variant action CR 701.31a-d is not implemented."
+        "Promoted by B9-w6: PlanarTable._walk requires an exact owner-chosen bottom order permutation whenever more than one face-up plane/phenomenon belongs to the same owner, and fails closed on missing or malformed orders."
       ]
     },
     {
