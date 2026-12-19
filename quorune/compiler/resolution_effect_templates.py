@@ -917,6 +917,20 @@ def typed_resolution_effect_template(
     if result is not None:
         return ("simultaneous-result-v1", ({"op": "simultaneous_result", "result": result},),
                 None, ("cr-104-ending-the-game",))
+    if source_is_permanent is False and card_name:
+        from . import regex_working_set as re
+        from ..rules.source_references import SourceReferenceSpec
+
+        source_pattern = SourceReferenceSpec(card_name).regex_pattern
+        if re.fullmatch(
+            rf"{source_pattern} deals damage equal to the exiled card['’]s power "
+            r"to each creature and each planeswalker\.?",
+            text,
+            re.IGNORECASE,
+        ):
+            from ..rules.paid_exile_creature_power import PAID_EXILE_POWER_TEMPLATE, corpse_explosion_effect
+
+            return (PAID_EXILE_POWER_TEMPLATE, (corpse_explosion_effect(),), None, ("cr-120-damage",))
     if source_is_permanent is False and text.casefold() in {
         "draw a card for each spell you've cast this turn from anywhere other than your hand.",
         "draw a card for each spell you’ve cast this turn from anywhere other than your hand.",

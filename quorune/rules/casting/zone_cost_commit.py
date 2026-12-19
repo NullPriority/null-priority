@@ -204,6 +204,19 @@ def commit_card_cost_changes(
         data = capture_departure_rules_names(host, paid, data)
         if required_paid_facts and kind == "sacrifice":
             capture_paid_sacrifice_facts(host, paid, logical_id, data, result, required_paid_facts)
+        if required_paid_facts and (
+            (price is not None and price.operation == "exile_one_from_graveyard")
+            or (price is None and kind == "exile" and origin == "graveyard" and destination == "exile")
+        ):
+            from ..paid_exile_creature_power import PAID_EXILE_POWER_FIELD, capture_paid_exile_creature_stats
+
+            if PAID_EXILE_POWER_FIELD in required_paid_facts:
+                try:
+                    result.paid_exile_creature_stats = capture_paid_exile_creature_stats(
+                        paid, data, result.paid_exile_creature_stats,
+                    )
+                except ValueError as exc:
+                    raise CastProposalError(str(exc), reason="paid_exile_stats_invalid") from exc
         result.paid_contexts.append(
             fixed_cast_cost_object_context(host, paid)
         )
