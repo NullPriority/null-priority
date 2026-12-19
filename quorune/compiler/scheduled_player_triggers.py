@@ -411,6 +411,22 @@ def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_templat
         return ("upkeep-source-counter-sacrifice-v1", (upkeep_source_counter_sacrifice_effect(),), None,
                 (SCHEDULED_PLAYER_MECHANIC, FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, "sacrifice")), True
     if (binding.variant == "each_player_upkeep" and body == binding.body
+            and re.fullmatch(
+                r"That player taps an untapped artifact, creature, or land they control for each fade counter on this artifact\.",
+                body, re.I,
+            )):
+        from ..rules.upkeep_fade_counter_tap import (
+            UPKEEP_FADE_TAP_TEMPLATE,
+            upkeep_fade_tap_effect,
+        )
+
+        return (
+            UPKEEP_FADE_TAP_TEMPLATE,
+            (upkeep_fade_tap_effect(),),
+            None,
+            (SCHEDULED_PLAYER_MECHANIC, "tap-and-untap"),
+        ), True
+    if (binding.variant == "each_player_upkeep" and body == binding.body
             and body.casefold() == "that player untaps a land they control."):
         from ..untargeted_untap_model import UNTARGETED_UNTAP_MECHANIC, scheduled_land_untap_effect
 

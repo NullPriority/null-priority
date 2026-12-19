@@ -129,7 +129,13 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
     from .scheduled_life_return import is_scheduled_life_return
 
     from .paid_upkeep_untap import OPERATION as PAID_UNTAP
-    if is_scheduled_life_return(effect) or is_scheduled_land_untap(effect) or effect.get("op") == PAID_UNTAP:
+    from .upkeep_fade_counter_tap import uses_upkeep_fade_tap
+    if (
+        is_scheduled_life_return(effect)
+        or is_scheduled_land_untap(effect)
+        or effect.get("op") == PAID_UNTAP
+        or uses_upkeep_fade_tap(effect)
+    ):
         return effect.get("player") == "$context.player"
     operation = effect.get('op')
     if operation == 'hand_library_redraw':
@@ -182,6 +188,13 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
         return _upkeep_source_counter_draw_capabilities(effects)
     if any(_is_upkeep_hand_count_mill(effect) for effect in effects):
         return _upkeep_hand_count_mill_capabilities(effects)
+    from .upkeep_fade_counter_tap import (
+        upkeep_fade_tap_node_capabilities,
+        uses_upkeep_fade_tap,
+    )
+
+    if any(uses_upkeep_fade_tap(effect) for effect in effects):
+        return upkeep_fade_tap_node_capabilities(effects, target_schema, mechanic_ids)
     from .upkeep_source_counter_sacrifice import (
         upkeep_source_counter_sacrifice_node_capabilities, uses_upkeep_source_counter_sacrifice,
     )
@@ -408,6 +421,11 @@ def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
         return required
 
     if required := upkeep_source_counter_sacrifice_program_dependencies(program):
+        return required
+
+    from .upkeep_fade_counter_tap import upkeep_fade_tap_program_dependencies
+
+    if required := upkeep_fade_tap_program_dependencies(program):
         return required
 
     if any(is_scheduled_land_untap(effect) for effect in nested_effects((program.effects, program.handlers))):

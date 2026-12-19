@@ -1391,6 +1391,7 @@ def fixed_public_action_event_binding_spec(
         or _land_mana_tap_damage_spec(material_line)
         or _land_mana_tap_return_spec(material_line)
         or _mana_tapped_land_untap_spec(material_line)
+        or _mana_tapped_land_player_lands_spec(material_line)
         or _public_expend_spec(material_line)
         or _public_ring_spec(material_line)
         or _public_waterbend_spec(material_line)
@@ -1526,6 +1527,27 @@ def _mana_tapped_land_untap_spec(material_line):
         LAND_MANA_TAP_EVENT, MANA_TAPPED_LAND_UNTAP_VARIANT, match["body"],
         "fixed-counter-mana-tapped-land-untap-v1", "trigger-event-normalized-public-action",
         condition=mana_tapped_land_untap_condition(),
+    )
+
+
+def _mana_tapped_land_player_lands_spec(material_line):
+    from ..rules.opponent_mana_tap_lands import (
+        OPPONENT_MANA_TAP_LANDS_TEMPLATE,
+        OPPONENT_MANA_TAP_LANDS_VARIANT,
+        opponent_mana_tap_lands_condition,
+    )
+    from ..triggered_mana_model import LAND_MANA_TAP_EVENT
+
+    match = re.fullmatch(
+        r"Whenever an opponent taps a land for mana, "
+        r"(?P<body>tap all lands that player controls\.)", material_line, re.I,
+    )
+    if match is None:
+        return None
+    return _spec(
+        LAND_MANA_TAP_EVENT, OPPONENT_MANA_TAP_LANDS_VARIANT, match["body"],
+        OPPONENT_MANA_TAP_LANDS_TEMPLATE, "trigger-event-normalized-public-action",
+        condition=opponent_mana_tap_lands_condition(),
     )
 
 

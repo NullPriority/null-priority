@@ -321,9 +321,18 @@ class SetPublicTapStateSetHandler:
                 raise SemanticNodeError(str(exc)) from exc
             context.query.require_active_seat(spec.target_controller)
             restraint = None
-        elif DEFENDING_PLAYER_UNTAP_SET_FIELD in effect or COMBAT_PLAYER_LAND_TAP_FIELD in effect:
-            decode = (decode_combat_player_land_tap if COMBAT_PLAYER_LAND_TAP_FIELD in effect
-                      else decode_defending_player_creature_untap)
+        elif (
+            DEFENDING_PLAYER_UNTAP_SET_FIELD in effect
+            or COMBAT_PLAYER_LAND_TAP_FIELD in effect
+            or "mana_tapped_player_land_tap_version" in effect
+        ):
+            if "mana_tapped_player_land_tap_version" in effect:
+                from ..rules.opponent_mana_tap_lands import decode_opponent_mana_tap_lands
+
+                decode = decode_opponent_mana_tap_lands
+            else:
+                decode = (decode_combat_player_land_tap if COMBAT_PLAYER_LAND_TAP_FIELD in effect
+                          else decode_defending_player_creature_untap)
             try:
                 spec = decode(effect, resolved=True)
             except AffectedPermanentSetError as exc:

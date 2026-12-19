@@ -1645,6 +1645,10 @@ def _program_qualifies_for_linked_static_paragraph(program: SemanticProgram) -> 
     # are not static-authorized events and carry no `authorizing_paragraph`.
     if program.event in {"permanent.exerted", "step.begin"}:
         return False
+    # `fading-fixed-upkeep-v1` triggers on `step.begin` (which does not carry `authorizing_paragraph`),
+    # even though its keyword line also emits `fading-fixed-entry-counter-v1` as a static ability.
+    if program.provenance.get("template_id") == "fading-fixed-upkeep-v1":
+        return False
     return True
 
 
