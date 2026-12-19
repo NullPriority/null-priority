@@ -237,7 +237,10 @@ class ManifestChoiceModelTests(unittest.TestCase):
         for changed in ({**effects[0], 'mode': 'unknown'}, {**effects[0], 'player': '$opponent'},
             {**effects[0], 'unknown': True}):
             self.assertEqual((), manifest_node_capabilities(effects=(changed,), target_schema=None, mechanics={'manifest'}))
-        with patch('quorune.compiler.manifest_templates.manifest_effect_template', return_value=None):
+        with (
+            patch('quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE', None),
+            patch('quorune.compiler.manifest_templates.manifest_effect_template', return_value=None),
+        ):
             self.assertNotEqual('exact', compile_oracle_card(manifest_record('Manifest dread.'),
                 capability_registry=load_default_capability_registry()).status)
         import json

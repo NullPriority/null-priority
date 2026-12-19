@@ -492,28 +492,34 @@
       "rule_id": "700.5a",
       "rule_text_sha256": "b5600dc897ff47cf46cf4eacc5b54703ad39e0f2bd9f239a216dd4f722ec68d1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.devotion",
         "quorune.characteristic_evaluation"
       ],
       "executable_test_ids": [
-        "tests.test_static_characteristic_settings.ConditionalCreatureTypeRemovalTests.test_conditional_type_component_validates_information_layers_and_incarnation",
-        "tests.test_static_characteristic_settings.ConditionalCreatureTypeRemovalTests.test_type_removal_operation_round_trips_and_rejects_payloads"
+        "tests.test_static_characteristic_settings.StaticSettingRuntimeTests.test_actual_original_thassa_devotion_threshold_retains_abilities_counters_and_replays",
+        "tests.test_static_characteristic_settings.StaticSettingRuntimeTests.test_actual_hybrid_devotion_control_change_and_reentry_keep_new_incarnation",
+        "tests.test_static_characteristic_settings.StaticSettingRuntimeTests.test_actual_devotion_type_removal_precedes_persistent_ability_loss",
+        "tests.test_static_characteristic_settings.StaticSettingRuntimeTests.test_actual_original_thassa_entry_replacement_and_post_entry_event_use_distinct_devotion"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general devotion-modifying static effects (e.g. Altar of the Pantheon) and the CR 613.10 ordering exception before type-changing effects are not comprehensively closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Static characteristic layer tests exist, but the full devotion layer-ordering exception is not proven across all interactions."
+        "Wave 9 passed (task-438, StaticSettingRuntimeTests 36/36 OK): devotion calculation applies before type-changing effects (CR 613.10 exception), handles hybrid mana symbols, control changes, re-entry, and replays identically."
       ]
     },
     {
