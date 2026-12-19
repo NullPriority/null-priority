@@ -381,6 +381,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (_most_life_attack_unblockable_node, False),
         (_first_time_target_node, False),
         (_curse_of_shaken_faith_node, False),
+        (_mindblade_render_node, False),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -680,6 +681,71 @@ def _curse_of_shaken_faith_node(*, node_id, line, material_line, span,
         event="spell.cast_or_copy", event_condition=condition, lowerable=True, exact=not blocked,
         template_id="enchanted-player-repeat-cast-or-copy-damage-v1", effects=(effect,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_OPPONENT_COMBAT_SUBTYPE_DRAW_LOSS = re.compile(
+    r"Whenever your opponents are dealt combat damage, if any of that damage was dealt by "
+    r"(?P<article>a|an) (?P<subtype>[A-Za-z][A-Za-z'-]*), you draw a card and you lose 1 life\.?",
+    re.IGNORECASE,
+)
+
+
+def _mindblade_render_node(*, node_id, line, material_line, span,
+                           capability_registry, capability_profile, residuals):
+    match = _OPPONENT_COMBAT_SUBTYPE_DRAW_LOSS.fullmatch(" ".join(material_line.split()))
+    if match is None:
+        return None
+    from ..creature_subtypes import canonical_creature_subtype
+
+    subtype = canonical_creature_subtype(match.group("subtype"))
+    if subtype is None:
+        return None
+    expected_article = "an" if subtype[0] in "aeiou" else "a"
+    if match.group("article").casefold() != expected_article:
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.controlled_subtype_damage_batch import OPPONENT_COMBAT_SUBTYPE_EVENT
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    needs = (
+        "trigger.event.normalized_damage",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand",
+        "life.change.effect",
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Opponent combat subtype batch trigger requires damage, draw, and life-loss capabilities",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    condition = {
+        "all": [
+            {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+            {"field": "source_subtypes", "op": "contains_any", "value": [subtype]},
+            {"field": "combat", "op": "truthy", "value": True},
+        ]
+    }
+    effects = (
+        {"op": "draw", "player": "$controller", "count": 1, "private": True},
+        {"op": "lose_life", "player": "$controller", "amount": 1},
+    )
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=OPPONENT_COMBAT_SUBTYPE_EVENT, event_condition=condition, lowerable=True, exact=not blocked,
+        template_id="opponent-combat-damage-subtype-draw-loss-v1", effects=effects,
+        mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card", "cr-119-life"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),

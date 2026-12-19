@@ -5778,3 +5778,130 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w12_mindblade_render_replay(self):
+        from types import SimpleNamespace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.damage import DamageEvent
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.controlled_subtype_damage_batch import dispatch_controlled_subtype_damage_batches
+        from quorune.semantics import SemanticRegistry
+
+        render_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b132",
+            "name": "Mindblade Render",
+            "mana_cost": "{1}{B}", "cmc": 2.0,
+            "type_line": "Creature \u2014 Azra Warrior",
+            "oracle_text": (
+                "Whenever your opponents are dealt combat damage, if any of that damage was dealt by a Warrior, "
+                "you draw a card and you lose 1 life."
+            ),
+            "power": "1", "toughness": "3", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2018-06-08",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w12.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [render_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w12.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                render_orig = local_db.lookup("Mindblade Render")
+                ir = compile_oracle_card(render_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, render_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                for bad in ("an Warrior", "a Notarealsubtype"):
+                    bad_text = render_orig.oracle_text.replace("a Warrior", bad)
+                    self.assertNotEqual("exact", compile_oracle_card(replace(render_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def hit_ev(src_ctrl, target_seat, subtypes, *, combat=True, dealt=2, idx=0):
+                        return DamageEvent(
+                            source=f"w-{src_ctrl}-{idx}", source_object_id=f"oid-{src_ctrl}-{idx}",
+                            source_logical_object_id=f"oid-{src_ctrl}-{idx}@0",
+                            source_oracle_id="00000000-0000-0000-0000-000000000001",
+                            source_commander_designation_id=None, source_controller=src_ctrl,
+                            source_owner=src_ctrl, source_types=("creature",),
+                            source_subtypes=tuple(subtypes), source_colors=("B",),
+                            source_keywords=(), source_is_commander=False,
+                            target=target_seat, target_kind="player", target_object_id=None,
+                            target_controller=target_seat, target_types=(), target_subtypes=(),
+                            assigned_amount=dealt, dealt_amount=dealt, prevented_amount=0,
+                            combat=combat, source_zone="battlefield",
+                        )
+
+                    def run_batch(session, batch_id, events):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        batch = []
+                        sources = eng._semantic_event_sources(zones={"battlefield"})
+                        source_zones = {card.object_id: card.zone for card in sources}
+                        dispatch_controlled_subtype_damage_batches(
+                            eng,
+                            SimpleNamespace(event_batch_id=batch_id, events=tuple(events)),
+                            sources=sources, source_zones=source_zones, trigger_batch=batch,
+                        )
+                        eng.state.stack.extend(batch)
+                        eng.pump()
+                        return batch
+
+                    s = self.session(372001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (render_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    self.add(eng, "Mindblade Render", seat="A", ref="mindblade")
+
+                    # 1. Non-Warrior combat damage -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "b1", [hit_ev("A", "B", ("human",))]))
+                    # 2. Warrior noncombat damage -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "b2", [hit_ev("A", "B", ("warrior",), combat=False)]))
+                    # 3. Opponent B's Warrior hits A (NOT an opponent of A) -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "b3", [hit_ev("B", "A", ("warrior",))]))
+
+                    # 4. Opponent B's Warrior hits C AND D simultaneously -> EXACTLY 1 trigger for A!
+                    hand_before = len(eng.state.players["A"].zones["hand"])
+                    life_before = eng.state.players["A"].life
+                    b4 = run_batch(s, "b4", [hit_ev("B", "C", ("warrior",), idx=1), hit_ev("B", "D", ("warrior",), idx=2)])
+                    self.assertEqual(1, len(b4))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(hand_before + 1, len(eng.state.players["A"].zones["hand"]))
+                    self.assertEqual(life_before - 1, eng.state.players["A"].life)
+                    self.replay(s, load=True)
+
+                    # 5. Two of A's Warriors hit B -> EXACTLY 1 trigger!
+                    b5 = run_batch(s, "b5", [hit_ev("A", "B", ("warrior",), idx=3), hit_ev("A", "B", ("warrior",), idx=4)])
+                    self.assertEqual(1, len(b5))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(hand_before + 2, len(eng.state.players["A"].zones["hand"]))
+                    self.assertEqual(life_before - 2, eng.state.players["A"].life)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
