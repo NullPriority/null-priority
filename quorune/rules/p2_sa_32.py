@@ -14,7 +14,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from .p2_common import is_instant_or_sorcery as _is_instant_or_sorcery
+from .p2_common import (
+    is_instant_or_sorcery as _is_instant_or_sorcery,
+    is_land as _is_land_type_line,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Augusta, Order Returned",
@@ -62,11 +65,6 @@ class AugustaAttackResult:
     reflexive_trigger_fired: bool
     target_chosen_on_attack_trigger: bool = False
     exiled_simultaneously: bool = True
-
-
-def _is_land_type_line(type_line: str) -> bool:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return "land" in {tok.strip().casefold() for tok in left.split() if tok.strip()}
 
 
 def resolve_augusta_attack_exile(

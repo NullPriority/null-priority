@@ -34,7 +34,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from .p2_common import card_types as _card_types
+from .p2_common import (
+    card_types as _card_types,
+    is_instant_or_sorcery as is_instant_or_sorcery_card,
+)
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Renegade Bull",
@@ -78,11 +81,6 @@ RUN_THE_PLAY_CAPABILITY = (
 TANAZIR_QUANDRIX_ATTACK_CAPABILITY = (
     "trigger.attack.may_set_other_creatures_base_pt_to_source"
 )
-
-
-def is_instant_or_sorcery_card(card: Mapping[str, Any]) -> bool:
-    """Return True if ``card`` is an instant or sorcery card."""
-    return bool(_card_types(card) & frozenset({"instant", "sorcery"}))
 
 
 def is_artifact_or_creature_card(card: Mapping[str, Any]) -> bool:

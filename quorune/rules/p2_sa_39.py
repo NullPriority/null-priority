@@ -26,7 +26,11 @@ import re
 from typing import Any
 
 from ..replacement.immutable import FrozenMap
-from .p2_common import PERMANENT_TYPES, normalize_tokens as _normalize_tokens
+from .p2_common import (
+    PERMANENT_TYPES,
+    card_subtypes as _extract_subtypes,
+    primary_types as _extract_primary_types,
+)
 
 # ---------------------------------------------------------------------------
 # Card constants & capabilities
@@ -105,21 +109,6 @@ MOLE_MODULE_DEPENDENCIES = (
 )
 
 _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
-
-
-def _extract_primary_types(type_line: str) -> frozenset[str]:
-    left = type_line.split("—", 1)[0].split("-", 1)[0]
-    return _normalize_tokens(left.split())
-
-
-def _extract_subtypes(type_line: str) -> frozenset[str]:
-    if "—" in type_line:
-        right = type_line.split("—", 1)[1]
-    elif "-" in type_line:
-        right = type_line.split("-", 1)[1]
-    else:
-        return frozenset()
-    return _normalize_tokens(right.split())
 
 
 def _mana_cost_with_x_zero(mana_cost: str | None) -> tuple[str | None, int]:
