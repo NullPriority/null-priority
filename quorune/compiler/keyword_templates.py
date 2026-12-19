@@ -98,6 +98,11 @@ def printed_keyword_parts(material_line: str) -> tuple[str, ...]:
                 if is_qualified_ward_clause(candidate):
                     part = candidate
                     index += 1
+                elif index + 1 < len(fields):
+                    candidate3 = candidate + ", " + fields[index + 1].strip()
+                    if is_qualified_ward_clause(candidate3):
+                        part = candidate3
+                        index += 2
             parts.append(part)
     return tuple(parts)
 

@@ -176,6 +176,19 @@ WARD_MANA_AND_LIFE_CAPABILITY = "trigger.keyword.ward.fixed_mana_and_life"
 WARD_EXPERIENCE_VERSION = 6
 WARD_EXPERIENCE_CAPABILITY = "trigger.keyword.ward.controller_experience_mana"
 WARD_EXPERIENCE_HANDLER_ID = "ability.trigger.ward.controller-experience.v1"
+WARD_QUALIFIED_DISCARD_VERSION = 8
+WARD_RANDOM_DISCARD_VERSION = 9
+WARD_DISCARD_CARD_TYPES = frozenset({
+    "artifact",
+    "battle",
+    "creature",
+    "enchantment",
+    "instant",
+    "kindred",
+    "land",
+    "planeswalker",
+    "sorcery",
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +203,8 @@ class WardSpec:
     blight_amount: int | None = None
     experience_cost: bool = False
     waterbend_cost: int | None = None
+    discard_types_any: tuple[str, ...] = ()
+    discard_random: bool = False
 
     def mana_payment_validation_error(self, *, requires_life: bool) -> str | None:
         if self.generic_cost is not None and (self.life_payment is not None) == requires_life:
@@ -228,13 +243,41 @@ class WardSpec:
                 schema_version = 4
             elif self.sacrifice_scope is not None:
                 schema_version = 3
+            elif self.discard_random:
+                schema_version = WARD_RANDOM_DISCARD_VERSION
+            elif self.discard_types_any:
+                schema_version = WARD_QUALIFIED_DISCARD_VERSION
             else:
                 schema_version = 1 if self.generic_cost is not None else 2
             object.__setattr__(self, "schema_version", schema_version)
         if type(schema_version) is not int or schema_version not in {
-            1, 2, 3, 4, 7, WARD_MANA_AND_LIFE_VERSION, WARD_EXPERIENCE_VERSION,
+            1, 2, 3, 4, 7,
+            WARD_MANA_AND_LIFE_VERSION,
+            WARD_EXPERIENCE_VERSION,
+            WARD_QUALIFIED_DISCARD_VERSION,
+            WARD_RANDOM_DISCARD_VERSION,
         }:
             raise TriggerParticipationError("Unsupported Ward schema version")
+        if type(self.discard_random) is not bool:
+            raise TriggerParticipationError("Ward discard_random must be a boolean")
+        if type(self.discard_types_any) is not tuple:
+            raise TriggerParticipationError("Ward discard_types_any must be a tuple of card types")
+        if (schema_version == WARD_RANDOM_DISCARD_VERSION) != self.discard_random:
+            raise TriggerParticipationError("Random-discard Ward requires schema version 9")
+        if (schema_version == WARD_QUALIFIED_DISCARD_VERSION) != bool(self.discard_types_any):
+            raise TriggerParticipationError("Qualified-discard Ward requires schema version 8")
+        if self.discard_random and (self.discard_cards != 1 or self.discard_types_any):
+            raise TriggerParticipationError("Random-discard Ward requires exactly one card and no type filter")
+        if self.discard_types_any:
+            normalized_types = tuple(sorted(str(value).casefold() for value in self.discard_types_any))
+            if (
+                self.discard_cards != 1
+                or any(type(value) is not str for value in self.discard_types_any)
+                or len(set(normalized_types)) != len(normalized_types)
+                or not set(normalized_types).issubset(WARD_DISCARD_CARD_TYPES)
+                or normalized_types != self.discard_types_any
+            ):
+                raise TriggerParticipationError("Qualified-discard Ward requires unique sorted canonical card types")
         if (type(self.experience_cost) is not bool
                 or (schema_version == WARD_EXPERIENCE_VERSION) != self.experience_cost):
             raise TriggerParticipationError("Experience Ward requires its exact versioned payment kind")
@@ -296,6 +339,8 @@ class WardSpec:
             return "mana"
         if self.life_payment is not None:
             return "life"
+        if self.discard_random:
+            return "discard_random"
         return "discard"
 
     @property
@@ -350,6 +395,18 @@ class WardSpec:
                 "schema_version": 1,
                 "generic_cost": self.generic_cost,
             }
+        if self.schema_version == WARD_QUALIFIED_DISCARD_VERSION:
+            return {
+                "schema_version": WARD_QUALIFIED_DISCARD_VERSION,
+                "discard_cards": self.discard_cards,
+                "discard_types_any": list(self.discard_types_any),
+            }
+        if self.schema_version == WARD_RANDOM_DISCARD_VERSION:
+            return {
+                "schema_version": WARD_RANDOM_DISCARD_VERSION,
+                "discard_cards": self.discard_cards,
+                "discard_random": True,
+            }
         return {
             "schema_version": 2,
             "generic_cost": None,
@@ -403,6 +460,23 @@ class WardSpec:
         if (type(value.get("schema_version")) is int and value["schema_version"] == 4
                 and set(value) == {"schema_version", "blight_amount"}):
             return cls(schema_version=4, blight_amount=value["blight_amount"])
+        if (type(value.get("schema_version")) is int
+                and value["schema_version"] == WARD_QUALIFIED_DISCARD_VERSION
+                and set(value) == {"schema_version", "discard_cards", "discard_types_any"}
+                and isinstance(value["discard_types_any"], (list, tuple))):
+            return cls(
+                schema_version=WARD_QUALIFIED_DISCARD_VERSION,
+                discard_cards=value["discard_cards"],
+                discard_types_any=tuple(value["discard_types_any"]),
+            )
+        if (type(value.get("schema_version")) is int
+                and value["schema_version"] == WARD_RANDOM_DISCARD_VERSION
+                and set(value) == {"schema_version", "discard_cards", "discard_random"}):
+            return cls(
+                schema_version=WARD_RANDOM_DISCARD_VERSION,
+                discard_cards=value["discard_cards"],
+                discard_random=value["discard_random"],
+            )
         raise TriggerParticipationError(
             "Ward fragments have a closed schema"
         )

@@ -16,6 +16,7 @@ from ..rules.stack_controller_payment_cost import (
     STACK_CONTROLLER_FOLLOWUP_PAYMENT_VERSION, bound_counter_payment_followup_effects,
     resolved_stack_controller_payment_cost,
 )
+from ..random_discard import RandomDiscardIntent
 from ..semantic_runtime.intents import (
     CounterStackIntent,
     EliminatePlayersIntent,
@@ -969,10 +970,28 @@ class WardPaymentChoiceHandler:
                 f"Pay {spec.life_payment} life to prevent the stack item "
                 "from being countered."
             )
+        elif spec.discard_random:
+            rows = context.query.objects(
+                zones=("hand",), owner=context.actor
+            )
+            payable = bool(rows)
+            choice = ScalarChoice(
+                field_name="pay",
+                legal_values=(True, False) if payable else (False,),
+            )
+            public["payable"] = payable
+            prompt = (
+                "Discard a card at random to prevent the stack item from being countered."
+                if payable
+                else "The random-discard Ward cost cannot be paid."
+            )
         else:
             rows = context.query.objects(
                 zones=("hand",), owner=context.actor
             )
+            if spec.discard_types_any:
+                allowed_types = set(spec.discard_types_any)
+                rows = tuple(row for row in rows if not allowed_types.isdisjoint(row.types))
             if context.query.ward_discard_order_version == 1:
                 rows = tuple(sorted(rows, key=lambda row: row.ref))
             legal_objects = tuple(
@@ -987,6 +1006,8 @@ class WardPaymentChoiceHandler:
             continuation["_legal_objects"] = legal_objects
             payable = bool(rows)
             public["payable"] = payable
+            if spec.discard_types_any:
+                public["discard_types_any"] = list(spec.discard_types_any)
             if payable:
                 choice = ObjectChoice(
                     field_name="cards",
@@ -1006,15 +1027,31 @@ class WardPaymentChoiceHandler:
                         }
                     ),
                 )
-                prompt = (
-                    "Discard one card to prevent the stack item from being "
-                    "countered, or choose none to decline."
-                )
+                if spec.discard_types_any:
+                    if len(spec.discard_types_any) == 1:
+                        label_types = spec.discard_types_any[0]
+                    elif len(spec.discard_types_any) == 2:
+                        label_types = " or ".join(spec.discard_types_any)
+                    else:
+                        label_types = ", ".join(spec.discard_types_any[:-1]) + ", or " + spec.discard_types_any[-1]
+                    prompt = (
+                        f"Discard one {label_types} card to prevent the stack item from being "
+                        "countered, or choose none to decline."
+                    )
+                else:
+                    prompt = (
+                        "Discard one card to prevent the stack item from being "
+                        "countered, or choose none to decline."
+                    )
             else:
                 choice = ScalarChoice(
                     field_name="pay", legal_values=(False,)
                 )
-                prompt = "The discard-one Ward cost cannot be paid."
+                prompt = (
+                    "The qualified discard Ward cost cannot be paid."
+                    if spec.discard_types_any
+                    else "The discard-one Ward cost cannot be paid."
+                )
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
                 prompt=prompt,
@@ -1141,6 +1178,29 @@ class WardPaymentChoiceHandler:
                 effect, actor=actor, source_controller=continuation.semantic_frame.controller,
                 query=query, label=label,
             )
+        if spec.discard_random:
+            if "cards" in response:
+                raise SemanticChoiceError("Random-discard Ward does not accept card selection")
+            pay = _payment_choice(response)
+            if not pay:
+                return self._counter_completion(
+                    effect, actor=actor, source_controller=continuation.semantic_frame.controller,
+                    query=query, label=label,
+                )
+            rows = query.objects(zones=("hand",), owner=actor)
+            if not rows:
+                raise SemanticChoiceError("The random-discard Ward cost is no longer payable")
+            return SemanticChoiceCompletion(
+                intents=(
+                    RandomDiscardIntent(
+                        actor=actor,
+                        players=(actor,),
+                        count=1,
+                        randomization_key=f"ward:{continuation.stack_ref or target}:{actor}",
+                        reason=label,
+                    ),
+                )
+            )
         selected = tuple(str(value) for value in response.get("cards", ()))
         if len(selected) > 1 or len(selected) != len(set(selected)):
             raise SemanticChoiceError("Ward discard selection is malformed")
@@ -1162,6 +1222,7 @@ class WardPaymentChoiceHandler:
             card is None
             or card.owner != actor
             or card.logical_object_id != legal[selected[0]]
+            or (spec.discard_types_any and set(spec.discard_types_any).isdisjoint(card.types))
         ):
             raise SemanticChoiceError("The Ward discard card is no longer payable")
         return SemanticChoiceCompletion(
