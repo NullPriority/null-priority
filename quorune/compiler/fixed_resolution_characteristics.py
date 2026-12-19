@@ -570,7 +570,7 @@ def _fixed_characteristic_modifiers(
     if any(value in normalized.casefold() for value in ('"','where',' if ',' when ','copy')):
         return None
     if "all creature types" in normalized.casefold() and not re.fullmatch(
-        r"This land becomes a \d+/\d+ creature with all creature types "
+        r"This land becomes a \d+/\d+ creature with (?:.+? and )?all creature types "
         r"until end of turn\. It's still a land\.",
         normalized, re.I,
     ):
@@ -661,9 +661,13 @@ def _compile_base_stats_and_animation(animation, base, removes, retains, source_
         description=(animation['description'] or animation['base_description']).strip()
         tail=animation['tail'].strip()
         description=(description+' '+tail).strip()
-        all_types = retains and description.casefold() == "creature with all creature types"
-        if all_types:
-            description = "creature"
+        all_types_match = (
+            re.fullmatch(r"creature with (?:(?P<kw>.+?) and )?all creature types", description, re.I)
+            if retains else None
+        )
+        all_types = all_types_match is not None
+        if all_types_match is not None:
+            description = f"creature with {all_types_match['kw']}" if all_types_match["kw"] else "creature"
         keyword_tail=re.search(r" (?:with|and gains?) (?P<keywords>.+)$",description,re.I)
         if keyword_tail is not None:
             keywords=_keyword_list(keyword_tail['keywords'],extended=True)

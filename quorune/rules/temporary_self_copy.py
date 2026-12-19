@@ -369,8 +369,26 @@ def temporary_creature_copy_set_runtime_dependencies(program):
     required = temporary_creature_copy_set_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=("cr-115-targets",),
     )
-    if not required or program.event != "resolve":
+    if not required:
         raise ValueError("Temporary creature copy sets require their complete resolving spell and target")
+    if program.event != "resolve":
+        from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+        scope = decode_temporary_creature_copy_set(program.effects[0])
+        if (
+            program.event != "activate"
+            or program.active_zone != "battlefield"
+            or scope is not TemporaryPermanentCopySet.OTHER_CONTROLLED_CREATURES_NONLEGENDARY
+            or len(program.handlers) != 1
+        ):
+            raise ValueError("Temporary creature copy sets require their complete resolving spell and target")
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        if (
+            ability.mana_ability
+            or ability.builtin_semantic_key != program.key
+            or thaw_value(ability.target_schema) != thaw_value(program.target_schema)
+        ):
+            raise ValueError("Temporary creature copy sets require their own closed activation catalog")
     return required
 
 

@@ -74,6 +74,9 @@ _COPY_SETS = {
     "choose target creature you control. each other creature you control becomes a copy of it "
     "until end of turn, except those creatures aren't legendary.":
         TemporaryPermanentCopySet.OTHER_CONTROLLED_CREATURES_NONLEGENDARY,
+    "choose target creature you control. each creature you control other than the chosen creature "
+    "becomes a copy of that creature until end of turn, except it isn't legendary.":
+        TemporaryPermanentCopySet.OTHER_CONTROLLED_CREATURES_NONLEGENDARY,
     "choose target creature you control. each other creature becomes a copy of that creature "
     "until end of turn, except it isn't legendary.":
         TemporaryPermanentCopySet.ALL_OTHER_CREATURES_NONLEGENDARY,

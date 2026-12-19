@@ -22,6 +22,15 @@ def same_target_kicked_replacement(normal_text,alternative,normal,compile_compon
             and 1<=len(replacement[1])<=3 and replacement[1][0].get('op')==original['op']
             and all(effect.get('op')=='grant_keyword_until_end_of_turn' for effect in replacement[1][1:])
             and all(effect.get('card')=='$target.0' for effect in replacement[1])) else None
+    if (original.get('op')=='bounce' or (original.get('op')=='move' and original.get('destination')=='hand')) and original.get('card')=='$target.0':
+        normal_target=re.fullmatch(r'Return (?P<subject>target .+) to its owner[\x27’]s hand\.',normal_text.strip(),re.I)
+        library_move=re.fullmatch(r'put (?P<ref>that (?:permanent|creature|artifact|enchantment|planeswalker)) (?P<dest>on (?:the )?(?:top|bottom) of its owner[\x27’]s library)\.',alternative.strip(),re.I)
+        if normal_target is not None and library_move is not None:
+            replacement=compile_component(f"Put {normal_target['subject']} {library_move['dest']}.")
+            return replacement if (replacement[0] is not None and replacement[2]==schema
+                and len(replacement[1])==1 and replacement[1][0].get('op')=='move'
+                and replacement[1][0].get('card')=='$target.0'
+                and replacement[1][0].get('destination')=='library') else None
     if original.get('op')!='damage' or original.get('source')!='$source' or original.get('target')!='$target.0':
         return None
     count=re.fullmatch(rf'it deals (?P<count>{FIXED_COUNT_PATTERN}) damage(?: to (?P<reference>that creature|that permanent or player))?\.',alternative,re.I)

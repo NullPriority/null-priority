@@ -750,13 +750,13 @@ def _keyword_nodes(
 
 
 _SOURCE_SELF_ZONE_TRIGGER = re.compile(
-    r"(?:when|whenever) (?P<subject>(?s:.*?)) (?P<event>enters|dies|leaves the battlefield), (?P<body>.+)",
+    r"(?:when|whenever) (?P<subject>(?s:.*?)) (?P<event>enters|enter|dies|die|leaves the battlefield), (?P<body>.+)",
     re.IGNORECASE,
 )
 _SOURCE_SELF_ZONE_SUBJECTS = frozenset({
     "this artifact", "this aura", "this card", "this creature",
     "this enchantment", "this equipment", "this land", "this permanent",
-    "this class", "this siege",
+    "this class", "this siege", "this vehicle",
 })
 
 
@@ -771,21 +771,30 @@ def _source_self_zone_trigger_match(
     if match is None:
         return None
     subject = match.group("subject")
+    if match.group("event").casefold() in {"enter", "die"} and subject.casefold().startswith("this "):
+        return None
     if subject.casefold() in _SOURCE_SELF_ZONE_SUBJECTS or SourceReferenceSpec(card_name).matches(subject):
         return match
     low_name = card_name.casefold()
-    if "enters" not in low_name and "dies" not in low_name and "leaves the battlefield" not in low_name:
+    if "enters" not in low_name and "enter" not in low_name and "dies" not in low_name and "die" not in low_name and "leaves the battlefield" not in low_name:
         return None
     source_name = SourceReferenceSpec(card_name).regex_pattern
-    return re.fullmatch(
+    match = re.fullmatch(
         rf"(?:when|whenever) "
         rf"(?P<subject>this (?:artifact|aura|card|creature|"
-        rf"enchantment|equipment|land|permanent|class|siege)|{source_name}) "
-        rf"(?P<event>enters|dies|leaves the battlefield), "
+        rf"enchantment|equipment|land|permanent|class|siege|vehicle)|{source_name}) "
+        rf"(?P<event>enters|enter|dies|die|leaves the battlefield), "
         rf"(?P<body>.+)",
         material_line,
         re.IGNORECASE,
     )
+    if (
+        match is not None
+        and match.group("event").casefold() in {"enter", "die"}
+        and match.group("subject").casefold().startswith("this ")
+    ):
+        return None
+    return match
 
 
 def _trigger_node(
@@ -832,6 +841,7 @@ def _trigger_node(
         recognized = True
     elif trigger:
         event_phrase = trigger.group("event").casefold()
+        event_phrase = {"enter": "enters", "die": "dies"}.get(event_phrase, event_phrase)
         from .compiler.source_self_effect_templates import (
             compile_source_self_zone_effect, normalized_source_self_zone_event,
         )

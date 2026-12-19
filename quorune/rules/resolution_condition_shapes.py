@@ -106,6 +106,17 @@ def _same_target_condition_branches_closed(wrapper, conditional, otherwise, targ
             for branch in (conditional, otherwise)
         ):
             return True
+        if (
+            len(otherwise) == 1 and len(conditional) == 1
+            and otherwise[0].get("card") == "$target.0" and conditional[0].get("card") == "$target.0"
+            and (
+                otherwise[0].get("op") == "bounce"
+                or (otherwise[0].get("op") == "move" and otherwise[0].get("destination") == "hand")
+            )
+            and conditional[0].get("op") == "move" and conditional[0].get("destination") == "library"
+            and conditional[0].get("position") in {"top", "bottom"}
+        ):
+            return True
     return _same_target_result_closed(conditional) and _same_target_result_closed(otherwise)
 
 
