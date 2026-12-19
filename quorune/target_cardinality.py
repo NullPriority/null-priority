@@ -30,10 +30,21 @@ class AnnouncedTargetCardinality:
     selection: str = "exact"
     parameter: str = "x"
     schema_version: int = 1
+    coefficient: int = 1
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4}:
             raise TargetCardinalityError("Unsupported announced target-count schema")
+        if type(self.coefficient) is not int or self.coefficient < 1:
+            raise TargetCardinalityError("Target-count coefficient must be a positive integer")
+        if self.schema_version == 4:
+            if (type(self.parameter) is not str or self.parameter != "x"
+                    or self.selection not in {"exact", "up_to"}
+                    or self.coefficient < 2):
+                raise TargetCardinalityError("Scaled announced target cardinality requires X, exact/up-to, and coefficient >= 2")
+            return
+        if self.coefficient != 1:
+            raise TargetCardinalityError("Historical target cardinality reserves coefficient 1")
         if self.schema_version == 3:
             if self.parameter!='any_number' or self.selection!='one_or_more':
                 raise TargetCardinalityError('One-or-more cardinality requires its unrestricted minimum-one selector')
@@ -53,15 +64,26 @@ class AnnouncedTargetCardinality:
         value = 0 if declared_x is None else declared_x
         if type(value) is not int or value < 0:
             raise TargetCardinalityError("Target-count X must be a nonnegative integer")
-        return (value if self.selection == "exact" else 1 if self.selection=='one_or_more' else 0), value
+        scaled = value * self.coefficient
+        return (scaled if self.selection == "exact" else 1 if self.selection=='one_or_more' else 0), scaled
 
     def to_dict(self) -> dict[str, Any]:
-        return {"schema_version": self.schema_version, "parameter": self.parameter,
-            "selection": self.selection}
+        result = {"schema_version": self.schema_version, "parameter": self.parameter,
+                  "selection": self.selection}
+        if self.schema_version == 4:
+            result["coefficient"] = self.coefficient
+        return result
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> AnnouncedTargetCardinality:
-        if not isinstance(value, Mapping) or set(value) != {"schema_version", "parameter", "selection"}:
+        if not isinstance(value, Mapping):
+            raise TargetCardinalityError("Announced target cardinality has unknown or missing fields")
+        expected = (
+            {"schema_version", "parameter", "selection", "coefficient"}
+            if value.get("schema_version") == 4
+            else {"schema_version", "parameter", "selection"}
+        )
+        if set(value) != expected:
             raise TargetCardinalityError("Announced target cardinality has unknown or missing fields")
         return cls(**dict(value))
 
