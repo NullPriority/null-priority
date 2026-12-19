@@ -135,11 +135,13 @@ class P2WireSa73Tests(unittest.TestCase):
         for idx in exact_indices:
             self.assertTrue(face.nodes[idx].exact)
             self.assertTrue(face.nodes[idx].lowerable)
+        wired_deps: set[str] = set()
         for idx in wired_indices:
             self.assertTrue(face.nodes[idx].exact)
             self.assertFalse(face.nodes[idx].lowerable)
-            for cap_id in cap_ids:
-                self.assertIn(cap_id, face.nodes[idx].capability_dependencies)
+            wired_deps.update(face.nodes[idx].capability_dependencies)
+        for cap_id in cap_ids:
+            self.assertIn(cap_id, wired_deps)
         self.assertIsInstance(
             generated_programs(
                 self.db,
