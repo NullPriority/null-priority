@@ -363,18 +363,22 @@
       "rule_id": "508.1i",
       "rule_text_sha256": "4f4805b08a288e13a977e23e45b647d8147a2edfcbc5a30dea6563d13d9e99fd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._pay_for_cost",
-        "CommanderEngine._complete_attackers"
+        "quorune.cost_payments.pay_for_cost",
+        "quorune.rules.protected_attack_payments.pay_locked_declaration",
+        "quorune.engine.CommanderEngine._complete_attackers",
+        "quorune.triggered_mana.commit_triggered_mana"
       ],
       "executable_test_ids": [
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_manual_attack_payment_uses_only_the_selected_mana_source",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_nonvigilant_attacker_cannot_fund_its_own_attack_cost",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_vigilant_attacker_may_activate_mana_while_cost_is_paid",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_sacrificed_mana_source_does_not_become_an_attacker"
+        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_sacrificed_mana_source_does_not_become_an_attacker",
+        "tests.test_rules_b6w4_combat_decl.RulesB6W4CombatDeclarationTests.test_b6w4_508_1i_attack_mana_ability_timing_decline_and_sacrifice",
+        "tests.test_rules_b6w4_combat_decl.RulesB6W4OptionalAttackCostTests.test_b6w4_508_1i_triggered_mana_funds_locked_attack_tax_without_stack"
       ],
       "required_scenarios": [
         "positive",
@@ -384,12 +388,11 @@
         "positive",
         "interaction"
       ],
-      "blockers": [
-        "complete_triggered_conditional_and_choice_dependent_mana_ability_grammar_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented mana abilities can be selected manually or automatically after nonvigilant attackers tap and before the locked attack cost is paid. A vigilant attacking mana creature is a positive timing witness; a chosen source sacrificed for mana pays the locked cost but does not become attacking at CR 508.1k. Complete CR 605 output and restriction grammar remains blocked."
-      ]
+        "Verified live in B6-w4: CR 508.1i routes locked attack-cost mana payment through pay_for_cost(spend_context='combat_declaration') using the full CR 605 pipeline (all 9 behavioral CR 605 rules are passing in cr-605.json). Nonvigilant tapped attackers cannot self-fund, vigilant attackers can, declined allow_mana_abilities rolls back atomically, sacrificed mana sources do not become attackers, and Wild Growth triggered mana abilities (CR 605.4a) resolve immediately without using the stack and replay identically."
+      ],
+      "review_file": "rules/conformance-reviews/cr-508.json"
     },
     {
       "rule_id": "508.1j",
