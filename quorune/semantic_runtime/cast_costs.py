@@ -732,6 +732,11 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
         from .turn_cast_grants import death_exile_life_turn_grant_handler
 
         registry.register(death_exile_life_turn_grant_handler())
+    from ..rules.optional_life_cost_model import BLACK_PHYREXIAN_LIFE_CAPABILITY
+    if any(row["id"] == BLACK_PHYREXIAN_LIFE_CAPABILITY for row in capabilities.capabilities()):
+        from .optional_life_costs import BlackToPhyrexianLifeHandler
+
+        registry.register(BlackToPhyrexianLifeHandler())
     return registry.freeze_with_capabilities(capabilities)
 
 

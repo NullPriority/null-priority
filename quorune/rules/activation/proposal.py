@@ -406,6 +406,23 @@ def _collect_activation_payment(host, actor, source, ability, response, targets,
         elif announced_x is not None:
             try: validate_activation_x_payment(host,actor,source,ability,requirements)
             except ValueError as exc: raise ActivationProposalError(str(exc),status='unpayable',reason='activation_x_unpayable') from exc
+        from ..casting.optional_life_costs import (
+            BLACK_LIFE_ACTIVATION_OPTION_PREFIX, black_life_activation_options, select_black_life_activation_option,
+        )
+        requested_option = response.get("cost_option")
+        if black_life_activation_options(host, actor, requirements) and (
+            requested_option is None or (isinstance(requested_option, str) and requested_option.startswith(BLACK_LIFE_ACTIVATION_OPTION_PREFIX))
+        ):
+            try:
+                mana_option = select_black_life_activation_option(
+                    host, actor, source, ability, requirements, requested_option,
+                    exclude_sources={source.object_id} if ability.tap_source else (),
+                )
+            except ValueError as exc:
+                raise ActivationProposalError(
+                    str(exc), status="unpayable", reason="activation_mana_cost_option",
+                ) from exc
+            requirements = dict(mana_option.requirements)
     waterbend_details={}
     from ..token_tap_mana import is_ability as is_token_tap_mana, plan as token_tap_plan
     if is_token_tap_mana(ability):
@@ -1064,6 +1081,23 @@ def _build_priced_activation_offer(
                 offer_price,
             )
         ]
+    else:
+        from ..casting.optional_life_costs import payable_black_life_activation_options
+        from .x_costs import activation_requirements
+
+        try:
+            requirements, _ = activation_requirements(host, seat, source, offer_price)
+            black_options = payable_black_life_activation_options(
+                host, seat, source, offer_price, requirements,
+                exclude_sources={source.object_id} if offer_price.tap_source else (),
+            )
+        except ValueError:
+            black_options = ()
+        if black_options:
+            payload["cost_options"] = [
+                {**option.to_dict(), "label": _activation_mana_option_label(option)}
+                for option in black_options
+            ]
     if selected.mana_ability:
         payload["mana_ability"] = True
     choice_schema = _activation_choice_schema(
