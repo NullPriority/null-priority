@@ -48,13 +48,27 @@ def damaged_player_hand_cast_runtime_dependencies(program):
                    if is_damaged_player_hand_cast_effect(effect))
     if not marked:
         return ()
-    if (len(marked) != 1 or effects != marked or program.handlers or program.target_schema is not None
+    from collections.abc import Mapping
+    optional_wrapped = (
+        len(effects) == 1
+        and isinstance(effects[0], Mapping)
+        and set(effects[0]) == {"op", "player", "effects"}
+        and effects[0].get("op") == "offer_optional_effect"
+        and effects[0].get("player") == "$controller"
+        and isinstance(effects[0].get("effects"), (list, tuple))
+        and tuple(effects[0]["effects"]) == marked
+    )
+    if (len(marked) != 1 or (effects != marked and not optional_wrapped)
+            or program.handlers or program.target_schema is not None
             or program.cost_schema is not None or program.trigger_limit is not None
             or not {BOUNDED_HAND_CAST_MECHANIC, CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)
             or (program.event, program.active_zone) != ("damage.dealt.self", "battlefield")
             or FrozenMap(program.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION):
         raise ValueError("The inspected hand cast requires the original source's combat damage to a player")
-    return bounded_hand_cast_payload_dependencies(effects[0])
+    deps = bounded_hand_cast_payload_dependencies(marked[0])
+    if optional_wrapped:
+        return ("effect.choice.optional_fixed", *deps)
+    return deps
 
 
 def own_combat_hand_cast_runtime_dependencies(program):
