@@ -115,8 +115,8 @@ def fixed_selected_counter_activation(ability):
     elif distributed := ActivationPriceCompiler.distributed_plus_counter_payer(clause):
         kind = DISTRIBUTED_PLUS_COUNTER_COST_KIND
         card_type = distributed
-    elif (ability.tap_source and not any(ability.mana.values())
-          and (permanent := ActivationPriceCompiler.selected_any_counter_payer(clause))):
+    elif ((permanent := ActivationPriceCompiler.selected_any_counter_payer(clause))
+          and (permanent == "other creature" or (ability.tap_source and not any(ability.mana.values())))):
         kind = SELECTED_PERMANENT_COUNTER_COST_KIND
         card_type = permanent
     else:

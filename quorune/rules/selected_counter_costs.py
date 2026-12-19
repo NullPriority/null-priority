@@ -31,7 +31,7 @@ SELECTED_COUNTER_COST_CAPABILITIES = {
 
 def _payer_card_types(kind):
     if kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
-        return ("permanent", "nonland permanent", "creature")
+        return ("permanent", "nonland permanent", "creature", "other creature")
     if kind == DISTRIBUTED_PLUS_COUNTER_COST_KIND:
         return ("creature", "artifact")
     return ("creature",)
@@ -74,7 +74,7 @@ def blight_activation_cost_is_closed(ability):
     )
 
 
-def selected_counter_cost_candidates(host, actor, choice):
+def selected_counter_cost_candidates(host, actor, choice, *, exclude_object_id=None):
     from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
     from ..object_query import object_query_result, query_objects
     from ..semantic_runtime.counter_permissions import (
@@ -84,7 +84,7 @@ def selected_counter_cost_candidates(host, actor, choice):
     validate_selected_counter_choice(choice)
     if choice.kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
         return tuple(dict.fromkeys(card.ref for card, _payment in selected_permanent_counter_payments(
-            host, actor, card_type=choice.card_type,
+            host, actor, card_type=choice.card_type, exclude_object_id=exclude_object_id,
         )))
     blight = choice.kind == BLIGHT_ACTIVATION_COST_KIND
     permissions = collect_counter_permissions(host) if blight else None
@@ -233,13 +233,15 @@ def _distributed_counter_selection(host, actor, ability, response):
     return cards, 2 if len(cards) == 1 else 1
 
 
-def selected_permanent_counter_payments(host, actor, *, card_type="permanent"):
+def selected_permanent_counter_payments(host, actor, *, card_type="permanent", exclude_object_id=None):
     """Offer a public choice identifying the counter and its current controlled permanent."""
     from .activation.source_counter_choices import source_counter_payment_choices
     from .activation_counter_cost import SourceCounterRemovalCost
 
     cost = SourceCounterRemovalCost(None, 1, 2)
     for object_id in host.state.players[actor].zones["battlefield"]:
+        if card_type == "other creature" and object_id == exclude_object_id:
+            continue
         card = host.state.cards[object_id]
         if card.controller != actor or card.zone != "battlefield" or card.phased_out:
             continue
@@ -247,19 +249,21 @@ def selected_permanent_counter_payments(host, actor, *, card_type="permanent"):
             type_line = host._effective_card_data(card)["type_line"]
             types = host._type_parts(str(type_line))[0]
             if (card_type == "nonland permanent" and "land" in types
-                    or card_type == "creature" and "creature" not in types):
+                    or card_type in ("creature", "other creature") and "creature" not in types):
                 continue
         for payment in source_counter_payment_choices(card, cost):
             yield card, payment
 
 
-def _selected_permanent_counter_payment(host, actor, response, *, card_type):
+def _selected_permanent_counter_payment(host, actor, response, *, card_type, exclude_object_id=None):
     from .activation.source_counter_choices import SOURCE_COUNTER_PAYMENT_FIELD
 
     value = response.get(SOURCE_COUNTER_PAYMENT_FIELD)
     if type(value) is not str or "cost_cards" in response or "cost_objects" in response:
         raise ValueError("Choose one counter on a permanent you control")
-    for card, payment in selected_permanent_counter_payments(host, actor, card_type=card_type):
+    for card, payment in selected_permanent_counter_payments(
+        host, actor, card_type=card_type, exclude_object_id=exclude_object_id,
+    ):
         if payment.choice_id == value:
             (name, amount), = payment.removals
             return card, name, amount
@@ -273,6 +277,7 @@ def pay_selected_counter_cost(host, actor, source, ability, response):
     if ability.choices[0].kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
         card, counter_name, amount = _selected_permanent_counter_payment(
             host, actor, response, card_type=ability.choices[0].card_type,
+            exclude_object_id=source.object_id,
         )
         cards = (card,)
     elif has_distributed_counter_cost(ability):
@@ -333,7 +338,7 @@ def pay_blight_activation_cost(host, proposal, choice, payer_identity, response)
     return [payer.object_id]
 
 
-def selected_counter_cost_choice_schema(ability, hint, *, host=None, actor=None):
+def selected_counter_cost_choice_schema(ability, hint, *, host=None, actor=None, source=None):
     choices = tuple(choice for choice in ability.choices if choice.kind in SELECTED_COUNTER_COST_CAPABILITIES)
     if not choices:
         return None
@@ -345,7 +350,10 @@ def selected_counter_cost_choice_schema(ability, hint, *, host=None, actor=None)
 
         if host is None or actor is None:
             raise ValueError("A selected permanent counter cost requires its current payer")
-        payments = tuple(selected_permanent_counter_payments(host, actor, card_type=choice.card_type))
+        payments = tuple(selected_permanent_counter_payments(
+            host, actor, card_type=choice.card_type,
+            exclude_object_id=(source.object_id if source is not None else None),
+        ))
         return {SOURCE_COUNTER_PAYMENT_FIELD: {
             "label": "Counter to remove",
             "legal_values": [payment.choice_id for _card, payment in payments],
@@ -417,7 +425,7 @@ def selected_counter_runtime_dependencies(program):
         raise ValueError("A selected permanent counter payment cannot silently become a different cost")
     if (selected[0].get("k") == SELECTED_PERMANENT_COUNTER_COST_KIND
             and (getattr(program, "active_zone", None) != "battlefield"
-                 or schema.get("tap_source") is not True)):
+                 or (selected[0].get("t") != "other creature" and schema.get("tap_source") is not True))):
         raise ValueError("A selected permanent counter payment requires its battlefield tap activation")
     if declared_distributed and selected[0].get("k") != DISTRIBUTED_PLUS_COUNTER_COST_KIND:
         raise ValueError("A distributed counter payment cannot silently become a different cost")
@@ -431,9 +439,18 @@ def selected_counter_runtime_dependencies(program):
         from _quorune_rules_native import ActivationPriceCompiler
 
         text = schema.get("text")
-        printed = ActivationPriceCompiler.selected_any_counter_payer(text) if type(text) is str else None
-        if {"nonland permanent", "creature"}.intersection({printed, selected[0]["t"]}) and printed != selected[0]["t"]:
-            qualification = "nonland" if "nonland permanent" in (printed, selected[0]["t"]) else "creature"
+        printed = None
+        if type(text) is str:
+            printed = ActivationPriceCompiler.selected_any_counter_payer(text)
+            if printed is None:
+                for clause in text.split(","):
+                    if (found := ActivationPriceCompiler.selected_any_counter_payer(clause)) is not None:
+                        printed = found
+                        break
+        if {"nonland permanent", "creature", "other creature"}.intersection({printed, selected[0]["t"]}) and printed != selected[0]["t"]:
+            qualification = ("nonland" if "nonland permanent" in (printed, selected[0]["t"])
+                             else "other creature" if "other creature" in (printed, selected[0]["t"])
+                             else "creature")
             raise ValueError(f"Selected counter payment must preserve its printed {qualification} qualification")
     if selected[0]["k"] == DISTRIBUTED_PLUS_COUNTER_COST_KIND:
         _validate_distributed_counter_payer(schema, selected[0]["t"])

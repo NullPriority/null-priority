@@ -843,7 +843,7 @@ def _activation_intrinsic_choice_schema(
         if cost_choice is None or not ability.mana_ability:
             return cost_choice
     else:
-        counter_choice = selected_counter_cost_choice_schema(ability, hint, host=host, actor=seat)
+        counter_choice = selected_counter_cost_choice_schema(ability, hint, host=host, actor=seat, source=source)
         from .source_counter_choices import source_counter_cost_choice_schema
 
         cost_choice = counter_choice if counter_choice is not None else source_counter_cost_choice_schema(source, ability)
