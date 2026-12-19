@@ -64,6 +64,8 @@ class ScalarAmountOrigin(StrEnum):
     HISTORY = "public_turn_history"
     HISTORY_COUNT = "public_turn_history_count"
     CONTROLLER_COMMANDER_CAST_COUNT = "controller_commander_cast_count"
+    CONTROLLER_SPEED = "controller_speed"
+    CAST_SPELL_X_VALUE = "committed_cast_spell_x_value"
 
 
 CHARACTERISTICS = frozenset({"power", "toughness", "mana_value"})

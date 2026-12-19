@@ -1113,6 +1113,26 @@ def pin_same_turn_cast_keyword_source_departures(host, departures):
         trigger.stack_template = template
 
 
+def _cast_spell_x_trigger_context(host, program, event, context):
+    if event != "spell.cast":
+        return {}
+    from .scalar_effect_amount_model import ScalarAmountOrigin, scalar_amount_specs
+
+    if not any(
+        spec.origin is ScalarAmountOrigin.CAST_SPELL_X_VALUE
+        for spec in scalar_amount_specs(program.effects)
+    ):
+        return {}
+    if context.get("has_x_cost") is not True:
+        raise ValueError("Cast-X scalar requires a spell with {X} in its mana cost")
+    spell = next((item for item in host.state.stack if item.ref == context.get("stack")), None)
+    if spell is None or spell.kind != "spell":
+        raise ValueError("Cast-X scalar lost its committed triggering spell")
+    from .rules.casting_additional_costs import announced_cost_x
+
+    return {"committed_cast_spell_x_value": announced_cost_x(spell.x_value)}
+
+
 def trigger_occurrence_observations(host, program, event, context):
     from .token_copy_references import triggered_copy_reference_context
     from .target_controller_information import occurrence_controller_context
@@ -1146,6 +1166,7 @@ def trigger_occurrence_observations(host, program, event, context):
             **combat_receiving_life_trigger_context(host, program, event, context),
             **damaged_player_artifact_treasure_context(program, event, context),
             **combat_damage_metric_context(program, event, context),
+            **_cast_spell_x_trigger_context(host, program, event, context),
         }
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc

@@ -17,6 +17,7 @@ const KEYS: &str = "quorune.keyword_abilities";
 const LAYERS: &str = "quorune.characteristic_evaluation";
 const COLORS: &str = "WUBRG";
 const COLOR_ADDITION_VERSION: i64 = 10;
+const LEGENDARY_COPY_VERSION: i64 = 11;
 const EXCEPTION_FIELDS: &[&str] = &[
     "schema_version",
     "remove_legendary",
@@ -150,7 +151,19 @@ fn exception_validate<'py>(value: &Value<'py>) -> PyResult<()> {
     if !integer(&version)
         || !permitted(
             &version,
-            &[1, 2, 3, 4, 5, 6, 7, 8, 9, COLOR_ADDITION_VERSION],
+            &[
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                COLOR_ADDITION_VERSION,
+                LEGENDARY_COPY_VERSION,
+            ],
         )?
         || !boolean(&remove_legendary)
         || !boolean(&remove_cost)
@@ -312,7 +325,7 @@ fn exception_validate<'py>(value: &Value<'py>) -> PyResult<()> {
     )?;
     let expected = if version == 4 {
         supertypes.eq(("legendary", "snow"))?
-    } else if matches!(version, 8 | 9) {
+    } else if matches!(version, 8 | 9 | LEGENDARY_COPY_VERSION) {
         supertypes.eq(("legendary",))?
     } else {
         !truth(&supertypes)?
@@ -376,6 +389,32 @@ fn exception_validate<'py>(value: &Value<'py>) -> PyResult<()> {
         return Err(error(
             py,
             "Named legendary copy requires the exact name and added supertype",
+        ));
+    }
+    if version == LEGENDARY_COPY_VERSION
+        && (!raw_name.is_none()
+            || truth(&remove_legendary)?
+            || truth(&remove_cost)?
+            || truth(&retain)?
+            || !card_types.is_none()
+            || truth(&fragments)?
+            || !is_empty(
+                value,
+                &[
+                    "add_card_types",
+                    "add_subtypes",
+                    "add_keywords",
+                    "add_colors",
+                ],
+            )?
+            || !all_none(
+                value,
+                &["creature_subtypes", "colors", "power", "toughness"],
+            )?)
+    {
+        return Err(error(
+            py,
+            "Legendary copy exception only adds the legendary supertype",
         ));
     }
     check_granted_copy(version, value, &fragments)?;
@@ -521,7 +560,7 @@ fn exception_wire<'py>(owner: &Value<'py>) -> PyResult<Value<'py>> {
         base.set_item("card_types", list_if(py, &owner.getattr("card_types")?)?)?;
         base.set_item("retain_source_stats", owner.getattr("retain_source_stats")?)?;
     }
-    if matches!(version, 4 | 8 | 9) {
+    if matches!(version, 4 | 8 | 9 | LEGENDARY_COPY_VERSION) {
         base.set_item(
             "add_supertypes",
             list_if(py, &owner.getattr("add_supertypes")?)?,
@@ -549,7 +588,7 @@ fn read_exception<'py>(class: &Value<'py>, value: &Value<'py>) -> PyResult<Value
     if version.eq(3)? {
         required.extend(["name", "card_types", "retain_source_stats"]);
     }
-    if permitted(&version, &[4, 8, 9])? {
+    if permitted(&version, &[4, 8, 9, LEGENDARY_COPY_VERSION])? {
         required.push("add_supertypes");
     }
     if permitted(&version, &[8, 9])? {
