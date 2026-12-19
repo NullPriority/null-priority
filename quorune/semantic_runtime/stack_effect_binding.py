@@ -507,6 +507,10 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
 
                 raw_effect = bind_defending_artifact_damage(host, scoped_item, raw_effect)
             if raw_effect is not None:
+                from ..rules.defending_equipped_damage import bind_damage as bind_defending_equipped_damage
+
+                raw_effect = bind_defending_equipped_damage(host, scoped_item, raw_effect)
+            if raw_effect is not None:
                 from ..rules.end_step_nonattacker_damage import bind_end_step_nonattacker_damage
 
                 raw_effect = bind_end_step_nonattacker_damage(host, scoped_item, raw_effect)

@@ -147,6 +147,35 @@ def attached_player_attack_draw_body_is_closed(body):
 
 
 def direct_player_attack_token_result(binding, body):
+    from ..rules.attacker_declared_defender_token import (
+        MECHANIC as ATTACKER_DECLARED_DEFENDER_MECHANIC,
+        TEMPLATE as ATTACKER_DECLARED_DEFENDER_TEMPLATE,
+        VARIANT as ATTACKER_DECLARED_DEFENDER_VARIANT,
+        token_effect as attacker_declared_defender_effect,
+    )
+    if (binding.event.value == DIRECT_PLAYER_ATTACK_EVENT
+            and binding.active_zone == "battlefield"
+            and binding.variant == ATTACKER_DECLARED_DEFENDER_VARIANT
+            and body == binding.body):
+        match = re.fullmatch(
+            r"that attacking player creates (?P<spec>a tapped .+ creature token(?: .+?)?) that['’]s attacking that opponent\.",
+            body, re.IGNORECASE,
+        )
+        if match is not None:
+            from .token_templates import fixed_token_creation_effect_template
+            compiled = fixed_token_creation_effect_template(f"Create {match['spec']}.")
+            if (compiled is not None
+                    and compiled.target_schema is None
+                    and compiled.effect.get("op") == "create_token"
+                    and compiled.effect.get("quantity") == 1
+                    and compiled.effect.get("tapped") is True):
+                return (
+                    ATTACKER_DECLARED_DEFENDER_TEMPLATE,
+                    (attacker_declared_defender_effect(compiled.effect),),
+                    None,
+                    (*compiled.mechanics, ATTACKER_DECLARED_DEFENDER_MECHANIC),
+                )
+        return None
     return _native.native_direct_player_attack_token(binding, body, globals())
 
 

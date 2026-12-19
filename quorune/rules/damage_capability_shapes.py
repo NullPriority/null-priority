@@ -778,6 +778,10 @@ def fixed_damage_node_capabilities(
 
     if DEFENDING_ARTIFACT_FIELD in effect:
         return artifact_damage(effect, target_schema)
+    from .defending_equipped_damage import FIELD as DEFENDING_EQUIPPED_FIELD, damage_capabilities as equipped_damage
+
+    if DEFENDING_EQUIPPED_FIELD in effect:
+        return equipped_damage(effect, target_schema)
     from .announced_x_damage_protection import FIELD as PROTECTED_DAMAGE_FIELD, node_dependencies as protected_damage
 
     if PROTECTED_DAMAGE_FIELD in effect:

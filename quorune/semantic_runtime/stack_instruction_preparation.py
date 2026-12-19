@@ -113,6 +113,10 @@ def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
             raise SemanticNodeError(str(exc)) from exc
     from ..rules.attack_batches import OTHER_ATTACK_DRAW_FIELD, bind_other_attack_draw
     from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_FIELD, bind_declared_defender_token
+    from ..rules.attacker_declared_defender_token import (
+        FIELD as ATTACKER_DECLARED_DEFENDER_FIELD,
+        bind_token as bind_attacker_declared_defender_token,
+    )
     from ..rules.qualified_library_cast import bind_spent_colors_library_cast, is_spent_colors_library_cast
     from ..rules.linked_exile_copy import bind_announced_linked_exile_copy, uses_announced_linked_exile_copy
 
@@ -124,6 +128,11 @@ def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
     if DECLARED_DEFENDER_TOKEN_FIELD in raw_effect:
         try:
             return True, bind_declared_defender_token(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    if ATTACKER_DECLARED_DEFENDER_FIELD in raw_effect:
+        try:
+            return True, bind_attacker_declared_defender_token(host, item, raw_effect)
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
     if OTHER_ATTACK_DRAW_FIELD in raw_effect:

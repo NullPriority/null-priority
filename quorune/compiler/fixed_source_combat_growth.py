@@ -13,6 +13,7 @@ FIXED_SOURCE_COMBAT_GROWTH_TEMPLATE_IDS = frozenset(
         "fixed-source-combat-growth-counter-v1",
         "fixed-source-combat-growth-stats-v1",
         "fixed-source-current-blocker-growth-v1",
+        "fixed-source-defending-land-power-pump-v1",
     }
 )
 
@@ -27,6 +28,11 @@ _FIXED_COUNTER = re.compile(
 )
 _PER_CURRENT_BLOCKER = re.compile(
     r"(?:it|this creature) gets \+(?P<amount>[12])/\+(?P=amount) until end of turn for each creature blocking it\.",
+    re.IGNORECASE,
+)
+_DEFENDING_LAND_POWER_PUMP = re.compile(
+    r"(?:it|this creature) gets \+X/\+0 until end of turn, "
+    r"where X is the number of lands defending player controls\.?",
     re.IGNORECASE,
 )
 _ADMITTED_BINDINGS = frozenset(
@@ -62,6 +68,11 @@ def fixed_source_combat_growth_effect_template(
             return ("fixed-source-current-blocker-growth-v1",
                     (current_blocker_bonus_instruction(int(match["amount"])),),
                     None, ("cr-611-continuous-effects",))
+    if (event, variant) == ("creature.attacks", "source_attacks"):
+        if _DEFENDING_LAND_POWER_PUMP.fullmatch(normalized) is not None:
+            from ..rules.defending_land_power_pump import TEMPLATE, defending_land_power_pump_instruction
+
+            return (TEMPLATE, (defending_land_power_pump_instruction(),), None, ("cr-611-continuous-effects",))
     stats = _FIXED_STATS.fullmatch(normalized)
     if stats is not None:
         power = int(stats.group("power"))

@@ -1355,6 +1355,12 @@ def fixed_token_creation_node_capabilities(
 
     if OWNER_DEPARTURE_TOKEN_FIELD in effect:
         return owner_departure_token_node_capabilities(effects, target_schema)
+    from .attacker_declared_defender_token import (
+        FIELD as ATTACKER_DECLARED_DEFENDER_FIELD,
+        node_capabilities as attacker_declared_defender_capabilities,
+    )
+    if ATTACKER_DECLARED_DEFENDER_FIELD in effect:
+        return attacker_declared_defender_capabilities(effects, target_schema, mechanics)
     if TOKEN_COPY_BATCH_FIELD in effect:
         return _copy_batch_capabilities(effect, target_schema, mechanics)
     if effect.get("op") == SEQUENTIAL_INVESTIGATE_OPERATION:

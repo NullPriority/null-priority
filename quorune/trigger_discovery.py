@@ -381,6 +381,13 @@ def _semantic_condition_actual(
             raise GameRuleError(str(exc)) from exc
     if field == "source_controller_is_active_player":
         return source.controller == host.state.active_player
+    if field == "defender_is_source_opponent":
+        defender = context.get("defender")
+        if type(defender) is not str or defender not in host.state.players:
+            return False
+        from .team import TeamLedger
+
+        return TeamLedger.read(host.state).are_opponents(source.controller, defender)
     from .extra_combat_model import (
         MAIN_PHASE_EXTRA_COMBAT_CONDITION_FIELD, main_phase_extra_combat_condition, own_main_phase_for_combat,
     )
