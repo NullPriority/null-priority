@@ -711,6 +711,8 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
         crucible.phased_out = True
         self.assertFalse(engine._compiled_land_play_permission("B", land))
         crucible.phased_out = False
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land("B", {"card": land.ref, "from": "graveyard"})
         self.assertEqual("battlefield", land.zone)
 
@@ -1306,6 +1308,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             ref="shared-land-consumed", zone="hand",
         )
         self.prepare_main(session, "B")
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land("B", {"card": land.ref, "from": "hand"})
         self.assertEqual((1, 1), land_play_accounting(engine, "B"))
         engine.change_control(source.object_id, "C", reason="shared land authority witness")
@@ -1560,6 +1564,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         self.assertEqual((), land_play_permission_options(engine, "B"))
         engine.move_card(source.object_id, "battlefield", controller="B", log=False)
         current_legacy_slot = additional_land_play_permission_slots(engine, "B")[0]
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land(
             "B",
             {

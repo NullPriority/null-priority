@@ -1428,29 +1428,34 @@
       "rule_id": "305.2b",
       "rule_text_sha256": "d1130b9aeb0a53b032ec9cb3429b8b1b2bd89fe165be82c0e32c079ee58a280f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._play_land",
         "quorune.static_action_permissions"
       ],
       "executable_test_ids": [
-        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_additional_land_play_quota_revalidates_current_allowance_and_replays"
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_additional_land_quota_counts_plays_not_source_slots",
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_shared_static_land_allowance_tracks_effective_provider_presence",
+        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_additional_land_quota_adapts_legacy_slot_records_explicitly",
+        "tests.test_static_action_permissions.StaticActionPermissionRuntimeTests.test_land_play_permission_is_typed_active_and_seat_scoped"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
-      "blockers": [
-        "ignoring only the land-play instruction inside arbitrary compound resolving effects when allowance is exhausted is not universally implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Exceeding remaining land plays rejects ordinary land plays."
+        "When a player has played as many lands as allowed (including after removing/replacing an allowance provider or flickering a source), further land plays are rejected without state mutation."
       ]
     },
     {
