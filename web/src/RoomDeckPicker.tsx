@@ -1,13 +1,14 @@
 import { useId, useMemo, useState } from "react";
-import type { DeckTileData, FollowedDeck, SavedDeck } from "./api";
+import type { DeckTileData, FollowedDeck, PreconSummary, SavedDeck } from "./api";
 import { savedDeckOptionLabel } from "./deckOptionLabel";
 
-const collections = ["saved", "followed", "liked"] as const;
+const collections = ["saved", "followed", "liked", "precon"] as const;
 type Collection = typeof collections[number];
-const names = { saved: "Saved", followed: "Followed", liked: "Liked" };
+const names = { saved: "Saved", followed: "Followed", liked: "Liked", precon: "Precons" };
 const pageSize = 24;
 
 export function collectionOf(id: string): Collection {
+  if (id.startsWith("precon:")) return "precon";
   return id.startsWith("followed:") ? "followed" : id.startsWith("liked:") ? "liked" : "saved";
 }
 
@@ -15,10 +16,21 @@ function sharedOptions(items: FollowedDeck[], source: "followed" | "liked") {
   return items.flatMap(({ id, deck }) => deck ? [{ ...deck, id: source + ":" + id }] : []);
 }
 
-export function RoomDeckPicker({ saved, followed, liked, selectedId, onChoose, busy, meridian, loading }: {
+function preconOptions(items: PreconSummary[]): DeckTileData[] {
+  return items.map((precon) => ({
+    id: "precon:" + precon.id,
+    name: precon.name,
+    commanders: precon.commanders,
+    format: "commander",
+    creator: [precon.code, precon.year].filter(Boolean).join(" "),
+  }));
+}
+
+export function RoomDeckPicker({ saved, followed, liked, precons = [], selectedId, onChoose, busy, meridian, loading }: {
   saved: SavedDeck[];
   followed: FollowedDeck[];
   liked: FollowedDeck[];
+  precons?: PreconSummary[];
   selectedId: string;
   onChoose: (id: string, name?: string) => void;
   busy: boolean;
@@ -33,7 +45,8 @@ export function RoomDeckPicker({ saved, followed, liked, selectedId, onChoose, b
     saved,
     followed: sharedOptions(followed, "followed"),
     liked: sharedOptions(liked, "liked"),
-  }), [saved, followed, liked]);
+    precon: preconOptions(precons),
+  }), [saved, followed, liked, precons]);
   const active = selectedId ? collectionOf(selectedId) : source;
   const decks = library[active];
   const terms = query.trim().toLowerCase().split(/\s+/);

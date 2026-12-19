@@ -12,6 +12,7 @@ from .data import CardImageCache
 from .deck_discovery import add_commander_art
 from .deck_workspace import register_deck_workspace_routes
 from .local_print_routes import register_local_print_routes
+from .precon_routes import register_precon_routes
 from .request_auth import _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreConflict, StoreNotFound
 
@@ -46,6 +47,7 @@ def deck_editor_payload(database: CardDatabase, definition: DeckDefinition) -> d
 def register_deck_library_routes(app: FastAPI) -> None:
     register_deck_workspace_routes(app, editor_card_summary)
     register_local_print_routes(app)
+    register_precon_routes(app, editor_card_summary)
 
     @app.get("/api/v1/cards/reference")
     def card_reference(

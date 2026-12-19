@@ -1,0 +1,750 @@
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+import urllib.error
+import zipfile
+
+from fastapi.testclient import TestClient
+
+from common import ROOT  # noqa: F401
+from quorune.carddb import CardDatabase
+from quorune.mtgjson_precons import (
+    CanonicalPrecon,
+    MtgjsonPreconError,
+    build_scryfall_id_index,
+    import_precons_from_zip,
+    is_commander_precon_type,
+    load_precon_cache,
+    parse_deck_list_payload,
+    parse_mtgjson_deck_payload,
+    refresh_mtgjson_precons,
+    resolve_precon_cards,
+    save_precon_cache,
+    validate_deck_file_name,
+    validate_mtgjson_url,
+)
+from server.app import ServerSettings, create_app
+from server.precon_catalog import PreconCatalog
+
+
+def _create_mini_scryfall_db(path: Path) -> CardDatabase:
+    """Create a tiny isolated Scryfall-schema SQLite catalog for hermetic tests."""
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE cards (
+            oracle_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            normalized_name TEXT NOT NULL,
+            mana_cost TEXT NOT NULL,
+            mana_value REAL NOT NULL,
+            type_line TEXT NOT NULL,
+            oracle_text TEXT NOT NULL,
+            power TEXT,
+            toughness TEXT,
+            loyalty TEXT,
+            defense TEXT,
+            colors_json TEXT NOT NULL,
+            color_identity_json TEXT NOT NULL,
+            keywords_json TEXT NOT NULL,
+            produced_mana_json TEXT NOT NULL,
+            layout TEXT NOT NULL,
+            released_at TEXT NOT NULL,
+            legalities_json TEXT NOT NULL,
+            faces_json TEXT NOT NULL,
+            raw_json TEXT NOT NULL
+        );
+        CREATE TABLE aliases (
+            normalized_alias TEXT NOT NULL,
+            alias TEXT NOT NULL,
+            oracle_id TEXT NOT NULL,
+            priority INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (normalized_alias, oracle_id)
+        );
+        CREATE TABLE rulings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            oracle_id TEXT NOT NULL,
+            published_at TEXT NOT NULL,
+            source TEXT NOT NULL,
+            comment TEXT NOT NULL
+        );
+        CREATE TABLE card_images (
+            oracle_id TEXT NOT NULL,
+            face_index INTEGER NOT NULL DEFAULT 0,
+            small_uri TEXT,
+            normal_uri TEXT,
+            large_uri TEXT,
+            png_uri TEXT,
+            art_crop_uri TEXT,
+            PRIMARY KEY (oracle_id, face_index)
+        );
+        """
+    )
+    conn.executemany(
+        "INSERT INTO metadata(key, value) VALUES (?, ?)",
+        [
+            ("schema_version", "1"),
+            ("oracle_source_sha256", "a" * 64),
+            ("rulings_source_sha256", "b" * 64),
+            ("scryfall_oracle_updated_at", "2026-12-01T00:00:00Z"),
+            ("scryfall_rulings_updated_at", "2026-12-01T00:00:00Z"),
+        ],
+    )
+
+    def add_card(
+        oracle_id: str,
+        printing_id: str,
+        name: str,
+        normalized: str,
+        mana_cost: str,
+        mv: float,
+        type_line: str,
+        oracle_text: str,
+        colors: list[str],
+        identity: list[str],
+        *,
+        layout: str = "normal",
+        power: str | None = None,
+        toughness: str | None = None,
+        produced_mana: list[str] | None = None,
+    ) -> None:
+        raw = json.dumps({"id": printing_id, "oracle_id": oracle_id, "name": name})
+        conn.execute(
+            """
+            INSERT INTO cards VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, '[]', ?, ?, '2024-01-01', ?, '[]', ?)
+            """,
+            (
+                oracle_id,
+                name,
+                normalized,
+                mana_cost,
+                mv,
+                type_line,
+                oracle_text,
+                power,
+                toughness,
+                json.dumps(colors),
+                json.dumps(identity),
+                json.dumps(produced_mana or []),
+                layout,
+                json.dumps({"commander": "legal"}),
+                raw,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO aliases(normalized_alias, alias, oracle_id, priority) VALUES (?, ?, ?, 10)",
+            (normalized, name, oracle_id),
+        )
+
+    add_card(
+        "11111111-1111-1111-1111-111111111111",
+        "aaaa1111-1111-1111-1111-111111111111",
+        "Partner One",
+        "partner one",
+        "{2}{U}",
+        3.0,
+        "Legendary Creature — Human Wizard",
+        "Partner",
+        ["U"],
+        ["U"],
+        power="2",
+        toughness="2",
+    )
+    add_card(
+        "22222222-2222-2222-2222-222222222222",
+        "aaaa2222-2222-2222-2222-222222222222",
+        "Background One",
+        "background one",
+        "{1}{G}",
+        2.0,
+        "Legendary Enchantment — Background",
+        "",
+        ["G"],
+        ["G"],
+    )
+    add_card(
+        "33333333-3333-3333-3333-333333333333",
+        "aaaa3333-3333-3333-3333-333333333333",
+        "Island",
+        "island",
+        "",
+        0.0,
+        "Basic Land — Island",
+        "{T}: Add {U}.",
+        [],
+        ["U"],
+        produced_mana=["U"],
+    )
+    add_card(
+        "44444444-4444-4444-4444-444444444444",
+        "aaaa4444-4444-4444-4444-444444444444",
+        "Forest",
+        "forest",
+        "",
+        0.0,
+        "Basic Land — Forest",
+        "{T}: Add {G}.",
+        [],
+        ["G"],
+        produced_mana=["G"],
+    )
+    add_card(
+        "55555555-5555-5555-5555-555555555555",
+        "aaaa5555-5555-5555-5555-555555555555",
+        "Wastes",
+        "wastes",
+        "",
+        0.0,
+        "Basic Land",
+        "{T}: Add {C}.",
+        [],
+        [],
+        produced_mana=["C"],
+    )
+    add_card(
+        "66666666-6666-6666-6666-666666666666",
+        "aaaa6666-6666-6666-6666-666666666666",
+        "Colorless Construct",
+        "colorless construct",
+        "{2}",
+        2.0,
+        "Legendary Artifact Creature — Construct",
+        "",
+        [],
+        [],
+        power="2",
+        toughness="2",
+    )
+    add_card(
+        "77777777-7777-7777-7777-777777777777",
+        "aaaa7777-7777-7777-7777-777777777777",
+        "Goblin",
+        "goblin",
+        "",
+        0.0,
+        "Token Creature — Goblin",
+        "",
+        ["R"],
+        ["R"],
+        layout="token",
+        power="1",
+        toughness="1",
+    )
+    add_card(
+        "88888888-8888-8888-8888-888888888888",
+        "aaaa8888-8888-8888-8888-888888888888",
+        "Unsupported Relic",
+        "unsupported relic",
+        "{3}",
+        3.0,
+        "Artifact",
+        "Whenever you dance on the ceiling during a solar eclipse, flip seventeen coins and rearrange the table.",
+        [],
+        [],
+    )
+    conn.commit()
+    conn.close()
+    return CardDatabase(path)
+
+
+def _sample_partner_deck_payload() -> dict:
+    return {
+        "meta": {"version": "5.2.2+20261201"},
+        "data": {
+            "name": "Simic Partners Precon",
+            "code": "CMM",
+            "releaseDate": "2023-08-04",
+            "type": "Commander Deck",
+            "commander": [
+                {
+                    "name": "Wrong Display Name",
+                    "count": 1,
+                    "colorIdentity": ["U"],
+                    "setCode": "CMM",
+                    "number": "10",
+                    "identifiers": {
+                        "scryfallOracleId": "11111111-1111-1111-1111-111111111111",
+                        "scryfallId": "99999999-9999-9999-9999-999999999999",
+                    },
+                },
+                {
+                    "name": "Alias Only Background",
+                    "count": 1,
+                    "colorIdentity": ["G"],
+                    "setCode": "CMM",
+                    "number": "11",
+                    "identifiers": {
+                        "scryfallId": "aaaa2222-2222-2222-2222-222222222222",
+                    },
+                },
+            ],
+            "mainBoard": [
+                {
+                    "name": "Island",
+                    "count": 50,
+                    "colorIdentity": ["U"],
+                    "setCode": "CMM",
+                    "number": "401",
+                    "identifiers": {},
+                },
+                {
+                    "name": "Forest",
+                    "count": 48,
+                    "colorIdentity": ["G"],
+                    "setCode": "CMM",
+                    "number": "402",
+                    "identifiers": {},
+                },
+            ],
+            "tokens": [
+                {
+                    "name": "Goblin",
+                    "count": 2,
+                    "colorIdentity": ["R"],
+                    "setCode": "TCMM",
+                    "number": "1",
+                    "identifiers": {
+                        "scryfallOracleId": "77777777-7777-7777-7777-777777777777",
+                    },
+                }
+            ],
+        },
+    }
+
+
+def _sample_colorless_deck_payload() -> dict:
+    return {
+        "meta": {"version": "5.2.2+20261201"},
+        "data": {
+            "name": "Construct Legion",
+            "code": "BRO",
+            "releaseDate": "2022-11-18",
+            "type": "Starter Commander Deck",
+            "commander": [
+                {
+                    "name": "Colorless Construct",
+                    "count": 1,
+                    "colorIdentity": [],
+                    "setCode": "BRO",
+                    "number": "1",
+                    "identifiers": {
+                        "scryfallOracleId": "66666666-6666-6666-6666-666666666666",
+                    },
+                }
+            ],
+            "mainBoard": [
+                {
+                    "name": "Wastes",
+                    "count": 99,
+                    "colorIdentity": [],
+                    "setCode": "BRO",
+                    "number": "200",
+                    "identifiers": {
+                        "scryfallOracleId": "55555555-5555-5555-5555-555555555555",
+                    },
+                }
+            ],
+        },
+    }
+
+
+def _sample_unsupported_deck_payload() -> dict:
+    return {
+        "meta": {"version": "5.2.2+20261201"},
+        "data": {
+            "name": "Unsupported Relic Precon",
+            "code": "TST",
+            "releaseDate": "2024-01-10",
+            "type": "Commander Deck",
+            "commander": [
+                {
+                    "name": "Colorless Construct",
+                    "count": 1,
+                    "colorIdentity": [],
+                    "identifiers": {
+                        "scryfallOracleId": "66666666-6666-6666-6666-666666666666",
+                    },
+                }
+            ],
+            "mainBoard": [
+                {
+                    "name": "Unsupported Relic",
+                    "count": 1,
+                    "colorIdentity": [],
+                    "identifiers": {
+                        "scryfallOracleId": "88888888-8888-8888-8888-888888888888",
+                    },
+                },
+                {
+                    "name": "Wastes",
+                    "count": 98,
+                    "colorIdentity": [],
+                    "identifiers": {
+                        "scryfallOracleId": "55555555-5555-5555-5555-555555555555",
+                    },
+                },
+            ],
+        },
+    }
+
+
+def _sample_unresolved_deck_payload() -> dict:
+    return {
+        "meta": {"version": "5.2.2+20261201"},
+        "data": {
+            "name": "Missing Card Precon",
+            "code": "MH3",
+            "releaseDate": "2024-06-14",
+            "type": "Commander Deck",
+            "commander": [
+                {
+                    "name": "Colorless Construct",
+                    "count": 1,
+                    "colorIdentity": [],
+                    "identifiers": {
+                        "scryfallOracleId": "66666666-6666-6666-6666-666666666666",
+                    },
+                }
+            ],
+            "mainBoard": [
+                {
+                    "name": "Nonexistent Synthetic Card",
+                    "count": 99,
+                    "colorIdentity": [],
+                    "identifiers": {},
+                }
+            ],
+        },
+    }
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes, final_url: str) -> None:
+        self._stream = io.BytesIO(body)
+        self._final_url = final_url
+        self.headers = {"Content-Length": str(len(body))}
+
+    def geturl(self) -> str:
+        return self._final_url
+
+    def read(self, size: int = -1) -> bytes:
+        return self._stream.read(size)
+
+    def __enter__(self) -> "_FakeResponse":
+        return self
+
+    def __exit__(self, *_args: object) -> bool:
+        return False
+
+
+class MtgjsonPreconImporterTests(unittest.TestCase):
+    def test_host_allowlist_and_filename_validation(self) -> None:
+        self.assertEqual(
+            "https://mtgjson.com/api/v5/DeckList.json",
+            validate_mtgjson_url("https://mtgjson.com/api/v5/DeckList.json"),
+        )
+        for bad_url in (
+            "http://mtgjson.com/api/v5/DeckList.json",
+            "https://evil.com/api/v5/DeckList.json",
+            "https://evil.mtgjson.com/api/v5/DeckList.json",
+            "https://user:pass@mtgjson.com/api/v5/DeckList.json",
+            "https://mtgjson.com:8443/api/v5/DeckList.json",
+            "file:///etc/passwd",
+        ):
+            with self.assertRaises(MtgjsonPreconError, msg=bad_url):
+                validate_mtgjson_url(bad_url)
+
+        self.assertEqual("SimicPartners_CMM", validate_deck_file_name("SimicPartners_CMM"))
+        for bad_name in ("../escape", "a/b", "a\\b", "", "..", "bad name with spaces"):
+            with self.assertRaises(MtgjsonPreconError, msg=bad_name):
+                validate_deck_file_name(bad_name)
+
+    def test_commander_type_filtering(self) -> None:
+        self.assertTrue(is_commander_precon_type("Commander Deck"))
+        self.assertTrue(is_commander_precon_type("Starter Commander Deck"))
+        self.assertFalse(is_commander_precon_type("Brawl Deck"))
+        self.assertFalse(is_commander_precon_type("Commander Brawl"))
+        self.assertFalse(is_commander_precon_type("Modern Event Deck"))
+        self.assertFalse(is_commander_precon_type("Standard Challenger Deck"))
+
+        summaries, version = parse_deck_list_payload(
+            {
+                "meta": {"version": "5.2.2"},
+                "data": [
+                    {"fileName": "KeepMe", "name": "Keep Me", "code": "CMM", "releaseDate": "2023-08-04", "type": "Commander Deck"},
+                    {"fileName": "SkipBrawl", "name": "Skip Brawl", "code": "ELD", "releaseDate": "2019-10-04", "type": "Brawl Deck"},
+                    {"fileName": "SkipModern", "name": "Skip Modern", "code": "MD1", "releaseDate": "2014-05-30", "type": "Modern Event Deck"},
+                ],
+            }
+        )
+        self.assertEqual("5.2.2", version)
+        self.assertEqual(["KeepMe"], [item.file_name for item in summaries])
+
+    def test_resolution_priority_and_token_and_partner_preservation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = _create_mini_scryfall_db(Path(tmp) / "scryfall.sqlite3")
+            try:
+                precon = parse_mtgjson_deck_payload(
+                    _sample_partner_deck_payload(),
+                    file_name="SimicPartners_CMM",
+                    source_url="https://mtgjson.com/api/v5/decks/SimicPartners_CMM.json",
+                )
+                assert precon is not None
+                resolved = resolve_precon_cards(precon, db, scryfall_id_index=build_scryfall_id_index(db))
+                self.assertTrue(resolved.fully_resolved)
+                self.assertEqual(["Partner One", "Background One"], resolved.deck.commanders)
+                self.assertEqual(("U", "G"), resolved.color_identity)
+                self.assertEqual(1, resolved.resolution_methods["scryfall_id"])
+                self.assertEqual(2, resolved.resolution_methods["scryfall_oracle_id"])  # commander + token
+                self.assertEqual(2, resolved.resolution_methods["normalized_name"])  # Island + Forest
+                self.assertEqual(0, resolved.resolution_methods["unresolved"])
+                tokens = [entry for entry in resolved.deck.entries if entry.board == "tokens"]
+                self.assertEqual(1, len(tokens))
+                self.assertEqual("77777777-7777-7777-7777-777777777777", tokens[0].token_oracle_id)
+                self.assertEqual("mtgjson", resolved.deck.metadata["precon_source"]["provider"])
+            finally:
+                db.close()
+
+    def test_refresh_rejects_redirect_outside_mtgjson(self) -> None:
+        def redirecting_open(request, timeout=0):  # noqa: ARG001
+            return _FakeResponse(b"{}", "https://evil.example/DeckList.json")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(MtgjsonPreconError):
+                refresh_mtgjson_precons(tmp, urlopen=redirecting_open)
+
+    def test_refresh_per_deck_and_zip_import_and_cache_roundtrip(self) -> None:
+        deck_list = {
+            "meta": {"version": "5.2.2"},
+            "data": [
+                {
+                    "fileName": "SimicPartners_CMM",
+                    "name": "Simic Partners Precon",
+                    "code": "CMM",
+                    "releaseDate": "2023-08-04",
+                    "type": "Commander Deck",
+                },
+                {
+                    "fileName": "IgnoredModern",
+                    "name": "Ignored Modern",
+                    "code": "MD1",
+                    "releaseDate": "2014-05-30",
+                    "type": "Modern Event Deck",
+                },
+            ],
+        }
+        deck_body = json.dumps(_sample_partner_deck_payload()).encode("utf-8")
+        index_body = json.dumps(deck_list).encode("utf-8")
+
+        def fake_urlopen(request, timeout=0):  # noqa: ARG001
+            if request.full_url.endswith("/DeckList.json"):
+                return _FakeResponse(index_body, request.full_url)
+            if request.full_url.endswith("/decks/SimicPartners_CMM.json"):
+                return _FakeResponse(deck_body, request.full_url)
+            raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp) / "precons"
+            result = refresh_mtgjson_precons(cache_dir, urlopen=fake_urlopen)
+            self.assertEqual(1, result["count"])
+            loaded = load_precon_cache(cache_dir)
+            self.assertEqual(1, len(loaded))
+            self.assertEqual("simicpartners_cmm", loaded[0].precon_id)
+
+            zip_path = Path(tmp) / "AllDeckFiles.zip"
+            with zipfile.ZipFile(zip_path, "w") as archive:
+                archive.writestr("ConstructLegion_BRO.json", json.dumps(_sample_colorless_deck_payload()))
+                archive.writestr(
+                    "IgnoredBrawl.json",
+                    json.dumps({"data": {"name": "Nope", "type": "Brawl Deck", "mainBoard": []}}),
+                )
+            from_zip = import_precons_from_zip(zip_path)
+            self.assertEqual(["constructlegion_bro"], [item.precon_id for item in from_zip])
+
+
+class PreconApiAndPlayTests(unittest.TestCase):
+    def _build_client(self, tmp_path: Path) -> tuple[TestClient, Path]:
+        db_path = tmp_path / "scryfall.sqlite3"
+        _create_mini_scryfall_db(db_path).close()
+        precon_cache = tmp_path / "precons"
+        partner = parse_mtgjson_deck_payload(
+            _sample_partner_deck_payload(),
+            file_name="SimicPartners_CMM",
+            source_url="https://mtgjson.com/api/v5/decks/SimicPartners_CMM.json",
+        )
+        colorless = parse_mtgjson_deck_payload(
+            _sample_colorless_deck_payload(),
+            file_name="ConstructLegion_BRO",
+            source_url="https://mtgjson.com/api/v5/decks/ConstructLegion_BRO.json",
+        )
+        unresolved = parse_mtgjson_deck_payload(
+            _sample_unresolved_deck_payload(),
+            file_name="MissingCard_MH3",
+            source_url="https://mtgjson.com/api/v5/decks/MissingCard_MH3.json",
+        )
+        unsupported = parse_mtgjson_deck_payload(
+            _sample_unsupported_deck_payload(),
+            file_name="UnsupportedRelic_TST",
+            source_url="https://mtgjson.com/api/v5/decks/UnsupportedRelic_TST.json",
+        )
+        save_precon_cache(
+            precon_cache,
+            [p for p in (partner, colorless, unresolved, unsupported) if p is not None],
+            meta_version="5.2.2",
+        )
+        settings = ServerSettings(
+            card_db=db_path,
+            database=tmp_path / "server.sqlite3",
+            game_root=tmp_path / "games",
+            bulk_dir=tmp_path / "bulk",
+            card_snapshot_dir=tmp_path / "snapshots",
+            image_cache=tmp_path / "images",
+            static_dir=tmp_path / "dist",
+            auto_update_cards=False,
+            precon_cache=precon_cache,
+        )
+        app = create_app(settings)
+        return TestClient(app), precon_cache
+
+    def _sign_in(self, client: TestClient, display_name: str = "Alice") -> dict[str, str]:
+        resp = client.post("/api/v1/guests", json={"display_name": display_name})
+        self.assertEqual(201, resp.status_code, resp.text)
+        data = resp.json()
+        return {
+            "Authorization": f"Bearer {data['access_token']}",
+            "X-CSRF-Token": data["csrf_token"],
+        }
+
+    def test_list_filter_detail_immutable_and_copy_ownership(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client, _ = self._build_client(Path(tmp))
+            with client:
+                all_resp = client.get("/api/v1/precons", params={"facets": "true"})
+                self.assertEqual(200, all_resp.status_code)
+                body = all_resp.json()
+                self.assertEqual(4, body["total"])
+                self.assertEqual(["BRO", "CMM", "MH3", "TST"], body["facets"]["sets"])
+                self.assertEqual([2024, 2023, 2022], body["facets"]["years"])
+
+                by_color = client.get("/api/v1/precons", params={"colors": "U,G"}).json()
+                self.assertEqual(["simicpartners_cmm"], [p["id"] for p in by_color["precons"]])
+
+                colorless = client.get("/api/v1/precons", params={"colors": "C"}).json()
+                self.assertEqual(
+                    {"constructlegion_bro", "missingcard_mh3", "unsupportedrelic_tst"},
+                    {p["id"] for p in colorless["precons"]},
+                )
+
+                by_year = client.get("/api/v1/precons", params={"year": 2022}).json()
+                self.assertEqual(["constructlegion_bro"], [p["id"] for p in by_year["precons"]])
+
+                by_query = client.get("/api/v1/precons", params={"query": "Partner One"}).json()
+                self.assertEqual(["simicpartners_cmm"], [p["id"] for p in by_query["precons"]])
+
+                unresolved_only = client.get("/api/v1/precons", params={"readiness": "unresolved"}).json()
+                self.assertEqual(["missingcard_mh3"], [p["id"] for p in unresolved_only["precons"]])
+
+                detail = client.get("/api/v1/precons/missingcard_mh3")
+                self.assertEqual(200, detail.status_code)
+                d = detail.json()
+                self.assertTrue(d["immutable"])
+                self.assertEqual("unresolved", d["readiness"]["status"])
+                self.assertFalse(d["readiness"]["programs_ready"])
+                self.assertFalse(d["readiness"]["playable"])
+                self.assertEqual("Nonexistent Synthetic Card", d["unresolved_cards"][0]["name"])
+
+                # Immutable guard: canonical precons cannot be mutated via HTTP.
+                for method in (client.put, client.patch, client.delete):
+                    self.assertEqual(405, method("/api/v1/precons/simicpartners_cmm").status_code)
+
+                # Copy requires auth/CSRF and creates a personal editable clone with provenance.
+                unauth = client.post("/api/v1/precons/simicpartners_cmm/copy")
+                self.assertIn(unauth.status_code, (401, 403))
+
+                headers_alice = self._sign_in(client, "Alice")
+                copy_resp = client.post(
+                    "/api/v1/precons/simicpartners_cmm/copy",
+                    json={"name": "My Simic Brew"},
+                    headers=headers_alice,
+                )
+                self.assertEqual(201, copy_resp.status_code, copy_resp.text)
+                copied = copy_resp.json()["deck"]
+                self.assertEqual("My Simic Brew", copied["name"])
+                self.assertEqual("mtgjson", copied["precon_source"]["provider"])
+                self.assertEqual("simicpartners_cmm", copied["precon_source"]["precon_id"])
+
+                # Canonical precon remains completely untouched.
+                canonical = client.get("/api/v1/precons/simicpartners_cmm").json()
+                self.assertEqual("Simic Partners Precon", canonical["name"])
+
+                # Another guest cannot access Alice's forked deck.
+                bob_client = TestClient(client.app)
+                bob_headers = self._sign_in(bob_client, "Bob")
+                self.assertEqual(404, bob_client.get(f"/api/v1/me/decks/{copied['id']}", headers=bob_headers).status_code)
+
+    def test_direct_play_respects_admission_and_does_not_pollute_library(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client, _ = self._build_client(Path(tmp))
+            with client:
+                headers = self._sign_in(client, "Alice")
+                room_resp = client.post("/api/v1/rooms", json={"visibility": "invite"}, headers=headers)
+                self.assertEqual(201, room_resp.status_code, room_resp.text)
+                room_id = room_resp.json()["room"]["room_id"]
+
+                # Reject mutually-exclusive source fields.
+                bad_combo = client.put(
+                    f"/api/v1/rooms/{room_id}/deck",
+                    json={"name": "Combo", "precon_id": "simicpartners_cmm", "saved_deck_id": "0" * 32},
+                    headers=headers,
+                )
+                self.assertEqual(422, bad_combo.status_code)
+
+                # Unresolved precon fails closed.
+                unresolved_play = client.put(
+                    f"/api/v1/rooms/{room_id}/deck",
+                    json={"name": "Missing Card Precon", "precon_id": "missingcard_mh3"},
+                    headers=headers,
+                )
+                self.assertEqual(422, unresolved_play.status_code)
+
+                # Fully-resolved precon with unsupported rules text is honestly NOT marked ready.
+                unsupported_detail = client.get("/api/v1/precons/unsupportedrelic_tst").json()
+                self.assertIn(unsupported_detail["readiness"]["status"], ("partial", "unsupported"))
+                self.assertFalse(unsupported_detail["readiness"]["programs_ready"])
+
+                unsupported_play = client.put(
+                    f"/api/v1/rooms/{room_id}/deck",
+                    json={"name": "Unsupported Relic Precon", "precon_id": "unsupportedrelic_tst"},
+                    headers=headers,
+                )
+                self.assertEqual(200, unsupported_play.status_code, unsupported_play.text)
+                self.assertFalse(unsupported_play.json()["preflight"]["programs_ready"])
+                room_after_unsupported = client.get(f"/api/v1/rooms/{room_id}", headers=headers).json()["room"]
+                mine_unsupported = next(seat for seat in room_after_unsupported["seats"] if seat["mine"])
+                self.assertFalse(mine_unsupported["ready"])
+
+                # Truly ready precon passes admission honestly.
+                ready_play = client.put(
+                    f"/api/v1/rooms/{room_id}/deck",
+                    json={"name": "Construct Legion", "precon_id": "constructlegion_bro"},
+                    headers=headers,
+                )
+                self.assertEqual(200, ready_play.status_code, ready_play.text)
+                self.assertTrue(ready_play.json()["preflight"]["programs_ready"])
+                room_after_ready = client.get(f"/api/v1/rooms/{room_id}", headers=headers).json()["room"]
+                mine_ready = next(seat for seat in room_after_ready["seats"] if seat["mine"])
+                self.assertTrue(mine_ready["ready"])
+
+                # Direct precon play must NOT pollute the player's personal Saved decks list.
+                saved_list = client.get("/api/v1/me/decks", headers=headers).json()["decks"]
+                self.assertEqual([], saved_list)
+
+
+if __name__ == "__main__":
+    unittest.main()
