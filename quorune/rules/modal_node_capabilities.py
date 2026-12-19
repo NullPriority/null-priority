@@ -275,7 +275,11 @@ def fixed_modal_capability_dependencies(
     # The Pawprint cast path binds the draw recipient to each selected target slot.
     if branches is None or any(
         has_target_controller_search_role(effect)
-        or (has_target_controller_recipient(effect) and not (allow_pawprint_draw and effect.get("op") == "draw"))
+        or (
+            has_target_controller_recipient(effect)
+            and not (allow_pawprint_draw and effect.get("op") == "draw")
+            and effect.get("op") != "choose_owner_library_position"
+        )
         for branch in branches for effect in branch.effects
     ):
         return ()

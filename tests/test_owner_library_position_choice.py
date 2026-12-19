@@ -329,3 +329,98 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(extended, plan_fixed_die_roll(10, **kwargs, extra_rolls=2, ignore_lowest=1))
         with self.assertRaises(ValueError):
             _ = extended.single_result
+
+    def test_run_ashore_modal_library_position_and_bounce_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+
+        cards = [
+            {
+                "oracle_id": "fixture:run-ashore",
+                "name": "Run Ashore",
+                "mana_cost": "{4}{U}{U}", "cmc": 6.0,
+                "type_line": "Instant",
+                "oracle_text": (
+                    "Choose one or both —\n"
+                    "• The owner of target nonland permanent puts it on their choice of the top or bottom of their library.\n"
+                    "• Return target nonland permanent to its owner's hand."
+                ),
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2020-09-25",
+            },
+            {
+                "oracle_id": "fixture:test-run-ashore-creature",
+                "name": "Test Run Ashore Creature",
+                "mana_cost": "{1}{G}", "cmc": 2.0,
+                "type_line": "Creature — Bear",
+                "oracle_text": "",
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "run_ashore.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Run Ashore witness", "cards": cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "run_ashore.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Run Ashore", fuzzy=False)
+                ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                # Negative: non-choose_owner_library_position with target_owner_information stays rejected in modal.
+                from quorune.rules.modal_node_capabilities import fixed_modal_capability_dependencies
+                bad_schema = json.loads(json.dumps(ir.faces[0].nodes[0].target_schema))
+                bad_schema["modes"]["mode_1"]["effects"][0]["op"] = "draw"
+                self.assertEqual((), fixed_modal_capability_dependencies(
+                    effects=(), target_schema=bad_schema, mechanics=ir.faces[0].nodes[0].mechanics,
+                ))
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Run Ashore witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    for position in ("top", "bottom"):
+                        with self.subTest(position=position):
+                            s = self.session(94828010 + int(position == "bottom"))
+                            spell = self.add(s.engine, "Run Ashore", seat="A", zone="hand", ref="ra-a")
+                            tuck = self.add(s.engine, "Test Run Ashore Creature", seat="B", ref="tuck-b")
+                            bounce = self.add(s.engine, "Test Run Ashore Creature", seat="C", ref="bounce-c")
+                            self.assert_closed(s, spell)
+                            self.prepare(s, mana={"C": 4, "U": 2})
+                            self.checkpoint(s)
+                            res = s.act("pilot:A", {
+                                "action_id": f"cast:{spell.ref}",
+                                "modes": ["mode_1", "mode_2"],
+                                "targets": [tuck.ref, bounce.ref],
+                                "pay": "auto",
+                            })
+                            self.assertTrue(res.ok, res.summary)
+                            pending = self.resolve(s)
+                            self.assertEqual("semantic.choice", pending.kind)
+                            self.assertEqual(["B"], pending.actors)
+                            # Wrong seat rejected.
+                            before = authoritative_state_hash(s.state)
+                            self.assertFalse(s.act("pilot:A", {"action_id": "choose", "choice": position}).ok)
+                            self.assertEqual(before, authoritative_state_hash(s.state))
+                            s = self.replay(s, load=True)
+                            res = s.act("pilot:B", {"action_id": "choose", "choice": position})
+                            self.assertTrue(res.ok, res.summary)
+                            self.assertIsNone(self.resolve(s))
+                            lib = s.state.players["B"].zones["library"]
+                            self.assertEqual(tuck.object_id, lib[-1] if position == "top" else lib[0])
+                            self.assertEqual("hand", s.state.cards[bounce.object_id].zone)
+                            self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()
