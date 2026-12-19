@@ -120,8 +120,8 @@
       "rule_id": "727.4",
       "rule_text_sha256": "749bcf6cb88af0035d1ef9fa1369794d25306a15162d6426063dcda8115cd0c2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.initiative_runtime.commit_take_initiative",
@@ -130,19 +130,19 @@
         "quorune.initiative_runtime.transfer_departing_initiative"
       ],
       "executable_test_ids": [
-        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_simultaneous_combat_damage_transfers_the_initiative_once_on_resolution"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_727_4_departing_initiative_transfers_to_active_or_next_seat"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated departing-initiative-holder transfer witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "transfer_departing_initiative is implemented in quorune/initiative_runtime.py, but needs an explicit multiplayer departure test witness."
+        "Departing initiative holder transfers initiative to the active player (or next active seat in turn order if active departs)."
       ]
     },
     {

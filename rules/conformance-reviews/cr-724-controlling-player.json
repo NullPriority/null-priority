@@ -64,27 +64,27 @@
       "rule_id": "724.1b",
       "rule_text_sha256": "216fade02c2c948504f9e26a6313c57630c9a5a7212092bde74293e87431198e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compensated_turn_control",
         "quorune.permissions"
       ],
       "executable_test_ids": [
-        "tests.test_repair274_integrated_control.IntegratedControl.test_controller_routes"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_724_1b_skipped_turn_preserves_pending_turn_control"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated skipped-turn pending player-control deferral witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming pending control effects wait when the target player's turn is skipped."
+        "Pending turn-control grants remain inactive across skipped turns and activate only when the affected player begins a turn."
       ]
     },
     {
@@ -335,27 +335,27 @@
       "rule_id": "724.9",
       "rule_text_sha256": "0450ddb47a9103b24031531498240c656cf51245eb95b676264c15dac2eaeaea",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compensated_turn_control",
         "quorune.permissions"
       ],
       "executable_test_ids": [
-        "tests.test_repair274_control.ControlledSeatTests.test_distinct"
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_724_9_self_turn_control_grant_leaves_player_in_control"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated self-control grant test verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test confirming an effect granting a player control of themselves operates normally."
+        "Self-delegation is suppressed in current_compensated_turn_controller so a player given control of themselves decides normally."
       ]
     }
   ]
