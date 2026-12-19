@@ -281,6 +281,9 @@ def _departure_mana_or_damage_result(body, event_phrase):
 
         if mana := retained_event_mana_result(body, "creature.dies.self", None):
             return (*mana, None)
+        from ..semantic_runtime.graveyard_adventure import graveyard_adventure_template
+        if gy_adv := graveyard_adventure_template(body):
+            return (*gy_adv, None)
     if event_phrase == "dies" and re.fullmatch(
         r"you may pay any amount of \{r\}\. when you do, it deals that much damage to any target\.",
         " ".join(body.casefold().split()),
@@ -339,6 +342,14 @@ def _entry_cast_guard(body):
 
             return body, condition, (CAST_ENTRY_PROTECTION_TEMPLATE, (cast_entry_protection_effect(),), None,
                     (SOURCE_ENTRY_CAST_MECHANIC, CAST_ENTRY_PROTECTION_MECHANIC), condition)
+        if not guard['origin']:
+            from ..semantic_runtime.mass_sacrifice_reanimate_prior import mass_sac_reanimate_prior_template
+
+            mass_sac = mass_sac_reanimate_prior_template(body)
+            if mass_sac is not None:
+                tpl_id, effects, target_schema, mechanics = mass_sac
+                return body, condition, (tpl_id, effects, target_schema,
+                        (SOURCE_ENTRY_CAST_MECHANIC, *mechanics), condition)
     return body, condition, None
 
 

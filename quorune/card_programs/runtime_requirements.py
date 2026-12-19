@@ -1316,6 +1316,8 @@ def _battlefield_runtime_requirements(program, required, blockers):
     from ..semantic_runtime.target_become_prepared import target_become_prepared_runtime_dependencies
     from ..semantic_runtime.multi_zone_artifact_copy import multi_zone_artifact_copy_runtime_dependencies
     from ..semantic_runtime.ghost_vacuum import ghost_vacuum_runtime_dependencies
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import mass_sac_reanimate_prior_runtime_dependencies
+    from ..semantic_runtime.graveyard_adventure import graveyard_adventure_runtime_dependencies
     from ..rules.qualified_destruction import combat_damaged_controller_destruction_runtime_dependencies
     from ..rules.live_modifier_quantities import controller_turn_life_loss_modifier_runtime_dependencies
     from ..rules.temporary_ability_grant import (
@@ -1381,6 +1383,8 @@ def _battlefield_runtime_requirements(program, required, blockers):
         (target_become_prepared_runtime_dependencies, "target_become_prepared"),
         (multi_zone_artifact_copy_runtime_dependencies, "multi_zone_artifact_copy"),
         (ghost_vacuum_runtime_dependencies, "ghost_vacuum"),
+        (mass_sac_reanimate_prior_runtime_dependencies, "mass_sac_reanimate_prior"),
+        (graveyard_adventure_runtime_dependencies, "graveyard_adventure"),
         (combat_damaged_controller_destruction_runtime_dependencies, "combat_damaged_controller_destruction"),
         (die_draw_hand_size_runtime_dependencies, "single_d20_draw_hand_size"),
         (die_token_count_runtime_dependencies, "die_token_count"),

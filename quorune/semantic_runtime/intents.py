@@ -44,6 +44,8 @@ from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightIntent
 from .target_become_prepared import TargetBecomePreparedIntent
 from .multi_zone_artifact_copy import MultiZoneArtifactCopyIntent
 from .ghost_vacuum import ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent
+from .mass_sacrifice_reanimate_prior import MassSacrificeReanimatePriorIntent
+from .graveyard_adventure import GrantGraveyardAdventureIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from ..temporary_cast_rule_model import TemporaryCastRestrictionIntent
@@ -1636,6 +1638,8 @@ SemanticIntent: TypeAlias = (
     | MultiZoneArtifactCopyIntent
     | ExileGraveyardCardForGhostVacuumIntent
     | ReturnGhostVacuumCreaturesIntent
+    | MassSacrificeReanimatePriorIntent
+    | GrantGraveyardAdventureIntent
     | TargetLandTypeSettingIntent
     | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | NoMaximumForGameIntent
