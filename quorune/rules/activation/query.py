@@ -170,6 +170,14 @@ def activation_actor_allowed(host, seat: str, source: Any, ability: ActivatedAbi
                 and GRANTOR_REDIRECTION_CAPABILITY in program.capability_dependencies
                 and host.semantic_program_is_current_trusted(program))
     if source.controller == seat:
+        program = host.semantics.get(host._semantic_key_for_ability(source, ability))
+        if program is not None and PUBLIC_ACTIVATION_CAPABILITY in program.capability_dependencies:
+            try:
+                timing = public_activation_program_timing(program)
+            except ValueError:
+                return False
+            if timing is not None and timing.opponents_only:
+                return False
         return True
     if ability.mana_ability:
         return False
@@ -180,8 +188,11 @@ def activation_actor_allowed(host, seat: str, source: Any, ability: ActivatedAbi
         timing = public_activation_program_timing(program)
     except ValueError:
         return False
-    return (timing is not None
-            and ability.sorcery_speed == (timing is PublicActivationTiming.SORCERY)
+    if timing is None:
+        return False
+    if timing.opponents_only and not host.state.players[source.controller].in_game:
+        return False
+    return (ability.sorcery_speed == timing.is_sorcery
             and host.semantic_program_is_current_trusted(program))
 
 

@@ -235,6 +235,11 @@ def _validate_activation_cost_contract(
         raise ActivationProposalError(
             str(exc), status="unresolved", reason="unresolved_public_activation_permission",
         ) from exc
+    if public_timing is not None and public_timing.opponents_only and request.actor == source.controller:
+        raise ActivationProposalError(
+            "Only an opponent of this permanent's controller may activate this ability",
+            reason="opponents_only_activation",
+        )
     if public_timing is not None and public_timing.has_step_window and not public_timing.permits_step(
         phase=host.state.phase, step=host.state.step,
         actor_is_active=request.actor == host.state.active_player,

@@ -44,17 +44,40 @@ _PUBLIC_ACTIVATION_WINDOWS = {
 }
 
 
+_OPPONENTS_ACTIVATION_TAIL = re.compile(
+    r"(?P<body>[^:\n]+:\s*.+?\.)\s+Only your opponents may activate this ability"
+    r"(?P<sorcery> and only as a sorcery)?\.",
+    re.IGNORECASE,
+)
+
+
 def public_activation_material(
     line: str, *, card_name: str, keywords: Sequence[str],
 ) -> tuple[str, PublicActivationTiming | None]:
-    match = _PUBLIC_ACTIVATION_TAIL.fullmatch(line.strip())
+    stripped = line.strip()
+    opp_match = _OPPONENTS_ACTIVATION_TAIL.fullmatch(stripped)
+    if opp_match is not None:
+        timing = (
+            PublicActivationTiming.OPPONENTS_SORCERY
+            if opp_match["sorcery"]
+            else PublicActivationTiming.OPPONENTS_PRIORITY
+        )
+        material = opp_match["body"] + (
+            " Activate only as a sorcery." if timing.is_sorcery else ""
+        )
+        abilities = parse_activated_abilities(card_name=card_name, oracle_text=material, keywords=keywords)
+        if (len(abilities) != 1 or abilities[0].zones != ("battlefield",) or abilities[0].mana_ability
+                or abilities[0].sorcery_speed != timing.is_sorcery):
+            return line, None
+        return material, timing
+    match = _PUBLIC_ACTIVATION_TAIL.fullmatch(stripped)
     if match is None:
         return line, None
     timing = _PUBLIC_ACTIVATION_WINDOWS[(match["window"] or "").casefold()]
-    material = match["body"] + (" Activate only as a sorcery." if timing is PublicActivationTiming.SORCERY else "")
+    material = match["body"] + (" Activate only as a sorcery." if timing.is_sorcery else "")
     abilities = parse_activated_abilities(card_name=card_name, oracle_text=material, keywords=keywords)
     if (len(abilities) != 1 or abilities[0].zones != ("battlefield",) or abilities[0].mana_ability
-            or abilities[0].sorcery_speed != (timing is PublicActivationTiming.SORCERY)):
+            or abilities[0].sorcery_speed != timing.is_sorcery):
         return line, None
     return material, timing
 

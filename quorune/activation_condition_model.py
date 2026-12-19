@@ -31,6 +31,16 @@ class PublicActivationTiming(str, Enum):
     SORCERY = "sorcery"
     ANY_UPKEEP = "any_upkeep"
     ACTIVATORS_DRAW_STEP = "activators_draw_step"
+    OPPONENTS_PRIORITY = "opponents_priority"
+    OPPONENTS_SORCERY = "opponents_sorcery"
+
+    @property
+    def opponents_only(self) -> bool:
+        return self in (self.OPPONENTS_PRIORITY, self.OPPONENTS_SORCERY)
+
+    @property
+    def is_sorcery(self) -> bool:
+        return self in (self.SORCERY, self.OPPONENTS_SORCERY)
 
     @property
     def has_step_window(self) -> bool:
@@ -53,7 +63,13 @@ def public_activation_capabilities(timing: PublicActivationTiming | None) -> tup
 
 
 def public_activation_descriptor(timing: PublicActivationTiming) -> dict[str, Any]:
-    return {"schema_version": 2 if timing.has_step_window else 1, "timing": timing.value}
+    if timing.opponents_only:
+        version = 3
+    elif timing.has_step_window:
+        version = 2
+    else:
+        version = 1
+    return {"schema_version": version, "timing": timing.value}
 
 
 def public_activation_program_timing(program: Any) -> PublicActivationTiming | None:
