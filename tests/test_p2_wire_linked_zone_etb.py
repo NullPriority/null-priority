@@ -331,7 +331,7 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
             zone=zone,
             zone_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.cards[oid] = card
+        engine.state.cards[card_ref] = card
         zone_seat = ctrl if zone == "battlefield" else owner
         engine.state.players[zone_seat].zones[zone].append(card_ref)
         return card
