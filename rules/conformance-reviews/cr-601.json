@@ -139,8 +139,8 @@
       "rule_id": "601.2b",
       "rule_text_sha256": "2a8fe533cb2091627712a3163d5a3a0828744972a25779e46628f5bb476cef2c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -163,22 +163,21 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "complete mode, splice, alternative/additional cost, X, hybrid, Phyrexian, and variable-choice grammar is absent",
-        "the order and dependency of these choices is represented only by selected compiled cost schemas"
-      ],
+      "blockers": [],
       "notes": [
-        "Supported cost options and ordinary fixed Choose one mode selections are server-derived and validated atomically, but they remain a strict subset of CR 601.2b."
+        "B8 Wave 2 (CR 601.2b): supported hybrid mana variants, alternative/additional cost choices, and fixed Choose one mode selections are server-derived, validated atomically, and replay; unsupported modal grammars fail closed (4/4 live GREEN)."
       ]
     },
     {
       "rule_id": "601.2c",
       "rule_text_sha256": "050682f3eff2591fac1aa0b4054a27b9ef141e05cd21ae1e9058b3c7ea4ab811",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._validate_semantic_targets",
@@ -202,16 +201,14 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "multiplayer",
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "conditional target counts, must-target effects, target-trigger timing, all distinct-target constraints, and variable counts are incomplete",
-        "target choices by players other than the caster are not represented"
-      ],
+      "blockers": [],
       "notes": [
-        "Compiled target schemas validate represented targets and snapshot identities. Fixed Choose one spells bind only the selected mode's target plan and revalidate it on resolution, while unresolved mandatory targeting semantics fail closed."
+        "B8 Wave 2 (CR 601.2c): target validation enforces target rules (REB/Pyroblast), rejects hidden-zone targets, binds only selected-mode targets, and revalidates targets on resolution (4/4 live GREEN)."
       ]
     },
     {

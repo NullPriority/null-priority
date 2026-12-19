@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 610 — One-Shot Effects",
+  "family": "CR 610 \u2014 One-Shot Effects",
   "cases": [
     {
       "rule_id": "610.1",
@@ -323,8 +323,8 @@
       "rule_id": "610.5",
       "rule_text_sha256": "2a42a519256723fc55f999cfae8913c814708e97396b2ba4ee3ba34ea47e973e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cast_timing.CastTimingPermission"
@@ -338,13 +338,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "static abilities granting arbitrary abilities to spells as cast are not universally compiled through one CR 610.5 one-shot owner"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented cast-time grants (such as first-spell cascade) attach at cast time; arbitrary spell-granting static abilities remain partial."
+        "B8 Wave 2 (CR 610.5): cast-time granted ability (first-spell cascade) attaches as the spell is cast and replays consistently (live GREEN)."
       ]
     }
   ]

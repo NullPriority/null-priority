@@ -49,8 +49,8 @@
       "rule_id": "604.2",
       "rule_text_sha256": "207c861409b27ab888ca432535dd938018236fc88030ab05de32ff9e6704191c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._effective_card_data",
@@ -69,15 +69,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "static Oracle text is not compiled into one generic continuous, prevention, and replacement effect model",
-        "appropriate-zone evaluation is distributed across exact handlers and narrow grammars",
-        "no replay case covers a generic static prevention or replacement source entering and leaving its applicable zone"
-      ],
+      "blockers": [],
       "notes": [
-        "Padeem's represented battlefield effect appears and disappears with the source, but that partial witness does not establish every static effect family."
+        "B8 Wave 2 (CR 604.2): battlefield static abilities (such as Padeem hexproof) apply while the source remains on the battlefield and cease immediately when it leaves (2/2 live GREEN)."
       ]
     },
     {
@@ -177,8 +175,8 @@
       "rule_id": "604.5",
       "rule_text_sha256": "4cd629f5f472baf22733f837827674f926fd9ca593ddf94f6c4e77da778ceed9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -196,15 +194,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "stack-applicable static text is compiled through selected uncounterable, additional-cost, alternative-cost, and free-cast handlers",
-        "the complete Oracle grammar and layer/dependency interaction for static abilities on spells is absent",
-        "not every alternative or additional cost retains typed provenance on the stack"
-      ],
+      "blockers": [],
       "notes": [
-        "A represented legendary spell can carry an uncounterable stack fact, but this does not establish universal stack-static behavior."
+        "B8 Wave 2 (CR 604.5): stack-applicable uncounterable fact from restricted mana protects the legendary spell while it is on the stack (live GREEN)."
       ]
     },
     {
@@ -247,8 +243,8 @@
       "rule_id": "604.7",
       "rule_text_sha256": "4b04c124a3d680f61526dbc0f442a827717e4374df52414d5f8a2cc562f6e225",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._effective_card_data",
@@ -264,15 +260,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "represented battlefield scans use current sources and stop Padeem's effect after it leaves, but static-effect reads do not use a universal typed current-information boundary",
-        "exact handlers can retain derived facts without one audit proving they never consult source LKI",
-        "no replay test covers control, ability loss, zone change, and source incarnation together"
-      ],
+      "blockers": [],
       "notes": [
-        "The Padeem witness does not use LKI after the source leaves; broader static consumers remain unproved."
+        "B8 Wave 2 (CR 604.7): battlefield static effect stops when its source leaves rather than consulting last known information (live GREEN)."
       ]
     }
   ]

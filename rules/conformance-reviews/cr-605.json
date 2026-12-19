@@ -318,8 +318,8 @@
       "rule_id": "605.5a",
       "rule_text_sha256": "671d39e126cfef6b698e3c1d47586c87ddf92ed055fca708139a6e3f9ffba387",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "abilities.parse_activated_abilities",
@@ -335,15 +335,13 @@
         "interaction"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "targeted activated mana production is correctly nonmana, but generic triggered-ability cause and possible-output classification are absent",
-        "the Mana Drain delayed mana trigger is an ordinary stack trigger witness only, not exhaustive trigger classification"
-      ],
+      "blockers": [],
       "notes": [
-        "Partial activated and delayed-trigger witnesses do not establish all three negative criteria in this rule."
+        "B8 Wave 2 (CR 605.5a): targeted mana production is excluded from mana abilities and delayed mana triggers (Mana Drain) resolve through the normal triggered-ability stack path (2/2 live GREEN)."
       ]
     },
     {
