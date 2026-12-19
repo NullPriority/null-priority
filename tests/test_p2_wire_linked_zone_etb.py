@@ -241,7 +241,7 @@ class P2WireLinkedZoneEtbCompilerTests(unittest.TestCase):
                 self.assertNotEqual(ir_missing.status, "exact")
                 self.assertTrue(ir_missing.material_residuals)
                 missing_blockers = {b for r in ir_missing.material_residuals for b in r.blockers}
-                self.assertIn(f"capability:{cap_id}", missing_blockers)
+                self.assertIn(f"capability:missing:{cap_id}", missing_blockers)
 
                 ir_none = compile_oracle_card(
                     record,
@@ -325,7 +325,7 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
             object_id=oid,
             ref=card_ref,
             oracle_id=record.oracle_id,
-            name=record.name,
+            printed_name=record.name,
             owner=owner,
             controller=ctrl,
             zone=zone,

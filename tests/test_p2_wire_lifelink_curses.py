@@ -221,7 +221,7 @@ class P2WireLifelinkCursesTests(unittest.TestCase):
                         self.assertFalse(node.lowerable)
                         self.assertEqual(node.capability_dependencies, tuple(sorted(node.capability_dependencies)))
                 # None of the p2-* helper-backed nodes should emit a generic SemanticProgram.
-                self.assertTrue(all(not (p.template_id or "").startswith("p2-") for p in progs))
+                self.assertTrue(all(not (p.key or "").startswith("p2-") for p in progs))
 
         # Become the Pilot preserves exact Enchant + Static attached control nodes.
         pilot_ir = compile_oracle_card(

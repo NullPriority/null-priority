@@ -289,7 +289,7 @@ class P2WirePlanarManaTests(unittest.TestCase):
                     self.assertNotEqual(ir_missing.status, "exact")
                     self.assertTrue(ir_missing.material_residuals)
                     self.assertTrue(
-                        any(cap_id in r.blockers for r in ir_missing.material_residuals),
+                        any(f"capability:missing:{cap_id}" in r.blockers for r in ir_missing.material_residuals),
                         (name, ir_missing.material_residuals),
                     )
                     # No registry provided at all

@@ -148,7 +148,7 @@ def _reg_with_caps(tmpdir: Path) -> CapabilityRegistry:
 
 def _reg_without_cap(tmpdir: Path, cap_id: str) -> CapabilityRegistry:
     statuses = {cid: "trusted" for cid in P2_WIRE_SAC_SOURCE_CAPABILITIES}
-    statuses[cap_id] = "planned"
+    statuses[cap_id] = "implemented"
     return _registry_with_overrides(
         tmpdir=tmpdir,
         filename=f"registry_without_{cap_id.replace('.', '_')}.json",
