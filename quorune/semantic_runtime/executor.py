@@ -1138,6 +1138,16 @@ def _execute_tap_state_intent(
             actor=intent.actor, reason=intent.reason, logical_object_id=intent.logical_object_id,
             step_count=intent.step_count)
     if isinstance(intent, SetPermanentTappedIntent):
+        target_card = (
+            next((card for card in sink.state.cards.values() if card.ref == intent.object_ref), None)
+            if intent.add_colorless_mana_value else None
+        )
+        was_untapped = (
+            target_card is not None
+            and target_card.zone == "battlefield"
+            and not target_card.phased_out
+            and not target_card.tapped
+        )
         result = tap_state.set_permanent_tapped(
             sink,
             intent.object_ref,
@@ -1148,6 +1158,21 @@ def _execute_tap_state_intent(
             untap_restraint=intent.untap_restraint,
             activation_lock_source_id=intent.activation_lock_source_id,
         )
+        if intent.add_colorless_mana_value and was_untapped and target_card is not None and target_card.tapped:
+            from ..public_quantity_reductions import public_mana_value
+
+            amount = public_mana_value(sink._effective_card_data(target_card))
+            if amount > 0:
+                sink.apply_mana_intent(
+                    AddManaIntent(
+                        player=intent.actor,
+                        color="C",
+                        amount=amount,
+                        actor=intent.actor,
+                        reason=intent.reason,
+                        source_ref=intent.object_ref,
+                    )
+                )
         return intent.object_ref, result
     if isinstance(intent, SetPublicPermanentsTappedIntent):
         try:

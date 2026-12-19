@@ -487,6 +487,32 @@ def targeted_tap_state_node_capabilities(
     from ..compiler.direct_target import DirectPermanentTargetSpec
     from ..declaration_rule_effects import TARGET_TAP_ACTIVATION_LOCK_FIELD, target_tap_activation_lock_dependencies
 
+    if "if_tapped_add_colorless_mana_value" in effects[0]:
+        expected_target = {
+            "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+            "types_any": ["creature"], "controller_relation": "you",
+            "state_predicate": {
+                "entered_this_turn": False, "tapped": False,
+                "counter_name": None, "minimum_counter_count": None,
+            },
+        }
+        expected_effect = {
+            "op": "tap", "card": "$target.0", "if_tapped_add_colorless_mana_value": 1,
+        }
+        if (
+            "cr-115-targets" not in mechanics
+            or target_schema is None
+            or thaw_value(target_schema) != expected_target
+            or thaw_value(effects[0]) != expected_effect
+            or type(effects[0].get("if_tapped_add_colorless_mana_value")) is not int
+        ):
+            return ()
+        return (
+            "permanent.tap.effect",
+            "state_query.permanent.public_state_predicate",
+            "target.revalidate_resolution",
+            "mana.production.fixed_resolution",
+        )
     if TARGET_TAP_ACTIVATION_LOCK_FIELD in effects[0]:
         if ("cr-115-targets" not in mechanics or target_schema is None
                 or thaw_value(target_schema) != DirectPermanentTargetSpec().to_target_schema()):

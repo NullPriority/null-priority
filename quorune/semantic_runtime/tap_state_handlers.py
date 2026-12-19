@@ -135,6 +135,14 @@ class TapPermanentHandler:
     ) -> IntentPlan:
         effect, restraint = _source_untap_restraint(effect, context)
         lock_source = None
+        add_colorless_mv = False
+        if "if_tapped_add_colorless_mana_value" in effect:
+            version = effect["if_tapped_add_colorless_mana_value"]
+            if (type(version) is not int or version != 1 or restraint is not None
+                    or TARGET_TAP_ACTIVATION_LOCK_FIELD in effect):
+                raise SemanticNodeError("Conditional mana-value tap requires its exact closed shape")
+            add_colorless_mv = True
+            effect = {key: value for key, value in effect.items() if key != "if_tapped_add_colorless_mana_value"}
         if TARGET_TAP_ACTIVATION_LOCK_FIELD in effect:
             version = effect[TARGET_TAP_ACTIVATION_LOCK_FIELD]
             if type(version) is not int or version != 1 or restraint is not None or context.source is None:
@@ -172,6 +180,7 @@ class TapPermanentHandler:
                     ),
                     untap_restraint=restraint,
                     activation_lock_source_id=lock_source,
+                    add_colorless_mana_value=add_colorless_mv,
                 ),
             ),
         )

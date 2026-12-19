@@ -182,6 +182,7 @@ class SetPermanentTappedIntent:
     logical_object_id: str | None = None
     untap_restraint: PendingSourceUntapRestraint | None = None
     activation_lock_source_id: str | None = None
+    add_colorless_mana_value: bool = False
 
 
 @dataclass(frozen=True, slots=True)
