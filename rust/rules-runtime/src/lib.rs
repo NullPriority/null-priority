@@ -318,6 +318,8 @@ mod python_counter_power_tax;
 #[cfg(feature = "python")]
 mod python_countered_death_land;
 #[cfg(feature = "python")]
+mod python_current_face_keywords;
+#[cfg(feature = "python")]
 mod python_current_base_power_counters;
 #[cfg(feature = "python")]
 mod python_damage_event_bindings;
@@ -1057,6 +1059,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     python_coin_stack_control::register(module)?;
     python_sacrifice_source_power::register(module)?;
     python_departing_attacking_token::register(module)?;
+    python_current_face_keywords::register(module)?;
     python_first_tap_untap::register(module)?;
     python_first_combat_outcomes::register(module)?;
     python_legendary_hand_reveal::register(module)?;

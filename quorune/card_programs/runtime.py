@@ -41,6 +41,51 @@ from ..semantic_runtime import (
     default_continuous_effect_component_registry,
 )
 from ..turn_history import current_turn_history_events
+from ..card_program_faces import room_program_face_is_active
+from ..cipher_model import CIPHER_GRANT_HANDLER
+from ..combat import current_block_counterpart_ids
+from ..continuous_conditions import (
+    GRAVEYARD_CONDITIONAL_GRANT_HANDLER_ID,
+    GRAVEYARD_QUERY_GRANT_HANDLER_ID,
+    OwnerRelativeConditionSource,
+)
+from ..continuous_effect_model import ContinuousObjectIdentity
+from ..entry_designations import LINKED_COLOR_PROTECTION_HANDLER_ID
+from ..leveler_bands import LEVELER_BANDS_HANDLER_ID
+from ..linked_card_type import PROTECTION_HANDLER as _LINKED_CARD_TYPE_PROTECTION_HANDLER, bound_card_type
+from ..linked_exile_activation_model import (
+    LINKED_EXILE_ACTIVATION_HANDLER,
+    LINKED_SELF_ACTIVATION_HANDLER,
+    descriptor_binding as _linked_exile_descriptor_binding,
+    self_descriptor_binding as _linked_exile_self_descriptor_binding,
+)
+from ..protection_attachment_exceptions import (
+    CONTROLLED_ATTACHMENT_PROTECTION_HANDLER,
+    simultaneous_attached_protection_cutoff,
+)
+from ..public_history_query_model import (
+    current_plus_one_counter_placement_query,
+    matching_public_history_events,
+)
+from ..rules.granted_characteristic_shapes import granted_characteristic_handlers_are_closed
+from ..rules.resolved_land_name import (
+    DESIGNATION_FIELD as _LAND_NAME_DESIGNATION_FIELD,
+    current_linked_land_names,
+)
+from ..semantic_runtime.combat_metadata import LIVE_COMBAT_COUNTERPART_LIFELINK_HANDLER
+from ..semantic_runtime.qualified_attached_settings import HANDLER as _QUALIFIED_ATTACHMENT_HANDLER
+from ..soulbond_model import SOULBOND_GRANT_HANDLER
+from ..composition_characteristics import copied_static_component_instances_from_canonical
+
+_HOT_RUNTIME_IMPORTS: dict[str, Any] = {}
+
+
+def _hot_import(key: str, loader: Callable[[], Any]) -> Any:
+    value = _HOT_RUNTIME_IMPORTS.get(key)
+    if value is None:
+        value = loader()
+        _HOT_RUNTIME_IMPORTS[key] = value
+    return value
 
 if TYPE_CHECKING:
     from ..semantics import SemanticRegistry
@@ -778,8 +823,6 @@ def _base_battlefield_static_programs(
     )
     programs = None
     if type(printed) not in (tuple, list) or printed:
-        from ..card_program_faces import room_program_face_is_active
-
         programs = {
             program.key: program for program in printed
             if not program.provenance.get("granted_only") and room_program_face_is_active(source, program)
@@ -799,10 +842,12 @@ def _base_battlefield_static_programs(
 
 
 def _cipher_encoded_object(state, source, descriptor):
-    from ..cipher_model import CIPHER_GRANT_HANDLER
     if descriptor.get('handler_id') != CIPHER_GRANT_HANDLER:
         return None
-    from ..rules.cipher import current_cipher_encoding
+    current_cipher_encoding = _hot_import(
+        "current_cipher_encoding",
+        lambda: __import__("quorune.rules.cipher", fromlist=("current_cipher_encoding",)).current_cipher_encoding,
+    )
     link = current_cipher_encoding(state, source)
     return link.creature if link is not None else None
 
@@ -819,15 +864,16 @@ def _continuous_programs_for_source(
     copied_source_fragments=None,
 ) -> tuple["SemanticProgram", ...]:
     if source.zone == 'command':
-        from ..emblem_programs import command_emblem_programs
+        command_emblem_programs = _hot_import(
+            "command_emblem_programs",
+            lambda: __import__("quorune.emblem_programs", fromlist=("command_emblem_programs",)).command_emblem_programs,
+        )
         return tuple(p for p in command_emblem_programs(semantics, source,
             program_is_trusted=command_program_trust) if p.event == 'characteristics.evaluate')
     if source.zone == 'exile':
-        from ..cipher_model import CIPHER_GRANT_HANDLER
         return tuple(p for p in semantics.runtime_handler_programs_for_oracle(source.oracle_id,
             active_zone='exile', event='characteristics.evaluate') if any(d.get('handler_id') == CIPHER_GRANT_HANDLER for d in p.handlers))
     if source.zone == 'graveyard':
-        from ..continuous_conditions import GRAVEYARD_QUERY_GRANT_HANDLER_ID, GRAVEYARD_CONDITIONAL_GRANT_HANDLER_ID
         return tuple(p for p in semantics.runtime_handler_programs_for_oracle(source.oracle_id,
             active_zone='graveyard', event='characteristics.evaluate') if any(
             d.get('handler_id') in {'continuous.characteristics.graveyard-public-state.v1',
@@ -869,22 +915,46 @@ def _component_public_state_snapshot(
 ):
     """Keep early-layer settings separate from characteristic query conditions."""
     handler_id = descriptor.get('handler_id')
-    from ..semantic_runtime.attached_combat_strike import EQUIPPED_COMBAT_STRIKE_HANDLER
-    from ..semantic_runtime.attached_commander_protection import COMMANDER_COMPLEMENT_PROTECTION_HANDLER
-
-    from ..semantic_runtime.chosen_name_land_mana import HANDLER as CHOSEN_LAND_MANA_HANDLER
-
-    if (handler_id in {
-            EQUIPPED_COMBAT_STRIKE_HANDLER, COMMANDER_COMPLEMENT_PROTECTION_HANDLER, CHOSEN_LAND_MANA_HANDLER,
-        } and maximum_layer is not None and maximum_layer < Layer.ABILITY):
-        return True, None
-    from ..semantic_runtime.quantified_anthems import QUANTIFIED_ANTHEM_HANDLER
-    from ..semantic_runtime.shared_type_anthems import SHARED_NAME_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER
-    if handler_id in {QUANTIFIED_ANTHEM_HANDLER,SHARED_TYPE_ANTHEM_HANDLER,SHARED_NAME_ANTHEM_HANDLER} and maximum_layer is not None and maximum_layer<Layer.POWER_TOUGHNESS:
-        return True,None
+    if maximum_layer is not None and maximum_layer < Layer.ABILITY:
+        equipped_combat_strike_handler, _ = _hot_import(
+            "attached_combat_strike",
+            lambda: (
+                (m := __import__("quorune.semantic_runtime.attached_combat_strike", fromlist=("EQUIPPED_COMBAT_STRIKE_HANDLER", "equipped_block_counterpart_facts"))),
+                (m.EQUIPPED_COMBAT_STRIKE_HANDLER, m.equipped_block_counterpart_facts),
+            )[1],
+        )
+        commander_protection_handler = _hot_import(
+            "commander_protection_handler",
+            lambda: __import__("quorune.semantic_runtime.attached_commander_protection", fromlist=("COMMANDER_COMPLEMENT_PROTECTION_HANDLER",)).COMMANDER_COMPLEMENT_PROTECTION_HANDLER,
+        )
+        chosen_land_mana_handler = _hot_import(
+            "chosen_land_mana_handler",
+            lambda: __import__("quorune.semantic_runtime.chosen_name_land_mana", fromlist=("HANDLER",)).HANDLER,
+        )
+        if handler_id in {
+            equipped_combat_strike_handler, commander_protection_handler, chosen_land_mana_handler,
+        }:
+            return True, None
+    if maximum_layer is not None and maximum_layer < Layer.POWER_TOUGHNESS:
+        quantified_anthem_handler = _hot_import(
+            "quantified_anthem_handler",
+            lambda: __import__("quorune.semantic_runtime.quantified_anthems", fromlist=("QUANTIFIED_ANTHEM_HANDLER",)).QUANTIFIED_ANTHEM_HANDLER,
+        )
+        shared_name_anthem_handler, shared_type_anthem_handler = _hot_import(
+            "shared_type_anthem_handlers",
+            lambda: (
+                (m := __import__("quorune.semantic_runtime.shared_type_anthems", fromlist=("SHARED_NAME_ANTHEM_HANDLER", "SHARED_TYPE_ANTHEM_HANDLER"))),
+                (m.SHARED_NAME_ANTHEM_HANDLER, m.SHARED_TYPE_ANTHEM_HANDLER),
+            )[1],
+        )
+        if handler_id in {quantified_anthem_handler, shared_type_anthem_handler, shared_name_anthem_handler}:
+            return True, None
     if handler_id == 'continuous.characteristics.conditional-creature-type-removal.v1':
-        from ..semantic_runtime.fixed_characteristic_settings import ConditionalCreatureTypeRemovalHandler
-        ConditionalCreatureTypeRemovalHandler().validate(descriptor)
+        conditional_type_removal_cls = _hot_import(
+            "conditional_type_removal_cls",
+            lambda: __import__("quorune.semantic_runtime.fixed_characteristic_settings", fromlist=("ConditionalCreatureTypeRemovalHandler",)).ConditionalCreatureTypeRemovalHandler,
+        )
+        conditional_type_removal_cls().validate(descriptor)
         # Devotion reads through layer 3 (CR 700.5a); this component emits
         # only layer 4, so its live condition cannot participate in that read.
         if maximum_layer is not None and maximum_layer < Layer.TYPE:
@@ -897,15 +967,19 @@ def _component_public_state_snapshot(
         raw_condition = descriptor.get('source_condition')
         return (False, None if raw_condition is None else setting_state_resolver.snapshot(
             source, FixedPublicStateConditionSpec.from_dict(raw_condition)))
-    from ..semantic_runtime.fixed_characteristic_settings import (
-        AURA_COUNT_SETTING_HANDLER_ID, CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID,
+    aura_count_handler, controlled_aura_handler = _hot_import(
+        "fixed_characteristic_setting_handlers",
+        lambda: (
+            (m := __import__("quorune.semantic_runtime.fixed_characteristic_settings", fromlist=("AURA_COUNT_SETTING_HANDLER_ID", "CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID"))),
+            (m.AURA_COUNT_SETTING_HANDLER_ID, m.CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID),
+        )[1],
     )
 
-    if (handler_id == CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID
+    if (handler_id == controlled_aura_handler
             and maximum_layer is not None and maximum_layer < Layer.ABILITY):
         return True, None
     is_conditional = handler_id in (
-        AURA_COUNT_SETTING_HANDLER_ID,
+        aura_count_handler,
         FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
         FIXED_PUBLIC_STATE_GRANTED_ABILITY_HANDLER_ID,
         CONDITIONAL_DEFENDER_PERMISSION_HANDLER, CONDITIONAL_AS_UNBLOCKED_HANDLER,
@@ -921,9 +995,11 @@ def _component_public_state_snapshot(
         # not recurse through the layer-5 characteristic boundary.
         return True, None
     if handler_id == FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID and 'condition_subject' in descriptor:
-        from ..semantic_runtime.conditional_continuous import FixedPublicStateCharacteristicsHandler
-
-        node = FixedPublicStateCharacteristicsHandler().validate(descriptor)
+        fixed_pub_chars_cls = _hot_import(
+            "fixed_pub_chars_cls",
+            lambda: __import__("quorune.semantic_runtime.conditional_continuous", fromlist=("FixedPublicStateCharacteristicsHandler",)).FixedPublicStateCharacteristicsHandler,
+        )
+        node = fixed_pub_chars_cls().validate(descriptor)
         cards = public_state_resolver.state.cards
         attachment = attached_object_identity(cards, source, players=public_state_resolver.state.players)
         if attachment is None:
@@ -935,23 +1011,30 @@ def _component_public_state_snapshot(
 
 def _descriptor_characteristic_quantity(source,descriptor,*,quantity_resolver,maximum_layer):
     """Project supported continuous quantities once through the layer-safe owner."""
-    from ..semantic_runtime.quantified_anthems import QUANTIFIED_ANTHEM_HANDLER
-    from ..semantic_runtime.qualified_attached_settings import HANDLER as QUALIFIED_ATTACHMENT_HANDLER
-    from ..rules.granted_land_animation import HANDLER as LAND_COUNT_HANDLER, GrantedLandCountBaseHandler
-
-    if descriptor.get("handler_id") == LAND_COUNT_HANDLER:
+    handler_id = descriptor.get("handler_id")
+    land_count_handler, land_count_cls = _hot_import(
+        "granted_land_animation",
+        lambda: (
+            (m := __import__("quorune.rules.granted_land_animation", fromlist=("HANDLER", "GrantedLandCountBaseHandler"))),
+            (m.HANDLER, m.GrantedLandCountBaseHandler),
+        )[1],
+    )
+    if handler_id == land_count_handler:
         if maximum_layer is not None and maximum_layer < Layer.POWER_TOUGHNESS:
             return None
         if quantity_resolver is None:
             raise SemanticNodeError("A live land count requires the type-layer quantity owner")
-        quantity = GrantedLandCountBaseHandler().validate(descriptor)
+        quantity = land_count_cls().validate(descriptor)
         return quantity_resolver(source, quantity, _maximum_layer=Layer.TYPE)
     modifier=descriptor.get('modifier')
     raw=modifier.get('quantity') if isinstance(modifier,Mapping) else None
-    if (descriptor.get('handler_id') in {ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID,QUANTIFIED_ANTHEM_HANDLER,QUALIFIED_ATTACHMENT_HANDLER}
-            and isinstance(raw,Mapping) and quantity_resolver is not None
-            and (maximum_layer is None or maximum_layer>=Layer.POWER_TOUGHNESS)):
-        return quantity_resolver(source,CharacteristicQuantitySpec.from_dict(raw))
+    if isinstance(raw, Mapping) and quantity_resolver is not None and (maximum_layer is None or maximum_layer >= Layer.POWER_TOUGHNESS):
+        quantified_anthem_handler = _hot_import(
+            "quantified_anthem_handler",
+            lambda: __import__("quorune.semantic_runtime.quantified_anthems", fromlist=("QUANTIFIED_ANTHEM_HANDLER",)).QUANTIFIED_ANTHEM_HANDLER,
+        )
+        if handler_id in {ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID, quantified_anthem_handler, _QUALIFIED_ATTACHMENT_HANDLER}:
+            return quantity_resolver(source, CharacteristicQuantitySpec.from_dict(raw))
     return None
 
 
@@ -976,9 +1059,14 @@ def _effect_opponents(state, source) -> tuple[str, ...]:
 
 
 def _scope_shared_anthem(source, descriptor, effects, *, state):
-    from ..semantic_runtime.shared_type_anthems import SHARED_TYPE_ANTHEM_HANDLER
-
-    if descriptor.get("handler_id") != SHARED_TYPE_ANTHEM_HANDLER:
+    _, shared_type_anthem_handler = _hot_import(
+        "shared_type_anthem_handlers",
+        lambda: (
+            (m := __import__("quorune.semantic_runtime.shared_type_anthems", fromlist=("SHARED_NAME_ANTHEM_HANDLER", "SHARED_TYPE_ANTHEM_HANDLER"))),
+            (m.SHARED_NAME_ANTHEM_HANDLER, m.SHARED_TYPE_ANTHEM_HANDLER),
+        )[1],
+    )
+    if descriptor.get("handler_id") != shared_type_anthem_handler:
         return effects
     reached = _effect_seats(state, source)
     if reached is None:
@@ -995,19 +1083,34 @@ def _scope_shared_anthem(source, descriptor, effects, *, state):
 
 
 def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
-    from ..semantic_runtime.fixed_characteristic_settings import CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID
-    from ..semantic_runtime.shared_type_anthems import SHARED_NAME_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER
-    from ..semantic_runtime.chosen_name_land_mana import HANDLER as CHOSEN_LAND_MANA_HANDLER
-
-    from ..semantic_runtime.attached_combat_strike import EQUIPPED_COMBAT_STRIKE_HANDLER, equipped_block_counterpart_facts
-    from ..rules.equipped_planeswalker import EQUIPPED_PLANESWALKER_HANDLER, current_equipped_creature
-
-    if descriptor.get("handler_id") == EQUIPPED_PLANESWALKER_HANDLER:
+    handler_id = descriptor.get("handler_id")
+    equipped_pw_handler, current_equipped_creature = _hot_import(
+        "equipped_planeswalker",
+        lambda: (
+            (m := __import__("quorune.rules.equipped_planeswalker", fromlist=("EQUIPPED_PLANESWALKER_HANDLER", "current_equipped_creature"))),
+            (m.EQUIPPED_PLANESWALKER_HANDLER, m.current_equipped_creature),
+        )[1],
+    )
+    if handler_id == equipped_pw_handler:
         recipient = current_equipped_creature(state, source, resolver._public_object)
         return () if recipient is None else (recipient,)
-    if descriptor.get("handler_id") == EQUIPPED_COMBAT_STRIKE_HANDLER:
+    equipped_combat_strike_handler, equipped_block_counterpart_facts = _hot_import(
+        "attached_combat_strike",
+        lambda: (
+            (m := __import__("quorune.semantic_runtime.attached_combat_strike", fromlist=("EQUIPPED_COMBAT_STRIKE_HANDLER", "equipped_block_counterpart_facts"))),
+            (m.EQUIPPED_COMBAT_STRIKE_HANDLER, m.equipped_block_counterpart_facts),
+        )[1],
+    )
+    if handler_id == equipped_combat_strike_handler:
         return equipped_block_counterpart_facts(state, source, resolver._public_object)
-    if descriptor.get("handler_id") == CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID:
+    _, controlled_aura_handler = _hot_import(
+        "fixed_characteristic_setting_handlers",
+        lambda: (
+            (m := __import__("quorune.semantic_runtime.fixed_characteristic_settings", fromlist=("AURA_COUNT_SETTING_HANDLER_ID", "CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID"))),
+            (m.AURA_COUNT_SETTING_HANDLER_ID, m.CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID),
+        )[1],
+    )
+    if handler_id == controlled_aura_handler:
         if resolver.public_object_resolver is None:
             raise SemanticNodeError("Controlled Aura settings need cycle-safe public attachment facts")
         participants = set()
@@ -1016,12 +1119,21 @@ def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
             if identity is not None:
                 participants.update((card.object_id, identity.object_id))
         return tuple(resolver._public_object(state.cards[object_id]) for object_id in sorted(participants))
-    if descriptor.get('handler_id') == CHOSEN_LAND_MANA_HANDLER:
-        from ..rules.resolved_land_name import DESIGNATION_FIELD
-
-        if DESIGNATION_FIELD not in source.annotations:
+    chosen_land_mana_handler = _hot_import(
+        "chosen_land_mana_handler",
+        lambda: __import__("quorune.semantic_runtime.chosen_name_land_mana", fromlist=("HANDLER",)).HANDLER,
+    )
+    if handler_id == chosen_land_mana_handler:
+        if _LAND_NAME_DESIGNATION_FIELD not in source.annotations:
             return ()
-    if descriptor.get('handler_id') not in {SHARED_TYPE_ANTHEM_HANDLER, SHARED_NAME_ANTHEM_HANDLER, CHOSEN_LAND_MANA_HANDLER}:
+    shared_name_anthem_handler, shared_type_anthem_handler = _hot_import(
+        "shared_type_anthem_handlers",
+        lambda: (
+            (m := __import__("quorune.semantic_runtime.shared_type_anthems", fromlist=("SHARED_NAME_ANTHEM_HANDLER", "SHARED_TYPE_ANTHEM_HANDLER"))),
+            (m.SHARED_NAME_ANTHEM_HANDLER, m.SHARED_TYPE_ANTHEM_HANDLER),
+        )[1],
+    )
+    if handler_id not in {shared_type_anthem_handler, shared_name_anthem_handler, chosen_land_mana_handler}:
         return None
     if descriptor.get('relation')=='source_attached_to_object' and not getattr(source,'attached_to',None):
         return None
@@ -1036,7 +1148,6 @@ def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
 def _continuous_program_instances(semantics,source,programs,granted_resolver,copied_resolver=None,copied_instances=None):
     if (granted_resolver is None and copied_resolver is None and copied_instances is None) or source.zone == 'command':
         return tuple((program, None, None) for program in programs)
-    from ..rules.granted_characteristic_shapes import granted_characteristic_handlers_are_closed
     result = [(program, None, None) for program in programs
         if not (program.provenance.get('granted_only') and program.ability_id.startswith('static:granted:')
             and program.event == 'characteristics.evaluate')]
@@ -1083,14 +1194,9 @@ def _granted_characteristic_timestamp_order(effects, grant_order):
 
 
 def _current_block_counterpart_identities(state, source, descriptor):
-    from ..semantic_runtime.combat_metadata import LIVE_COMBAT_COUNTERPART_LIFELINK_HANDLER
-
     if (descriptor.get("handler_id") != LIVE_COMBAT_COUNTERPART_LIFELINK_HANDLER
             or source.zone != "battlefield" or source.phased_out):
         return ()
-    from ..combat import current_block_counterpart_ids
-    from ..continuous_effect_model import ContinuousObjectIdentity
-
     combat = state.combat
     live_attackers = combat.attackers if combat.detached_blocker_ids is not None else None
     cards = state.cards
@@ -1104,15 +1210,12 @@ def _current_block_counterpart_identities(state, source, descriptor):
 
 def _counter_placement_recipient_identities(state, source, descriptor):
     """Use historical identity while leaving current control and type to layers."""
-    from ..semantic_runtime.counter_placement_keyword_grants import COUNTER_PLACEMENT_KEYWORD_GRANT_HANDLER
-
-    if descriptor.get("handler_id") != COUNTER_PLACEMENT_KEYWORD_GRANT_HANDLER:
-        return ()
-    from ..continuous_effect_model import ContinuousObjectIdentity
-    from ..public_history_query_model import (
-        current_plus_one_counter_placement_query, matching_public_history_events,
+    counter_placement_handler = _hot_import(
+        "counter_placement_handler",
+        lambda: __import__("quorune.semantic_runtime.counter_placement_keyword_grants", fromlist=("COUNTER_PLACEMENT_KEYWORD_GRANT_HANDLER",)).COUNTER_PLACEMENT_KEYWORD_GRANT_HANDLER,
     )
-
+    if descriptor.get("handler_id") != counter_placement_handler:
+        return ()
     events = matching_public_history_events(state, source.controller, current_plus_one_counter_placement_query())
     if not events:
         return ()
@@ -1141,71 +1244,81 @@ def _continuous_component_source_context(
     source_without_commander: bool,
 ) -> ContinuousEffectSourceContext:
     """Prepare the typed current-source facts used by one registered component."""
-    from ..entry_designations import LINKED_COLOR_PROTECTION_HANDLER_ID
-    from ..soulbond_model import SOULBOND_GRANT_HANDLER
-    from ..semantic_runtime.quantified_anthems import recipient_attack_history_facts
-
-    from ..linked_card_type import PROTECTION_HANDLER, bound_card_type
-
+    handler_id = descriptor.get("handler_id")
     linked_card_type = (
-        bound_card_type(source, program.key) if descriptor.get("handler_id") == PROTECTION_HANDLER else None
+        bound_card_type(source, program.key) if handler_id == _LINKED_CARD_TYPE_PROTECTION_HANDLER else None
     )
     linked_color = None
-    if descriptor.get("handler_id") == LINKED_COLOR_PROTECTION_HANDLER_ID:
-        from ..rules.chosen_color_target_shapes import current_linked_entry_color
-
+    if handler_id == LINKED_COLOR_PROTECTION_HANDLER_ID:
+        current_linked_entry_color = _hot_import(
+            "current_linked_entry_color",
+            lambda: __import__("quorune.rules.chosen_color_target_shapes", fromlist=("current_linked_entry_color",)).current_linked_entry_color,
+        )
         linked_color = current_linked_entry_color(source, program_key=program.key)
-    from ..linked_exile_characteristic_model import HANDLER_ID
-
-    linked_characteristic_cards = ()
-    if descriptor.get("handler_id") == HANDLER_ID:
-        from ..rules.linked_exile_characteristics import characteristic_link_binding, face_up_characteristic_links
-
-        linked_characteristic_cards = face_up_characteristic_links(state, source, characteristic_link_binding(descriptor))
-    from ..linked_exile_activation_model import (
-        LINKED_EXILE_ACTIVATION_HANDLER, LINKED_SELF_ACTIVATION_HANDLER, descriptor_binding, self_descriptor_binding,
+    linked_exile_char_handler = _hot_import(
+        "linked_exile_char_handler",
+        lambda: __import__("quorune.linked_exile_characteristic_model", fromlist=("HANDLER_ID",)).HANDLER_ID,
     )
+    linked_characteristic_cards = ()
+    if handler_id == linked_exile_char_handler:
+        characteristic_link_binding, face_up_characteristic_links = _hot_import(
+            "linked_exile_characteristics",
+            lambda: (
+                (m := __import__("quorune.rules.linked_exile_characteristics", fromlist=("characteristic_link_binding", "face_up_characteristic_links"))),
+                (m.characteristic_link_binding, m.face_up_characteristic_links),
+            )[1],
+        )
+        linked_characteristic_cards = face_up_characteristic_links(state, source, characteristic_link_binding(descriptor))
 
     linked_ability_pair = None
-    if descriptor.get("handler_id") in {LINKED_EXILE_ACTIVATION_HANDLER, LINKED_SELF_ACTIVATION_HANDLER}:
-        from ..rules.linked_exile_activations import source_pair
-
-        binding = (self_descriptor_binding(descriptor)
-                   if descriptor["handler_id"] == LINKED_SELF_ACTIVATION_HANDLER else descriptor_binding(descriptor))
+    if handler_id in {LINKED_EXILE_ACTIVATION_HANDLER, LINKED_SELF_ACTIVATION_HANDLER}:
+        source_pair = _hot_import(
+            "linked_exile_source_pair",
+            lambda: __import__("quorune.rules.linked_exile_activations", fromlist=("source_pair",)).source_pair,
+        )
+        binding = (_linked_exile_self_descriptor_binding(descriptor)
+                   if handler_id == LINKED_SELF_ACTIVATION_HANDLER else _linked_exile_descriptor_binding(descriptor))
         linked_ability_pair = source_pair(source, binding)
     paired_object = None
-    if descriptor.get('handler_id') == SOULBOND_GRANT_HANDLER:
-        from ..soulbond_state import paired_object_identity
+    if handler_id == SOULBOND_GRANT_HANDLER:
+        paired_object_identity = _hot_import(
+            "paired_object_identity",
+            lambda: __import__("quorune.soulbond_state", fromlist=("paired_object_identity",)).paired_object_identity,
+        )
         paired_object = paired_object_identity(state, source)
-    from ..protection_attachment_exceptions import (
-        CONTROLLED_ATTACHMENT_PROTECTION_HANDLER, simultaneous_attached_protection_cutoff,
-    )
 
     attached_object = (
         attached_object_identity(state.cards, source, players=state.players) if getattr(source, "attached_to", None) else None
     )
     protection_cutoff = None
-    if descriptor.get("handler_id") == CONTROLLED_ATTACHMENT_PROTECTION_HANDLER and attached_object is not None:
+    if handler_id == CONTROLLED_ATTACHMENT_PROTECTION_HANDLER and attached_object is not None:
         protection_cutoff = simultaneous_attached_protection_cutoff(source, attached_object.logical_object_id)
     modifier = descriptor.get("modifier")
     uses_signed_base_quantity = (
-        descriptor.get("handler_id") == ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID
+        handler_id == ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID
         and isinstance(modifier, Mapping) and modifier.get("base_stats_from_quantity") is True
     )
-    from ..semantic_runtime.chosen_name_land_mana import HANDLER as CHOSEN_LAND_MANA_HANDLER
-    from ..rules.resolved_land_name import current_linked_land_names
-
+    chosen_land_mana_handler = _hot_import(
+        "chosen_land_mana_handler",
+        lambda: __import__("quorune.semantic_runtime.chosen_name_land_mana", fromlist=("HANDLER",)).HANDLER,
+    )
     land_names = (current_linked_land_names(source, program)
-                  if descriptor.get("handler_id") == CHOSEN_LAND_MANA_HANDLER else ())
+                  if handler_id == chosen_land_mana_handler else ())
     source_designations = {
         key: value for key, value in (getattr(source, "annotations", {}) or {}).items()
         if key in {"chosen_color", "chosen_creature_type", "chosen_basic_land_type"}
     }
     if land_names:
         source_designations["resolved_land_names"] = land_names
-    from ..semantic_runtime.experience_characteristics import experience_static_quantity
-
+    experience_static_quantity = _hot_import(
+        "experience_static_quantity",
+        lambda: __import__("quorune.semantic_runtime.experience_characteristics", fromlist=("experience_static_quantity",)).experience_static_quantity,
+    )
     resolved_quantity = experience_static_quantity(state, source, descriptor, resolved_quantity)
+    recipient_attack_history_facts = _hot_import(
+        "recipient_attack_history_facts",
+        lambda: __import__("quorune.semantic_runtime.quantified_anthems", fromlist=("recipient_attack_history_facts",)).recipient_attack_history_facts,
+    )
     return ContinuousEffectSourceContext(
         cipher_encoded_object=_cipher_encoded_object(state, source, descriptor),
         enchanted_player=current_attached_player_seat(source,state.players, cards=state.cards),
@@ -1269,7 +1382,10 @@ def collect_card_program_continuous_effects(
     completed_layer_queries = characteristic_query_boundary_version(
         getattr(state, 'characteristic_query_boundary_version', None)
     ) is not None
-    from ..semantic_runtime.attached_commander_protection import COMMANDER_COMPLEMENT_PROTECTION_HANDLER
+    commander_protection_handler = _hot_import(
+        "commander_protection_handler",
+        lambda: __import__("quorune.semantic_runtime.attached_commander_protection", fromlist=("COMMANDER_COMPLEMENT_PROTECTION_HANDLER",)).COMMANDER_COMPLEMENT_PROTECTION_HANDLER,
+    )
 
     registry = default_continuous_effect_component_registry()
     registered_handler_ids = registry.handler_ids
@@ -1303,7 +1419,6 @@ def collect_card_program_continuous_effects(
             ):
                 continue
             if source.zone == 'graveyard':
-                from ..continuous_conditions import OwnerRelativeConditionSource
                 source = OwnerRelativeConditionSource(source)
             copied_fragments=copied_static_source_resolver(source) if copied_static_source_resolver is not None else None
             programs = () if getattr(source, 'face_down', False) else _continuous_programs_for_source(
@@ -1317,8 +1432,6 @@ def collect_card_program_continuous_effects(
                 metrics.card_program_lookups += 1
             copied_instances = None
             if copied_fragments is not None:
-                from ..composition_characteristics import copied_static_component_instances_from_canonical
-
                 canonical = canonical_ability_fragments(copied_fragments)
                 copied_instances = copied_static_component_instances_from_canonical(
                     canonical, static_component_keys_from_canonical(canonical),
@@ -1336,11 +1449,8 @@ def collect_card_program_continuous_effects(
                         descriptor.get("handler_id") or ""
                     ) not in registered_handler_ids:
                         continue
-                    if source.zone != "battlefield":
-                        from ..leveler_bands import LEVELER_BANDS_HANDLER_ID
-
-                        if descriptor.get("handler_id") == LEVELER_BANDS_HANDLER_ID:
-                            continue
+                    if source.zone != "battlefield" and descriptor.get("handler_id") == LEVELER_BANDS_HANDLER_ID:
+                        continue
                     if static_component_presence_only and not registry.may_affect_static_components(descriptor):
                         continue
                     skip, public_state = _component_public_state_snapshot(source, descriptor,
@@ -1352,7 +1462,7 @@ def collect_card_program_continuous_effects(
                         quantity_resolver=quantity_resolver,maximum_layer=maximum_layer)
                     commander_colors = None
                     without_commander = False
-                    if (descriptor.get('handler_id') == COMMANDER_COMPLEMENT_PROTECTION_HANDLER
+                    if (descriptor.get('handler_id') == commander_protection_handler
                             and getattr(source, 'attached_to', None)):
                         if commander_identity_resolver is None:
                             raise SemanticNodeError("Missing commander identity resolver")
