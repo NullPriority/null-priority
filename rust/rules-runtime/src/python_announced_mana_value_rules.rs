@@ -22,6 +22,7 @@ enum Scope {
     OwnCreature,
     Distinct,
     ActivationArtifact,
+    ActivationArtifactOrCreature,
     ActivationGraveyard,
     Saga,
     Energy,
@@ -38,6 +39,7 @@ impl Scope {
             Self::OwnCreature => "_OWN_GRAVEYARD_X_LIMIT",
             Self::Distinct => "_DISTINCT_OWN_GRAVEYARD_X_LIMIT",
             Self::ActivationArtifact => "_ACTIVATION_X_EQUAL",
+            Self::ActivationArtifactOrCreature => "_ACTIVATION_ARTIFACT_OR_CREATURE_X_EQUAL",
             Self::ActivationGraveyard => "_ACTIVATION_GRAVEYARD_X_LIMIT",
             Self::Saga => "_ACTIVATION_SAGA_X_EQUAL",
             Self::Energy => "ENERGY_REANIMATION_X_EQUAL",
@@ -56,6 +58,7 @@ impl Scope {
         matches!(
             self,
             Self::ActivationArtifact
+                | Self::ActivationArtifactOrCreature
                 | Self::ActivationGraveyard
                 | Self::Saga
                 | Self::Energy
@@ -72,7 +75,7 @@ impl Scope {
         }
     }
 }
-const SCOPES: [Scope; 12] = [
+const SCOPES: [Scope; 13] = [
     Scope::Cast,
     Scope::CastEqual,
     Scope::CastCreatureEqual,
@@ -80,6 +83,7 @@ const SCOPES: [Scope; 12] = [
     Scope::OwnCreature,
     Scope::Distinct,
     Scope::ActivationArtifact,
+    Scope::ActivationArtifactOrCreature,
     Scope::ActivationGraveyard,
     Scope::Saga,
     Scope::Energy,
@@ -309,7 +313,10 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
             result.set_item("mana_value", x)?;
             return Ok(result.into_any());
         }
-        Scope::CastEqual | Scope::CastCreatureEqual | Scope::ActivationArtifact => {
+        Scope::CastEqual
+        | Scope::CastCreatureEqual
+        | Scope::ActivationArtifact
+        | Scope::ActivationArtifactOrCreature => {
             let direct = "quorune.compiler.direct_target";
             let expected = if scope == Scope::CastEqual {
                 call(
@@ -327,6 +334,15 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
                     (),
                     Some(&fields!(py,"types_any"=>("creature",))),
                 )?
+            } else if scope == Scope::ActivationArtifactOrCreature {
+                call(
+                    py,
+                    direct,
+                    "DirectPermanentTargetSpec",
+                    (),
+                    Some(&fields!(py,"types_any"=>("artifact","creature"))),
+                )?
+                .call_method0("to_target_schema")?
             } else {
                 call(
                     py,
@@ -343,6 +359,8 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
                     "Announced cast equality requires exactly one nonland permanent"
                 } else if scope == Scope::CastCreatureEqual {
                     "Announced cast equality requires exactly one creature"
+                } else if scope == Scope::ActivationArtifactOrCreature {
+                    "Announced activation X requires one artifact or creature"
                 } else {
                     "Announced activation X requires one noncreature artifact"
                 }));
@@ -430,7 +448,10 @@ fn unbound_saga(py: Python<'_>) -> PyResult<Value<'_>> {
 fn declare<'py>(fixed: &Value<'py>, scope: Scope) -> PyResult<Value<'py>> {
     let py = fixed.py();
     let declared = copy(fixed)?;
-    let field = if scope == Scope::ActivationArtifact || scope.cast_equality() {
+    let field = if scope == Scope::ActivationArtifact
+        || scope == Scope::ActivationArtifactOrCreature
+        || scope.cast_equality()
+    {
         "mana_value"
     } else {
         "mana_value_max"
@@ -438,7 +459,9 @@ fn declare<'py>(fixed: &Value<'py>, scope: Scope) -> PyResult<Value<'py>> {
     let sample = declared.call_method1("pop", (field, py.None()))?;
     if !scope.cast_equality() && (declared.contains(LIMIT)? || !int(&sample) || sample.lt(0)?) {
         let failure = match scope {
-            Scope::ActivationArtifact => "Announced activation X needs one exact mana-value target",
+            Scope::ActivationArtifact | Scope::ActivationArtifactOrCreature => {
+                "Announced activation X needs one exact mana-value target"
+            }
             Scope::Cast => "An announced mana-value limit needs a closed fixed upper bound",
             _ => "An announced graveyard limit requires a closed fixed upper bound",
         };
@@ -480,7 +503,9 @@ fn derived_caps<'py>(schema: &Value<'py>) -> PyResult<Value<'py>> {
             "ACTIVATION_GRAVEYARD_MANA_VALUE_CAPABILITY"
         }
         Some(Scope::Energy) => "ENERGY_REANIMATION_CAPABILITY",
-        Some(Scope::ActivationArtifact) => "ANNOUNCED_ACTIVATION_X_CAPABILITY",
+        Some(Scope::ActivationArtifact | Scope::ActivationArtifactOrCreature) => {
+            "ANNOUNCED_ACTIVATION_X_CAPABILITY"
+        }
         Some(Scope::OwnCreature) => "OWN_GRAVEYARD_MANA_VALUE_CAPABILITY",
         _ => "ANNOUNCED_MANA_VALUE_TARGET_CAPABILITY",
     };
@@ -609,6 +634,23 @@ fn project_target<'py>(
     {
         let projected = bound(target, &make_int(py, 0)?, false)?;
         projected.del_item("mana_value")?;
+        if scope == Scope::CastCreatureEqual
+            && effects.len()? == 1
+            && get(&effects.get_item(0)?, "op")?.eq("gain_control")?
+        {
+            if !truth(&call_node(
+                "quorune.rules.control_capability_shapes",
+                "fixed_control_node_capabilities",
+                effects,
+                &projected,
+                mechanics,
+            )?)? {
+                return Err(invalid(
+                    "Announced equality requires its original direct target and result",
+                ));
+            }
+            return Ok(projected);
+        }
         let (leaf, mechanic) = if scope == Scope::CastSpellEqual {
             (
                 fields!(py,"op"=>"counter_stack_target","stack"=>"$target.0"),
@@ -744,7 +786,7 @@ fn project_target<'py>(
             }
             (reanimation, "fixed_target_reanimation_node_capabilities")
         }
-        Scope::ActivationArtifact => {
+        Scope::ActivationArtifact | Scope::ActivationArtifactOrCreature => {
             if !item.eq(fields!(py,"op"=>"destroy","card"=>"$target.0"))? {
                 return Err(invalid(
                     "The announced activation target needs its exact artifact destruction result",

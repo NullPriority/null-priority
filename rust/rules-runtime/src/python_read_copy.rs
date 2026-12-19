@@ -234,8 +234,6 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             } else {
                 self.copy_items(&result, list.iter().map(Ok), depth)
             }
-        } else if JOURNAL {
-            self.copy_journal_object(value, depth)
         } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
             let mut remaining = tuple.iter_borrowed();
             let Some(first_nested) = remaining.find(|item| !is_atom::<JOURNAL>(item)) else {
@@ -284,6 +282,8 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             let copied = PyTuple::new(value.py(), items)?.into_any();
             self.remember(identity, copied.clone())?;
             Ok(Some(copied))
+        } else if JOURNAL {
+            self.copy_journal_object(value, depth)
         } else if value
             .is_exact_instance_of::<crate::python_compiled_activation::CompiledActivationModels>()
         {
