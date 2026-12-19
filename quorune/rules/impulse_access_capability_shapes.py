@@ -19,6 +19,7 @@ from ..impulse_access_model import (
     IMPULSE_ACCESS_DECLARED_COUNT_CAPABILITY, IMPULSE_ACCESS_DECLARED_COUNT_VERSION,
     IMPULSE_ACCESS_NEXT_END_STEP_CAPABILITY, SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
     SHUFFLED_TOP_FREE_SPELL_VERSION,
+    IMPULSE_EXILE_SOURCE_POWER_VERSION, validate_impulse_exile_source_power,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, validate_spawn_settlement_impulse, POWER_COUNTED_IMPULSE_VERSION,
     ImpulseAccessDuration, validate_top_free_instant_sorcery,
     UPKEEP_EXILE_TYPE_TOKENS_VERSION, validate_upkeep_exile_type_tokens,
@@ -153,6 +154,12 @@ def declared_impulse_access_dependencies(effect):
         return ()
     from ..impulse_access_model import GRAVEYARD_PRICE_CAPABILITY, GRAVEYARD_PRICE_VERSION, graveyard_price_effect
 
+    if effect.get("schema_version") == IMPULSE_EXILE_SOURCE_POWER_VERSION:
+        validate_impulse_exile_source_power(effect)
+        return (
+            IMPULSE_ACCESS_CAPABILITY_ID,
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        )
     if effect.get("schema_version") == GRAVEYARD_PRICE_VERSION:
         if (effect != graveyard_price_effect() or type(effect["schema_version"]) is not int
                 or type(effect["count"]) is not int):
