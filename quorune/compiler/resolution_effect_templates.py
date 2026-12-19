@@ -408,6 +408,11 @@ def _source_context_resolution_template(
     scheduled_skip = scheduled_turn_skip_effect_template(text)
     if scheduled_skip is not None:
         return scheduled_skip
+    from ..rules.target_spell_counter_protection import target_spell_counter_protection_template
+
+    target_uncounterable = target_spell_counter_protection_template(text)
+    if target_uncounterable is not None:
+        return target_uncounterable
     untap_restriction = next_player_untap_effect_template(text)
     if untap_restriction is not None:
         return untap_restriction

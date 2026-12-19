@@ -43,6 +43,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "grant_cast_cascade",
                 "next_spell_improvise",
                 "next_spell_uncounterable",
+                "protect_stack_spell_from_counter",
                 "grant_next_spell_cost_reduction",
                 "grant_target_graveyard_escape",
                 "grant_target_graveyard_flashback",

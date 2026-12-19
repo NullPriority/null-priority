@@ -1013,6 +1013,7 @@ def _closed_effect_recognizers():
     from ..rules.fuse_shapes import closed_fused_program
     from ..rules.library_search_rule_shapes import is_closed_library_search_prohibition_program
     from ..rules.next_cast_counter_protection import is_closed_next_cast_protection_program
+    from ..rules.target_spell_counter_protection import is_closed_target_spell_counter_protection_program
     from ..rules.land_play_permissions import is_closed_turn_land_plays_program
     from ..rules.chosen_attack_turn import is_closed_chosen_attack_turn_program
     from ..rules.selected_untap_price import is_closed_selected_untap_win_program
@@ -1043,6 +1044,7 @@ def _closed_effect_recognizers():
         closed_fused_program,
         is_closed_library_search_prohibition_program,
         is_closed_next_cast_protection_program,
+        is_closed_target_spell_counter_protection_program,
         is_closed_next_cast_copy_program,
         is_closed_turn_creature_cast_draw_program,
         is_closed_temporary_cast_timing_program,

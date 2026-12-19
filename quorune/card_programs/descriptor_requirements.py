@@ -309,6 +309,12 @@ def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
         return delayed_cast
     if is_versioned_next_cast_protection(value):
         return next_cast_protection_payload_dependencies(value)
+    from ..rules.target_spell_counter_protection import (
+        is_target_spell_counter_protection_effect,
+        target_spell_counter_protection_payload_dependencies,
+    )
+    if is_target_spell_counter_protection_effect(value):
+        return target_spell_counter_protection_payload_dependencies(value)
     if value.get("op") == CAST_CASCADE_OPERATION:
         return cast_cascade_payload_dependencies(value)
     if value.get("op") == NEXT_SPELL_PAYMENT_OPERATION:

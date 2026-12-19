@@ -438,8 +438,8 @@ def _event_query_runtime_requirements(program):
     from ..rules.chosen_creature_departure import linked_creature_runtime_dependencies
     from ..saddle import saddle_activation_runtime_dependencies, saddled_attack_runtime_dependencies
     from ..rules.entry_permanent_results import (
-        entry_animation_runtime_dependencies, tapped_entry_untap_runtime_dependencies,
-        untapped_entry_tap_runtime_dependencies,
+        entry_animation_runtime_dependencies, entry_destroy_runtime_dependencies,
+        tapped_entry_untap_runtime_dependencies, untapped_entry_tap_runtime_dependencies,
     )
     from ..rules.transform_capability_shapes import triggered_source_transform_runtime_dependencies
     from ..rules.subtype_transform import subtype_transform_runtime_dependencies
@@ -501,6 +501,7 @@ def _event_query_runtime_requirements(program):
         (qualified_attack_runtime_dependencies,program,'qualified_attack'),
         (saddle_activation_runtime_dependencies,program,'saddle_activation'),
         (entry_animation_runtime_dependencies,program,'entry_animation'),
+        (entry_destroy_runtime_dependencies,program,'entry_destroy'),
         (tapped_entry_untap_runtime_dependencies, program, 'tapped_entry_untap'),
         (untapped_entry_tap_runtime_dependencies, program, 'untapped_opponent_entry_tap'),
         (triggered_source_transform_runtime_dependencies,program,'triggered_source_transform'),
@@ -1421,10 +1422,11 @@ def _collect_dynamic_runtime_requirements(program):
     from ..rules.matching_discard_counter import program_dependencies as matching_discard_counter_dependencies
 
     from ..rules.controller_end_step_hand_refill import program_dependencies as end_step_refill_dependencies
+    from ..rules.controller_step_hand_refill import UPKEEP_HAND_REFILL
     from ..rules.resolved_land_name import program_dependencies as resolving_land_name_dependencies
 
     for check in (cast_hand_refill_dependencies, matching_discard_counter_dependencies, end_step_refill_dependencies,
-                  resolving_land_name_dependencies):
+                  UPKEEP_HAND_REFILL.program_dependencies, resolving_land_name_dependencies):
         try:
             required.update(check(program))
         except (TypeError, ValueError, KeyError) as exc:
