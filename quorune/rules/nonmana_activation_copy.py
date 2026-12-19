@@ -61,8 +61,8 @@ def opposing_nonmana_damage_condition():
     return _nonmana_source_condition("ne", artifact_or_creature=True, creature_or_land=True)
 
 
-def opposing_nonmana_damage_effect():
-    return {"op": "damage", "source": "$source", "target": "$context.player", "amount": 2}
+def opposing_nonmana_damage_effect(amount=2):
+    return {"op": "damage", "source": "$source", "target": "$context.player", "amount": amount}
 
 
 def observes_qualified_nonmana_activation(host):
@@ -87,11 +87,13 @@ def observes_opposing_nonmana_damage(host):
 
 def _opposing_nonmana_damage_dependencies(program, condition):
     effects = thaw_value(program.effects)
+    amount = effects[0].get("amount") if len(effects) == 1 and isinstance(effects[0], Mapping) else None
     if ((program.event, program.active_zone) != (ABILITY_ACTIVATION_COPY_EVENT, "battlefield")
             or condition != opposing_nonmana_damage_condition()
             or program.target_schema is not None or program.handlers or program.cost_schema is not None
             or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or effects != [opposing_nonmana_damage_effect()] or type(effects[0]["amount"]) is not int):
+            or type(amount) is not int or amount not in (1, 2)
+            or effects != [opposing_nonmana_damage_effect(amount)]):
         raise ValueError("An opposing activation damage trigger needs its original event actor and fixed damage")
     return (OPPOSING_NONMANA_DAMAGE_CAPABILITY, *OPPOSING_NONMANA_DAMAGE_DEPENDENCIES)
 

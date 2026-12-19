@@ -15,6 +15,7 @@ from ..spell_mana_counts import TREASURE_MANA_SPENT_FIELD
 from ..util import stable_json
 
 
+NO_COLORED_MANA_SPENT_FIELD = "no_colored_mana_spent"
 SPELL_CAST_KEYWORD_CAPABILITY = "trigger.event.spell_cast_keyword"
 CAST_SPELL_KEYWORDS = frozenset({"flying", "cascade", "infect"})
 SOURCE_KICKED_CAST_CAPABILITY = "trigger.condition.source_spell_kicked"
@@ -132,6 +133,7 @@ class SpellCastEvent:
     schema_version: int = 2
     physical_card: bool | None = None
     treasure_mana_spent: int | None = None
+    no_colored_mana_spent: bool | None = None
     paired_kicker_paid: PairedKickerPaid | None = None
     kicker_fingerprint: str | None = None
 
@@ -300,6 +302,10 @@ class SpellCastEvent:
             or not 0 < self.treasure_mana_spent <= self.mana_spent_total
         ):
             raise SpellCastEventError("Treasure payment requires its positive share of actual cast mana")
+        if self.no_colored_mana_spent is not None and (
+            self.schema_version not in {7, 8, 9, 10} or self.no_colored_mana_spent is not True
+        ):
+            raise SpellCastEventError("No-colored-mana cast fact must be True on version-seven+ events")
 
     def to_context(self) -> dict[str, Any]:
         context = {
@@ -360,6 +366,8 @@ class SpellCastEvent:
                 context[PAID_PAIRED_KICKER_LINKS] = list(self.paired_kicker_paid.selected_links)
         if self.treasure_mana_spent is not None:
             context[TREASURE_MANA_SPENT_FIELD] = self.treasure_mana_spent
+        if self.no_colored_mana_spent is not None:
+            context[NO_COLORED_MANA_SPENT_FIELD] = self.no_colored_mana_spent
         return context
 
     @classmethod
@@ -425,6 +433,8 @@ class SpellCastEvent:
                     raise SpellCastEventError("Derived paired Kicker links disagree with actual payment")
         if version in {7, 8, 9, 10} and value.get(TREASURE_MANA_SPENT_FIELD) is not None:
             expected.add(TREASURE_MANA_SPENT_FIELD)
+        if version in {7, 8, 9, 10} and value.get(NO_COLORED_MANA_SPENT_FIELD) is not None:
+            expected.add(NO_COLORED_MANA_SPENT_FIELD)
         if set(value) != expected:
             raise SpellCastEventError(
                 "Normalized spell-cast events have a closed schema"
@@ -487,6 +497,7 @@ class SpellCastEvent:
             mana_spent_total=value.get('mana_spent_total'),
             physical_card=value.get("physical_card"),
             treasure_mana_spent=value.get(TREASURE_MANA_SPENT_FIELD),
+            no_colored_mana_spent=value.get(NO_COLORED_MANA_SPENT_FIELD),
             targets=(
                 tuple(arrays["targets"])
                 if version in {5, 6, 7, 8, 9, 10}
