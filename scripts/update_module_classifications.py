@@ -54,6 +54,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/transaction_snapshot.py",
         "quorune/damage_recipient_types.py",
         "quorune/ninjutsu_reveal_version.py",
+        "quorune/replacement_shield_model.py",
+        "quorune/foretold_spell_condition_model.py",
     }:
         return "domain"
     if relative in {
@@ -61,6 +63,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/planar.py",
         "quorune/team.py",
         "quorune/variant_setup.py",
+        "quorune/declaration_restriction_block_rules.py",
+        "quorune/declaration_restriction_evaluation.py",
     }:
         return "rules"
     if relative in {"quorune/attack_history_quantity.py", "quorune/departure_grant.py"}:
