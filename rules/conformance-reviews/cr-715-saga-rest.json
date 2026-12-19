@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 715 — Remaining Saga rules",
+  "cases": [
+    {
+      "rule_id": "715.1",
+      "rule_text_sha256": "a70426e9b28273de58dbe2edcd46f38fa4ba82bd98a349232ec0087742d319f3",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.saga_lifecycle",
+        "quorune.saga_progression"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_715"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical card layout definition for Saga striated text boxes."
+      ]
+    },
+    {
+      "rule_id": "715.1a",
+      "rule_text_sha256": "dd889b466d3d7e251135484912764afd1152501352fce39e3ee5dc11fc5ecdfe",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.saga_lifecycle",
+        "quorune.saga_progression"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_715"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical card layout definition for enchantment creature Sagas."
+      ]
+    },
+    {
+      "rule_id": "715.2a",
+      "rule_text_sha256": "202a7318d0c7f18e499e9769f4179ab245fbcb5349c86b64ab74fe91ede2eb4c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.saga_lifecycle",
+        "quorune.saga_progression"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_715"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines Roman numeral chapter symbol notation."
+      ]
+    },
+    {
+      "rule_id": "715.2b",
+      "rule_text_sha256": "99e8bf8b1e392e5306ad2c050f65474ce6e3b29c364c86c21cbe57dd4b2d17fe",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.saga_lifecycle",
+        "quorune.saga_progression"
+      ],
+      "executable_test_ids": [
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_compiled_ordinary_saga_chapter_dispatches_and_resolves",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_precombat_saga_progression_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Chapter triggers fire when lore counters cross from below N to at least N."
+      ]
+    },
+    {
+      "rule_id": "715.2c",
+      "rule_text_sha256": "26a59b3254866aff73cca917450574797749305c146dca9d7f5233031977c09d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.saga_lifecycle",
+        "quorune.saga_progression"
+      ],
+      "executable_test_ids": [
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_grouped_chapters_cross_order_resolve_and_replay_like_separate_lines"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Grouped chapter symbols behave identically to separate chapter abilities for each numeral."
+      ]
+    }
+  ]
+}

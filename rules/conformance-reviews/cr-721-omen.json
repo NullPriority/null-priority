@@ -1,0 +1,293 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 721 — Omen Cards",
+  "cases": [
+    {
+      "rule_id": "721.1",
+      "rule_text_sha256": "3911de77af8b74f89c1e5ed709a6b0f7712b10da17fa2040284032edf4e1366c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_721"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical inset-frame definition for Omen cards."
+      ]
+    },
+    {
+      "rule_id": "721.2",
+      "rule_text_sha256": "d196b49f5e7531a7066786fbd9467ad970099d3616c285f39ec2cac71b8e1eab",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_721"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines that the inset frame specifies alternative spell characteristics."
+      ]
+    },
+    {
+      "rule_id": "721.2a",
+      "rule_text_sha256": "d6de2f461b6be14237d3c74aacbd39d1974fd279aa88058afdcc6079999ab89b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_face_boundaries.OmenFaceBoundaryTests.test_omen_identity_is_intrinsic_even_during_normal_cast_and_after_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Objects 'with an Omen' are matched even when not using the Omen face."
+      ]
+    },
+    {
+      "rule_id": "721.2b",
+      "rule_text_sha256": "4703dcbf48b4e36eedc936b783c4e55f1c5182cb23d0ad27d624020b134d8528",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_resolution.OmenRuntimeTests.test_dormant_inset_survives_recopy_until_replaced"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Alternative Omen characteristics are part of the object's copiable values."
+      ]
+    },
+    {
+      "rule_id": "721.2c",
+      "rule_text_sha256": "fa45ad62bc5bacd2d53ced02787077ce3435a78dcb13ca4cd704e38a0af73650",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_face_boundaries.OmenFaceBoundaryTests.test_single_card_produces_two_exclusive_cast_views_and_restores_normal_face"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "States that each omen card is only one physical card."
+      ]
+    },
+    {
+      "rule_id": "721.3a",
+      "rule_text_sha256": "b46fd2bae2c41a4d212f9cc100133c12ae590bc9e218bf3b30bdded413cd6caf",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_face_boundaries.OmenFaceBoundaryTests.test_only_the_announced_omen_face_can_meet_a_selective_permission",
+        "tests.test_omen_face_boundaries.OmenFaceBoundaryTests.test_single_card_produces_two_exclusive_cast_views_and_restores_normal_face"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Casting legality evaluates only alternative Omen characteristics when cast as an Omen."
+      ]
+    },
+    {
+      "rule_id": "721.3b",
+      "rule_text_sha256": "034c1a917774dc4603925b96fec82118f1b6743faa16af07efba9de23ff909f7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_face_boundaries.OmenFaceBoundaryTests.test_single_card_produces_two_exclusive_cast_views_and_restores_normal_face"
+      ],
+      "required_scenarios": [
+        "positive"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [],
+      "notes": [
+        "On the stack as an Omen, the spell has only its alternative characteristics."
+      ]
+    },
+    {
+      "rule_id": "721.3c",
+      "rule_text_sha256": "314abed59c71985665f2ea7c48a0c2960922eec665a48d36ac0c258f40f43c10",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_face_boundaries.OmenFaceBoundaryTests.test_copied_omen_has_its_own_face_and_does_not_consume_the_original",
+        "tests.test_omen_resolution.OmenRuntimeTests.test_original_and_opponent_copy_shuffle_their_owners_libraries_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Copies of an Omen spell are also Omen spells with the alternative characteristics."
+      ]
+    },
+    {
+      "rule_id": "721.3d",
+      "rule_text_sha256": "7442838cfc9acaa6d045accb56e6d10ba3afbffab039ea54440a7330fd930f89",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_resolution.OmenRuntimeTests.test_original_and_opponent_copy_shuffle_their_owners_libraries_and_replay",
+        "tests.test_omen_resolution.OmenRuntimeTests.test_countered_fizzled_and_normal_face_casts_do_not_shuffle"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Resolving Omen spells shuffle into their owner's library instead of going to the graveyard."
+      ]
+    },
+    {
+      "rule_id": "721.4",
+      "rule_text_sha256": "af696dd886c8385e0f0737a69765ccbc730cdb5c9badf24609f3ca1fc351e5aa",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_face_boundaries.OmenFaceBoundaryTests.test_single_card_produces_two_exclusive_cast_views_and_restores_normal_face",
+        "tests.test_omen_face_boundaries.OmenFaceBoundaryTests.test_omen_identity_is_intrinsic_even_during_normal_cast_and_after_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Off the stack (or cast normally), an omen card has only its normal characteristics."
+      ]
+    },
+    {
+      "rule_id": "721.5",
+      "rule_text_sha256": "2408af26b08e32f673ade2b9e12bb26355cccc56f3834f44d23e49d660063dec",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.omen",
+        "quorune.cast_face_offers"
+      ],
+      "executable_test_ids": [
+        "tests.test_omen_face_boundaries.OmenFaceBoundaryTests.test_alternative_names_are_individually_choosable_in_both_resolvers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Choose-a-card-name effects may choose an omen card's alternative name."
+      ]
+    }
+  ]
+}

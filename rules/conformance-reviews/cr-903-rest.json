@@ -1,0 +1,336 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 903 — Remaining Commander rules",
+  "cases": [
+    {
+      "rule_id": "903.1",
+      "rule_text_sha256": "7f43175c4fe819dc9dd2fc7a04da918ecb82b5973bb949ee33e62c42e7eb27dc",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_commander_section_heading_and_parent_traces"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory rule defining the Commander variant as normal Magic rules plus Section 903 additions."
+      ]
+    },
+    {
+      "rule_id": "903.2",
+      "rule_text_sha256": "44aa4cd008c1efe7713f3d98413ef4121079a1295d8ba04525811d6d5f5afe2b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction",
+        "quorune.variant_setup"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_commander_section_heading_and_parent_traces"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines default Commander game structure (two-player or Free-for-All multiplayer without range of influence)."
+      ]
+    },
+    {
+      "rule_id": "903.3b",
+      "rule_text_sha256": "7da000ed8c53763a716deaa359058b4fb75e338ba19540527eea9ae27b91ed83",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction",
+        "quorune.meld_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_commander_zone_stack_and_control_are_distinct_during_paid_cast_and_theft",
+        "tests.test_closure273_commander_reference.ReferenceTests.test_designated_half"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "If a player's commander melds, the resulting melded permanent is that player's commander."
+      ]
+    },
+    {
+      "rule_id": "903.3d",
+      "rule_text_sha256": "de25b87fb4a4faeef5e42379d8ca95506cdded4e11e08b840ca8af1b7db651d9",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_commander_reference.ReferenceTests.test_spell_reference",
+        "tests.test_closure273_commander_reference.ReferenceTests.test_designated_half",
+        "tests.test_meld_pair.MeldPairTests.test_commander_zone_stack_and_control_are_distinct_during_paid_cast_and_theft"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "References to controlling, casting, or finding a commander match the battlefield permanent, spell, or zone card respectively."
+      ]
+    },
+    {
+      "rule_id": "903.3e",
+      "rule_text_sha256": "ab32f9bca4306c1426d0ecab4c6504d35bc04ecd71342031b099ba9320f1cba8",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_commander_reference.ReferenceTests.test_current_power",
+        "tests.test_commander_identity_life_draw.CommanderIdentityLifeDrawTests.test_paid_draw_uses_payers_distinct_partner_colors_after_zone_and_control_changes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Effects reading a characteristic of 'your commander' see current modified characteristics in all zones."
+      ]
+    },
+    {
+      "rule_id": "903.4",
+      "rule_text_sha256": "fe609aa31fc9a54e29939582bf8d3404ea0dc4bc753f75449787327ddf35cbb7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_commander_construction_category",
+        "tests.test_closure273_commander_identity.IdentityTests.test_frozen",
+        "tests.test_closure273_commander_identity.IdentityTests.test_physical_registration"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Color identity derives from mana symbols in mana cost and rules text plus CDAs and color indicators."
+      ]
+    },
+    {
+      "rule_id": "903.4a",
+      "rule_text_sha256": "fa49489c182663a9be02296764a040216895ac8a240ba0eda1968fe8bd6c71b2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_commander_identity.IdentityTests.test_frozen",
+        "tests.test_closure273_commander_identity.IdentityTests.test_physical_registration",
+        "tests.test_commander_identity_life_draw.CommanderIdentityLifeDrawTests.test_paid_draw_uses_payers_distinct_partner_colors_after_zone_and_control_changes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Color identity is established before the game begins and remains frozen for cards throughout the game."
+      ]
+    },
+    {
+      "rule_id": "903.4b",
+      "rule_text_sha256": "b6ea9e42af3e1f98eaf587f6f117a4b525072c1540457358d5377a98ffdb7acd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_commander_identity.IdentityTests.test_declaration",
+        "tests.test_closure273_commander_identity.IdentityTests.test_price"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Pregame commander color-choice static abilities establish color identity and persist across zone changes."
+      ]
+    },
+    {
+      "rule_id": "903.4c",
+      "rule_text_sha256": "595002660c6a01faf73fa5597c1d9fb2e47afb65437768aca3c9f461c3a35048",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_commander_construction_category"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated reminder-text-ignored color-identity test (e.g. Extort symbol) verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test confirming mana symbols solely inside reminder text are excluded from color identity."
+      ]
+    },
+    {
+      "rule_id": "903.4d",
+      "rule_text_sha256": "8d6361a26387767634e35f0fa3edd4aa1311344f0611d0118d907c9e9134fb8a",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_commander_identity.IdentityTests.test_frozen"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated DFC back-face color-identity inclusion test verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test confirming a DFC back face's mana cost/indicator contributes to color identity."
+      ]
+    },
+    {
+      "rule_id": "903.4e",
+      "rule_text_sha256": "5b5f40ebe26e7a4e5b8666c6b3ef720ebf163f6ef6b3511efb86543cb01dcc8e",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_commander_identity.IdentityTests.test_frozen"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated Adventure/alternative-characteristics color-identity inclusion test verified in this review."
+      ],
+      "notes": [
+        "Pending explicit test confirming alternative characteristics (e.g. Adventure) contribute to color identity."
+      ]
+    },
+    {
+      "rule_id": "903.4f",
+      "rule_text_sha256": "bedc9dc2678e910dfadbd20df751ecde1602c3be13770bad426715bd7c324d33",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander",
+        "quorune.designated_construction"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_identity_life_draw.CommanderIdentityLifeDrawTests.test_zero_color_payment_is_legal_and_missing_or_unaffordable_designation_cannot_pay",
+        "tests.test_closure273_commander_identity.IdentityTests.test_malformed_registration_is_not_absence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Absent commander makes color-identity queries undefined and costs referencing them unpayable."
+      ]
+    }
+  ]
+}

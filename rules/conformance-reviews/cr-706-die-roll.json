@@ -1,0 +1,496 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 706 — Rolling a Die",
+  "cases": [
+    {
+      "rule_id": "706.1",
+      "rule_text_sha256": "50d4095e8e51c481e71f6e2571ac44a60dd621448aad5d462908f9c7a0647b25",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706",
+        "tests.test_closure273_20_rolls.RollTests.test_priority"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "General framing rule stating that die-roll instructions specify die kind and count."
+      ]
+    },
+    {
+      "rule_id": "706.1a",
+      "rule_text_sha256": "7fc6b06f17e78d3aa3e730445ed4bc91c380e71f529fd47d3a3083365b79da78",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.valid_die_size",
+        "quorune.rules.random_selection.roll_fixed_die"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_20_rolls.RollTests.test_priority",
+        "tests.test_repair283_dice.DiceTests.test_specification"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Positive integer N-sided die validation and uniform 1..N sampling."
+      ]
+    },
+    {
+      "rule_id": "706.1b",
+      "rule_text_sha256": "f5ec908144177f7a757de2d2ac74c5c4e9f22af41b37bf2a11ad635a0d9befb2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.RandomMethodAgreement"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_20_coins.CoinCommitTests.test_consent",
+        "tests.test_closure273_added_coin.CommittedRandomTests.test_method_and_call"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Digital/alternate random substitution requires unanimous agreement on equal-weight outcomes."
+      ]
+    },
+    {
+      "rule_id": "706.2",
+      "rule_text_sha256": "6fd21e64d1cf4fe9aafab9eb17236206bf34895421009630db05a75198aab536",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_stored_dice.StoredDiceTests.test_retained_results_skip_ignored_samples_and_preserve_adjustments",
+        "tests.test_repair285_dice.MixedTests.test_repair285_dice_MixedTests_override",
+        "tests.test_closure273_20_rolls.RollTests.test_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Natural result is computed before additive/subtractive modifiers to produce the final roll result."
+      ]
+    },
+    {
+      "rule_id": "706.2a",
+      "rule_text_sha256": "59c4bb4f2d81955aa536a5eb1ecc9fdc0cdcbbf4d9c670496f4633be2edd2dac",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair285_dice.MixedTests.test_repair285_dice_MixedTests_payment",
+        "tests.test_repair283_dice.DiceTests.test_repair283_dice_DiceTests_payment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Optional/paid die-roll modifiers allow mana-ability payment before application."
+      ]
+    },
+    {
+      "rule_id": "706.2b",
+      "rule_text_sha256": "89117be7895394003847eb33191009a95de18ffbc4916e1c4b6f86fa1249da8b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_20_rolls.RollTests.test_priority",
+        "tests.test_repair285_dice.MixedTests.test_repair285_dice_MixedTests_override"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Multiple die-roll modifiers apply in order: rerolls first, then numeric adjustments chosen by the roller."
+      ]
+    },
+    {
+      "rule_id": "706.3",
+      "rule_text_sha256": "70b578c53752302c85ff22584397dee723d9e3d9f9e15e7a67c42cda6b880a56",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory definition for abilities containing a die-roll results table."
+      ]
+    },
+    {
+      "rule_id": "706.3a",
+      "rule_text_sha256": "e4708d7ca8167595d73967220a9955bd25e66c47e518de575ecb59f443ffa8c8",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated general results-table striation range (N1-N2, N+) test witness verified in this review."
+      ],
+      "notes": [
+        "Die roll outcomes and numeric modifiers are implemented, but a general results-table striation parser test was not verified here."
+      ]
+    },
+    {
+      "rule_id": "706.3b",
+      "rule_text_sha256": "8d10aae358155369b0cb86cc7f29fc4f83f416fb89135c0c78f6116a818d50f1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Structural rule defining roll instruction, modifiers, follow-ups, and results table as one ability."
+      ]
+    },
+    {
+      "rule_id": "706.3c",
+      "rule_text_sha256": "54b4d5e64a4524a734c5a179da46b4af68fbf040eb9434a729fe307d0e042732",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "No dedicated 'Roll again' results-chart modifier-inheritance witness verified in this review."
+      ],
+      "notes": [
+        "Pending dedicated test verifying that results-table 'Roll again' preserves die kind, count, and modifiers."
+      ]
+    },
+    {
+      "rule_id": "706.4",
+      "rule_text_sha256": "5e9d30d7c073c4872d4e09676a645d29c8aa487d724d6d023d3bb253e65ff530",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines that non-table die-roll abilities state directly how results are used."
+      ]
+    },
+    {
+      "rule_id": "706.5",
+      "rule_text_sha256": "974a7ec4ba18a0298ef7c12d1ca4f4010ca413c3f7372db704f0175ea62fb24f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_20_rolls.RollTests.test_pair",
+        "tests.test_repair282_luck.LuckTests.test_repair282_luck_LuckTests_pair"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Celebr-8000 rolled_doubles checks equality between the two rolled die results."
+      ]
+    },
+    {
+      "rule_id": "706.6",
+      "rule_text_sha256": "c03358b7b689487af027758cd6304aecf532e29adc7e0a27b6297310e5c69547",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.roll_fixed_die",
+        "quorune.rules.die_roll_occurrence.plan_fixed_die_roll",
+        "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_stored_dice.StoredDiceTests.test_retained_results_skip_ignored_samples_and_preserve_adjustments",
+        "tests.test_repair285_dice.MixedTests.test_repair285_dice_MixedTests_ties"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Ignored rolls are excluded from triggers/effects and tied lowest rolls offer a player choice."
+      ]
+    },
+    {
+      "rule_id": "706.7",
+      "rule_text_sha256": "d51e15b706e090b522a0c7bf3d47f4bbf028211855db919038ab7bc9e9320a04",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.die_roll_occurrence.PlanarRoll",
+        "quorune.planar"
+      ],
+      "executable_test_ids": [
+        "tests.test_planar_roll.PlanarRollTests.test_all_faces_are_generic_non_numeric_rolls",
+        "tests.test_closure273_added_dice.DiceConnections.test_planar_publication"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Planar die rolls trigger roll-a-die abilities while being excluded from numeric result effects."
+      ]
+    },
+    {
+      "rule_id": "706.8",
+      "rule_text_sha256": "ef97995a8fe52966f5119b48fc6ad17ba9178851fed7babf70c0805a2318d7c5",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.stored_dice.StoredDice",
+        "quorune.rules.stored_dice.StoredResult",
+        "quorune.rules.stored_dice.read_stored_dice"
+      ],
+      "executable_test_ids": [
+        "tests.test_stored_dice.StoredDiceTests.test_centaur_controller_choice_and_zero_rerolls"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Overview rule describing Centaur of Attention's stored die-roll abilities."
+      ]
+    },
+    {
+      "rule_id": "706.8a",
+      "rule_text_sha256": "dac92aefe2283eea775449001ecdc7eef637cb722817c1eb1b1a671bd5c06582",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.stored_dice.StoredDice",
+        "quorune.rules.stored_dice.StoredResult",
+        "quorune.rules.stored_dice.read_stored_dice"
+      ],
+      "executable_test_ids": [
+        "tests.test_stored_dice.StoredDiceTests.test_same_value_distinct_kinds_and_repeated_store",
+        "tests.test_stored_dice.StoredDiceTests.test_retained_mixed_kind_store_and_selected_adjustments"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Stored results retain both die kind and numeric value on the permanent."
+      ]
+    },
+    {
+      "rule_id": "706.8b",
+      "rule_text_sha256": "82a016bec77be0a6df2a435f08e0a94cfd8cee43c657e890b2e82e2483e74e08",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.stored_dice.StoredDice",
+        "quorune.rules.stored_dice.StoredResult",
+        "quorune.rules.stored_dice.read_stored_dice"
+      ],
+      "executable_test_ids": [
+        "tests.test_stored_dice.StoredDiceTests.test_centaur_controller_choice_and_zero_rerolls",
+        "tests.test_stored_dice.StoredDiceTests.test_subset_mixed_dice_seeded_ordinals_and_reload",
+        "tests.test_stored_dice.StoredDiceTests.test_retained_group_checkpoint_seeded_replay_and_zero_choice"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Rerolling stored results replaces the selected subset using each stored die kind and replays deterministically."
+      ]
+    },
+    {
+      "rule_id": "706.8c",
+      "rule_text_sha256": "6b7ee737f2903415339cebed29a6c3b1f8a37ac912150e12482cdb63b3bdb73c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.stored_dice.StoredDice",
+        "quorune.rules.stored_dice.StoredResult",
+        "quorune.rules.stored_dice.read_stored_dice"
+      ],
+      "executable_test_ids": [
+        "tests.test_stored_dice.StoredDiceTests.test_linked_grants_and_zone_change",
+        "tests.test_stored_dice.StoredDiceTests.test_choice_checkpoint_rejects_unknowns_and_forged_link"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Linked store and reroll abilities track identity strictly across zones and forged links fail closed."
+      ]
+    }
+  ]
+}
