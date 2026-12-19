@@ -114,10 +114,46 @@ test("publicSource refuses hidden, face-down, or mismatched sources", () => {
     },
   };
   assert.equal(publicSource({ source: "War's Toll", source_ref: "A1" }, view)?.n, "War's Toll");
+  assert.equal(publicSource({ source: "War's Toll", source_ref: "A1" }, view)?.sourceSeat, "A");
+  assert.equal(publicSource({ source: "War's Toll", source_ref: "A1" }, view)?.sourceZone, "bf");
   assert.equal(publicSource({ source: "Secret", source_ref: "A2" }, view), undefined);
   assert.equal(publicSource({ source: "?", source_ref: "A3" }, view), undefined);
   assert.equal(publicSource({ source: "Different", source_ref: "A1" }, view), undefined);
   assert.equal(publicSource({ operation: "restriction", value: "Can't block" }, view), undefined);
+});
+
+test("publicSource resolves public non-permanent graveyard/exile sources with zone metadata and highlights", () => {
+  const view = {
+    definitions: {
+      "c1346677": { n: "Panic Attack", t: "Sorcery", m: "{2}{R}", o: "Up to three target creatures can't block this turn." },
+      "27e9db49": { n: "Fog", t: "Instant", m: "{G}", o: "Prevent all combat damage that would be dealt this turn." },
+    },
+    tokenArt: {},
+    state: {
+      players: {
+        A: {
+          bf: [],
+          gy: [{ id: "A5", cid: "c1346677", n: "Panic Attack" }],
+          ex: [{ id: "A6", cid: "27e9db49", n: "Fog" }],
+          cmd: [],
+        },
+      },
+    },
+  };
+  const panic = publicSource({ source: "Panic Attack", source_ref: "A5" }, view);
+  assert.equal(panic?.sourceSeat, "A");
+  assert.equal(panic?.sourceZone, "gy");
+  assert.equal(
+    sourceHighlight({ operation: "restriction", value: "Can't block", match: "can't block" }, [String(panic?.o ?? "")]),
+    "Up to three target creatures can't block this turn.",
+  );
+  const fog = publicSource({ source: "Fog", source_ref: "A6" }, view);
+  assert.equal(fog?.sourceSeat, "A");
+  assert.equal(fog?.sourceZone, "ex");
+  assert.equal(
+    sourceHighlight({ operation: "prevention", value: "Prevent all combat damage", match: "prevent" }, [String(fog?.o ?? "")]),
+    "Prevent all combat damage that would be dealt this turn.",
+  );
 });
 
 test("durationLabel maps engine durations to concise readable text", () => {

@@ -5,7 +5,6 @@ import { LoyaltyIcon, loyaltyRule, ManaText } from "../../ManaText";
 import type { JsonValue } from "../../generated/protocol";
 import { placeInspectionPreview } from "./previewPlacement";
 import { durationLabel, externalRuleChanges, paragraphs, publicSource, ruleGroups, ruleLines, sourceHighlight, type InspectionView, type Row } from "./ruleChanges";
-import { CardMention } from "./CardMention";
 import { followSlab, slabOutline } from "../../tabletop/scene/slabProjection";
 import "./rule-changes.css";
 import { InlineActivation, placeActivations, type ActivationControls } from "./InlineActivation";
@@ -171,31 +170,6 @@ export function RuleChanges({ view, display, oracle, printed, loyalty, keywords,
   const { inline, extra } = placeActivations(activations?.rows ?? [], display.text_mode === "unavailable" ? [] : groups);
   const active = lines.some(line => line.keyword && line.change !== "removed");
   return <section className="oracle-rules merged-rules" aria-label={display.text_mode ? "Current rules text" : "Oracle text"}>
-    {modifiers.length > 0 && <ul className="rule-modifiers" aria-label="Active restrictions and requirements">
-      {modifiers.map((reason, index) => {
-        const op = String(reason.operation ?? "");
-        const category = typeof reason.category === "string" ? reason.category : undefined;
-        const resolved = publicSource(reason, view);
-        const sourceName = typeof resolved?.n === "string" ? resolved.n
-          : typeof reason.source === "string" && reason.source ? reason.source : undefined;
-        const sourceRef = typeof resolved?.id === "string" ? resolved.id
-          : typeof reason.source_ref === "string" && reason.source_ref ? reason.source_ref : undefined;
-        const duration = durationLabel(reason.duration);
-        return <li key={JSON.stringify([index, op, reason.value, reason.source_ref, reason.duration])}
-          className="rule-modifier" data-rule-modifier={op} data-rule-category={category}>
-          <ChangeText view={view} reason={reason} label={sourceName ? `${String(reason.value)} — ${sourceName}` : String(reason.value)}>
-            <ManaText text={String(reason.value)} />
-          </ChangeText>
-          {sourceName && <span className="rule-modifier-source">
-            {" — "}
-            {resolved && sourceRef
-              ? <CardMention cardRef={sourceRef}>{sourceName}</CardMention>
-              : sourceName}
-          </span>}
-          {duration && <small className="rule-modifier-duration"> ({duration})</small>}
-        </li>;
-      })}
-    </ul>}
     {display.text_mode === "unavailable" && <small>Current rules text is incomplete.</small>}
     {Array.isArray(display.components) && <small className="rule-composition">Mutated · {display.components.length} cards</small>}
     <div aria-label={active ? "Current abilities" : undefined}>
@@ -223,6 +197,26 @@ export function RuleChanges({ view, display, oracle, printed, loyalty, keywords,
         </p>;
       })}
     </div>
+    {modifiers.length > 0 && <div className="rule-modifiers" aria-label="Active restrictions and requirements">
+      {modifiers.map((reason, index) => {
+        const op = String(reason.operation ?? "");
+        const category = typeof reason.category === "string" ? reason.category : undefined;
+        const resolved = publicSource(reason, view);
+        const duration = durationLabel(reason.duration);
+        const fallbackCause = !resolved ? [reason.source, duration].filter(Boolean).join(" · ") : "";
+        const label = [String(reason.value), resolved ? undefined : reason.source, duration].filter(Boolean).join(" · ");
+        return <p key={JSON.stringify([index, op, reason.value, reason.source_ref, reason.duration])}
+          className="rule-modifier" data-rule-modifier={op} data-rule-category={category}>
+          <ChangeText view={view} change="added" reason={reason} label={label}>
+            <ManaText text={String(reason.value)} />
+          </ChangeText>
+          {resolved && duration && <span className="rule-modifier-duration"> · {duration}</span>}
+          {!resolved && fallbackCause && <span className="rule-cause">
+            <ChangeText view={view} reason={reason}>{fallbackCause}</ChangeText>
+          </span>}
+        </p>;
+      })}
+    </div>}
     {activations && extra.length > 0 && <div aria-label="Additional abilities">
       {extra.map((row, i) => <InlineActivation key={row.ref || i} row={row} controls={activations} />)}
     </div>}

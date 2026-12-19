@@ -109,6 +109,14 @@ def _rule_changes(
     return rows
 
 
+_PUBLIC_ZONE_WIRE = {
+    "battlefield": "bf",
+    "graveyard": "gy",
+    "exile": "ex",
+    "command": "cmd",
+}
+
+
 _WARS_TOLL_ATTACK_LINE = (
     "if a creature an opponent controls attacks, all creatures that opponent controls attack if able."
 )
@@ -781,6 +789,18 @@ class CardInspectionProjection:
             count += 1
         return count
 
+    def _external_public_source(self, source_id: str) -> dict[str, str]:
+        info = self._inspection_source(source_id)
+        if not info:
+            return {}
+        source = self.state.cards.get(source_id)
+        if source is not None and (wire_zone := _PUBLIC_ZONE_WIRE.get(source.zone)):
+            seat = source.controller if source.zone == "battlefield" else source.owner
+            if seat in self.state.players:
+                info["source_seat"] = seat
+                info["source_zone"] = wire_zone
+        return info
+
     def _external_rule_changes(
         self, card: CardInstance, effective: Mapping[str, Any],
     ) -> list[dict[str, Any]]:
@@ -813,7 +833,7 @@ class CardInspectionProjection:
         identity = ContinuousObjectIdentity(
             object_id=card.object_id, logical_object_id=card.logical_object_id,
         )
-        public_source = self._inspection_source
+        public_source = self._external_public_source
         is_creature = _is_type(effective, "creature")
         collected: list[dict[str, Any]] = []
         seen: set[tuple[Any, ...]] = set()
