@@ -6,12 +6,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
-from quorune.bestow import BestowError, FixedManaBestowSpec
+from quorune.bestow import BestowError, FixedManaBestowSpec, VariableManaBestowSpec
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardDatabase
 from quorune.compiler.bestow_nodes import (
     BESTOW_CAPABILITY_ID,
     BESTOW_TEMPLATE_ID,
+    VARIABLE_BESTOW_CAPABILITY_ID,
+    VARIABLE_BESTOW_TEMPLATE_ID,
     fixed_mana_bestow_keyword_node,
 )
 from quorune.compiler.ir_model import SourceSpan
@@ -100,12 +102,31 @@ class FixedManaBestowCompilerTests(unittest.TestCase):
     def test_variable_bestow_remains_source_spanned_residual(self):
         text = "Bestow {X}{G}{G}"
         node, residuals = self.lower(text)
-        self.assertFalse(node.lowerable)
-        self.assertIsNone(node.template_id)
+        self.assertTrue(node.lowerable)
+        self.assertFalse(node.exact)
+        self.assertEqual(VARIABLE_BESTOW_TEMPLATE_ID, node.template_id)
+        self.assertEqual((VARIABLE_BESTOW_CAPABILITY_ID,), node.capability_dependencies)
         self.assertIsNone(node.cost)
+        spec = VariableManaBestowSpec.from_dict(node.handlers[0]["bestow"])
+        self.assertEqual(1, spec.x_symbols)
+        self.assertEqual(
+            {"GENERIC": 0, "W": 0, "U": 0, "B": 0, "R": 0, "G": 2, "C": 0},
+            spec.cast_cost_option()["requirements"],
+        )
         self.assertEqual(1, len(residuals))
         self.assertEqual(text, residuals[0].text)
-        self.assertIn("fixed ordinary-mana Bestow", residuals[0].blockers)
+        self.assertEqual("dependency_contract", residuals[0].kind)
+        self.assertIn(VARIABLE_BESTOW_CAPABILITY_ID, residuals[0].blockers[0])
+
+        unsupported = "Bestow {G/U}{G}"
+        bad_node, bad_residuals = self.lower(unsupported)
+        self.assertFalse(bad_node.lowerable)
+        self.assertIsNone(bad_node.template_id)
+        self.assertIsNone(bad_node.cost)
+        self.assertEqual(1, len(bad_residuals))
+        self.assertEqual(unsupported, bad_residuals[0].text)
+        self.assertEqual("keyword_grammar", bad_residuals[0].kind)
+        self.assertIn("fixed ordinary-mana Bestow", bad_residuals[0].blockers)
 
     def test_bestow_descriptor_rejects_unbound_or_malformed_source_data(self):
         node, _ = self.lower("Bestow {3}{G}")
