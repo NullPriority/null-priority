@@ -43,6 +43,14 @@ def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
             return True, {**raw_effect, "recipients": recipients}
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.descendants_fury import MARKER_FIELD as DF_MARKER, prepare_descendants_fury
+
+    if DF_MARKER in raw_effect:
+        return True, prepare_descendants_fury(host, item, raw_effect, instruction_pointer=instruction_pointer)
+    from ..rules.kinetic_ooze import MARKER_FIELD as KO_MARKER, execute_kinetic_ooze_etb
+
+    if KO_MARKER in raw_effect:
+        return True, execute_kinetic_ooze_etb(host, item, raw_effect, instruction_pointer=instruction_pointer)
     from ..rules.event_player_result_shapes import DEATHTOUCH_COMBAT_POISON_FIELD, bind_deathtouch_combat_poison
 
     if DEATHTOUCH_COMBAT_POISON_FIELD in raw_effect:
