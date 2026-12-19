@@ -695,9 +695,11 @@ class GoadRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_combat_session(self, seed: int, *, players: int = 4):
@@ -708,6 +710,7 @@ class GoadRuleTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine

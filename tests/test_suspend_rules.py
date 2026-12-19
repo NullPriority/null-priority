@@ -292,9 +292,11 @@ class SuspendRuntimeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls) -> None:
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -306,6 +308,7 @@ class SuspendRuntimeTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine

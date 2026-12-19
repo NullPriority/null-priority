@@ -405,7 +405,7 @@ def _hash(value: Any) -> str:
     return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
 
-_TEST_ID_CACHE_LIMIT = 2048
+_TEST_ID_CACHE_LIMIT = 16384
 _TEST_ID_CACHE: OrderedDict[tuple[str, bytes], tuple[tuple[str, str], ...]] = OrderedDict()
 _TEST_ID_CACHE_LOCK = Lock()
 
@@ -562,7 +562,9 @@ def build_index(
         "declarations": declarations,
     }
     payload["fingerprint"] = capability_evidence_fingerprint(payload)
-    validate_capability_evidence_index(payload, registry=registry)
+    validate_capability_evidence_index(
+        payload, registry=registry, _owns_document=True
+    )
     return payload
 
 

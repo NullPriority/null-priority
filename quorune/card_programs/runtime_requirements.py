@@ -2207,7 +2207,7 @@ def program_dynamic_runtime_requirements(program):
         required, blockers = cached
         return set(required), set(blockers)
     required, blockers = _collect_dynamic_runtime_requirements(program)
-    if len(cache) < 512:
+    if len(cache) < 4096:
         cache[key] = frozenset(required), frozenset(blockers)
     return required, blockers
 
