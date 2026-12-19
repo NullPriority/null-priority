@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702 — Verified executable keyword subrules",
+  "family": "CR 702 \u2014 Verified executable keyword subrules",
   "cases": [
     {
       "rule_id": "702.4b",
@@ -4120,6 +4120,970 @@
       "blockers": [],
       "notes": [
         "Wave 3 executed GREEN: declining Teamwork forbids both payment and conditional teamwork-only targets."
+      ]
+    },
+    {
+      "rule_id": "702.151b",
+      "rule_text_sha256": "5539bbc7a161f0398171b4cfb60e09b91def13dc3f9502883c60912b6b8e5118",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.effect_runtime.controlled_attachment_batch.commit_reconfigure_attachment_effect"
+      ],
+      "executable_test_ids": [
+        "tests.test_reconfigure.ReconfigureTests.test_actual_rabbit_attach_and_unattach_pay_separately_and_preserve_tapped_state",
+        "tests.test_reconfigure.ReconfigureTests.test_loss_of_abilities_keeps_type_effect_until_native_receiver_departure",
+        "tests.test_reconfigure.ReconfigureTests.test_later_native_animation_detaches_even_while_reconfigure_is_present"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_reconfigure (task-23 PASS): attaching Equipment with reconfigure stops it being a creature until unattached, including loss of abilities and animation."
+      ]
+    },
+    {
+      "rule_id": "702.152a",
+      "rule_text_sha256": "a09bfadb3cbf24d13051aa4d39a3d64038a1adb8cd185224da3b7b22f99aee4a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_lifecycles.compile_fixed_cast_lifecycle"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7_keywords.B7KeywordRulesTests.test_b7_blitz_single_and_multiple_instances_compile_distinct_lifecycles"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b7_keywords (task-101 PASS): Blitz compiles exact fixed alternative cost option and rejects open {X} costs."
+      ]
+    },
+    {
+      "rule_id": "702.152b",
+      "rule_text_sha256": "ee13234b84eaa377c1de1b36fc244e67bb02fc34dbc04f419d8f216dba8ed395",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_lifecycles.compile_fixed_cast_lifecycle"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7_keywords.B7KeywordRulesTests.test_b7_blitz_single_and_multiple_instances_compile_distinct_lifecycles"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b7_keywords (task-101 PASS): multiple Blitz instances compile to distinct nodes with independent node_ids."
+      ]
+    },
+    {
+      "rule_id": "702.154a",
+      "rule_text_sha256": "cc40a5caed4159c9f9fda3d781c1a4694c106a78443f1344df1036f008c1a474",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.enlist_model.EnlistSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_enlist_rules.EnlistCompilerTests.test_enlist_has_separate_optional_cost_marker_and_reflexive_power",
+        "tests.test_enlist_rules.EnlistCompilerTests.test_enlist_open_grammar_and_boolean_instance_reject"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_enlist_rules (task-23 PASS): Enlist compiles separate optional attack cost marker and reflexive +X/+0 growth trigger; rejects open grammar."
+      ]
+    },
+    {
+      "rule_id": "702.155a",
+      "rule_text_sha256": "81cacb16cc83c084953b3fa691982dc49980560473560f6170e1738e9e59a6ef",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.saga_progression.dispatch_saga_chapters"
+      ],
+      "executable_test_ids": [
+        "tests.test_granted_saga_read_ahead.GrantedSagaReadAheadTests.test_entry_turn_checks_current_lore_and_retains_version_one",
+        "tests.test_granted_saga_read_ahead.GrantedSagaReadAheadTests.test_granted_read_ahead_choice_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_granted_saga_read_ahead (task-23 PASS): Read ahead restricts entry-turn chapter triggers to exact lore counter match."
+      ]
+    },
+    {
+      "rule_id": "702.155b",
+      "rule_text_sha256": "ac419557f29d9c66b88054f5a7c1fcc1b5c9d583cf9b9e95f90ef84b35b44a8a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.semantic_runtime.zone_replacement_inputs.granted_read_ahead_entry_chapters"
+      ],
+      "executable_test_ids": [
+        "tests.test_granted_saga_read_ahead.GrantedSagaReadAheadTests.test_granted_read_ahead_choice_and_replay",
+        "tests.test_granted_saga_read_ahead.GrantedSagaReadAheadTests.test_grant_respects_controller_and_current_ability"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_granted_saga_read_ahead (task-23 PASS): Saga with read ahead enters with chosen lore counter count between 1 and final chapter."
+      ]
+    },
+    {
+      "rule_id": "702.159a",
+      "rule_text_sha256": "b375054a67df81dd39e05c9a92228eaa7bdbf0f32ebe2357da6ab0c36d2ce81e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attractions.prepare_attractions"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair275_visits.VisitIntegrity.test_command_membership",
+        "tests.test_repair275_visits.VisitIntegrity.test_visit_sources",
+        "tests.test_repair275_visits.VisitIntegrity.test_closed_program"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_repair275_visits (task-101 PASS): Attraction visit source binding and command membership reject invalid/duplicate sources."
+      ]
+    },
+    {
+      "rule_id": "702.160a",
+      "rule_text_sha256": "c90880039bbc5844c97c66c960e89827503363cad640ceadb0beac0ea7a44b49",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.prototype.CopiablePrototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_rules.PrototypeCompilerTests.test_fixed_prototype_compiles_closed_alternate_characteristics_and_full_admission",
+        "tests.test_prototype_rules.PrototypeCompilerTests.test_prototype_open_grammar_boolean_and_missing_dependency_fail_closed",
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_prototype_offer_cost_color_size_persist_to_battlefield_and_replay",
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_normal_and_selected_cast_preserve_definition_through_recopy"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_prototype_rules (task-23 PASS): Prototype alternate mana cost, color, power, and toughness apply on cast, persist to battlefield, and restore on zone change."
+      ]
+    },
+    {
+      "rule_id": "702.161a",
+      "rule_text_sha256": "9842e7bd5af45fcd917c7939fc0ab7565692d54f61a44b70cc76760dbd021483",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.face_keyword_nodes.living_metal_keyword_node"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7_keywords.B7KeywordRulesTests.test_b7_living_metal_adds_artifact_creature_only_on_controller_turn"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b7_keywords (task-101 PASS): Living metal adds Artifact and Creature types only during controller's turn; rejects trailing grammar."
+      ]
+    },
+    {
+      "rule_id": "702.166d",
+      "rule_text_sha256": "3129f48b403c3499ac6e26bbdf10226c0f248bcd3458cbdb8629b4648def9492",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.declared_cost_conditions.DeclaredCastCostCondition"
+      ],
+      "executable_test_ids": [
+        "tests.test_bargain_model.BargainModelTests.test_bargain_declared_instances_roundtrip_and_link_only_their_own_choice",
+        "tests.test_bargain_model.BargainModelTests.test_bargain_union_admits_artifact_or_enchantment_or_token_not_a_conjunction"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_bargain_model (task-101 PASS): bargain declared choice links strictly to its own instance and rejects mismatched/malformed declarations."
+      ]
+    },
+    {
+      "rule_id": "702.167c",
+      "rule_text_sha256": "04278add1966847d8e99a20cc2daec2a3c41970489b2ef789e21b85350c37934",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.zone_object_state.cards_used_to_craft"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair282_integrated_craft.CraftRetention.test_repair282_integrated_craft_CraftRetention_checkpoint",
+        "tests.test_repair282_integrated_craft.CraftRetention.test_replaced_material",
+        "tests.test_repair282_integrated_craft.CraftRetention.test_replaced_source"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_repair282_integrated_craft (task-101 PASS): cards used to craft track exact exiled logical_object_id and clear on re-exile or source departure."
+      ]
+    },
+    {
+      "rule_id": "702.171a",
+      "rule_text_sha256": "d26109d9e5a13c2e23d8e477002fc91431436fc5001661987b1fb22baa18381a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.saddle.saddle_activation_runtime_dependencies"
+      ],
+      "executable_test_ids": [
+        "tests.test_ordinary_saddle.SaddleCompilerTests.test_fixed_saddle_compiles_closed_catalog_and_activation",
+        "tests.test_ordinary_saddle.SaddleCompilerTests.test_attacks_while_saddled_binds_declared_self"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_ordinary_saddle.SaddleCompilerTests (task-23 PASS): Saddle N compiles sorcery-speed activated ability with exact threshold and rejects Saddle X."
+      ]
+    },
+    {
+      "rule_id": "702.172a",
+      "rule_text_sha256": "5c5bff4740bd91f9b0c57bbb1554cff29c02ef8630109c76e9489ae654d16773",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.casting.spree_costs.with_spree_mode_cost_options"
+      ],
+      "executable_test_ids": [
+        "tests.test_spree_mode_costs.SpreeModeCostCompilerTests.test_fixed_mode_costs_close_with_original_spans_and_independent_modal_bodies",
+        "tests.test_spree_mode_costs.SpreeModeCostCompilerTests.test_selected_costs_targets_and_free_base_options_remain_correlated",
+        "tests.test_spree_mode_costs.SpreeModeCostCompilerTests.test_unknown_prices_bodies_and_malformed_mode_cost_ownership_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_spree_mode_costs (task-23 PASS): Spree requires 1+ modes and correlates each selected mode's cost with total casting cost; rejects duplicates/empty/unknown."
+      ]
+    },
+    {
+      "rule_id": "702.173a",
+      "rule_text_sha256": "a5e055b65b6ecb0ebc996607b07c464b98140aad65c5a0fcec2e98439a7f0030",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_alternative_costs.FixedPublicAlternativeCostSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_public_alternative_costs.FixedPublicAlternativeCostCompilerTests.test_fixed_public_alternative_costs_compile_closed_plain_and_keyword_grammar",
+        "tests.test_fixed_public_alternative_costs.FixedPublicAlternativeCostCompilerTests.test_fixed_public_alternative_costs_reject_open_costs_conditions_and_composition"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_fixed_public_alternative_costs (task-101 PASS): Freerunning compiles exact Assassin/commander combat-damage alternative cost condition and rejects open grammar."
+      ]
+    },
+    {
+      "rule_id": "702.174d",
+      "rule_text_sha256": "2c67ca5debbcfa49cd678379714eb966ee533122b625d1831d6ddc24c93bb37b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.gift_card_spells.deliver_gift"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7_keywords.B7KeywordRulesTests.test_b7_gift_token_deliveries_match_cr_702_174_definitions"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b7_keywords (task-101 PASS): Gift a Food delivers one Food token to the active chosen recipient, empty when declined or departed."
+      ]
+    },
+    {
+      "rule_id": "702.174f",
+      "rule_text_sha256": "6bddb75c7367aa269d03f9f18e95fe00fbe5bc10256740cd6dc6bc3ba6ad7bbe",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.gift_card_spells.deliver_gift"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7_keywords.B7KeywordRulesTests.test_b7_gift_token_deliveries_match_cr_702_174_definitions",
+        "tests.test_gift_delivery.GiftDeliveryTests.test_copy_keeps_original_recipient_and_effect_order"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b7_keywords & test_gift_delivery (task-101 PASS): Gift a tapped Fish delivers a tapped 1/1 blue Fish creature token to the chosen recipient."
+      ]
+    },
+    {
+      "rule_id": "702.174h",
+      "rule_text_sha256": "a4507c135fd6f061b13c1ee6b406a703f17dd0c362ad9d043bef2c4501defd70",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.gift_card_spells.deliver_gift"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7_keywords.B7KeywordRulesTests.test_b7_gift_token_deliveries_match_cr_702_174_definitions"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b7_keywords (task-101 PASS): Gift a Treasure delivers one Treasure token to the active chosen recipient, empty when declined or departed."
+      ]
+    },
+    {
+      "rule_id": "702.174i",
+      "rule_text_sha256": "f5b6653d721bcc09b3467ebaf84e276cefa331437e9d874a7c83841e762e8482",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.gift_card_spells.deliver_gift"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7_keywords.B7KeywordRulesTests.test_b7_gift_token_deliveries_match_cr_702_174_definitions"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b7_keywords (task-101 PASS): Gift an Octopus delivers an untapped 8/8 blue Octopus creature token to the chosen recipient."
+      ]
+    },
+    {
+      "rule_id": "702.174m",
+      "rule_text_sha256": "7136d5eb8d8ef35c97c134bc2efdb35ef3a9537062f01728568daead15b663d4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.casting.gift_card_costs.expand_gift_card_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_gift_delivery.GiftDeliveryTests.test_recheck_cast_authority_and_preserve_declared_branch",
+        "tests.test_gift_delivery.GiftDeliveryTests.test_departure_preserves_promise_and_decline_does_not"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_gift_delivery (task-101 PASS): gift-dependent targets apply only when gift was promised; altered target schema/recipient rejected."
+      ]
+    },
+    {
+      "rule_id": "702.175a",
+      "rule_text_sha256": "4445c176bd4407286c5a9184f3c83deed4faa7f24009cfe03d699cdeba22de7e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.paid_entry_copy_model.PaidEntryCopySpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_paid_entry_copy.PaidEntryCopyCompilerTests.test_fixed_offspring_emits_separate_cost_and_paid_entry_copy_contracts",
+        "tests.test_paid_entry_copy.PaidEntryCopyCompilerTests.test_paid_facts_reject_malformed_costs_counts_and_keep_copied_spell_choices"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_paid_entry_copy (task-101 PASS): Offspring emits separate optional cost and 1/1 token copy entry trigger; rejects malformed specs."
+      ]
+    },
+    {
+      "rule_id": "702.175b",
+      "rule_text_sha256": "2ca51b6be9c07709c085e165e31c67bbd56c30f01d61b8e7eacf91cf6b9ef55e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.casting.paid_entry_copy_costs.expand_paid_entry_copy_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl251_18.PaidEntryBoundaryTests.test_incomplete_precompiled_siblings_and_crossed_keywords_stay_closed",
+        "tests.test_impl251_18.PaidEntryBoundaryTests.test_copied_spell_carries_independent_payments_without_aliasing"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_impl251_18 (task-101 PASS): independent paid-entry copy instances carry non-aliasing payments and reject crossed/incomplete siblings."
+      ]
+    },
+    {
+      "rule_id": "702.176a",
+      "rule_text_sha256": "6a4292543e7326155e4f29ef862b928149f811e1137223651df8d9e61148b0ab",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.impending.impending_entry_counters"
+      ],
+      "executable_test_ids": [
+        "tests.test_impending.FixedManaImpendingTests.test_all_five_printed_prices_and_counter_counts",
+        "tests.test_impending.FixedManaImpendingTests.test_paid_entry_yields_a_time_counter_instruction_for_the_resolving_incarnation",
+        "tests.test_impending.FixedManaImpendingTests.test_compiler_lowers_each_printed_price_and_lifetime"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_impending (task-23 PASS): Impending compiles alternative cost, entry time counters, non-creature layer effect, and end-step counter removal trigger."
+      ]
+    },
+    {
+      "rule_id": "702.179c",
+      "rule_text_sha256": "a8ff6d5b0b49b92c2a56f95b030ce14a0edbfa40abbb4a5aedf5c741ab50856f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.player_speed_model.SpeedIncrease"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedCompilerTests.test_speed_shapes_and_dependency_omission_reject_boolean_negative_or_open_values"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_player_speed (task-101 PASS): SpeedIncrease rejects non-positive/boolean amounts and models increasing player speed from None."
+      ]
+    },
+    {
+      "rule_id": "702.179f",
+      "rule_text_sha256": "4f847dc185504ea1ebb238179fcaac3f0d12bf45e9b3f2c74a0956398df1212f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.player_speed_model.player_speed"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedCompilerTests.test_speed_shapes_and_dependency_omission_reject_boolean_negative_or_open_values"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_player_speed (task-101 PASS): player_speed distinguishes unset (None) from 0 and rejects malformed speed values."
+      ]
+    },
+    {
+      "rule_id": "702.181a",
+      "rule_text_sha256": "6f05ad6c080f5ff5b520afd6315b95dadf319495f32dcd1b761dd2425a8191c1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_event_effect_nodes.fixed_keyword_event_effect_spec"
+      ],
+      "executable_test_ids": [
+        "tests.test_recent_keyword_obligations.KeywordEventTests.test_attack_triggers_share_source_filter_but_keep_distinct_results"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_recent_keyword_obligations (task-101 PASS): Mobilize N compiles creature.attacks trigger creating N 1/1 red Warrior tokens tapped and attacking."
+      ]
+    },
+    {
+      "rule_id": "702.182a",
+      "rule_text_sha256": "c4cee3e6f7e5ae29c90fad6ffd1d6d4110a5cae0ed74d3cebf9d56d79fb14e8e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attachment_actions.fixed_equip_ability_spec"
+      ],
+      "executable_test_ids": [
+        "tests.test_job_select.JobSelectModelTests.test_hero_profile_source_span_and_flavored_equip_keep_closed_values",
+        "tests.test_job_select.JobSelectRuntimeTests.test_native_hero_and_flavored_equip_actions_resume_with_private_rollback",
+        "tests.test_recent_keyword_obligations.KeywordAdmissionTests.test_job_select_keeps_hero_distinct_from_other_equipment_tokens"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_job_select (task-23 PASS) & test_recent_keyword_obligations (task-101 PASS): Job select creates 1/1 colorless Hero token and attaches Equipment."
+      ]
+    },
+    {
+      "rule_id": "702.183a",
+      "rule_text_sha256": "7cd63bc3204326c0fda335ff416d51f69f6423a3415a52ba8ff67ec74e337b24",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.spree_templates.fixed_tiered_modal_template"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7_keywords.B7KeywordRulesTests.test_b7_tiered_compiles_choose_one_with_associated_mode_costs"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b7_keywords (task-101 PASS): Tiered compiles Choose one (min=max=1) with labeled mode costs and rejects Spree bullets/{X}."
+      ]
+    },
+    {
+      "rule_id": "702.185a",
+      "rule_text_sha256": "f5b904303c9e30043d7cc7ed6072f74d477ab9e6875e6c0ad99b24e13c5a9cb3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_lifecycles.compile_fixed_cast_lifecycle"
+      ],
+      "executable_test_ids": [
+        "tests.test_recent_keyword_obligations.PriceAndHistoryTests.test_warp_and_mayhem_alternative_prices_never_share_a_source_zone"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_recent_keyword_obligations (task-101 PASS): Warp compiles hand-only alternative cast lifecycle cost option and preserves exact requirements."
+      ]
+    },
+    {
+      "rule_id": "702.186b",
+      "rule_text_sha256": "a2f36b0871f3a4aba7f598338030d627bb3b033ca259994d3fea6b96cde405f0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_designations.current_harnessed"
+      ],
+      "executable_test_ids": [
+        "tests.test_recent_keyword_obligations.KeywordEventTests.test_infinity_requires_a_present_harnessed_permanent"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_recent_keyword_obligations (task-101 PASS): infinity condition requires a present, unphased, harnessed permanent on the battlefield."
+      ]
+    },
+    {
+      "rule_id": "702.188a",
+      "rule_text_sha256": "123d13d2a181dcb92248a390bf901d725d24618e72be3197579a32f21930f356",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.casting.lifecycle_costs.with_fixed_cast_lifecycle_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_sneak_paid_window.PaidTimingTests.test_timing_filters_follow_lifecycle_even_with_composed_option_ids"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_sneak_paid_window (task-101 PASS): Web-slinging cost option obeys lifecycle timing independently of composed option IDs."
+      ]
+    },
+    {
+      "rule_id": "702.191a",
+      "rule_text_sha256": "a807116fa61bfda40b0989f5628ea601b4ad4d17b518f76b14f316fde1e8e7d1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.increment_condition.current_increment_condition"
+      ],
+      "executable_test_ids": [
+        "tests.test_increment.IncrementCompilerTests.test_increment_compares_greater_than_either_current_stat_and_requires_creature_and_paid_fact",
+        "tests.test_increment.IncrementCompilerTests.test_runtime_paid_fact_is_required_even_when_zero_would_exceed_negative_power",
+        "tests.test_recent_keyword_obligations.KeywordEventTests.test_increment_checks_each_instance_against_updated_size_and_original_paid_fact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_increment (task-23 PASS) & test_recent_keyword_obligations (task-101 PASS): Increment requires creature, paid mana fact, and spent > power or toughness."
+      ]
+    },
+    {
+      "rule_id": "702.191b",
+      "rule_text_sha256": "f51f0be59140ba3bbd49fe6de85bb874b511ac24ab8c51e74f802c2bbaf6a216",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.increment_model.increment_condition_holds"
+      ],
+      "executable_test_ids": [
+        "tests.test_increment.IncrementCompilerTests.test_printed_instances_have_independent_nodes_and_withdrawal_keeps_them_residual"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_increment (task-23 PASS): multiple Increment instances emit independent trigger nodes with distinct node_ids."
+      ]
+    },
+    {
+      "rule_id": "702.192a",
+      "rule_text_sha256": "6de9ea55217a6d0ad729a92d0731246769ef5506d32fa832060c149730c674ca",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.paradigm.schedule_paradigm_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_paradigm_rules.ParadigmRecurringOwnerTests.test_first_resolution_schedules_recurring_controller_main_phase_without_a_physical_link",
+        "tests.test_paradigm_rules.ParadigmRecurringOwnerTests.test_repeat_or_missing_history_never_creates_a_second_or_inferred_first_schedule",
+        "tests.test_recent_keyword_obligations.PriceAndHistoryTests.test_paradigm_first_resolution_is_per_controller_and_resume_is_idempotent"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_paradigm_rules (task-23 PASS) & test_recent_keyword_obligations (task-101 PASS): Paradigm schedules recurring copy on first resolution per controller only."
+      ]
+    },
+    {
+      "rule_id": "702.193a",
+      "rule_text_sha256": "ad67fa16c03a030520ce2b15a7003606000b951da0f7aa630ed162dcc782356f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.power_up.current_power_up_mana_options"
+      ],
+      "executable_test_ids": [
+        "tests.test_power_up.PowerUpCompilerTests.test_current_entry_turn_prices_ignore_mana_value_and_reject_unknown_symbols",
+        "tests.test_power_up.PowerUpCompilerTests.test_once_per_incarnation_usage_does_not_reset_on_another_turn",
+        "tests.test_power_up.PowerUpRuntimeTests.test_actual_old_source_pays_full_price_and_pending_activation_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_power_up (task-23 PASS): Power-up discounts by permanent's mana cost only on entry turn and enforces activate-only-once per incarnation."
+      ]
+    },
+    {
+      "rule_id": "702.193b",
+      "rule_text_sha256": "cb26ef01d360307c3cc9374c93594b17739219c737dc15641ad1d583035a3922",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.power_up_model.reduce_power_up_requirements"
+      ],
+      "executable_test_ids": [
+        "tests.test_power_up.PowerUpCompilerTests.test_reductions_follow_colorless_excess_hybrid_and_phyrexian_rules",
+        "tests.test_recent_keyword_obligations.PriceAndHistoryTests.test_power_up_matching_and_excess_preserve_unmatched_colored_and_colorless_costs"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_power_up (task-23 PASS) & test_recent_keyword_obligations (task-101 PASS): colored/colorless reductions match type first and apply excess to generic."
       ]
     }
   ]
