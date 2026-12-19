@@ -1010,7 +1010,7 @@ def _ability_zones(
     # Match only known prefixes that cannot put the source in that zone.
     # A sacrifice, blink or departure of an enchanted object stays outside
     # this inference. Paying life or sacrificing another object is harmless.
-    if not re.search(r"\b(?:sacrifice(?! another\b)|exile|put|return|discard|destroy)\b", lower_cost):
+    if not re.search(r"\b(?:sacrifice(?! another\b)|exile(?! another\b)|put|return|discard|destroy)\b", lower_cost):
         origin = re.match(
             r"\s*(?:(?:you gain \d+ life|draw a card|scry \d+|you lose \d+ life|create a treasure token"
             r"|add (?:\{[wubrgc]\})+|untap target creature)(?:\. (?:then )?|, then ))*"

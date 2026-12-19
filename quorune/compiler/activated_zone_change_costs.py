@@ -34,6 +34,10 @@ _ANOTHER_SACRIFICE = re.compile(
     r"^sacrifice another (?P<quality>[A-Za-z][A-Za-z -]*)$",
     re.IGNORECASE,
 )
+_ANOTHER_GRAVEYARD_EXILE = re.compile(
+    r"^exile another (?P<quality>[A-Za-z][A-Za-z -]*) from your graveyard$",
+    re.IGNORECASE,
+)
 _COUNTED_OTHER_SACRIFICE = re.compile(
     r'^sacrifice (?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other (?P<quality>[A-Za-z][A-Za-z -]*)$', re.I,
 )
@@ -62,6 +66,11 @@ def _activation_cost_clause(
     counted_other = _COUNTED_OTHER_SACRIFICE.fullmatch(clause)
     if counted_other is not None:
         return f"Sacrifice {counted_other['count']} {counted_other['quality']}", True
+    exile_another = _ANOTHER_GRAVEYARD_EXILE.fullmatch(clause)
+    if exile_another is not None:
+        quality = exile_another.group("quality")
+        article = "an" if quality[0].casefold() in "aeiou" else "a"
+        return f"Exile {article} {quality} from your graveyard", True
     match = _ANOTHER_SACRIFICE.fullmatch(clause)
     if match is None:
         return clause, False
