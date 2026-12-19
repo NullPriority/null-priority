@@ -27,6 +27,7 @@ INTRINSIC_COUNTER_PROHIBITION_CAPABILITY = (
 NO_MANA_SPENT_COUNTER_FIELD = "counter_if_no_mana_spent_version"
 ANNOUNCED_X_COUNTER_FIELD = "counter_if_mana_value_equals_announced_x"
 CREATURE_COUNT_COUNTER_FIELD = "counter_if_controller_creature_count_greater_version"
+CONTROLLER_POISONED_COUNTER_FIELD = "counter_if_controller_poisoned_version"
 COUNTERED_ABILITY_SOURCE_LOSS_FIELD = "countered_ability_source_loss_version"
 COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD = "countered_ability_activation_lock_v1"
 PRINTED_X_SPELL_TARGET = "spell_with_printed_mana_cost_x"
@@ -55,6 +56,9 @@ class CounterActivationProhibition:
 
 _CREATURE_COUNT_COUNTER = {
     "op": "counter_stack_target", "stack": "$target.0", CREATURE_COUNT_COUNTER_FIELD: 1,
+}
+_CONTROLLER_POISONED_COUNTER = {
+    "op": "counter_stack_target", "stack": "$target.0", CONTROLLER_POISONED_COUNTER_FIELD: 1,
 }
 _NO_MANA_SPENT_COUNTER = {
     "op": "counter_stack_target", "stack": "$target.0", NO_MANA_SPENT_COUNTER_FIELD: 1,
@@ -268,13 +272,62 @@ def bind_creature_count_counter(host, item, raw_effect, effect):
     return {field: value for field, value in effect.items() if field != CREATURE_COUNT_COUNTER_FIELD}
 
 
+def resolve_controller_poisoned_counter_capabilities(effect, target_schema):
+    _validate_controller_poisoned_counter(effect)
+    if (not isinstance(target_schema, Mapping) or thaw_value(target_schema) != _ORDINARY_SPELL_TARGET
+            or type(target_schema.get("count")) is not int or target_schema.get("source_exclusion") is not True):
+        raise ValueError("Controller-poisoned counter requires the ordinary any-spell target")
+    return "stack.counter.effect", "target.revalidate_resolution"
+
+
+def _validate_controller_poisoned_counter(effect):
+    if (not isinstance(effect, Mapping) or effect != _CONTROLLER_POISONED_COUNTER
+            or type(effect.get(CONTROLLER_POISONED_COUNTER_FIELD)) is not int):
+        raise ValueError("Controller-poisoned counter requires one exact original spell target and version")
+
+
+def controller_poisoned_counter_runtime_dependencies(program):
+    from .rules.effect_shape_walkers import nested_effects
+
+    effects = (*program.effects, *getattr(program, "handlers", ()))
+    if not any(CONTROLLER_POISONED_COUNTER_FIELD in effect for effect in nested_effects(effects)):
+        return ()
+    if ((program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or len(program.effects) != 1
+            or program.handlers or program.cost_schema is not None):
+        raise ValueError("Controller-poisoned counter requires its complete spell resolution")
+    return resolve_controller_poisoned_counter_capabilities(program.effects[0], program.target_schema)
+
+
+def bind_controller_poisoned_counter(host, item, raw_effect, effect):
+    if CONTROLLER_POISONED_COUNTER_FIELD not in raw_effect:
+        return effect
+    try:
+        _validate_controller_poisoned_counter(raw_effect)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    target = next((candidate for candidate in host.state.stack if candidate.ref == effect.get("stack")), None)
+    if target is None or target.kind not in {"spell", "spell_copy"}:
+        return None
+    target_player = host.state.players.get(target.controller)
+    if target_player is None:
+        return None
+    from .counter_state import player_counter_snapshot
+
+    if player_counter_snapshot(target_player).get("poison", 0) <= 0:
+        return None
+    return {field: value for field, value in effect.items() if field != CONTROLLER_POISONED_COUNTER_FIELD}
+
+
 def bind_conditional_stack_counter(host, item, raw_effect, effect):
     if COUNTERED_ABILITY_SOURCE_LOSS_FIELD in raw_effect and effect.get("stack") is None:
         return None
     effect = bind_no_mana_spent_counter(host.state, raw_effect, effect)
     if effect is not None:
         effect = bind_announced_x_counter(host, item, raw_effect, effect)
-    return bind_creature_count_counter(host, item, raw_effect, effect) if effect is not None else None
+    if effect is not None:
+        effect = bind_creature_count_counter(host, item, raw_effect, effect)
+    return bind_controller_poisoned_counter(host, item, raw_effect, effect) if effect is not None else None
 
 
 class StackCounterHost(Protocol):

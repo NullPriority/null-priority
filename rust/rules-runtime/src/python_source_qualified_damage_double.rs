@@ -19,6 +19,7 @@ enum Scope {
     WithCounters,
     WithPlusOneCounters,
     RedInstantOrSorcerySpell,
+    SelfCombatToPlayer,
 }
 impl Scope {
     fn name(self) -> &'static str {
@@ -28,6 +29,7 @@ impl Scope {
             Self::WithCounters => "creature_with_counters",
             Self::WithPlusOneCounters => "creature_with_plus_one_counters",
             Self::RedInstantOrSorcerySpell => "red_instant_or_sorcery_spell",
+            Self::SelfCombatToPlayer => "self_combat_damage_to_player",
         }
     }
     fn template(self) -> &'static str {
@@ -37,6 +39,7 @@ impl Scope {
             Self::WithCounters => "static-double-creature-source-with-counters-v1",
             Self::WithPlusOneCounters => "static-double-creature-source-with-plus-one-counters-v1",
             Self::RedInstantOrSorcerySpell => "static-double-red-instant-or-sorcery-spell-v1",
+            Self::SelfCombatToPlayer => "static-double-self-combat-damage-to-player-v1",
         }
     }
     fn counter_type(self) -> Option<&'static str> {
@@ -99,6 +102,8 @@ fn read(raw: &Value<'_>) -> PyResult<Scope> {
         Ok(Scope::WithPlusOneCounters)
     } else if scope.eq(Scope::RedInstantOrSorcerySpell.name())? {
         Ok(Scope::RedInstantOrSorcerySpell)
+    } else if scope.eq(Scope::SelfCombatToPlayer.name())? {
+        Ok(Scope::SelfCombatToPlayer)
     } else {
         Err(err())
     }
@@ -135,6 +140,13 @@ fn compiler<'py>(material: &Value<'py>) -> PyResult<Value<'py>> {
             concat!(
                 r"If a red instant or sorcery spell you control would deal damage",
                 r"(?: to a permanent or player)?, it deals (?:twice that much|double that) damage instead[.]?"
+            ),
+        ),
+        (
+            Scope::SelfCombatToPlayer,
+            concat!(
+                r"If this creature would deal combat damage to a player, ",
+                r"it deals (?:twice that much|double that) damage to that player instead[.]?"
             ),
         ),
     ];
@@ -326,6 +338,11 @@ fn lower<'py>(raw: &Value<'py>, context: &Value<'py>) -> PyResult<Value<'py>> {
                 "source_types",
                 fields!(py, "contains_any" => PyList::new(py, ["instant", "sorcery"])?),
             )?;
+        }
+        Scope::SelfCombatToPlayer => {
+            filter.set_item("source", fields!(py, "eq" => &source))?;
+            filter.set_item("combat", fields!(py, "eq" => true))?;
+            filter.set_item("target_kind", fields!(py, "eq" => "player"))?;
         }
     }
     let id = format!("{HANDLER}:{}:{}", source.str()?, component.str()?);

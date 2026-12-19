@@ -83,6 +83,7 @@ class TargetedCounterEffectTemplate(DirectTargetEffectTemplate):
     only_if_no_mana_spent: bool = False
     only_if_mana_value_equals_x: bool = False
     only_if_controller_has_more_creatures: bool = False
+    only_if_controller_is_poisoned: bool = False
 
     def __post_init__(self):
         _native.native_validate_direct_counter(self, CounterTarget, counter_destination_fields)
@@ -126,6 +127,12 @@ def _creature_count_counter_field():
     from ..stack_counter import CREATURE_COUNT_COUNTER_FIELD
 
     return CREATURE_COUNT_COUNTER_FIELD
+
+
+def _controller_poisoned_counter_field():
+    from ..stack_counter import CONTROLLER_POISONED_COUNTER_FIELD
+
+    return CONTROLLER_POISONED_COUNTER_FIELD
 
 
 def _without_parenthetical_reminder(text):

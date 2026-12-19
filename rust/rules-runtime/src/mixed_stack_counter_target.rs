@@ -9,6 +9,7 @@ const INSTANT_SORCERY_OR_ABILITY: &str = "instant_sorcery_or_activated_triggered
 const SPELL_FROM_OUTSIDE_HAND: &str = "spell_from_outside_hand";
 const OTHER_ABILITY: &str = "activated or triggered ability you don't control";
 const STACK_CONTROLLER_OR_CREATURE: &str = "stack_targets_controller_or_controlled_creature_v1";
+const STACK_CREATURE: &str = "stack_targets_creature_v1";
 const STACK_CONTROLLED_PERMANENT: &str = "stack_targets_controlled_permanent_v1";
 const STACK_CONTROLLED_POWER_SEVEN: &str = "stack_targets_controlled_power_seven_creature_v1";
 const DESTINATION: &str =
@@ -368,6 +369,7 @@ fn native_stack_subject_counter_predicate(text: &str) -> Option<&'static str> {
     let subject = subject.strip_suffix('.').unwrap_or(subject);
     match (kind, subject) {
         ("spell or ability", "you or a creature you control") => Some(STACK_CONTROLLER_OR_CREATURE),
+        ("spell or ability", "a creature") => Some(STACK_CREATURE),
         ("spell or ability", "a permanent you control") => Some(STACK_CONTROLLED_PERMANENT),
         ("instant or aura spell", "a permanent you control") => {
             Some("instant_or_aura_targets_controlled_permanent_v1")
@@ -409,7 +411,10 @@ fn native_stack_power_reduction_predicate(subject: &str) -> Option<&'static str>
 fn native_stack_subject_includes_abilities(predicate: &str) -> bool {
     matches!(
         predicate,
-        STACK_CONTROLLER_OR_CREATURE | STACK_CONTROLLED_PERMANENT | STACK_CONTROLLED_POWER_SEVEN
+        STACK_CONTROLLER_OR_CREATURE
+            | STACK_CREATURE
+            | STACK_CONTROLLED_PERMANENT
+            | STACK_CONTROLLED_POWER_SEVEN
     )
 }
 
@@ -468,6 +473,7 @@ fn native_stack_subject_matches<'py>(
         | STACK_CONTROLLED_PERMANENT => return Ok(true),
         "spell_targets_creature_v1"
         | "spell_targets_controlled_creature_v1"
+        | STACK_CREATURE
         | STACK_CONTROLLER_OR_CREATURE => &["creature"],
         "spell_targets_enchantment_v1" => &["enchantment"],
         "spell_targets_controlled_artifact_or_creature_v1" => &["artifact", "creature"],
@@ -573,6 +579,7 @@ fn native_validate_direct_counter<'py>(
     let no_mana = spec.getattr("only_if_no_mana_spent")?;
     let exact_x = spec.getattr("only_if_mana_value_equals_x")?;
     let more_creatures = spec.getattr("only_if_controller_has_more_creatures")?;
+    let controller_poisoned = spec.getattr("only_if_controller_is_poisoned")?;
     let ordinary = value.eq("spell")? && numeric.is_none() && destination.is_none();
     if !strict_bool(&no_mana) || no_mana.is_truthy()? && !ordinary {
         return Err(bad(
@@ -590,6 +597,17 @@ fn native_validate_direct_counter<'py>(
     {
         return Err(bad(
             "Creature-count comparison is a resolution condition on the ordinary spell counter",
+        ));
+    }
+    if !strict_bool(&controller_poisoned)
+        || controller_poisoned.is_truthy()?
+            && (!ordinary
+                || no_mana.is_truthy()?
+                || exact_x.is_truthy()?
+                || more_creatures.is_truthy()?)
+    {
+        return Err(bad(
+            "Controller poisoned check is a resolution condition on the ordinary spell counter",
         ));
     }
     if !destination.is_none() {
@@ -643,6 +661,10 @@ fn native_counter_template_id<'py>(
         (
             "only_if_controller_has_more_creatures",
             "counter-target-spell-if-controller-has-more-creatures-v1",
+        ),
+        (
+            "only_if_controller_is_poisoned",
+            "counter-target-spell-if-controller-is-poisoned-v1",
         ),
     ] {
         if spec.getattr(field)?.is_truthy()? {
@@ -704,6 +726,12 @@ fn native_counter_effects<'py>(
         .is_truthy()?
     {
         result.set_item(host.get("_creature_count_counter_field")?.call0()?, 1)?;
+    }
+    if spec
+        .getattr("only_if_controller_is_poisoned")?
+        .is_truthy()?
+    {
+        result.set_item(host.get("_controller_poisoned_counter_field")?.call0()?, 1)?;
     }
     let destination = spec.getattr("counter_destination")?;
     if !destination.is_none() {
@@ -784,6 +812,10 @@ fn native_direct_counter_template<'py>(
         (
             r"Counter target spell if you control more creatures than that spell['’]s controller[.]?",
             "only_if_controller_has_more_creatures",
+        ),
+        (
+            r"Counter target spell if its controller is poisoned[.]?",
+            "only_if_controller_is_poisoned",
         ),
     ] {
         if host
