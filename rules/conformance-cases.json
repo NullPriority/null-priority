@@ -2439,32 +2439,38 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_104_1_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-104.1",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "104"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr104_3a_104_5_104_1_concession_exit_and_win_with_replay"
       ],
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.state_based_actions"
+        "quorune.session.submit_self_concession",
+        "quorune.engine.CommanderEngine._eliminate_players"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.1 (game-ending and draw rules) remains unverified; representative section witness linked."
+        "Game ends immediately with the sole remaining survivor declared winner; invalid concessions fail closed and saved log replays identically."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "104.1",
@@ -2475,7 +2481,7 @@
         "end_line": 328,
         "start_line": 327
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -2693,32 +2699,38 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_104_3a_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-104.3a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "104.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr104_3a_104_5_104_1_concession_exit_and_win_with_replay"
       ],
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.state_based_actions"
+        "quorune.session.submit_self_concession",
+        "quorune.turn_priority_owner"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.3a (game-ending and draw rules) remains unverified; representative section witness linked."
+        "Out-of-turn self-concession removes the conceding player immediately while preserving other active seats and decision state; active-seat concession requires explicit confirm_concede=True; stale decision_id rejects atomically."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "104.3a",
@@ -2729,7 +2741,7 @@
         "end_line": 342,
         "start_line": 341
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -3448,32 +3460,37 @@
       "status": "unreviewed"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_104_5_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-104.5",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "104"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr104_3a_104_5_104_1_concession_exit_and_win_with_replay"
       ],
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.state_based_actions"
+        "quorune.engine.CommanderEngine._eliminate_players"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.5 (game-ending and draw rules) remains unverified; representative section witness linked."
+        "A player who loses via concession is recorded in eliminated_players and leaves active_seats immediately; replay verifies identically."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "104.5",
@@ -3484,7 +3501,7 @@
         "end_line": 384,
         "start_line": 383
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -3590,27 +3607,29 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_105_2_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-105.2",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "105"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_all_colors.AllColorsTests.test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr105_2_105_3_202_2f_color_layers_replace_add_and_remove"
       ],
       "implementation_components": [
-        "quorune.rules.face_characteristic_values.printed_face_colors",
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.rules.face_characteristic_values.printed_face_colors"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 105.2 (color definition and color-choice rules) remains unverified; representative section witness linked."
+        "Objects carry their mana-cost colors unless modified by Layer 5 color-changing effects."
       ],
       "required_scenarios": [
         "positive",
@@ -3626,7 +3645,7 @@
         "end_line": 392,
         "start_line": 391
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -3728,27 +3747,29 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_105_3_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-105.3",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "105"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_all_colors.AllColorsTests.test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr105_2_105_3_202_2f_color_layers_replace_add_and_remove"
       ],
       "implementation_components": [
-        "quorune.rules.face_characteristic_values.printed_face_colors",
+        "quorune.continuous_effects",
         "quorune.characteristic_evaluation.evaluate_card_characteristics"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 105.3 (color definition and color-choice rules) remains unverified; representative section witness linked."
+        "Layer 5 set_colors, add_colors, and remove_colors replace/add/strip colors in canonical WUBRG timestamp order; empty set_colors is rejected fail-closed (use remove_colors)."
       ],
       "required_scenarios": [
         "positive",
@@ -3764,7 +3785,7 @@
         "end_line": 400,
         "start_line": 399
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -23204,26 +23225,29 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "supertype_independence_on_type_change_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-205.4b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "205.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr205_4b_supertype_independence_on_type_change"
       ],
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.continuous_effects"
       ],
       "notes": [
-        "Supertype retention when card types or subtypes change across all layer interactions remains unverified."
+        "Layer 4 add_types preserves existing Legendary and Snow supertypes without injecting supertypes onto plain objects."
       ],
       "required_scenarios": [
         "positive",
@@ -23239,7 +23263,7 @@
         "end_line": 1460,
         "start_line": 1458
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -23342,27 +23366,28 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "legendary_spell_restriction_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-205.4e",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "205.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_jeska_thrice_reborn.LegendarySorceryAnnouncedDamageTests.test_copy_resolves_without_casting_or_controlling_a_legendary_permanent",
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr205_4e_legendary_spell_restriction_real_host"
       ],
       "implementation_components": [
-        "quorune.rules.casting.proposal._require_cast_window"
+        "quorune.rules.casting.public_conditions.legendary_spell_cast_is_legal"
       ],
       "notes": [
-        "Legendary instant/sorcery casting restriction is enforced in proposal.py, but full positive/negative/interaction/replay proof for all cast paths remains incomplete."
+        "Legendary instants/sorceries require an unphased controlled legendary creature or planeswalker; non-legendary sorceries stay legal; opponent/phased-out legends do not satisfy."
       ],
       "required_scenarios": [
         "positive",
@@ -23378,7 +23403,7 @@
         "end_line": 1467,
         "start_line": 1466
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",

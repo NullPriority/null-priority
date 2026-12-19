@@ -1083,53 +1083,57 @@
       "rule_id": "205.4b",
       "rule_text_sha256": "28fc3fc5ac08e34de7a010e88ae3211094a37e01ce833af2071bc2517e7eefec",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.continuous_effects"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr205_4b_supertype_independence_on_type_change"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "supertype_independence_on_type_change_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Supertype retention when card types or subtypes change across all layer interactions remains unverified."
+        "Layer 4 add_types preserves existing Legendary and Snow supertypes without injecting supertypes onto plain objects."
       ]
     },
     {
       "rule_id": "205.4e",
       "rule_text_sha256": "b814325c0e3621bade29631521e43daeda1ed98106aabc37ef6db83e1b44bb09",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.casting.proposal._require_cast_window"
+        "quorune.rules.casting.public_conditions.legendary_spell_cast_is_legal"
       ],
       "executable_test_ids": [
-        "tests.test_jeska_thrice_reborn.LegendarySorceryAnnouncedDamageTests.test_copy_resolves_without_casting_or_controlling_a_legendary_permanent",
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr205_4e_legendary_spell_restriction_real_host"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "legendary_spell_restriction_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Legendary instant/sorcery casting restriction is enforced in proposal.py, but full positive/negative/interaction/replay proof for all cast paths remains incomplete."
+        "Legendary instants/sorceries require an unphased controlled legendary creature or planeswalker; non-legendary sorceries stay legal; opponent/phased-out legends do not satisfy."
       ]
     },
     {

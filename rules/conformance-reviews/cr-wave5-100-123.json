@@ -738,54 +738,66 @@
       "rule_id": "104.1",
       "rule_text_sha256": "05e06e43bc4a2bfeae10a5cf9e6f46d6dd7f02fd1a29f8b2cc1a6886e22850f9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.state_based_actions"
+        "quorune.session.submit_self_concession",
+        "quorune.engine.CommanderEngine._eliminate_players"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr104_3a_104_5_104_1_concession_exit_and_win_with_replay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_104_1_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.1 (game-ending and draw rules) remains unverified; representative section witness linked."
+        "Game ends immediately with the sole remaining survivor declared winner; invalid concessions fail closed and saved log replays identically."
       ]
     },
     {
       "rule_id": "104.3a",
       "rule_text_sha256": "0288b7513abce421beaf1c8f93e0f8a49f187601b21010061fe1c6f1e9450b56",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.state_based_actions"
+        "quorune.session.submit_self_concession",
+        "quorune.turn_priority_owner"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr104_3a_104_5_104_1_concession_exit_and_win_with_replay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_104_3a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.3a (game-ending and draw rules) remains unverified; representative section witness linked."
+        "Out-of-turn self-concession removes the conceding player immediately while preserving other active seats and decision state; active-seat concession requires explicit confirm_concede=True; stale decision_id rejects atomically."
       ]
     },
     {
@@ -873,27 +885,32 @@
       "rule_id": "104.5",
       "rule_text_sha256": "a24fd6993d82c078f0cda33e8882474b51647fd435608bdaaf26004b468f19ef",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.state_based_actions"
+        "quorune.engine.CommanderEngine._eliminate_players"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr104_3a_104_5_104_1_concession_exit_and_win_with_replay"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_104_5_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.5 (game-ending and draw rules) remains unverified; representative section witness linked."
+        "A player who loses via concession is recorded in eliminated_players and leaves active_seats immediately; replay verifies identically."
       ]
     },
     {
@@ -927,54 +944,58 @@
       "rule_id": "105.2",
       "rule_text_sha256": "b0d266de49f4edd63913fdbcac4872c937f8df588b6e0fd3bd84481f882830cf",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.face_characteristic_values.printed_face_colors",
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.rules.face_characteristic_values.printed_face_colors"
       ],
       "executable_test_ids": [
-        "tests.test_all_colors.AllColorsTests.test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr105_2_105_3_202_2f_color_layers_replace_add_and_remove"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_105_2_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 105.2 (color definition and color-choice rules) remains unverified; representative section witness linked."
+        "Objects carry their mana-cost colors unless modified by Layer 5 color-changing effects."
       ]
     },
     {
       "rule_id": "105.3",
       "rule_text_sha256": "0e0a3978f47de6cd7fbabdef9ff276fd705a05cf4c24c7cb76fe14a97e85e741",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.face_characteristic_values.printed_face_colors",
+        "quorune.continuous_effects",
         "quorune.characteristic_evaluation.evaluate_card_characteristics"
       ],
       "executable_test_ids": [
-        "tests.test_all_colors.AllColorsTests.test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition"
+        "tests.test_rules_compendium_wave6_promotions.RulesCompendiumWave6PromotionsTests.test_wave6p_cr105_2_105_3_202_2f_color_layers_replace_add_and_remove"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_105_3_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 105.3 (color definition and color-choice rules) remains unverified; representative section witness linked."
+        "Layer 5 set_colors, add_colors, and remove_colors replace/add/strip colors in canonical WUBRG timestamp order; empty set_colors is rejected fail-closed (use remove_colors)."
       ]
     },
     {
