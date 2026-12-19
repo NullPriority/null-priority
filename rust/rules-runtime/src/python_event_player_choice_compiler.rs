@@ -3,7 +3,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList};
 
-use crate::python_scalar_bridge::{Value, attr, call, dict_copy, get, map, string, truth, tuple};
+use crate::python_scalar_bridge::{attr, call, dict_copy, get, map, string, truth, tuple, Value};
 
 const OWNER: &str = "quorune.compiler.event_player_choice_templates";
 const MOVEMENT: &str = "quorune.compiler.affected_player_sacrifice_templates";
@@ -58,7 +58,7 @@ fn standalone(binding: &Value<'_>, body: &Value<'_>, expected: &str) -> PyResult
 fn sacrifice_clause<'py>(body: &Value<'py>) -> PyResult<Value<'py>> {
     regex(
         body,
-        r"(?P<subject>that player|they|defending player|that creature['’]s controller) sacrifices? (?P<body>.+)",
+        r"(?P<subject>that player|they|defending player|that creature['’]s controller|its controller) sacrifices? (?P<body>.+)",
     )
 }
 

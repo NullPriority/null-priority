@@ -905,6 +905,7 @@ def _opponent_other_land_arrival_dependencies(program):
     from ..land_entry_condition_model import (
         OTHER_LAND_ARRIVAL_COVERAGE, OTHER_LAND_ARRIVAL_EVENT, opponent_other_land_arrival_condition,
         other_land_arrival_damage_effect, other_land_arrival_leaf_is_closed,
+        other_land_arrival_return_effect_is_closed,
     )
     from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
     from ..replacement.immutable import thaw_value
@@ -914,16 +915,31 @@ def _opponent_other_land_arrival_dependencies(program):
             or not {OTHER_LAND_ARRIVAL_COVERAGE, "intervening_condition"} <= set(program.coverage)
             or condition != opponent_other_land_arrival_condition()
             or not other_land_arrival_leaf_is_closed(condition["all"][1])
-            or len(program.effects) != 1 or thaw_value(program.effects[0]) != other_land_arrival_damage_effect()
-            or type(program.effects[0].get("amount")) is not int
+            or len(program.effects) != 1
             or program.target_schema is not None or program.cost_schema is not None or program.handlers):
-        raise ValueError("Opponent land entry history requires the original committed other arrival and fixed damage")
-    damage = fixed_event_player_damage_node_capabilities(
-        effects=program.effects, target_schema=None,
-        mechanic_ids={EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC},
-    )
-    return (*damage, PUBLIC_HISTORY_QUERY_CAPABILITY, "trigger.condition.fixed_public_state",
-            "trigger.event.normalized_zone_change")
+        raise ValueError("Opponent land entry history requires the original committed other arrival and fixed result")
+    raw_effect = thaw_value(program.effects[0])
+    if raw_effect == other_land_arrival_damage_effect() and type(raw_effect.get("amount")) is int:
+        damage = fixed_event_player_damage_node_capabilities(
+            effects=program.effects, target_schema=None,
+            mechanic_ids={EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC},
+        )
+        return (*damage, PUBLIC_HISTORY_QUERY_CAPABILITY, "trigger.condition.fixed_public_state",
+                "trigger.event.normalized_zone_change")
+    if other_land_arrival_return_effect_is_closed(raw_effect):
+        from ..compiler.fixed_entry_return_requirements import FIXED_ENTRY_RETURN_MECHANIC
+        from .entry_return_capability_shapes import fixed_entry_return_node_capabilities
+
+        base = fixed_entry_return_node_capabilities(
+            effects=({**raw_effect, "players": ["$controller"]},),
+            target_schema=None, mechanic_ids=(FIXED_ENTRY_RETURN_MECHANIC,),
+        )
+        if not base:
+            raise ValueError("Opponent land entry return requires the closed land return capability")
+        return (*base, PUBLIC_HISTORY_QUERY_CAPABILITY, "trigger.condition.fixed_public_state",
+                "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+                "zone.change.destination_replacement")
+    raise ValueError("Opponent land entry history requires the original committed other arrival and fixed result")
 
 
 def _source_mana_tap_token_dependencies(program):

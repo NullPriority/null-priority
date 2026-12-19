@@ -514,7 +514,7 @@ def source_and_controlled_subtype_counter_requests(snapshot, current_source, *, 
     ) for object_id, permanent in selected.items())
 
 
-def _paired_planeswalker_requests(host, actor, source_ref, identity, *, includes_source):
+def _paired_planeswalker_requests(host, actor, source_ref, identity, *, includes_source, amount=1):
     object_id, original_incarnation = identity
     source = host.state.cards.get(object_id)
     exclude_source = native.counter_pair_source_exclusion(
@@ -525,7 +525,7 @@ def _paired_planeswalker_requests(host, actor, source_ref, identity, *, includes
         host, actor=actor, source_ref=source_ref,
         spec=controlled_counter_subjects("planeswalker", exclude_source=exclude_source),
     )
-    return _set_counter_requests(walkers, actor=actor, counter_name="loyalty", amount=1, source_ref=source_ref)
+    return _set_counter_requests(walkers, actor=actor, counter_name="loyalty", amount=amount, source_ref=source_ref)
 
 
 def resolve_counter_placement_set(
@@ -599,7 +599,8 @@ def resolve_counter_placement_set(
         )
     if paired_loyalty_source is not None:
         requests += _paired_planeswalker_requests(
-            host, actor, source_ref, paired_loyalty_source, includes_source=paired_loyalty_includes_source,
+            host, actor, source_ref, paired_loyalty_source,
+            includes_source=paired_loyalty_includes_source, amount=amount,
         )
     try:
         return place_counters(host, requests, selections=replacement_selections, reason=reason)
