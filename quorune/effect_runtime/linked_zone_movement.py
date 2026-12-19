@@ -406,12 +406,16 @@ def _apply_move_if_in_zone(
     )
     identity_mismatch = (
         expected_counter is not None
-        and card.zone_change_counter
-        != int(expected_counter)
+        and (
+            type(expected_counter) is not int
+            or card.zone_change_counter != expected_counter
+        )
     ) or (
         expected_identity is not None
-        and card.logical_object_id
-        != str(expected_identity)
+        and (
+            type(expected_identity) is not str
+            or card.logical_object_id != expected_identity
+        )
     )
     if identity_mismatch:
         host._log(
