@@ -6,22 +6,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b41 import (
-    REYHAN_CAPABILITY,
-    REYHAN_CAPS,
-    ROSE_ROOM_CAPABILITY,
-    ROSE_ROOM_CAPS,
-    RUINOUS_INTRUSION_CAPABILITY,
-    RUINOUS_INTRUSION_CAPS,
-    SCRAP_MASTERY_CAPABILITY,
-    SCRAP_MASTERY_CAPS,
-    SEPHIROTH_CAPABILITY,
-    SEPHIROTH_CAPS,
-    SETZER_CAPABILITY,
-    SETZER_CAPS,
-    SEVEN_OF_NINE_CAPABILITY,
-    SEVEN_OF_NINE_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b41 handlers to p2_wire_specs/sb_2.json.
+REYHAN_CAPABILITY = 'counters.zone_change.transfer_plus_one_counters_dies_or_command'
+REYHAN_CAPS = ('counter.producer.fixed_effect', 'counters.zone_change.transfer_plus_one_counters_dies_or_command', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+ROSE_ROOM_CAPABILITY = 'trigger.alliance.resolution_count_treasure_or_reflexive_x_damage'
+ROSE_ROOM_CAPS = ('damage.amount.positive', 'token.creation.fixed_definition', 'trigger.alliance.resolution_count_treasure_or_reflexive_x_damage', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+RUINOUS_INTRUSION_CAPABILITY = 'removal.exile.artifact_or_enchantment_and_lki_mv_counters'
+RUINOUS_INTRUSION_CAPS = ('counter.producer.fixed_effect', 'permanent.exile.effect', 'removal.exile.artifact_or_enchantment_and_lki_mv_counters', 'zone.change.destination_replacement')
+SCRAP_MASTERY_CAPABILITY = 'zone.mass_swap.graveyard_artifacts_exile_sacrifice_return'
+SCRAP_MASTERY_CAPS = ('card.exile.public_graveyard', 'zone.change.destination_replacement', 'zone.mass_swap.graveyard_artifacts_exile_sacrifice_return')
+SEPHIROTH_CAPABILITY = 'combat.modified.jenova_base_pt_and_graveyard_reunion'
+SEPHIROTH_CAPS = ('combat.modified.jenova_base_pt_and_graveyard_reunion', 'counter.producer.fixed_effect', 'trigger.event.normalized_self_attack', 'trigger.placement.apnap', 'zone.self_move.activated')
+SETZER_CAPABILITY = 'token.vehicle_blackjack_and_coin_flip_win_treasures'
+SETZER_CAPS = ('token.creation.fixed_definition', 'token.creation.fixed_vehicle_crew', 'token.vehicle_blackjack_and_coin_flip_win_treasures', 'trigger.event.qualified_damage_singular', 'trigger.placement.apnap')
+SEVEN_OF_NINE_CAPABILITY = 'activated.loot.reflexive_nonland_discard_charge_counters'
+SEVEN_OF_NINE_CAPS = ('activated.loot.reflexive_nonland_discard_charge_counters', 'counter.producer.fixed_effect', 'trigger.placement.apnap', 'zone.discard.typed_cause', 'zone.draw.library_to_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b41 import (

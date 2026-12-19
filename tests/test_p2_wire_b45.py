@@ -7,22 +7,21 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b45 import (
-    SURGE_TO_VICTORY_CAPABILITY,
-    SURGE_TO_VICTORY_CAPS,
-    SWORD_OF_HOURS_CAPABILITY,
-    SWORD_OF_HOURS_CAPS,
-    TEMPT_WITH_GLORY_CAPABILITY,
-    TEMPT_WITH_GLORY_CAPS,
-    TEMUR_WAR_SHAMAN_CAPABILITY,
-    TEMUR_WAR_SHAMAN_CAPS,
-    THANCRED_WATERS_CAPABILITY,
-    THANCRED_WATERS_CAPS,
-    THEORETICAL_DUPLICATION_CAPABILITY,
-    THEORETICAL_DUPLICATION_CAPS,
-    THE_WARRING_TRIAD_CAPABILITY,
-    THE_WARRING_TRIAD_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b45 handlers to p2_wire_specs/sb_2.json.
+SURGE_TO_VICTORY_CAPABILITY = 'spell.exile_gy.pump_mv_delayed_combat_copy_free_cast'
+SURGE_TO_VICTORY_CAPS = ('card.exile.public_graveyard', 'spell.exile_gy.pump_mv_delayed_combat_copy_free_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SWORD_OF_HOURS_CAPABILITY = 'trigger.combat_damage.d12_double_plus_one_counters'
+SWORD_OF_HOURS_CAPS = ('trigger.combat_damage.d12_double_plus_one_counters', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+TEMPT_WITH_GLORY_CAPABILITY = 'spell.tempting_offer.plus_one_counters_per_creature'
+TEMPT_WITH_GLORY_CAPS = ('spell.tempting_offer.plus_one_counters_per_creature', 'trigger.placement.apnap')
+TEMUR_WAR_SHAMAN_CAPABILITY = 'trigger.turned_face_up.optional_creature_fight'
+TEMUR_WAR_SHAMAN_CAPS = ('keyword_action.manifest.card', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.turned_face_up.optional_creature_fight')
+THANCRED_WATERS_CAPABILITY = 'trigger.etb.royal_guard_legendary_indestructible_while_controlled'
+THANCRED_WATERS_CAPS = ('permanent.indestructible.ordinary', 'trigger.etb.royal_guard_legendary_indestructible_while_controlled', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+THEORETICAL_DUPLICATION_CAPABILITY = 'spell.turn_watcher.opponent_nontoken_creature_etb_token_copy'
+THEORETICAL_DUPLICATION_CAPS = ('spell.turn_watcher.opponent_nontoken_creature_etb_token_copy', 'token.creation.fixed_copy', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+THE_WARRING_TRIAD_CAPABILITY = 'static_activated.graveyard_threshold_not_creature_and_mill_mana_stack'
+THE_WARRING_TRIAD_CAPS = ('mana.activated.fixed_output', 'static_activated.graveyard_threshold_not_creature_and_mill_mana_stack', 'zone.mill.fixed')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b45 import (

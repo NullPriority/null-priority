@@ -9,30 +9,29 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b37 import (
-    MAGMA_OPUS_CAPABILITY,
-    MAGMA_OPUS_NAME,
-    MAGMA_OPUS_TEMPLATE_ID,
-    MANAFORM_HELLKITE_CAPABILITY,
-    MANAFORM_HELLKITE_NAME,
-    MANAFORM_HELLKITE_TEMPLATE_ID,
-    MANA_CHARGED_DRAGON_CAPABILITY,
-    MANA_CHARGED_DRAGON_NAME,
-    MANA_CHARGED_DRAGON_TEMPLATE_ID,
-    MANIFOLD_INSIGHTS_CAPABILITY,
-    MANIFOLD_INSIGHTS_NAME,
-    MANIFOLD_INSIGHTS_TEMPLATE_ID,
-    MARSHLAND_BLOODCASTER_CAPABILITY,
-    MARSHLAND_BLOODCASTER_NAME,
-    MARSHLAND_BLOODCASTER_TEMPLATE_ID,
-    MARVO_CLASH_TEMPLATE_ID,
-    MARVO_DEEP_OPERATIVE_CAPABILITY,
-    MARVO_DEEP_OPERATIVE_NAME,
-    MARVO_WIN_CLASH_TEMPLATE_ID,
-    MELEK_IZZET_PARAGON_NAME,
-    P2_B37_CAPABILITIES,
-    P2_B37_ORACLE_IDS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b37 handlers to p2_wire_specs/sb_2.json.
+MAGMA_OPUS_CAPABILITY = 'spell.mixed.magma_opus_damage_tap_elemental_draw'
+MAGMA_OPUS_NAME = 'Magma Opus'
+MAGMA_OPUS_TEMPLATE_ID = 'magma-opus-divided-damage-tap-token-draw-v1'
+MANAFORM_HELLKITE_CAPABILITY = 'trigger.spell_cast.manaform_hellkite_mana_spent_dragon_illusion'
+MANAFORM_HELLKITE_NAME = 'Manaform Hellkite'
+MANAFORM_HELLKITE_TEMPLATE_ID = 'manaform-hellkite-noncreature-illusion-token-v1'
+MANA_CHARGED_DRAGON_CAPABILITY = 'trigger.join_forces.mana_charged_dragon_attack_block_pump'
+MANA_CHARGED_DRAGON_NAME = 'Mana-Charged Dragon'
+MANA_CHARGED_DRAGON_TEMPLATE_ID = 'mana-charged-dragon-join-forces-pump-v1'
+MANIFOLD_INSIGHTS_CAPABILITY = 'spell.library_reveal.manifold_insights_opponent_nonland_pick'
+MANIFOLD_INSIGHTS_NAME = 'Manifold Insights'
+MANIFOLD_INSIGHTS_TEMPLATE_ID = 'manifold-insights-opponent-nonland-pick-v1'
+MARSHLAND_BLOODCASTER_CAPABILITY = 'activation.alt_cost.marshland_bloodcaster_next_spell_life'
+MARSHLAND_BLOODCASTER_NAME = 'Marshland Bloodcaster'
+MARSHLAND_BLOODCASTER_TEMPLATE_ID = 'marshland-bloodcaster-next-spell-life-v1'
+MARVO_CLASH_TEMPLATE_ID = 'marvo-deep-operative-attack-clash-v1'
+MARVO_DEEP_OPERATIVE_CAPABILITY = 'trigger.attack.marvo_clash_and_win_free_cast'
+MARVO_DEEP_OPERATIVE_NAME = 'Marvo, Deep Operative'
+MARVO_WIN_CLASH_TEMPLATE_ID = 'marvo-deep-operative-win-clash-free-cast-v1'
+MELEK_IZZET_PARAGON_NAME = 'Melek, Izzet Paragon'
+P2_B37_CAPABILITIES = {'Magma Opus': 'spell.mixed.magma_opus_damage_tap_elemental_draw', 'Mana-Charged Dragon': 'trigger.join_forces.mana_charged_dragon_attack_block_pump', 'Manaform Hellkite': 'trigger.spell_cast.manaform_hellkite_mana_spent_dragon_illusion', 'Manifold Insights': 'spell.library_reveal.manifold_insights_opponent_nonland_pick', 'Marshland Bloodcaster': 'activation.alt_cost.marshland_bloodcaster_next_spell_life', 'Marvo, Deep Operative': 'trigger.attack.marvo_clash_and_win_free_cast'}
+P2_B37_ORACLE_IDS = {'Magma Opus': '985f9dd7-e693-48ff-9dd6-a1a3cbaa236b', 'Mana-Charged Dragon': '87354a7b-01be-419e-b383-4c28e12a2f2b', 'Manaform Hellkite': 'f426aa1a-e1dc-4563-b450-2e23d6bd980b', 'Manifold Insights': '9c793037-6ba8-400a-b24d-6032141e8dae', 'Marshland Bloodcaster': '5ecf35b1-0bfd-4c60-a791-5a3b918dd630', 'Marvo, Deep Operative': '317ab0b3-1163-4893-a881-4c397feb213d', 'Melek, Izzet Paragon': '095d9719-0db6-43de-8e4f-a0035a4c65ed'}
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b37 import (
