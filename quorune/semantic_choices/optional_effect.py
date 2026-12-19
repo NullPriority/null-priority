@@ -255,6 +255,16 @@ def _validate_search_or_replacement_option(effect, actor, operation, query):
     from ..rules.self_death_exile_reflexive import (
         FIELD as SELF_DEATH_EXILE_FIELD, validate_child as validate_self_death_exile,
     )
+    from ..rules.entry_pay_life_counters import (
+        FIELD as ENTRY_PAY_LIFE_FIELD, validate_child as validate_entry_pay_life_counters,
+    )
+
+    if ENTRY_PAY_LIFE_FIELD in effect:
+        try:
+            validate_entry_pay_life_counters(effect)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return
 
     if BONUS_FIELD in effect:
         try:

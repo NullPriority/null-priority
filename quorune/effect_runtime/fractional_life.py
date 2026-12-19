@@ -45,6 +45,14 @@ def apply_fractional_life_loss(host, effect, *, actor, operation, reason):
 def apply_life_loss(host, effect, *, actor, operation, reason):
     from collections.abc import Mapping
     from .life_effects import _apply_lose_life
+    from ..rules.entry_pay_life_counters import (
+        FIELD as ENTRY_PAY_LIFE_FIELD, apply_entry_pay_life_counters,
+    )
+
+    if ENTRY_PAY_LIFE_FIELD in effect:
+        return apply_entry_pay_life_counters(
+            host, effect, actor=actor, operation=operation, reason=reason,
+        )
 
     if isinstance(effect.get('amount'),Mapping) and effect['amount'].get('kind')=='bound_per_player_public_query_life_loss_amount':
         return _apply_lose_life(host,effect,actor=actor,operation=operation,reason=reason)
