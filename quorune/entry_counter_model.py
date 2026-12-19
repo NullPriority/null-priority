@@ -539,6 +539,34 @@ def intrinsic_entry_counters(
     return tuple(counters)
 
 
+def resolve_entry_counter_placing_player(
+    specified_player: str | None,
+    *,
+    destination_controller: str,
+) -> str:
+    """CR 122.6a: use the specified player or default to the entering object's controller."""
+
+    if (
+        type(destination_controller) is not str
+        or not destination_controller
+        or destination_controller != destination_controller.strip()
+    ):
+        raise EntryCounterError(
+            "Entry counter destination controller must be a canonical nonempty string"
+        )
+    if specified_player is None:
+        return destination_controller
+    if (
+        type(specified_player) is not str
+        or not specified_player
+        or specified_player != specified_player.strip()
+    ):
+        raise EntryCounterError(
+            "Entry counter specified placing player must be a canonical nonempty string"
+        )
+    return specified_player
+
+
 __all__ = [
     "DYNAMIC_SELF_ENTRY_AMOUNTS_CONTEXT",
     "DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID",
@@ -549,4 +577,5 @@ __all__ = [
     "EffectEntryCounter",
     "IntrinsicEntryCounter",
     "intrinsic_entry_counters",
+    "resolve_entry_counter_placing_player",
 ]

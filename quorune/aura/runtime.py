@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Protocol
 
 from ..characteristic_evaluation import type_parts
@@ -710,15 +711,176 @@ def commit_aura_entry_attachment(
         renew_attachment_stickers(host, aura, transition)
 
 
+@dataclass(frozen=True, slots=True)
+class MultiRecipientAuraPlan:
+    """CR 303.4d: controller choice when an effect would attach an Aura to multiple recipients."""
+
+    source_object_id: str
+    source_logical_object_id: str
+    chooser: str
+    outcome: str
+    legal_target_refs: tuple[str, ...]
+    target_ref: str | None = None
+    target_identity: str | None = None
+
+
+def prepare_multi_recipient_aura_attachment(
+    host: AuraRuntimeHost,
+    aura: CardInstance,
+    candidate_refs: Iterable[str],
+    *,
+    specs: Iterable[EnchantSpec] | None = None,
+) -> MultiRecipientAuraPlan:
+    """CR 303.4d: resolve candidate attachment recipients for a live battlefield Aura.
+
+    An Aura cannot enchant itself, an Aura that is also a creature cannot enchant
+    anything, and if a spell or ability would cause an Aura to become attached
+    to more than one object or player, the Aura's controller chooses which one.
+    """
+
+    if (
+        host.state.cards.get(aura.object_id) is not aura
+        or aura.zone != "battlefield"
+        or aura.phased_out
+    ):
+        raise AuraRuleError("Multi-recipient Aura attachment requires a live battlefield Aura")
+    aura_data = host._effective_card_data(aura)
+    types, subtypes, _ = type_parts(str(aura_data.get("type_line") or ""))
+    if "aura" not in subtypes:
+        raise AuraRuleError("Multi-recipient Aura attachment requires an Aura permanent")
+    if not attachment_source_allowed(types, subtypes, enchanting=True):
+        raise AuraRuleError("This Aura cannot enchant any object or player")
+    resolved_specs = (
+        tuple(specs) if specs is not None else compiled_enchant_specs(host, aura)
+    )
+    if not resolved_specs:
+        raise AuraRuleError("This Aura lacks one trusted compiled Enchant descriptor")
+    ordered_candidates = tuple(
+        unique_preserving_order(str(ref) for ref in candidate_refs if type(ref) is str and ref)
+    )
+    legal_all = set(
+        legal_aura_target_refs_for_specs(
+            host,
+            aura,
+            resolved_specs,
+            controller=aura.controller,
+            as_target=False,
+        )
+    )
+    legal = tuple(ref for ref in ordered_candidates if ref in legal_all)
+    if not legal:
+        return MultiRecipientAuraPlan(
+            source_object_id=aura.object_id,
+            source_logical_object_id=aura.logical_object_id,
+            chooser=aura.controller,
+            outcome="none",
+            legal_target_refs=(),
+        )
+    if len(legal) == 1:
+        ref = legal[0]
+        return MultiRecipientAuraPlan(
+            source_object_id=aura.object_id,
+            source_logical_object_id=aura.logical_object_id,
+            chooser=aura.controller,
+            outcome="attach",
+            legal_target_refs=legal,
+            target_ref=ref,
+            target_identity=aura_target_identities(host, (ref,))[ref],
+        )
+    return MultiRecipientAuraPlan(
+        source_object_id=aura.object_id,
+        source_logical_object_id=aura.logical_object_id,
+        chooser=aura.controller,
+        outcome="choose",
+        legal_target_refs=legal,
+    )
+
+
+def commit_multi_recipient_aura_attachment(
+    host: AuraRuntimeHost,
+    aura: CardInstance,
+    plan: MultiRecipientAuraPlan,
+    *,
+    chooser: str,
+    chosen_ref: str,
+    specs: Iterable[EnchantSpec] | None = None,
+    source_timestamp: int | None = None,
+) -> None:
+    """CR 303.4d: commit the Aura controller's chosen attachment recipient atomically."""
+
+    if plan.outcome not in {"attach", "choose"}:
+        raise AuraRuleError("No legal recipient is available for this Aura")
+    if (
+        host.state.cards.get(aura.object_id) is not aura
+        or aura.zone != "battlefield"
+        or aura.phased_out
+        or aura.object_id != plan.source_object_id
+        or aura.logical_object_id != plan.source_logical_object_id
+        or aura.controller != plan.chooser
+    ):
+        raise AuraRuleError("Aura identity or controller changed before attachment")
+    if chooser != plan.chooser:
+        raise AuraRuleError("Only the Aura's controller may choose which recipient it enchants")
+    if type(chosen_ref) is not str or chosen_ref not in plan.legal_target_refs:
+        raise AuraRuleError("Chosen recipient is not among the legal Aura attachment candidates")
+    if plan.outcome == "attach" and chosen_ref != plan.target_ref:
+        raise AuraRuleError("Single legal recipient plan cannot attach to a different recipient")
+    resolved_specs = (
+        tuple(specs) if specs is not None else compiled_enchant_specs(host, aura)
+    )
+    if not resolved_specs:
+        raise AuraRuleError("This Aura lacks one trusted compiled Enchant descriptor")
+    live_refs = legal_aura_target_refs_for_specs(
+        host,
+        aura,
+        resolved_specs,
+        controller=aura.controller,
+        as_target=False,
+    )
+    if chosen_ref not in live_refs:
+        raise AuraRuleError("Chosen recipient is no longer legal for this Aura")
+    if plan.target_identity is not None and plan.target_identity != aura_target_identities(host, (chosen_ref,))[chosen_ref]:
+        raise AuraRuleError("Chosen recipient identity changed before attachment")
+    target = next(
+        (card for card in host.state.cards.values() if card.ref == chosen_ref),
+        None,
+    )
+    validate_attachment_sources(host.state.cards, host.state.players, (aura,))
+    timestamp = host._next_zone_timestamp() if source_timestamp is None else source_timestamp
+    if target is not None:
+        transition = attach_objects(
+            host.state.cards,
+            aura,
+            target,
+            source_timestamp=timestamp,
+            players=host.state.players,
+        )
+    elif chosen_ref in host.state.players:
+        transition = attach_to_player(
+            host.state.cards,
+            host.state.players,
+            aura,
+            chosen_ref,
+            source_timestamp=timestamp,
+        )
+    else:
+        raise AuraRuleError("Chosen Aura recipient left before attachment")
+    if source_timestamp is None:
+        renew_attachment_stickers(host, aura, transition)
+
+
 __all__ = [
     "AuraRuntimeHost",
+    "MultiRecipientAuraPlan",
     "commit_aura_entry_attachment",
     "commit_aura_zone_move",
+    "commit_multi_recipient_aura_attachment",
     "compiled_enchant_specs",
     "aura_resolution_move_kwargs",
     "legal_aura_target_refs",
     "legal_aura_target_refs_for_specs",
     "prepare_aura_entry",
+    "prepare_multi_recipient_aura_attachment",
     "preflight_aura_zone_move",
     "simple_aura_attachment_is_legal",
 ]
