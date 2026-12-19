@@ -542,6 +542,16 @@ def _reviewed_effect_template_composition(
 
         if public_top_reveal := public_top_reveal_template(text, folded=folded, compile_literal=compile_atomic):
             return public_top_reveal
+    if "if another creature died this turn, draw a card" in folded:
+        from .destruction_followup_templates import _destroy_other_died_draw
+
+        compile_literal = partial(
+            reviewed_effect_template_composition, source_name=source_name,
+            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
+        )
+        if other_died := _destroy_other_died_draw(text, compile_literal=compile_literal):
+            return other_died
     if "if that creature was " in folded and "gain life equal to its toughness" in folded:
         from .destruction_followup_templates import _destroy_subtype_toughness_life
 

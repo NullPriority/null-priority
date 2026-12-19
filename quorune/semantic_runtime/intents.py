@@ -79,6 +79,7 @@ from ..affected_permanents import AffectedPermanentSetSpec
 from ..rules.destruction_result_model import DestructionFollowup
 from ..rules.artifact_destruction_treasure import ArtifactDestructionTreasure
 from ..rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
+from ..rules.destroy_other_died_draw import DestroyOtherDiedDraw
 from ..rules.destroy_subtype_toughness_life import DestroySubtypeToughnessLife
 from ..rules.destroyed_creature_copy import DestroyedCreatureCopy
 from ..rules.nonbasic_land_source_untap import NonbasicLandSourceUntap
@@ -229,7 +230,7 @@ class DestroyPermanentIntent:
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     followup: (
         ArtifactDestructionTreasure | NonbasicLandSourceUntap | DestroyedCreatureCopy
-        | DestroyedCreatureToughnessLife | DestroySubtypeToughnessLife
+        | DestroyedCreatureToughnessLife | DestroyOtherDiedDraw | DestroySubtypeToughnessLife
         | TargetControllerLibraryReveal | None
     ) = None
 
@@ -245,7 +246,7 @@ class DestroyPermanentIntent:
         if self.followup is not None and (
             not isinstance(self.followup, (
                 ArtifactDestructionTreasure, NonbasicLandSourceUntap, DestroyedCreatureCopy,
-                DestroyedCreatureToughnessLife, DestroySubtypeToughnessLife, TargetControllerLibraryReveal,
+                DestroyedCreatureToughnessLife, DestroyOtherDiedDraw, DestroySubtypeToughnessLife, TargetControllerLibraryReveal,
             ))
             or self.regeneration_prohibited
         ):

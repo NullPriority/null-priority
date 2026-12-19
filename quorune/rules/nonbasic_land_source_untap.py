@@ -60,8 +60,11 @@ def decode_single_destruction_followup(value):
     from .target_controller_library_reveal import TargetControllerLibraryReveal, is_target_controller_library_descriptor
 
     from .destroyed_creature_toughness_life import DESTROYED_CREATURE_TOUGHNESS_KIND, DestroyedCreatureToughnessLife
+    from .destroy_other_died_draw import DESTROY_OTHER_DIED_DRAW_KIND, DestroyOtherDiedDraw
     from .destroy_subtype_toughness_life import DESTROY_SUBTYPE_TOUGHNESS_KIND, DestroySubtypeToughnessLife
 
+    if isinstance(value, Mapping) and value.get("kind") == DESTROY_OTHER_DIED_DRAW_KIND:
+        return DestroyOtherDiedDraw.from_dict(value)
     if isinstance(value, Mapping) and value.get("kind") == DESTROY_SUBTYPE_TOUGHNESS_KIND:
         return DestroySubtypeToughnessLife.from_dict(value)
     if isinstance(value, Mapping) and value.get("kind") == DESTROYED_CREATURE_TOUGHNESS_KIND:

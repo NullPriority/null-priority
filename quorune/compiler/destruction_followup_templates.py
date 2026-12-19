@@ -295,6 +295,28 @@ def _optional_destroyed_creature_toughness(text, *, compile_literal):
     ).compiled()
 
 
+def _destroy_other_died_draw(text, *, compile_literal):
+    if " ".join(text.split()).casefold() != "destroy target creature. if another creature died this turn, draw a card.":
+        return None
+    from ..rules.destroy_other_died_draw import DestroyOtherDiedDraw, destroy_other_died_draw_dependencies
+
+    _, destroy, schema, mechanics = compile_literal("Destroy target creature.")
+    if destroy != ({"op": "destroy", "card": "$target.0"},) or schema is None:
+        return None
+    try:
+        followup = DestroyOtherDiedDraw()
+        effect = followup.effect()
+        destroy_other_died_draw_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return (
+        "destroy-other-died-draw-v1",
+        (effect,),
+        schema,
+        (*mechanics, DESTRUCTION_RESULT_MECHANIC, "cr-121-drawing-a-card"),
+    )
+
+
 def _destroy_subtype_toughness_life(text, *, compile_literal):
     match = re.fullmatch(
         r"destroy target creature\. if that creature was (?:a|an) (?P<subtype>[A-Za-z]+), "
@@ -346,6 +368,8 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
             )
     if toughness := _optional_destroyed_creature_toughness(normalized, compile_literal=compile_literal):
         return toughness
+    if other_died := _destroy_other_died_draw(normalized, compile_literal=compile_literal):
+        return other_died
     if subtype_life := _destroy_subtype_toughness_life(normalized, compile_literal=compile_literal):
         return subtype_life
     if life := affected_artifact_life_template(normalized):
