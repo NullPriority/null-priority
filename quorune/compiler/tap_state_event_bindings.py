@@ -193,6 +193,11 @@ def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
     """Keep established public grammar precedence before the tap extension."""
     global _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC
     if _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC is None:
+        from . import (
+            attacking_token_results as _attacking_token_results,
+            event_card_return_templates as _event_card_return_templates,
+            phase_occurrence_templates as _phase_occurrence_templates,
+        )
         from .entrant_x_reflexive import fixed_public_binding_with_entrant_x as fixed_public_event_binding_spec
         from .qualified_zone_event_bindings import attached_player_creature_entry_binding_spec
         from .fixed_public_action_event_bindings import _point_combat_spec, fixed_public_action_event_binding_spec
@@ -201,11 +206,6 @@ def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
         )
         from .room_bindings import eerie_binding_spec
         from .target_announcement_bindings import target_announcement_binding_spec
-        from .phase_occurrence_templates import phase_occurrence_binding_spec
-        from .event_card_return_templates import (
-            self_death_return_binding, source_departure_hand_return_binding, source_departure_library_binding,
-            source_death_land_exile_binding, entry_creature_pump_binding,
-        )
         from .counter_placement_event_bindings import counter_placement_event_binding_spec
         from .scheduled_player_triggers import scheduled_player_binding_spec
         from .source_damage_death_bindings import source_damage_death_binding
@@ -216,11 +216,17 @@ def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
         from .explore_event_bindings import explore_event_binding_spec
         from .mutate_event_bindings import mutate_event_binding_spec
         from .unblocked_attacker_bindings import unblocked_attacker_binding_spec
-        from .attacking_token_results import attacking_entry_copy_binding
         from .occurrence_object_results import entry_aura_reattachment_binding
         from ..native_rules import native
-        _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC = (fixed_public_event_binding_spec, attached_player_creature_entry_binding_spec, _point_combat_spec, fixed_public_action_event_binding_spec, fixed_public_multi_event_binding_spec, opponent_attack_draw_cast_binding_spec, eerie_binding_spec, target_announcement_binding_spec, phase_occurrence_binding_spec, self_death_return_binding, source_departure_hand_return_binding, source_departure_library_binding, source_death_land_exile_binding, entry_creature_pump_binding, counter_placement_event_binding_spec, scheduled_player_binding_spec, source_damage_death_binding, token_creation_event_binding_spec, crime_event_binding_spec, chosen_color_event_binding_spec, chosen_type_event_binding_spec, explore_event_binding_spec, mutate_event_binding_spec, unblocked_attacker_binding_spec, attacking_entry_copy_binding, entry_aura_reattachment_binding, native)
-    (fixed_public_event_binding_spec, attached_player_creature_entry_binding_spec, _point_combat_spec, fixed_public_action_event_binding_spec, fixed_public_multi_event_binding_spec, opponent_attack_draw_cast_binding_spec, eerie_binding_spec, target_announcement_binding_spec, phase_occurrence_binding_spec, self_death_return_binding, source_departure_hand_return_binding, source_departure_library_binding, source_death_land_exile_binding, entry_creature_pump_binding, counter_placement_event_binding_spec, scheduled_player_binding_spec, source_damage_death_binding, token_creation_event_binding_spec, crime_event_binding_spec, chosen_color_event_binding_spec, chosen_type_event_binding_spec, explore_event_binding_spec, mutate_event_binding_spec, unblocked_attacker_binding_spec, attacking_entry_copy_binding, entry_aura_reattachment_binding, native) = _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC
+        _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC = (fixed_public_event_binding_spec, attached_player_creature_entry_binding_spec, _point_combat_spec, fixed_public_action_event_binding_spec, fixed_public_multi_event_binding_spec, opponent_attack_draw_cast_binding_spec, eerie_binding_spec, target_announcement_binding_spec, _phase_occurrence_templates, _event_card_return_templates, counter_placement_event_binding_spec, scheduled_player_binding_spec, source_damage_death_binding, token_creation_event_binding_spec, crime_event_binding_spec, chosen_color_event_binding_spec, chosen_type_event_binding_spec, explore_event_binding_spec, mutate_event_binding_spec, unblocked_attacker_binding_spec, _attacking_token_results, entry_aura_reattachment_binding, native)
+    (fixed_public_event_binding_spec, attached_player_creature_entry_binding_spec, _point_combat_spec, fixed_public_action_event_binding_spec, fixed_public_multi_event_binding_spec, opponent_attack_draw_cast_binding_spec, eerie_binding_spec, target_announcement_binding_spec, _phase_occurrence_templates, _event_card_return_templates, counter_placement_event_binding_spec, scheduled_player_binding_spec, source_damage_death_binding, token_creation_event_binding_spec, crime_event_binding_spec, chosen_color_event_binding_spec, chosen_type_event_binding_spec, explore_event_binding_spec, mutate_event_binding_spec, unblocked_attacker_binding_spec, _attacking_token_results, entry_aura_reattachment_binding, native) = _LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC
+    phase_occurrence_binding_spec = _phase_occurrence_templates.phase_occurrence_binding_spec
+    self_death_return_binding = _event_card_return_templates.self_death_return_binding
+    source_departure_hand_return_binding = _event_card_return_templates.source_departure_hand_return_binding
+    source_departure_library_binding = _event_card_return_templates.source_departure_library_binding
+    source_death_land_exile_binding = _event_card_return_templates.source_death_land_exile_binding
+    entry_creature_pump_binding = _event_card_return_templates.entry_creature_pump_binding
+    attacking_entry_copy_binding = _attacking_token_results.attacking_entry_copy_binding
 
     if mixed := opponent_attack_draw_cast_binding_spec(material_line):
         return mixed

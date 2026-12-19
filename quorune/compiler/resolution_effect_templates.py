@@ -1015,16 +1015,17 @@ def _typed_zone_and_action_effect(
 ) -> CompiledEffectTemplate | None:
     global _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT
     if _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT is None:
+        from . import combat_removal_templates as _combat_removal_templates
         from .targeted_graveyard_exile_templates import targeted_graveyard_exile_template
         from .graveyard_return_choice_templates import graveyard_return_choice_template
-        from .combat_removal_templates import combat_removal_effect_template
         from .controlled_return_templates import controlled_return_template
         from .fixed_dual_damage_templates import fixed_dual_damage_template
         from .fixed_damage_roles import fixed_damage_role_template
         from .per_player_target_sets import per_player_target_set_template
         from .compound_target_sets import compound_target_set_effect_template
-        _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT = (targeted_graveyard_exile_template, graveyard_return_choice_template, combat_removal_effect_template, controlled_return_template, fixed_dual_damage_template, fixed_damage_role_template, per_player_target_set_template, compound_target_set_effect_template)
-    (targeted_graveyard_exile_template, graveyard_return_choice_template, combat_removal_effect_template, controlled_return_template, fixed_dual_damage_template, fixed_damage_role_template, per_player_target_set_template, compound_target_set_effect_template) = _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT
+        _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT = (targeted_graveyard_exile_template, graveyard_return_choice_template, _combat_removal_templates, controlled_return_template, fixed_dual_damage_template, fixed_damage_role_template, per_player_target_set_template, compound_target_set_effect_template)
+    (targeted_graveyard_exile_template, graveyard_return_choice_template, _combat_removal_templates, controlled_return_template, fixed_dual_damage_template, fixed_damage_role_template, per_player_target_set_template, compound_target_set_effect_template) = _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT
+    combat_removal_effect_template = _combat_removal_templates.combat_removal_effect_template
     exile_choice = targeted_graveyard_exile_template(text)
     if exile_choice is not None:return exile_choice
     returned = graveyard_return_choice_template(text)
