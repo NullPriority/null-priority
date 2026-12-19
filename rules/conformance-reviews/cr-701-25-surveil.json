@@ -36,15 +36,28 @@
       "rule_id": "701.25b",
       "rule_text_sha256": "d352e11287e5c0cd9acd7d6a851ecf5cdcdd7de96126797d0e7b3bd7942a3112",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.surveil_templates.fixed_surveil_effect_template"],
-      "executable_test_ids": ["tests.test_surveil_rules.FixedSurveilCompilerTests.test_dynamic_targeted_linked_and_event_consumer_surveil_remain_residual"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["effects that add cards to the looked-at Surveil set have no typed additive inspection descriptor"],
-      "notes": ["Only the printed fixed count contributes cards to the represented private partition."]
+      "implementation_components": [
+        "quorune.compiler.surveil_templates.fixed_surveil_effect_template",
+        "quorune.semantic_choices.surveil.SurveilChoiceHandler",
+        "quorune.rules.library_surveillance.SurveilResult"
+      ],
+      "executable_test_ids": [
+        "tests.test_surveil_rules.FixedSurveilCompilerTests.test_dynamic_targeted_linked_and_event_consumer_surveil_remain_residual",
+        "tests.test_impl255_20.SurveilWindowTests.test_two_extra_cards_split_and_reorder_without_requery",
+        "tests.test_impl255_20.SurveilWindowTests.test_truncated_or_extended_identity_prefix_is_not_a_valid_window",
+        "tests.test_impl255_20.SurveilWindowTests.test_partial_bonus_offers_only_remaining_cards",
+        "tests.test_impl255_20.SurveilWindowTests.test_result_bounds_arrivals_by_actual_looked_cards",
+        "tests.test_impl255_20.SurveilWindowTests.test_malformed_extra_rows_are_rejected_before_private_disclosure",
+        "tests.test_repair282_integrated_surveil.RecoveryTests.test_loyalty",
+        "tests.test_repair282_integrated_surveil.RecoveryTests.test_receipts"
+      ],
+      "required_scenarios": ["positive", "negative", "interaction", "hidden_information"],
+      "covered_scenarios": ["positive", "negative", "interaction", "hidden_information"],
+      "blockers": [],
+      "notes": ["Wave 6 passed (task-312, SurveilWindowTests 7/7 OK + RecoveryTests 2/2 OK): additive additional_surveil_looks window expansion, truncation/malformed guards, private disclosure bounds, and loyalty recovery receipts verified."]
     },
     {
       "rule_id": "701.25c",
