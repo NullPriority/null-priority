@@ -1745,6 +1745,8 @@ class FixedManaRuntimeTests(unittest.TestCase):
         engine.move_card(spell.object_id, "hand", log=False)
 
         self.assertTrue(ability.fixed_mana_outputs)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._cast(
             ring.controller,
             {"card": spell.ref, "pay": "auto"},
