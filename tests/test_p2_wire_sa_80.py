@@ -6,21 +6,77 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_80 import (
-    HANCOCK_CAPABILITY,
-    HANCOCK_CAPS,
-    HAROLD_AND_BOB_CAPABILITY,
-    HAROLD_AND_BOB_CAPS,
-    HELIOS_ONE_CAPABILITY,
-    HELIOS_ONE_CAPS,
-    IAN_THE_RECKLESS_CAPABILITY,
-    IAN_THE_RECKLESS_CAPS,
-    INFESTING_RADROACH_COMBAT_CAPABILITY,
-    INFESTING_RADROACH_COMBAT_CAPS,
-    INFESTING_RADROACH_MILL_CAPABILITY,
-    INFESTING_RADROACH_MILL_CAPS,
-    JASON_BRIGHT_CAPABILITY,
-    JASON_BRIGHT_CAPS,
+HANCOCK_CAPABILITY = "static.pump.zombie_or_mutant_by_source_counters"
+HAROLD_AND_BOB_CAPABILITY = "trigger.dies.self_return_as_aura_enchant_forest_mana_rad"
+HELIOS_ONE_CAPABILITY = "activation.energy.pay_x_sacrifice_destroy_nonland_mv_x"
+IAN_THE_RECKLESS_CAPABILITY = "trigger.attack.modified_optional_damage_self_and_target"
+INFESTING_RADROACH_COMBAT_CAPABILITY = "trigger.combat_damage.player_rad_counters"
+INFESTING_RADROACH_MILL_CAPABILITY = "trigger.graveyard.opponent_mill_nonland_return_hand"
+JASON_BRIGHT_CAPABILITY = "trigger.dies.zombie_or_mutant_power_differs_base_draw"
+
+HANCOCK_CAPS: tuple[str, ...] = (HANCOCK_CAPABILITY,)
+HAROLD_AND_BOB_CAPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            HAROLD_AND_BOB_CAPABILITY,
+            "attachment.aura.simple_object",
+            "mana.activated.fixed_output",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "variant.rad.inherent_resolution",
+            "zone.return.triggered_graveyard_aura_entry",
+        }
+    )
+)
+HELIOS_ONE_CAPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            HELIOS_ONE_CAPABILITY,
+            "activation.energy.fixed_payment",
+            "activation.source_zone_change.fixed",
+            "counter.producer.fixed_player_effect",
+            "target.revalidate_resolution",
+        }
+    )
+)
+IAN_THE_RECKLESS_CAPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            IAN_THE_RECKLESS_CAPABILITY,
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+        }
+    )
+)
+INFESTING_RADROACH_COMBAT_CAPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            INFESTING_RADROACH_COMBAT_CAPABILITY,
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "variant.rad.inherent_resolution",
+        }
+    )
+)
+INFESTING_RADROACH_MILL_CAPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            INFESTING_RADROACH_MILL_CAPABILITY,
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.mill.event_recipient",
+        }
+    )
+)
+JASON_BRIGHT_CAPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            JASON_BRIGHT_CAPABILITY,
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand",
+        }
+    )
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -111,7 +167,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_80",
+                    "quorune.compiler.p2_wire_specs.sa_71_80",
                     "quorune.rules.p2_sa_80",
                 ],
                 "applicability": {
@@ -136,7 +192,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_80_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_80.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_71_80.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -170,7 +226,7 @@ class P2WireSa80CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_80"
+            if handler.source.startswith("p2_wire_specs.sa_71_80:sa-80-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(RESIDUAL_CARDS))

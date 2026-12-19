@@ -1,0 +1,2698 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "sa-71-council-s-judgment",
+      "card_name": "Council's Judgment",
+      "face_name": "Council's Judgment",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Will of the council — Starting with you, each player votes"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-sa-71-councils-judgment-v1",
+          "effects": [
+            {
+              "op": "p2_sa_71_councils_judgment",
+              "p2_sa_71_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.vote.will_of_the_council_exile_most_votes",
+            "zone.move.fixed_public_set"
+          ],
+          "reason": "Council's Judgment runs a non-targeting vote and exiles each permanent tied for most votes.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-sa-71",
+            "cr-207-2c-will-of-the-council",
+            "cr-701-13a-exile"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-71-crackling-spellslinger",
+      "card_name": "Crackling Spellslinger",
+      "face_name": "Crackling Spellslinger",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature enters, if you cast it, the next instant or sorcery spell"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-71-crackling-spellslinger-etb-v1",
+          "effects": [
+            {
+              "op": "p2_sa_71_crackling_spellslinger_etb",
+              "p2_sa_71_version": 1
+            }
+          ],
+          "capability_deps": [
+            "stack.copy.additional_spell_copy",
+            "trigger.etb.if_cast_next_instant_sorcery_storm",
+            "trigger.event.normalized_zone_change",
+            "trigger.keyword.storm",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Crackling Spellslinger grants storm to the next instant or sorcery you cast this turn if cast.",
+          "event": "permanent.enter.self",
+          "mechanics": [
+            "p2-sa-71",
+            "cr-603-4-intervening-if",
+            "cr-702-40a-storm"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-71-dead-before-sunrise",
+      "card_name": "Dead Before Sunrise",
+      "face_name": "Dead Before Sunrise",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Until end of turn, outlaw creatures you control get +1/+0"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-sa-71-dead-before-sunrise-v1",
+          "effects": [
+            {
+              "op": "p2_sa_71_dead_before_sunrise",
+              "p2_sa_71_version": 1
+            }
+          ],
+          "capability_deps": [
+            "continuous.ability.fixed_query_keyword_grant",
+            "damage.amount.positive",
+            "spell.grant.outlaw_creatures_pump_and_tap_power_damage"
+          ],
+          "reason": "Dead Before Sunrise gives outlaw creatures you control +1/+0 and a tap power-damage ability.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-sa-71",
+            "cr-700-12-outlaw",
+            "cr-608-2h-last-known-information"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-71-discreet-retreat",
+      "card_name": "Discreet Retreat",
+      "face_name": "Discreet Retreat",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Enchanted land has \"{T}: Add two mana of any one color."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-71-discreet-retreat-mana-v1",
+          "effects": [
+            {
+              "op": "p2_sa_71_discreet_retreat_mana",
+              "p2_sa_71_version": 1
+            }
+          ],
+          "capability_deps": [
+            "continuous.aura.enchanted_land_two_mana_outlaw_only",
+            "mana.activated.color_set"
+          ],
+          "reason": "Discreet Retreat grants enchanted land two mana restricted to outlaw spells or abilities.",
+          "event": "continuous",
+          "mechanics": [
+            "p2-sa-71",
+            "cr-106-6-mana-restriction",
+            "cr-700-12a-outlaw-source"
+          ],
+          "node_index": 1
+        },
+        {
+          "match": {
+            "startswith": "Whenever you cast your first outlaw spell each turn"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-71-discreet-retreat-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_sa_71_discreet_retreat_trigger",
+              "p2_sa_71_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.cast.first_outlaw_spell_draw_lose_life",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Discreet Retreat draws a card and loses 1 life on your first outlaw spell each turn.",
+          "event": "spell.cast",
+          "mechanics": [
+            "p2-sa-71",
+            "cr-700-12-outlaw",
+            "first-spell-each-turn-draw-lose-life"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "caster",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-71-dune-chanter",
+      "card_name": "Dune Chanter",
+      "face_name": "Dune Chanter",
+      "expected_node_count": 5,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Lands you control and land cards you own that aren't on the battlefield are Deserts"
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-71-dune-chanter-desert-v1",
+          "effects": [
+            {
+              "op": "p2_sa_71_dune_chanter_desert",
+              "p2_sa_71_version": 1
+            }
+          ],
+          "capability_deps": [
+            "continuous.ability.fixed_query_keyword_grant",
+            "continuous.type.controlled_lands_and_owned_land_cards_are_deserts"
+          ],
+          "reason": "Dune Chanter makes lands you control and owned land cards off the battlefield Deserts.",
+          "event": "continuous",
+          "mechanics": [
+            "p2-sa-71",
+            "cr-305-7-add-land-subtype",
+            "cr-613-1d-layer-4"
+          ],
+          "node_index": 1
+        },
+        {
+          "match": {
+            "startswith": "{T}: Mill two cards. You gain 1 life for each land card milled this way."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-71-dune-chanter-mill-v1",
+          "effects": [
+            {
+              "op": "p2_sa_71_dune_chanter_mill",
+              "p2_sa_71_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activated.tap.mill_two_gain_life_per_land",
+            "activation.library_mill.fixed_cost"
+          ],
+          "reason": "Dune Chanter mills two cards and gains 1 life for each land card milled.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-71",
+            "cr-701-17a-mill",
+            "cr-119-3-gain-life"
+          ],
+          "node_index": 4
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-72-finale-of-promise",
+      "card_name": "Finale of Promise",
+      "face_name": "Finale of Promise",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "You may cast up to one target instant card and/or up to one target sorcery card"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-sa-72-finale-of-promise-v1",
+          "effects": [
+            {
+              "op": "p2_sa_72_finale_of_promise",
+              "p2_sa_72_version": 1
+            }
+          ],
+          "capability_deps": [
+            "copy.card.retained_snapshot",
+            "spell.cast_graveyard_instant_sorcery_mv_x_exile_copy",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Finale of Promise casts target instant/sorcery (MV <= X) from graveyard without paying mana costs, exiles them instead of graveyard, and copies twice if X >= 10.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-sa-72",
+            "cr-107-3b-free-cast-x-zero",
+            "cr-707-10-copy-spell"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-72-forger-s-foundry",
+      "card_name": "Forger's Foundry",
+      "face_name": "Forger's Foundry",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{T}: Add {U}. When you spend this mana to cast an instant or sorcery spell"
+          },
+          "kind": "mana_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-72-forgers-foundry-mana-v1",
+          "effects": [
+            {
+              "op": "p2_sa_72_forgers_foundry_mana",
+              "p2_sa_72_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.mana_cost.fixed_complex",
+            "artifact.mana_exile_low_mv_spell_and_linked_free_cast",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Forger's Foundry adds {U} with a delayed trigger allowing exile of an instant/sorcery spell with mana value 3 or less spent with that mana.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-72",
+            "cr-603-7-delayed-trigger",
+            "cr-605-3b-mana-ability"
+          ],
+          "node_index": 0
+        },
+        {
+          "match": {
+            "startswith": "{3}{U}{U}, {T}: You may cast any number of spells from among cards exiled"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-72-forgers-foundry-free-cast-v1",
+          "effects": [
+            {
+              "op": "p2_sa_72_forgers_foundry_free_cast",
+              "p2_sa_72_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.mana_cost.fixed_complex",
+            "artifact.mana_exile_low_mv_spell_and_linked_free_cast",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Forger's Foundry lets you free-cast any number of linked exiled cards as a sorcery.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-72",
+            "cr-602-5d-sorcery-activation",
+            "cr-607-2a-linked-abilities"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-72-gonti-canny-acquisitor",
+      "card_name": "Gonti, Canny Acquisitor",
+      "face_name": "Gonti, Canny Acquisitor",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Spells you cast but don't own cost {1} less to cast."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-72-gonti-canny-acquisitor-discount-v1",
+          "effects": [
+            {
+              "op": "p2_sa_72_gonti_canny_acquisitor_discount",
+              "p2_sa_72_version": 1
+            }
+          ],
+          "capability_deps": [
+            "creature.foreign_spell_discount_and_combat_exile_play",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Gonti, Canny Acquisitor reduces the generic cost of spells you cast but don't own by {1}.",
+          "event": "continuous",
+          "mechanics": [
+            "p2-sa-72",
+            "cr-601-2f-cost-reduction"
+          ],
+          "node_index": 0
+        },
+        {
+          "match": {
+            "startswith": "Whenever one or more creatures you control deal combat damage to a player"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-72-gonti-canny-acquisitor-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_sa_72_gonti_canny_acquisitor_trigger",
+              "p2_sa_72_version": 1
+            }
+          ],
+          "capability_deps": [
+            "creature.foreign_spell_discount_and_combat_exile_play",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Gonti, Canny Acquisitor looks at and exiles the top card of each damaged player's library face down with play permission and any-type mana.",
+          "event": "damage.dealt",
+          "mechanics": [
+            "p2-sa-72",
+            "cr-406-3-face-down-exile",
+            "cr-510-3a-combat-damage-trigger"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "controller",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-72-graywater-s-fixer",
+      "card_name": "Graywater's Fixer",
+      "face_name": "Graywater's Fixer",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Each outlaw creature card in your graveyard has encore {X}"
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-72-graywaters-fixer-v1",
+          "effects": [
+            {
+              "op": "p2_sa_72_graywaters_fixer",
+              "p2_sa_72_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.graveyard_copy_keyword.fixed_mana",
+            "static.graveyard_outlaw_creatures_gain_encore_mv",
+            "token.creation.fixed_definition"
+          ],
+          "reason": "Graywater's Fixer grants encore {X} (where X is mana value) to each outlaw creature card in your graveyard.",
+          "event": "continuous",
+          "mechanics": [
+            "p2-sa-72",
+            "cr-700-12-outlaw",
+            "cr-702-141a-encore"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-72-hazezon-shaper-of-sand",
+      "card_name": "Hazezon, Shaper of Sand",
+      "face_name": "Hazezon, Shaper of Sand",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "You may play Desert lands from your graveyard."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-72-hazezon-shaper-of-sand-static-v1",
+          "effects": [
+            {
+              "op": "p2_sa_72_hazezon_shaper_of_sand_static",
+              "p2_sa_72_version": 1
+            }
+          ],
+          "capability_deps": [
+            "creature.graveyard_desert_play_and_etb_tokens",
+            "land.play.from_own_graveyard",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Hazezon, Shaper of Sand lets you play Desert lands from your graveyard following normal timing and land-play limits.",
+          "event": "continuous",
+          "mechanics": [
+            "p2-sa-72",
+            "cr-305-1-play-land-graveyard",
+            "cr-205-3i-desert"
+          ],
+          "node_index": 1
+        },
+        {
+          "match": {
+            "startswith": "Whenever a Desert you control enters, create two 1/1"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-72-hazezon-shaper-of-sand-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_sa_72_hazezon_shaper_of_sand_trigger",
+              "p2_sa_72_version": 1
+            }
+          ],
+          "capability_deps": [
+            "creature.graveyard_desert_play_and_etb_tokens",
+            "land.play.from_own_graveyard",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Hazezon, Shaper of Sand creates two 1/1 red, green, and white Sand Warrior tokens whenever a Desert you control enters.",
+          "event": "permanent.enter",
+          "mechanics": [
+            "p2-sa-72",
+            "cr-205-3i-desert",
+            "cr-111-10-creature-tokens"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "controller",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-72-heartless-conscription",
+      "card_name": "Heartless Conscription",
+      "face_name": "Heartless Conscription",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Exile all creatures. For each card exiled this way"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-sa-72-heartless-conscription-v1",
+          "effects": [
+            {
+              "op": "p2_sa_72_heartless_conscription",
+              "p2_sa_72_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.exile_all_creatures_play_any_mana_exile_self",
+            "trigger.event.normalized_zone_change"
+          ],
+          "reason": "Heartless Conscription exiles all creatures, grants play permission with any-type mana while exiled, and exiles itself.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-sa-72",
+            "cr-406-5-exile-play",
+            "cr-608-2h-exile-self"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-73-lock-and-load",
+      "card_name": "Lock and Load",
+      "face_name": "Lock and Load",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Draw a card, then draw a card for each other instant and sorcery spell"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-sa-73-lock-and-load-draw-v1",
+          "effects": [
+            {
+              "op": "p2_sa_73_lock_and_load_draw",
+              "p2_sa_73_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.draw.one_plus_other_instant_sorcery_cast_this_turn",
+            "trigger.event.normalized_public_action"
+          ],
+          "reason": "Lock and Load draws a card plus one for each other instant and sorcery spell cast this turn.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-sa-73",
+            "cr-121-1-draw",
+            "cr-601-2i-cast-history"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-73-mari-the-killing-quill",
+      "card_name": "Mari, the Killing Quill",
+      "face_name": "Mari, the Killing Quill",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever a creature an opponent controls dies, exile it with a hit counter"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-73-mari-opponent-creature-dies-exile-hit-v1",
+          "effects": [
+            {
+              "op": "p2_sa_73_mari_death_exile_hit",
+              "p2_sa_73_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.death.opponent_creature_exile_with_hit_counter",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.move.fixed_public_set"
+          ],
+          "reason": "Mari exiles each dying creature an opponent controls with a hit counter on it.",
+          "event": "creature.dies",
+          "mechanics": [
+            "p2-sa-73",
+            "cr-603-6c-leaves-battlefield",
+            "cr-122-1a-hit-counter"
+          ],
+          "node_index": 0,
+          "event_condition": {
+            "field": "controller",
+            "op": "ne",
+            "value": "$source.controller"
+          }
+        },
+        {
+          "match": {
+            "startswith": "Assassins, Mercenaries, and Rogues you control have deathtouch"
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-73-mari-subtype-grant-v1",
+          "effects": [
+            {
+              "op": "p2_sa_73_mari_subtype_grant",
+              "p2_sa_73_version": 1
+            }
+          ],
+          "capability_deps": [
+            "continuous.ability.fixed_subtype_composite_grant",
+            "static.grant.assassins_mercenaries_rogues_deathtouch_hit_combat_trigger",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Mari grants Assassins, Mercenaries, and Rogues deathtouch and a hit-counter combat damage trigger.",
+          "event": "continuous",
+          "mechanics": [
+            "p2-sa-73",
+            "cr-613-1f-layer-6-grant",
+            "cr-702-2a-deathtouch"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-73-nashi-moon-sage-s-scion",
+      "card_name": "Nashi, Moon Sage's Scion",
+      "face_name": "Nashi, Moon Sage's Scion",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever Nashi deals combat damage to a player, exile the top card"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-73-nashi-combat-damage-exile-play-v1",
+          "effects": [
+            {
+              "op": "p2_sa_73_nashi_combat_exile_play",
+              "p2_sa_73_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.exile_each_top_play_one_pay_life",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.exile.combat_damage_opponent_library_cast"
+          ],
+          "reason": "Nashi exiles the top card of each player's library and lets you play one, paying life equal to MV for spells.",
+          "event": "damage.dealt.self",
+          "mechanics": [
+            "p2-sa-73",
+            "cr-510-3a-combat-damage-trigger",
+            "cr-118-9-alternative-cost-life"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "source",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-73-orochi-soul-reaver",
+      "card_name": "Orochi Soul-Reaver",
+      "face_name": "Orochi Soul-Reaver",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever one or more creatures you control deal combat damage to a player"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-73-orochi-combat-damage-treasure-manifest-v1",
+          "effects": [
+            {
+              "op": "p2_sa_73_orochi_combat_treasure_manifest",
+              "p2_sa_73_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.manifest.end_step_optional_and_exile_play",
+            "token.creation.fixed_definition",
+            "trigger.combat_damage.one_or_more_treasure_and_manifest_top",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Orochi Soul-Reaver creates a Treasure token and manifests the top card of the damaged player's library.",
+          "event": "damage.dealt",
+          "mechanics": [
+            "p2-sa-73",
+            "cr-510-3a-combat-damage-trigger",
+            "cr-701-34a-manifest"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "combat",
+            "op": "eq",
+            "value": true
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-73-pyretic-charge",
+      "card_name": "Pyretic Charge",
+      "face_name": "Pyretic Charge",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Discard your hand, then draw four cards."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-sa-73-pyretic-charge-wheel-pump-v1",
+          "effects": [
+            {
+              "op": "p2_sa_73_pyretic_charge_wheel_pump",
+              "p2_sa_73_version": 1
+            }
+          ],
+          "capability_deps": [
+            "continuous.characteristics.query_count_modifier",
+            "spell.wheel.discard_hand_draw_four_pump_per_discarded",
+            "zone.move.fixed_public_set"
+          ],
+          "reason": "Pyretic Charge discards your hand, draws four cards, and gives creatures you control +1/+0 per discarded card.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-sa-73",
+            "cr-701-8a-discard",
+            "cr-611-2c-locked-set-pump"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-73-sand-scout",
+      "card_name": "Sand Scout",
+      "face_name": "Sand Scout",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever one or more land cards are put into your graveyard from anywhere"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-73-sand-scout-land-gy-token-v1",
+          "effects": [
+            {
+              "op": "p2_sa_73_sand_scout_land_gy_token",
+              "p2_sa_73_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "trigger.zone_change.land_to_graveyard_once_each_turn_sand_warrior"
+          ],
+          "reason": "Sand Scout creates a 1/1 Sand Warrior token once each turn when one or more lands enter your graveyard.",
+          "event": "zone.change",
+          "mechanics": [
+            "p2-sa-73",
+            "cr-603-2-trigger",
+            "cr-603-10a-on-battlefield-check"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "to_zone",
+            "op": "eq",
+            "value": "graveyard"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-74-smirking-spelljacker",
+      "card_name": "Smirking Spelljacker",
+      "face_name": "Smirking Spelljacker",
+      "expected_node_count": 4,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature enters, exile target spell an opponent controls"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-74-smirking-spelljacker-etb-v1",
+          "effects": [
+            {
+              "op": "p2_sa_74_smirking_spelljacker_etb",
+              "p2_sa_74_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.etb.exile_target_opponent_spell",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Smirking Spelljacker exiles target opponent spell on ETB and links it to this source.",
+          "event": "permanent.enter.self",
+          "mechanics": [
+            "p2-sa-74",
+            "cr-406-5-exile-linked",
+            "cr-607-2a-linked-abilities"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        },
+        {
+          "match": {
+            "startswith": "Whenever this creature attacks, if a card is exiled with it"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-74-smirking-spelljacker-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_74_smirking_spelljacker_attack",
+              "p2_sa_74_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.attack.if_exiled_with_cast_without_paying_mana_cost",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Smirking Spelljacker lets you cast the linked exiled card without paying its mana cost when it attacks.",
+          "event": "combat.attack.self",
+          "mechanics": [
+            "p2-sa-74",
+            "cr-603-4-intervening-if",
+            "cr-118-9-without-paying-mana-cost"
+          ],
+          "node_index": 3,
+          "event_condition": {
+            "field": "attacker",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-74-vengeful-regrowth",
+      "card_name": "Vengeful Regrowth",
+      "face_name": "Vengeful Regrowth",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Return up to three target land cards from your graveyard to the battlefield tapped"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-sa-74-vengeful-regrowth-v1",
+          "effects": [
+            {
+              "op": "p2_sa_74_vengeful_regrowth",
+              "p2_sa_74_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.reanimate.up_to_three_lands_tapped_create_plant_warriors",
+            "token.creation.fixed_definition",
+            "zone.reanimate.fixed_target_set",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Vengeful Regrowth returns up to three target land cards tapped and creates that many Plant Warrior tokens.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-sa-74",
+            "cr-608-2b-illegal-targets",
+            "cr-111-1-tokens"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-74-vihaan-goldwaker",
+      "card_name": "Vihaan, Goldwaker",
+      "face_name": "Vihaan, Goldwaker",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "At the beginning of combat on your turn, you may have Treasures you control"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-74-vihaan-goldwaker-combat-v1",
+          "effects": [
+            {
+              "op": "p2_sa_74_vihaan_goldwaker_combat",
+              "p2_sa_74_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.combat_begin.optional_animate_treasures_3_3_construct_assassin",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Vihaan, Goldwaker optionally animates your Treasures into 3/3 Construct Assassin artifact creatures until end of turn.",
+          "event": "step.begin",
+          "mechanics": [
+            "p2-sa-74",
+            "cr-613-1d-type-change",
+            "cr-613-4b-base-pt",
+            "cr-700-12-outlaw"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "step",
+            "op": "eq",
+            "value": "beginning_of_combat"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-74-void-attendant",
+      "card_name": "Void Attendant",
+      "face_name": "Void Attendant",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{1}{G}, Put a card an opponent owns from exile into that player's graveyard"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-74-void-attendant-activate-v1",
+          "effects": [
+            {
+              "op": "p2_sa_74_void_attendant_activate",
+              "p2_sa_74_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activated.process_exiled_opponent_card_create_eldrazi_scion",
+            "token.creation.fixed_definition"
+          ],
+          "reason": "Void Attendant processes an opponent-owned exiled card as part of its activation cost to create an Eldrazi Scion token.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-74",
+            "cr-602-2b-pay-cost",
+            "cr-406-3-face-down-exile",
+            "cr-605-1a-mana-ability"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-74-we-ride-at-dawn",
+      "card_name": "We Ride at Dawn",
+      "face_name": "We Ride at Dawn",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever your commander attacks, create a 1/1 red Mercenary creature token"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-74-we-ride-at-dawn-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_sa_74_we_ride_at_dawn_trigger",
+              "p2_sa_74_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.commander_attacks.create_mercenary_token",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "We Ride at Dawn creates a 1/1 red Mercenary token whenever your commander attacks.",
+          "event": "combat.attack.commander",
+          "mechanics": [
+            "p2-sa-74",
+            "cr-903-3-commander-ownership",
+            "cr-602-5d-sorcery-speed"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "commander_owner",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-74-winding-way",
+      "card_name": "Winding Way",
+      "face_name": "Winding Way",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Choose creature or land. Reveal the top four cards of your library"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-sa-74-winding-way-v1",
+          "effects": [
+            {
+              "op": "p2_sa_74_winding_way",
+              "p2_sa_74_version": 1
+            }
+          ],
+          "capability_deps": [
+            "library.action.top.qualified",
+            "spell.reveal_top_four_choose_creature_or_land_hand_rest_graveyard"
+          ],
+          "reason": "Winding Way chooses creature or land, reveals the top four cards, puts matches in hand and the rest in graveyard.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-sa-74",
+            "cr-701-20a-reveal",
+            "cr-701-20b-revealed-order"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-75-agility-bobblehead",
+      "card_name": "Agility Bobblehead",
+      "face_name": "Agility Bobblehead",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{3}, {T}: Up to X target creatures you control each gain haste"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-75-agility-bobblehead-evasion-v1",
+          "effects": [
+            {
+              "op": "p2_sa_75_agility_bobblehead_evasion",
+              "p2_sa_75_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activated.agility_bobblehead.haste_and_evasion_up_to_x_bobbleheads",
+            "activation.mana_cost.ability_local_public_count",
+            "trigger.event.normalized_public_action"
+          ],
+          "reason": "Agility Bobblehead targets up to X creatures you control based on Bobblehead count at activation and grants haste plus haste-only blocking evasion.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-75",
+            "cr-602-2b-targets-at-activation",
+            "cr-509-1b-haste-evasion"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-75-aradesh-the-founder",
+      "card_name": "Aradesh, the Founder",
+      "face_name": "Aradesh, the Founder",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever a creature you control attacks, if it enlisted a creature this combat"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-75-aradesh-enlist-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_sa_75_aradesh_enlist_trigger",
+              "p2_sa_75_version": 1
+            }
+          ],
+          "capability_deps": [
+            "combat.attack.enlist",
+            "trigger.attack.enlisted_creature_double_strike_and_power_draw",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Aradesh, the Founder uses an intervening-if attack trigger for creatures that enlisted this combat, granting double strike and drawing a card at power 4+.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-sa-75",
+            "cr-603-4-intervening-if",
+            "cr-702-154a-enlist"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "controller",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-75-arcade-gannon",
+      "card_name": "Arcade Gannon",
+      "face_name": "Arcade Gannon",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "For Auld Lang Syne — Once during each of your turns"
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-75-arcade-gannon-graveyard-cast-v1",
+          "effects": [
+            {
+              "op": "p2_sa_75_arcade_gannon_graveyard_cast",
+              "p2_sa_75_version": 1
+            }
+          ],
+          "capability_deps": [
+            "casting.permission.graveyard_adventure_until_end_of_next_turn",
+            "static.graveyard.cast_artifact_or_human_once_per_turn_quest_counters",
+            "static.graveyard.cast_cycling_spells"
+          ],
+          "reason": "Arcade Gannon grants a once-per-turn permission to cast an artifact or Human spell from your graveyard with mana value at most its quest counters.",
+          "event": "continuous",
+          "mechanics": [
+            "p2-sa-75",
+            "cr-601-3-cast-permission",
+            "cr-604-2-static-ability"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-75-assaultron-dominator",
+      "card_name": "Assaultron Dominator",
+      "face_name": "Assaultron Dominator",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever an artifact creature you control attacks, you may pay {E}"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-75-assaultron-dominator-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_75_assaultron_dominator_attack",
+              "p2_sa_75_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.energy.fixed_payment",
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.attack.artifact_creature_may_pay_energy_choice_counter",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Assaultron Dominator triggers for each attacking artifact creature you control with an optional {E} payment to place a choice of +1/+1, first strike, or trample counter.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-sa-75",
+            "cr-118-12-if-you-do",
+            "cr-122-1b-keyword-counter"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "controller",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-76-battle-of-hoover-dam",
+      "card_name": "Battle of Hoover Dam",
+      "face_name": "Battle of Hoover Dam",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "As this enchantment enters, choose NCR or Legion."
+          },
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-battle-of-hoover-dam-choice-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_battle_of_hoover_dam_choice",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "counter.rule.finality",
+            "replacement.etb.choose_ncr_or_legion_branch_triggers",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Battle of Hoover Dam chooses NCR or Legion as it enters.",
+          "event": "permanent.enter.self",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-614-1c-as-enters-choice",
+            "cr-707-2-copy-no-choice"
+          ],
+          "node_index": 0,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        },
+        {
+          "match": {
+            "startswith": "• NCR — At the beginning of your end step"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-battle-of-hoover-dam-ncr-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_battle_of_hoover_dam_ncr",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "counter.rule.finality",
+            "replacement.etb.choose_ncr_or_legion_branch_triggers",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Battle of Hoover Dam NCR mode returns MV<=3 creature card with a finality counter.",
+          "event": "step.end.begin",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-122-1h-finality-counter",
+            "cr-513-1-end-step"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "active_player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        },
+        {
+          "match": {
+            "startswith": "• Legion — Whenever a creature you control dies"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-battle-of-hoover-dam-legion-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_battle_of_hoover_dam_legion",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "counter.rule.finality",
+            "replacement.etb.choose_ncr_or_legion_branch_triggers",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Battle of Hoover Dam Legion mode puts two +1/+1 counters when a creature you control dies.",
+          "event": "creature.dies",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-603-10a-dies-trigger",
+            "cr-122-1a-plus1-counter"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "controller",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-76-behemoth-of-vault-0",
+      "card_name": "Behemoth of Vault 0",
+      "face_name": "Behemoth of Vault 0",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature dies, you may pay an amount of {E}"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-behemoth-of-vault-0-dies-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_behemoth_of_vault_0_dies",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "cost.energy.fixed_resolution_payment",
+            "trigger.dies.pay_energy_mv_reflexive_destroy_nonland",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Behemoth of Vault 0 pays {E} equal to target nonland permanent's mana value for a reflexive destroy.",
+          "event": "creature.dies.self",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-107-14-energy-counter",
+            "cr-603-12-reflexive-trigger"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-76-bloatfly-swarm",
+      "card_name": "Bloatfly Swarm",
+      "face_name": "Bloatfly Swarm",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "If damage would be dealt to this creature while it has a +1/+1 counter on it"
+          },
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-bloatfly-swarm-prevention-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_bloatfly_swarm_prevention",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "damage.prevention.fixed_self_counter_removal",
+            "replacement.damage.prevent_remove_plus1_counters_give_rad",
+            "variant.rad.inherent_resolution"
+          ],
+          "reason": "Bloatfly Swarm prevents damage, removes +1/+1 counters, and gives each player rad counters.",
+          "event": "damage.dealt.self",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-615-1-damage-prevention",
+            "cr-725-1-rad-counters"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "target",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-76-brotherhood-outcast",
+      "card_name": "Brotherhood Outcast",
+      "face_name": "Brotherhood Outcast",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature enters, choose one —"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-brotherhood-outcast-etb-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_brotherhood_outcast_etb",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.etb.modal_reanimate_aura_equipment_or_shield_counter",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Brotherhood Outcast ETB chooses one of two modes.",
+          "event": "permanent.enter.self",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-700-2a-modal-choice"
+          ],
+          "node_index": 0,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        },
+        {
+          "match": {
+            "startswith": "• Return target Aura or Equipment card with mana value 3 or less"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-brotherhood-outcast-mode-reanimate-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_brotherhood_outcast_mode_reanimate",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.etb.modal_reanimate_aura_equipment_or_shield_counter",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Brotherhood Outcast mode 1 returns an Aura or Equipment with MV 3 or less from your graveyard.",
+          "event": "permanent.enter.self",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-303-4f-aura-no-target-entry"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        },
+        {
+          "match": {
+            "startswith": "• Put a shield counter on target creature."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-brotherhood-outcast-mode-shield-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_brotherhood_outcast_mode_shield",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.etb.modal_reanimate_aura_equipment_or_shield_counter",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Brotherhood Outcast mode 2 puts a shield counter on target creature.",
+          "event": "permanent.enter.self",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-122-1c-shield-counter"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-76-brotherhood-scribe",
+      "card_name": "Brotherhood Scribe",
+      "face_name": "Brotherhood Scribe",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever you get one or more {E} during your turn"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-brotherhood-scribe-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_brotherhood_scribe_trigger",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.energy_gain.your_turn_creatures_pump_eot",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Brotherhood Scribe pumps creatures you control when you get one or more {E} during your turn.",
+          "event": "player.counter.added",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-603-2c-one-or-more-energy",
+            "cr-613-4c-pt-pump-eot"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-76-butch-deloria-tunnel-snake",
+      "card_name": "Butch DeLoria, Tunnel Snake",
+      "face_name": "Butch DeLoria, Tunnel Snake",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Tunnel Snakes Rule! — Whenever Butch DeLoria attacks"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-butch-deloria-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_butch_deloria_attack",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "combat.block.menace",
+            "continuous.layer4.chosen_creature_type_addition_multi_zone",
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.attack.rogue_snake_pump_and_activated_menace_rogue",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Butch DeLoria gets +1/+1 until end of turn for each other Rogue and/or Snake you control.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-603-2-attack-trigger",
+            "cr-613-4c-pt-pump-eot"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "attacker",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        },
+        {
+          "match": {
+            "startswith": "{1}{B}: Put a menace counter on another target creature."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-76-butch-deloria-activate-v1",
+          "effects": [
+            {
+              "op": "p2_sa_76_butch_deloria_activate",
+              "p2_sa_76_version": 1
+            }
+          ],
+          "capability_deps": [
+            "combat.block.menace",
+            "continuous.layer4.chosen_creature_type_addition_multi_zone",
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.attack.rogue_snake_pump_and_activated_menace_rogue",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Butch DeLoria puts a menace counter on another target creature and makes it a Rogue.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-76",
+            "cr-122-1b-menace-counter",
+            "cr-613-1d-layer4-subtype"
+          ],
+          "node_index": 2
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-77-cait-cage-brawler",
+      "card_name": "Cait, Cage Brawler",
+      "face_name": "Cait, Cage Brawler",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever Cait attacks"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-77-cait-cage-brawler-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_77_cait_cage_brawler_attack",
+              "p2_sa_77_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.attack.shared_loot_greatest_mv_counters",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Cait, Cage Brawler has you and defending player draw/discard and puts two +1/+1 counters if you discarded the greatest or tied MV.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-sa-77",
+            "cr-202-3e-x-mana-value",
+            "cr-701-9a-discard"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "attacker",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-77-cass-hand-of-vengeance",
+      "card_name": "Cass, Hand of Vengeance",
+      "face_name": "Cass, Hand of Vengeance",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever Cass or another creature you control dies"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-77-cass-hand-of-vengeance-dies-v1",
+          "effects": [
+            {
+              "op": "p2_sa_77_cass_hand_of_vengeance_dies",
+              "p2_sa_77_version": 1
+            }
+          ],
+          "capability_deps": [
+            "attachment.action.controlled_aura_or_equipment",
+            "attachment.action.controlled_set_to_target",
+            "target.revalidate_resolution",
+            "trigger.dies.enchanted_or_equipped_reattach_auras_equipment",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Cass, Hand of Vengeance returns legal Auras and reattaches Equipment from a dying enchanted or equipped creature you control.",
+          "event": "permanent.leaves.dies",
+          "mechanics": [
+            "p2-sa-77",
+            "cr-303-4f-aura-attach",
+            "cr-603-4-intervening-if"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "controller",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-77-colonel-autumn",
+      "card_name": "Colonel Autumn",
+      "face_name": "Colonel Autumn",
+      "expected_node_count": 5,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever a creature you control exploits a creature"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-77-colonel-autumn-exploit-v1",
+          "effects": [
+            {
+              "op": "p2_sa_77_colonel_autumn_exploit",
+              "p2_sa_77_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.event.normalized_public_action",
+            "trigger.exploit.plus1_counter_each_creature_controlled",
+            "trigger.keyword.exploit.creature_sacrifice",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Colonel Autumn puts a +1/+1 counter on each creature you control whenever a creature you control exploits a creature.",
+          "event": "creature.exploits",
+          "mechanics": [
+            "p2-sa-77",
+            "cr-702-110-exploit",
+            "cr-122-1a-plus1-counters"
+          ],
+          "node_index": 4,
+          "event_condition": {
+            "field": "controller",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-77-contaminated-drink",
+      "card_name": "Contaminated Drink",
+      "face_name": "Contaminated Drink",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Draw X cards, then you get half X rad counters, rounded up."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-sa-77-contaminated-drink-v1",
+          "effects": [
+            {
+              "op": "p2_sa_77_contaminated_drink",
+              "p2_sa_77_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.draw_x_half_x_rad_counters_rounded_up",
+            "variant.rad.inherent_resolution"
+          ],
+          "reason": "Contaminated Drink draws X cards and gives half X rad counters rounded up.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-sa-77",
+            "cr-107-3a-x-spell",
+            "cr-729-1-rad-counters"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-78-craig-boone-novac-guard",
+      "card_name": "Craig Boone, Novac Guard",
+      "face_name": "Craig Boone, Novac Guard",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "One for My Baby — Whenever you attack with two or more creatures,"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-78-craig-boone-attack-reflexive-v1",
+          "effects": [
+            {
+              "op": "p2_sa_78_craig_boone_attack",
+              "p2_sa_78_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "trigger.attack.two_or_more_quest_counters_reflexive_damage",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.reflexive.fixed_action_result"
+          ],
+          "reason": "Craig Boone puts two quest counters on attack with 2+ creatures and triggers reflexive punisher damage.",
+          "event": "player.attacks",
+          "mechanics": [
+            "p2-sa-78",
+            "cr-603-12-reflexive-trigger",
+            "cr-122-counters"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-78-curie-emergent-intelligence",
+      "card_name": "Curie, Emergent Intelligence",
+      "face_name": "Curie, Emergent Intelligence",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever Curie deals combat damage to a player, draw cards equal to its base power."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-78-curie-combat-damage-draw-v1",
+          "effects": [
+            {
+              "op": "p2_sa_78_curie_draw",
+              "p2_sa_78_version": 1
+            }
+          ],
+          "capability_deps": [
+            "continuous.resolution.derived_base_power_toughness",
+            "trigger.combat_damage.player_draw_base_power",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Curie draws cards equal to its base power on combat damage to a player.",
+          "event": "damage.dealt.self",
+          "mechanics": [
+            "p2-sa-78",
+            "cr-208-1-base-power",
+            "cr-603-2-triggered"
+          ],
+          "node_index": 0
+        },
+        {
+          "match": {
+            "startswith": "{1}{U}, Exile another nontoken artifact creature you control:"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-78-curie-become-copy-v1",
+          "effects": [
+            {
+              "op": "p2_sa_78_curie_copy",
+              "p2_sa_78_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.exile_nontoken_artifact_creature_become_copy_with_draw",
+            "copy.card.retained_snapshot",
+            "permanent.exile.effect"
+          ],
+          "reason": "Curie exiles another nontoken artifact creature you control to become a copy with the draw trigger.",
+          "mechanics": [
+            "p2-sa-78",
+            "cr-707-2-copy",
+            "cr-602-2-activated"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-78-desdemona-freedom-s-edge",
+      "card_name": "Desdemona, Freedom's Edge",
+      "face_name": "Desdemona, Freedom's Edge",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever Desdemona attacks, target creature card in your graveyard"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-78-desdemona-grant-escape-v1",
+          "effects": [
+            {
+              "op": "p2_sa_78_desdemona_escape",
+              "p2_sa_78_version": 1
+            }
+          ],
+          "capability_deps": [
+            "casting.lifecycle.source_granted_escape",
+            "trigger.attack.grant_graveyard_creature_escape_two",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Desdemona grants escape until end of turn to a target artifact or MV<=3 creature card in your graveyard.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-sa-78",
+            "cr-702-138-escape",
+            "cr-603-2-triggered"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-78-diamond-city",
+      "card_name": "Diamond City",
+      "face_name": "Diamond City",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{T}: Move a shield counter from this land onto target creature."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-78-diamond-city-move-shield-v1",
+          "effects": [
+            {
+              "op": "p2_sa_78_diamond_city_move",
+              "p2_sa_78_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.move_shield_counter_two_creatures_entered_this_turn",
+            "counter.producer.fixed_movement"
+          ],
+          "reason": "Diamond City moves a shield counter onto target creature if two or more creatures entered under your control this turn.",
+          "mechanics": [
+            "p2-sa-78",
+            "cr-122-5-move-counter",
+            "cr-602-5b-restriction"
+          ],
+          "node_index": 2
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-78-dogmeat-ever-loyal",
+      "card_name": "Dogmeat, Ever Loyal",
+      "face_name": "Dogmeat, Ever Loyal",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When Dogmeat enters, mill five cards,"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-78-dogmeat-etb-mill-return-v1",
+          "effects": [
+            {
+              "op": "p2_sa_78_dogmeat_etb",
+              "p2_sa_78_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.etb.mill_five_then_return_aura_or_equipment_to_hand",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.mill.fixed",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Dogmeat mills five cards on ETB, then returns an Aura or Equipment card from your graveyard to your hand.",
+          "event": "zone.enter.self",
+          "mechanics": [
+            "p2-sa-78",
+            "cr-701-13-mill",
+            "cr-603-2-triggered"
+          ],
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-79-ed-e-lonesome-eyebot",
+      "card_name": "ED-E, Lonesome Eyebot",
+      "face_name": "ED-E, Lonesome Eyebot",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "ED-E My Love — Whenever you attack"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-ede-lonesome-eyebot-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_ede_my_love",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.attack_and_draw.ede_lonesome_eyebot_quest_counters",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "ED-E My Love uses an intervening-if check comparing attacking creatures to quest counters.",
+          "event": "player.attack",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-603-4-intervening-if",
+            "quest-counter"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "attacker",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        },
+        {
+          "match": {
+            "startswith": "{2}, Sacrifice ED-E: Draw a card"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-ede-lonesome-eyebot-sac-draw-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_ede_sacrifice_draw",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.attack_and_draw.ede_lonesome_eyebot_quest_counters",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "ED-E's activated sacrifice ability draws one card plus one for each quest counter on it.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-121-1-draw",
+            "quest-counter"
+          ],
+          "node_index": 2
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-79-endurance-bobblehead",
+      "card_name": "Endurance Bobblehead",
+      "face_name": "Endurance Bobblehead",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{3}, {T}: Up to X target creatures you control"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-endurance-bobblehead-pump-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_endurance_bobblehead_pump",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activated.pump.endurance_bobblehead_up_to_x_indestructible",
+            "trigger.event.normalized_public_action"
+          ],
+          "reason": "Endurance Bobblehead locks X to Bobbleheads controlled at activation and grants +1/+0 and indestructible.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-602-5d-sorcery-speed",
+            "cr-702-12a-indestructible"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-79-expert-level-safe",
+      "card_name": "Expert-Level Safe",
+      "face_name": "Expert-Level Safe",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this artifact enters, exile the top two cards"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-expert-level-safe-etb-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_expert_level_safe_etb",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "linked_exile.secret_choice.expert_level_safe",
+            "trigger.event.normalized_public_action",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Expert-Level Safe exiles top two cards face down linked to this instance.",
+          "event": "permanent.enter.self",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-406-3-face-down-exile",
+            "cr-607-2a-linked-abilities"
+          ],
+          "node_index": 0,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        },
+        {
+          "match": {
+            "startswith": "{1}, {T}: You and target opponent each secretly choose"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-expert-level-safe-unlock-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_expert_level_safe_unlock",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "linked_exile.secret_choice.expert_level_safe",
+            "trigger.event.normalized_public_action",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Expert-Level Safe compares simultaneous secret choices of 1, 2, or 3.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-607-2a-linked-abilities",
+            "secret-choice-reveal"
+          ],
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-79-gary-clone",
+      "card_name": "Gary Clone",
+      "face_name": "Gary Clone",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever this creature attacks, each creature you control named Gary Clone"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-gary-clone-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_gary_clone_attack",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.attack.gary_clone_name_pump",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Gary Clone grants +1/+0 until end of turn to each creature you control named Gary Clone when it attacks.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-508-3a-attack-trigger",
+            "cr-613-4c-pt-modify"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "attacker",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-79-glowing-one",
+      "card_name": "Glowing One",
+      "face_name": "Glowing One",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever this creature deals combat damage to a player, they get four rad counters"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-glowing-one-combat-rad-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_glowing_one_combat_rad",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "life.gain.fixed_public_scope",
+            "trigger.event.committed_public_nonland_mill",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.rad_and_mill.glowing_one"
+          ],
+          "reason": "Glowing One gives a damaged player four rad counters.",
+          "event": "damage.dealt.self",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-729-1-rad-counters",
+            "cr-510-3a-combat-damage"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "source",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        },
+        {
+          "match": {
+            "startswith": "Whenever a player mills a nonland card, you gain 1 life"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-glowing-one-mill-life-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_glowing_one_mill_life",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_set_effect",
+            "life.gain.fixed_public_scope",
+            "trigger.event.committed_public_nonland_mill",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.rad_and_mill.glowing_one"
+          ],
+          "reason": "Glowing One triggers once for each nonland card milled by any player to gain 1 life.",
+          "event": "library.mill.nonland",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-701-17a-mill",
+            "cr-119-3-gain-life"
+          ],
+          "node_index": 2
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-79-gunner-conscript",
+      "card_name": "Gunner Conscript",
+      "face_name": "Gunner Conscript",
+      "expected_node_count": 4,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature dies, if it was enchanted, create a Junk token"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-gunner-conscript-dies-enchanted-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_gunner_conscript_dies_enchanted",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.dies.gunner_conscript_junk_tokens",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Gunner Conscript creates a Junk token when it dies if it was enchanted.",
+          "event": "creature.dies.self",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-603-10a-look-back-trigger",
+            "cr-111-10a-junk-token"
+          ],
+          "node_index": 2,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        },
+        {
+          "match": {
+            "startswith": "When this creature dies, if it was equipped, create a Junk token"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-79-gunner-conscript-dies-equipped-v1",
+          "effects": [
+            {
+              "op": "p2_sa_79_gunner_conscript_dies_equipped",
+              "p2_sa_79_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.dies.gunner_conscript_junk_tokens",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Gunner Conscript creates a Junk token when it dies if it was equipped.",
+          "event": "creature.dies.self",
+          "mechanics": [
+            "p2-sa-79",
+            "cr-603-10a-look-back-trigger",
+            "cr-111-10a-junk-token"
+          ],
+          "node_index": 3,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-80-hancock-ghoulish-mayor",
+      "card_name": "Hancock, Ghoulish Mayor",
+      "face_name": "Hancock, Ghoulish Mayor",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Each other creature you control that's a Zombie or Mutant gets +X/+X, where X is the number of counters on Hancock."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-80-hancock-ghoulish-mayor-v1",
+          "effects": [
+            {
+              "op": "p2_sa_80_hancock_static_bonus",
+              "p2_sa_80_version": 1
+            }
+          ],
+          "capability_deps": [
+            "static.pump.zombie_or_mutant_by_source_counters"
+          ],
+          "reason": "Hancock, Ghoulish Mayor requires a static +X/+X bonus to each other Zombie or Mutant you control, where X is the total number of counters on Hancock.",
+          "event": "continuous",
+          "mechanics": [
+            "p2-sa-80-hancock-static-counter-pump",
+            "cr-613-4c-pt-modifying-effects"
+          ],
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-80-harold-and-bob-first-numens",
+      "card_name": "Harold and Bob, First Numens",
+      "face_name": "Harold and Bob, First Numens",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "When Harold and Bob dies, if it was a creature, return it to the battlefield. It's an Aura enchantment with enchant Forest you control and \"Enchanted Forest has '{T}: Add three mana of any one color. You get two rad counters.'\" Harold and Bob loses all other abilities."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-80-harold-and-bob-dies-aura-v1",
+          "effects": [
+            {
+              "op": "p2_sa_80_harold_and_bob_dies_return",
+              "p2_sa_80_version": 1
+            }
+          ],
+          "capability_deps": [
+            "attachment.aura.simple_object",
+            "mana.activated.fixed_output",
+            "trigger.dies.self_return_as_aura_enchant_forest_mana_rad",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "variant.rad.inherent_resolution",
+            "zone.return.triggered_graveyard_aura_entry"
+          ],
+          "reason": "Harold and Bob, First Numens requires returning as an Aura enchanting a Forest you control with a granted triple-mana plus two-rad-counter ability.",
+          "event": "creature.dies.self",
+          "mechanics": [
+            "p2-sa-80-harold-and-bob-aura-return",
+            "cr-303-4f-aura-enters-without-casting",
+            "cr-725-1-rad-counters"
+          ],
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-80-helios-one",
+      "card_name": "HELIOS One",
+      "face_name": "HELIOS One",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{3}, {T}, Pay X {E}, Sacrifice this land: Destroy target nonland permanent with mana value X. Activate only as a sorcery."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-80-helios-one-destroy-v1",
+          "effects": [
+            {
+              "op": "p2_sa_80_helios_one_destroy",
+              "p2_sa_80_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.energy.fixed_payment",
+            "activation.energy.pay_x_sacrifice_destroy_nonland_mv_x",
+            "activation.source_zone_change.fixed",
+            "counter.producer.fixed_player_effect",
+            "target.revalidate_resolution"
+          ],
+          "reason": "HELIOS One requires paying X energy counters and sacrificing it at sorcery speed to destroy a target nonland permanent with mana value X.",
+          "event": "activate",
+          "mechanics": [
+            "p2-sa-80-helios-one-energy-x-destroy",
+            "cr-202-3e-x-mana-value-zero",
+            "cr-602-5d-sorcery-timing"
+          ],
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-80-ian-the-reckless",
+      "card_name": "Ian the Reckless",
+      "face_name": "Ian the Reckless",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Ian the Reckless attacks, if it's modified, you may have it deal damage equal to its power to you and any target. (Equipment, Auras you control, and counters are modifications.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-80-ian-the-reckless-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_80_ian_the_reckless_attack",
+              "p2_sa_80_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.attack.modified_optional_damage_self_and_target",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Ian the Reckless requires an intervening-if modified check on attack and resolution (or LKI) with optional power damage to controller and any target.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-sa-80-ian-modified-intervening-if",
+            "cr-603-4-intervening-if",
+            "cr-700-9-modified"
+          ],
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-80-infesting-radroach",
+      "card_name": "Infesting Radroach",
+      "face_name": "Infesting Radroach",
+      "expected_node_count": 4,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever this creature deals combat damage to a player, they get that many rad counters."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-80-infesting-radroach-combat-v1",
+          "effects": [
+            {
+              "op": "p2_sa_80_radroach_combat_damage",
+              "p2_sa_80_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.player_rad_counters",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "variant.rad.inherent_resolution"
+          ],
+          "reason": "Infesting Radroach requires giving a damaged player rad counters equal to combat damage dealt.",
+          "event": "damage.dealt.self",
+          "mechanics": [
+            "p2-sa-80-radroach-combat-rad-counters",
+            "cr-725-1-rad-counters"
+          ],
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever an opponent mills a nonland card, if this creature is in your graveyard, you may return it to your hand."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "graveyard",
+          "template_id": "p2-sa-80-infesting-radroach-mill-v1",
+          "effects": [
+            {
+              "op": "p2_sa_80_radroach_mill_return",
+              "p2_sa_80_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.graveyard.opponent_mill_nonland_return_hand",
+            "trigger.placement.apnap",
+            "zone.mill.event_recipient"
+          ],
+          "reason": "Infesting Radroach requires triggering from the graveyard when an opponent mills a nonland card (including same-batch self-mill).",
+          "event": "card.milled",
+          "mechanics": [
+            "p2-sa-80-radroach-graveyard-mill-return",
+            "cr-701-13a-mill"
+          ],
+          "node_index": 3,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-80-jason-bright-glowing-prophet",
+      "card_name": "Jason Bright, Glowing Prophet",
+      "face_name": "Jason Bright, Glowing Prophet",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever a Zombie or Mutant you control dies, if its power was different from its base power, draw a card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-sa-80-jason-bright-dies-v1",
+          "effects": [
+            {
+              "op": "p2_sa_80_jason_bright_dies",
+              "p2_sa_80_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.dies.zombie_or_mutant_power_differs_base_draw",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand"
+          ],
+          "reason": "Jason Bright, Glowing Prophet requires drawing a card when a Zombie or Mutant you control dies with power different from its base power.",
+          "event": "creature.dies",
+          "mechanics": [
+            "p2-sa-80-jason-bright-base-power-check",
+            "cr-208-4-power-toughness",
+            "cr-603-10a-leaves-the-battlefield-trigger"
+          ],
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    }
+  ]
+}
