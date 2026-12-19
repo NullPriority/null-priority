@@ -46,6 +46,7 @@ from .replacement_effects import (
 )
 from .semantic_runtime.token_replacements import TokenCreationOrigin
 from .replacement.immutable import FrozenMap, thaw_value
+from .rules.source_references import GrantedSourceReference, SourceReferenceError
 from .semantic_runtime import (
     TokenCreationReplacementContext,
     default_token_creation_replacement_registry,
@@ -788,6 +789,87 @@ def _preflight_aura_token_specs(
     return tuple(prepared)
 
 
+GRANTED_SOURCE_REFERENCES_ANNOTATION = "granted_source_references"
+_GRANTED_SOURCE_REF_REQUIRED_FIELDS = frozenset({
+    "granting_source_object_id",
+    "printed_name",
+    "current_object_id",
+})
+_GRANTED_SOURCE_REF_ALLOWED_FIELDS = _GRANTED_SOURCE_REF_REQUIRED_FIELDS | frozenset({
+    "granted_to_object_id",
+    "schema_version",
+})
+
+
+def _granted_source_reference_from_record(value: Any) -> GrantedSourceReference:
+    if isinstance(value, GrantedSourceReference):
+        return value
+    if not isinstance(value, Mapping):
+        raise SourceReferenceError(
+            "granted_source_references entry must be a mapping or GrantedSourceReference"
+        )
+    keys = set(value)
+    if not _GRANTED_SOURCE_REF_REQUIRED_FIELDS <= keys or not keys <= _GRANTED_SOURCE_REF_ALLOWED_FIELDS:
+        raise SourceReferenceError(
+            "granted_source_references entry has missing or unknown fields"
+        )
+    return GrantedSourceReference(
+        granting_source_object_id=value["granting_source_object_id"],
+        printed_name=value["printed_name"],
+        current_object_id=value["current_object_id"],
+        granted_to_object_id=value.get("granted_to_object_id"),
+        schema_version=value.get("schema_version", 1),
+    )
+
+
+def _granted_source_reference_to_dict(reference: GrantedSourceReference) -> dict[str, Any]:
+    return {
+        "granting_source_object_id": reference.granting_source_object_id,
+        "printed_name": reference.printed_name,
+        "current_object_id": reference.current_object_id,
+        "granted_to_object_id": reference.granted_to_object_id,
+        "schema_version": reference.schema_version,
+    }
+
+
+def _propagate_granted_source_references_to_copy(
+    host: TokenCreationHost,
+    plan: PreparedTokenObject,
+    card: CardInstance,
+) -> None:
+    """CR 201.5a: preserve granting-source bindings when copying a granted ability."""
+    raw_refs = plan.annotations.get(GRANTED_SOURCE_REFERENCES_ANNOTATION)
+    if raw_refs is None:
+        copied_from = plan.annotations.get("copied_from")
+        source_card = (
+            host.state.cards.get(copied_from)
+            if isinstance(copied_from, str) and copied_from
+            else None
+        )
+        if source_card is not None:
+            raw_refs = source_card.annotations.get(GRANTED_SOURCE_REFERENCES_ANNOTATION)
+    if raw_refs is None:
+        return
+    if not isinstance(raw_refs, Mapping):
+        raise TokenCreationError("granted_source_references must be a mapping")
+    if not raw_refs:
+        return
+    propagated: dict[str, dict[str, Any]] = {}
+    try:
+        for key, value in raw_refs.items():
+            if type(key) is not str or not key.strip():
+                raise SourceReferenceError(
+                    "granted_source_references keys must be nonempty strings"
+                )
+            copied = _granted_source_reference_from_record(value).copy_to_new_object(
+                card.object_id
+            )
+            propagated[key] = _granted_source_reference_to_dict(copied)
+    except SourceReferenceError as exc:
+        raise TokenCreationError(str(exc)) from exc
+    card.annotations[GRANTED_SOURCE_REFERENCES_ANNOTATION] = propagated
+
+
 def _card_from_token_plan(
     host: TokenCreationHost,
     controller: str,
@@ -815,6 +897,7 @@ def _card_from_token_plan(
         revealed_to=list(host.seats),
         battle_protector=plan.battle_protector,
     )
+    _propagate_granted_source_references_to_copy(host, plan, card)
     record_battlefield_acquisition(host.state, card, plan.zone_timestamp)
     return card
 

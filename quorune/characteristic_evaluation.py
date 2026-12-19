@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
 import re
@@ -597,6 +597,18 @@ def _object_continuous_effects(
             raise ContinuousEffectError(
                 "granted ability fragments are malformed"
             ) from exc
+        if card.annotations.get("granted_ability_original_names") is not None:
+            granted_fragments = rewrite_gained_ability_fragments(
+                card,
+                granted_fragments,
+                recipient_name=(
+                    overrides["name"]
+                    if isinstance(overrides, Mapping)
+                    and type(overrides.get("name")) is str
+                    and overrides["name"].strip()
+                    else card.printed_name
+                ),
+            )
         effects.append(
             ContinuousEffect(
                 effect_id=f"{card.object_id}:granted-ability-fragments",
@@ -617,6 +629,130 @@ def _object_continuous_effects(
     if card.suspected_at is not None:
         effects.append(_suspect_ability_effect(card))
     return effects
+
+
+def _validate_granted_original_names(original_names: Any) -> str | Mapping[str, str]:
+    if isinstance(original_names, str):
+        if not original_names.strip():
+            raise ContinuousEffectError(
+                "granted_ability_original_names must be a nonempty string or mapping"
+            )
+        return original_names
+    if not isinstance(original_names, Mapping):
+        raise ContinuousEffectError(
+            "granted_ability_original_names must be a nonempty string or mapping"
+        )
+    for key, value in original_names.items():
+        if type(key) is not str or not key.strip() or type(value) is not str or not value.strip():
+            raise ContinuousEffectError(
+                "granted_ability_original_names entries must map nonempty strings to nonempty strings"
+            )
+    return original_names
+
+
+def _granted_original_name_for_fragment(
+    original_names: str | Mapping[str, str],
+    *,
+    ability_id: str | None,
+    semantic_key: str | None,
+) -> str | None:
+    if isinstance(original_names, str):
+        return original_names
+    if ability_id is not None and ability_id in original_names:
+        return original_names[ability_id]
+    if semantic_key is not None and semantic_key in original_names:
+        return original_names[semantic_key]
+    return None
+
+
+def rewrite_gained_ability_fragments(
+    card: CardInstance,
+    fragments: Sequence[Any],
+    *,
+    recipient_name: str | None = None,
+) -> tuple[Any, ...]:
+    """CR 201.5b: rewrite self-name text on runtime-gained abilities unless CR 201.5a-bound."""
+    from .ability_fragments import GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec
+    from .rules.source_references import SourceReferenceError, substitute_gained_ability_self_name
+
+    raw_original_names = card.annotations.get("granted_ability_original_names")
+    if raw_original_names is None:
+        return tuple(fragments)
+    original_names = _validate_granted_original_names(raw_original_names)
+    granted_source_refs = card.annotations.get("granted_source_references")
+    if granted_source_refs is not None and not isinstance(granted_source_refs, Mapping):
+        raise ContinuousEffectError("granted_source_references must be a mapping")
+    bound_keys = set(granted_source_refs) if isinstance(granted_source_refs, Mapping) else set()
+    if recipient_name is None:
+        copy_overrides = card.annotations.get("copy_overrides")
+        recipient_name = (
+            copy_overrides["name"]
+            if isinstance(copy_overrides, Mapping)
+            and type(copy_overrides.get("name")) is str
+            and copy_overrides["name"].strip()
+            else card.printed_name
+        )
+    if type(recipient_name) is not str or not recipient_name.strip():
+        return tuple(fragments)
+    rewritten: list[Any] = []
+    for raw in fragments:
+        is_mapping = isinstance(raw, Mapping)
+        try:
+            fragment = ability_fragment_from_dict(raw) if is_mapping else raw
+        except (TypeError, ValueError) as exc:
+            raise ContinuousEffectError("granted ability fragments are malformed") from exc
+        if not isinstance(fragment, (GrantedTriggeredAbilitySpec, GrantedActivatedAbilitySpec)):
+            rewritten.append(raw)
+            continue
+        ability_id = fragment.ability_id
+        semantic_key = fragment.semantic_key
+        # CR 201.5a foreign-grantor references must NEVER be rewritten to the recipient's name.
+        if ability_id in bound_keys or semantic_key in bound_keys:
+            rewritten.append(raw)
+            continue
+        original_name = _granted_original_name_for_fragment(
+            original_names,
+            ability_id=ability_id,
+            semantic_key=semantic_key,
+        )
+        if original_name is None:
+            rewritten.append(raw)
+            continue
+        try:
+            if isinstance(fragment, GrantedTriggeredAbilitySpec):
+                new_label = substitute_gained_ability_self_name(
+                    fragment.label,
+                    original_name=original_name,
+                    recipient_name=recipient_name,
+                )
+                updated = (
+                    replace(fragment, label=new_label)
+                    if new_label != fragment.label
+                    else fragment
+                )
+            else:
+                new_cost = substitute_gained_ability_self_name(
+                    fragment.cost_text,
+                    original_name=original_name,
+                    recipient_name=recipient_name,
+                )
+                new_effect = substitute_gained_ability_self_name(
+                    fragment.effect_text,
+                    original_name=original_name,
+                    recipient_name=recipient_name,
+                )
+                updated = (
+                    replace(fragment, cost_text=new_cost, effect_text=new_effect)
+                    if (new_cost, new_effect) != (fragment.cost_text, fragment.effect_text)
+                    else fragment
+                )
+        except SourceReferenceError as exc:
+            raise ContinuousEffectError(str(exc)) from exc
+        if updated is fragment:
+            rewritten.append(raw)
+        else:
+            rewritten.append(ability_fragment_to_dict(updated) if is_mapping else updated)
+    return tuple(rewritten)
 
 
 def _has_query_characteristic_input(
