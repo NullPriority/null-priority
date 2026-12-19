@@ -38,7 +38,25 @@ def counter_event_fact(event, *, amount=None):
         logical_object_id=incarnation if type(incarnation) is str and incarnation else None)
 
 
-def apply_counter_permissions(event, permissions=None, *, excluded_sources=(), ledger=None):
+def _assert_only_self_replacements_on_prohibited(event, effects):
+    if not event.applied_effects:
+        return
+    from .replacement.model import ReplacementClass, ReplacementEffect
+    if isinstance(effects, (str, bytes)):
+        raise CounterPermissionError('Counter permission effect receipts must be typed effects')
+    effect_classes = {}
+    for effect in effects:
+        if not isinstance(effect, ReplacementEffect):
+            raise CounterPermissionError('Counter permission effect receipts must be typed effects')
+        effect_classes[effect.effect_id] = effect.replacement_class
+    if any(
+        effect_classes.get(effect_id) is not ReplacementClass.SELF_REPLACEMENT
+        for effect_id in event.applied_effects
+    ):
+        raise CounterPermissionError('A prohibited counter event unexpectedly acquired replacements')
+
+
+def apply_counter_permissions(event, permissions=None, *, excluded_sources=(), ledger=None, effects=()):
     """Seal a denied event as zero, with no replacement application or choice."""
     if event.kind != 'counter.place':
         return event
@@ -81,13 +99,14 @@ def apply_counter_permissions(event, permissions=None, *, excluded_sources=(), l
     denied = not permissions.allows(fact)
     payload = dict(thaw_value(event.payload))
     payload[COUNTER_PERMISSIONS_FIELD] = permissions.to_dict()
+    if was_denied:
+        _assert_only_self_replacements_on_prohibited(event, effects)
     if denied:
         payload['amount'] = 0
         payload[COUNTER_PROHIBITED_FIELD] = True
     elif was_denied:
-        if event.applied_effects:
-            raise CounterPermissionError('A prohibited counter event unexpectedly acquired replacements')
-        payload['amount'] = payload['requested_amount']
+        if not event.applied_effects:
+            payload['amount'] = payload['requested_amount']
         payload.pop(COUNTER_PROHIBITED_FIELD, None)
     return replace(event, payload=payload)
 
