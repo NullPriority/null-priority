@@ -137,7 +137,7 @@ class ExploreCompilerTests(unittest.TestCase):
         self.assertEqual("explore-source-permanent-once-v1", trigger.template_id)
         self.assertEqual("permanent.enter.self", trigger.event)
         self.assertEqual(1, trigger.span.line)
-        self.assertEqual("$source", trigger.effects[0]["card"])
+        self.assertEqual("$source.zone_object", trigger.effects[0]["card"])
         self.assertEqual("activated_ability", activation.kind)
         self.assertEqual("explore-source-permanent-once-v1", activation.template_id)
         self.assertEqual(1, activation.span.line)
@@ -211,10 +211,21 @@ class ExploreCompilerTests(unittest.TestCase):
                 )
 
             assert_exact()
-            with patch(
-                "quorune.compiler.source_self_effect_templates."
-                "single_explore_effect_template",
-                return_value=None,
+            with (
+                patch(
+                    "quorune.compiler.explore_templates."
+                    "single_explore_effect_template",
+                    return_value=None,
+                ),
+                patch(
+                    "quorune.compiler.source_self_effect_templates."
+                    "single_explore_effect_template",
+                    return_value=None,
+                ),
+                patch(
+                    "quorune.oracle_ir.single_explore_effect_template",
+                    return_value=None,
+                ),
             ):
                 with self.assertRaises(AssertionError):
                     assert_exact()

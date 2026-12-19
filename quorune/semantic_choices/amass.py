@@ -9,6 +9,11 @@ from ..amass import (
     FixedAmassSpec,
     plural_amass_subtype,
 )
+from ..compiler.amass_templates import (
+    AMASSED_ARMY_RESULT_REF,
+    AmassedArmyResultBinding,
+    bind_amassed_army_reference,
+)
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.amass_capability_shapes import CAST_AMASS_RECEIPT
@@ -167,8 +172,30 @@ class AmassCompletion:
             raise SemanticChoiceError("Amass completion record is not canonical")
         return result
 
+    def army_binding(self) -> AmassedArmyResultBinding | None:
+        """CR 701.47c. Return the typed binding for the Army you amassed."""
+        if (
+            self.army is None
+            or self.army_object_id is None
+            or self.army_logical_object_id is None
+        ):
+            return None
+        return AmassedArmyResultBinding(
+            object_id=self.army_object_id,
+            object_ref=self.army,
+            logical_object_id=self.army_logical_object_id,
+            subtype=self.spec.subtype,
+        )
 
-def commit_amass_completion(host, intent: RecordChoiceIntent) -> None:
+    def bind_follow_up(self, effect: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Substitute '$amassed_army' in a follow-up effect when an Army was amassed."""
+        binding = self.army_binding()
+        if binding is None:
+            return None
+        return bind_amassed_army_reference(binding, effect)
+
+
+def commit_amass_completion(host, intent: RecordChoiceIntent) -> AmassedArmyResultBinding | None:
     """Publish once at execution, never when preparing a replacement choice."""
     from ..errors import GameRuleError
 
@@ -188,6 +215,7 @@ def commit_amass_completion(host, intent: RecordChoiceIntent) -> None:
         importance=intent.importance, changed_objects=changed,
     )
     host._dispatch_semantic_event("player.amasses", {"player": result.actor, **details})
+    return result.army_binding()
 
 
 def _completion_intents(
@@ -485,4 +513,10 @@ class FixedAmassChoiceHandler:
 AMASS_CHOICE_HANDLERS = (FixedAmassChoiceHandler(),)
 
 
-__all__ = ["AMASS_CHOICE_HANDLERS", "FixedAmassChoiceHandler"]
+__all__ = [
+    "AMASSED_ARMY_RESULT_REF",
+    "AMASS_CHOICE_HANDLERS",
+    "AmassedArmyResultBinding",
+    "FixedAmassChoiceHandler",
+    "bind_amassed_army_reference",
+]

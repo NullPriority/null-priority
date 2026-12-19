@@ -50,7 +50,7 @@ def _validated_effect(
         or action not in _ACTIONS
         or type(amount) is not int
         or amount < 0
-        or (amount == 0 and action != "monstrosity")
+        or (amount == 0 and action not in {"monstrosity", "adapt"})
         or (action in {"fading", "vanishing_upkeep", "vanishing_sacrifice"} and amount != 1)
         or type(source_ref) is not str
         or not source_ref
