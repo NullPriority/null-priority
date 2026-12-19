@@ -494,6 +494,30 @@ def closed_special_keyword_node(
     return None
 
 
+_FACE_DOWN_MANA_COST_LINE = re.compile(
+    r"^(?:Morph|Megamorph|Disguise)\s+(?P<cost>(?:\{[^{}\s]+\})+)\.?$",
+    re.IGNORECASE,
+)
+_VARIABLE_X_MANA_SYMBOL = re.compile(r"\{X\}", re.IGNORECASE)
+
+
+def _unsupported_face_down_cost_residual(
+    method: str,
+    material_line: str,
+) -> tuple[str, tuple[str, ...]]:
+    match = _FACE_DOWN_MANA_COST_LINE.fullmatch(material_line.strip())
+    if match is not None and _VARIABLE_X_MANA_SYMBOL.search(match.group("cost")):
+        return (
+            f"{method.title()} cost includes variable {{X}}, which is outside "
+            "the fixed ordinary-mana grammar (CR 702.37f)",
+            ("mechanic:morph-variable-x-cost",),
+        )
+    return (
+        f"{method.title()} cost is outside the fixed ordinary-mana grammar",
+        ("mechanic:morph-unsupported-cost",),
+    )
+
+
 def fixed_mana_morph_keyword_node(
     *,
     node_id: str,
@@ -517,7 +541,11 @@ def fixed_mana_morph_keyword_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blockers = gate.blockers if ordinary else ("mechanic:morph-unsupported-cost",)
+    if ordinary:
+        reason = f"{method.title()} depends on a blocked typed fixed-mana contract"
+        blockers = gate.blockers
+    else:
+        reason, blockers = _unsupported_face_down_cost_residual(method, material_line)
     residual_ids = (
         (
             append_residual(
@@ -525,14 +553,7 @@ def fixed_mana_morph_keyword_node(
                 kind="dependency_contract" if ordinary else "keyword_grammar",
                 text=line,
                 span=span,
-                reason=(
-                    f"{method.title()} depends on a blocked typed fixed-mana contract"
-                    if ordinary
-                    else (
-                        f"{method.title()} cost is outside the fixed "
-                        "ordinary-mana grammar"
-                    )
-                ),
+                reason=reason,
                 blockers=blockers,
             ),
         )
