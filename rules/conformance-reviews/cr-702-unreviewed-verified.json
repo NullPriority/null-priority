@@ -9026,6 +9026,50 @@
       "notes": [
         "B6-w3 live-verified: dispatch_transfigure enforces sorcery-speed timing, rejects insufficient mana and wrong mana value with unchanged state hash, excludes non-card objects (tokens), pays mana, sacrifices source, enters same-MV creature via stack, shuffles library, and handles fail-to-find."
       ]
+    },
+    {
+      "rule_id": "702.168e",
+      "rule_text_sha256": "4adc7bc2dffde147dd5e241c4c923d240976557c939b5f65df2964618b29ea63",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune/morph.py",
+        "quorune/compiler/keyword_nodes.py",
+        "quorune/compiled_morph.py",
+        "quorune/semantic_runtime/morph.py",
+        "quorune/rules/morph_actions.py"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b4w6_702_final.RulesB4w6DisguiseXTests.test_compile_variable_x_disguise_accepts_valid_and_rejects_other_methods",
+        "tests.test_rules_b4w6_702_final.RulesB4w6DisguiseXTests.test_disguise_compiler_and_registry_emit_ward_and_closed_descriptor",
+        "tests.test_rules_b4w6_702_final.RulesB4w6DisguiseXTests.test_current_disguise_turn_up_x_distinguishes_method_and_incarnation",
+        "tests.test_rules_b4w6_702_final.RulesB4w6DisguiseXTests.test_real_engine_disguise_x_turn_up_logs_binds_clears_ward_and_resets_zone",
+        "tests.test_rules_b5w4_morph_wire.RulesB5w4VariableXMorphWireTests.test_compiler_lowers_variable_x_morph_megamorph_and_disguise",
+        "tests.test_rules_b5w4_morph_wire.RulesB5w4VariableXMorphWireTests.test_compiled_morph_queries_variable_x_registry_and_fails_closed",
+        "tests.test_rules_b4w4_morph_x.RulesB4w4VariableXMorphTests.test_b4w4_variable_x_registry_validates_and_isolates_methods"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "blockers": [
+        "disguise_cost_x_linkage_unsupported"
+      ],
+      "notes": [
+        "Disguise {X} reuses VariableXFaceDownMethodSpec (schema 4), default_variable_x_morph_registry(), compiled_morph, and morph_actions; added compile_variable_x_disguise and current_disguise_turn_up_x symmetry helpers in quorune/morph.py.",
+        "Live 4-player GameEngine test verifies quote/offer enumeration, stackless {X}{X}{U} payment (X=2 and X=0), Ward {2} hidden-info state and removal on turn-up, permanent.turn_face_up (and mode-1 permanent.show_disguise_cost) announced_x logging, incarnation-bound X visibility before TURN_FACE_UP_EVENT, payment-failure rollback, and CR 400.7 zone reset.",
+        "Leftover (outside Python ownership): capability 'casting.disguise.variable_x' is not yet registered in quorune/rules/capability-registry.json (Wave 10 registration); local/test-data/ci.sqlite3 currently has 0 printed Disguise {X} cards."
+      ]
     }
   ]
 }

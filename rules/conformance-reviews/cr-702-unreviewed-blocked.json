@@ -59,24 +59,6 @@
       ]
     },
     {
-      "rule_id": "702.168e",
-      "rule_text_sha256": "4adc7bc2dffde147dd5e241c4c923d240976557c939b5f65df2964618b29ea63",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "disguise_cost_x_linkage_unsupported"
-      ],
-      "notes": [
-        "Linked X value chosen during a disguise face-up special action is not verified."
-      ]
-    },
-    {
       "rule_id": "702.174b",
       "rule_text_sha256": "56c65dc76cfa2f98eac084504757016c6f4d03763b5724819f2937780cc07c6d",
       "classification": "behavioral",
