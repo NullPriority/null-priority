@@ -27,6 +27,7 @@ _COMMANDER_SPEND_SCRY_PREFIX = "mana-cast-commander-spend-scry-v1|"
 COMMANDER_SPEND_SCRY_CAPABILITY = "mana.spend.commander_spend_scry"
 _COMMANDER_ENTRY_COUNTER_PREFIX = "mana-cast-commander-entry-counters-v1|"
 _DRAGON_LIFE_GAIN_PREFIX = "mana-cast-dragon-life-gain-v1|"
+_BARRACKS_GNOME_TRIGGER_PREFIX = "mana-cast-barracks-gnome-token-v1|"
 DRAGON_LIFE_GAIN_MANA_CAPABILITY = "mana.spend.dragon_creature_life_gain"
 COMMANDER_ENTRY_COUNTER_MANA_CAPABILITY = "mana.spend.commander_entry_counters"
 COMMANDER_TYPE_SCRY_CAPABILITY = "mana.spend.commander_type_scry"
@@ -91,15 +92,32 @@ class DragonLifeGainMana(_SourceBoundCastMana):
     label = "Dragon cast life gain"
 
 
+class BarracksGnomeTriggerMana(_SourceBoundCastMana):
+    __slots__ = ()
+    prefix = _BARRACKS_GNOME_TRIGGER_PREFIX
+    label = "Gnome Soldier token on artifact or creature cast"
+
+
 def is_source_bound_cast_mana(value: object) -> bool:
     return isinstance(value, str) and value.startswith(
-        (_COMMANDER_SCRY_PREFIX, _COMMANDER_SPEND_SCRY_PREFIX, _COMMANDER_ENTRY_COUNTER_PREFIX, _DRAGON_LIFE_GAIN_PREFIX)
+        (
+            _COMMANDER_SCRY_PREFIX,
+            _COMMANDER_SPEND_SCRY_PREFIX,
+            _COMMANDER_ENTRY_COUNTER_PREFIX,
+            _DRAGON_LIFE_GAIN_PREFIX,
+            _BARRACKS_GNOME_TRIGGER_PREFIX,
+        )
     )
 
 
 def decode_source_bound_cast_mana(value: object) -> _SourceBoundCastMana | None:
-    return (CommanderScryMana.decode(value) or CommanderSpendScryMana.decode(value)
-            or CommanderEntryCounterMana.decode(value) or DragonLifeGainMana.decode(value))
+    return (
+        CommanderScryMana.decode(value)
+        or CommanderSpendScryMana.decode(value)
+        or CommanderEntryCounterMana.decode(value)
+        or DragonLifeGainMana.decode(value)
+        or BarracksGnomeTriggerMana.decode(value)
+    )
 
 
 def is_commander_scry_mana(value: object) -> bool:

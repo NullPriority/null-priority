@@ -16,7 +16,11 @@ from .land_mana_potential import LandManaPotential, land_mana_potential_output
 from .land_play_mana_model import land_play_mana_output
 from .mana import ManaMode, ManaModePrice
 from .mana_spend_rules import (
-    DRAGON_LIFE_GAIN_MANA_RESTRICTION, CommanderEntryCounterMana, CommanderScryMana, DragonLifeGainMana,
+    DRAGON_LIFE_GAIN_MANA_RESTRICTION,
+    BarracksGnomeTriggerMana,
+    CommanderEntryCounterMana,
+    CommanderScryMana,
+    DragonLifeGainMana,
     CommanderSpendScryMana,
     bind_mana_spend_rule, is_source_bound_cast_mana,
 )
@@ -183,6 +187,11 @@ def activated_mana_spending_rule(ability: ActivatedAbility, source: Any, control
         return CommanderEntryCounterMana(controller, source.object_id, source.logical_object_id).encode()
     if ability.mana_spend_restriction == DRAGON_LIFE_GAIN_MANA_RESTRICTION:
         return DragonLifeGainMana(controller, source.object_id, source.logical_object_id).encode()
+    if ability.mana_spend_restriction is None and ability.color_set_mana_output is None:
+        from .rules.thousand_moons_smithy import is_barracks_of_the_thousand
+
+        if is_barracks_of_the_thousand(source):
+            return BarracksGnomeTriggerMana(controller, source.object_id, source.logical_object_id).encode()
     return bind_mana_spend_rule(ability.mana_spend_restriction, source)
 
 
