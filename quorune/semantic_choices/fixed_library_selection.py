@@ -717,6 +717,8 @@ class FixedLibrarySelectionChoiceHandler:
     continuation_fields: tuple[str, ...] = (
         'schema_version','selected_destination',
         'entry_tapped','mana_value_limit',
+        'attacking_entry','indestructible_eot',
+        '_winota_recipients','_stack_ref',
         "otherwise_token",
         "_entry_attempt",
         "look_count",
@@ -942,6 +944,10 @@ class FixedLibrarySelectionChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        from ..rules.winota_attack_trigger import WINOTA_VERSION, prepare_winota_selection
+
+        if effect.get("schema_version") == WINOTA_VERSION:
+            return prepare_winota_selection(effect, context)
         prepared = _prepare_library_window(effect, context)
         if prepared is not None:
             return prepared
@@ -1242,6 +1248,10 @@ class FixedLibrarySelectionChoiceHandler:
             return complete_repeat_top_hand_life(continuation, response, query)
         if effect.get("schema_version") == PRIVATE_LOOK_LAND_OR_HAND_VERSION:
             return complete_private_land_hand(continuation, response, query)
+        from ..rules.winota_attack_trigger import WINOTA_VERSION, complete_winota_selection
+
+        if effect.get("schema_version") == WINOTA_VERSION:
+            return complete_winota_selection(continuation, response, query)
         if effect.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION:
             raise SemanticChoiceError("Random creature entry accepts no player selection")
         if TREASURE_ORDER in effect:

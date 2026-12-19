@@ -204,7 +204,8 @@ def _counter_entry_amount(host, *, actor, player, arrangement, cards, stack_ref,
 
 
 def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,reason,
-        source_stack_ref,looked_are_public,selected_are_public,replacement_selections,entry_aura_target_ref=None):
+        source_stack_ref,looked_are_public,selected_are_public,replacement_selections,entry_aura_target_ref=None,
+        attacking_entry_target=None):
     from ..zone_transitions import ZoneTransitionOwner
     from .library_selection import LibrarySelectionError
     if arrangement.remainder_destination == "graveyard":
@@ -259,6 +260,13 @@ def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,r
     owner = ZoneTransitionOwner(host)
     entry_counters = ({object_id: (EffectEntryCounter("+1/+1", counters, player, source_stack_ref, "122.6a"),)
                        for object_id, _ in changes} if counters else None)
+    attacking_entries = None
+    if attacking_entry_target is not None and changes:
+        from .winota_attack_trigger import resolve_winota_entry_recipient
+
+        attacking_entries = {
+            changes[0][0]: resolve_winota_entry_recipient(host, actor, attacking_entry_target)
+        }
     moved=owner.move_cards_simultaneously(changes,reason=reason,log=False,
         tapped=arrangement.entry_tapped if hand is None else None,
         tapped_by_object={object_id: True for object_id in entrants} if hand is not None else None,
@@ -267,7 +275,12 @@ def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,r
         effect_entry_counters=entry_counters,
         replacement_selections=replacement_selections,
         aura_target_refs={changes[0][0]: entry_aura_target_ref} if entry_aura_target_ref is not None else None,
+        attacking_entries=attacking_entries,
     ) if changes else ()
+    if attacking_entry_target is not None and moved:
+        from .winota_attack_trigger import grant_winota_indestructible_eot
+
+        grant_winota_indestructible_eot(host, source_stack_ref, moved, arrangement.looked)
     if trigger is not None:
         from ..continuous_effects import ContinuousEffectDuration
         original = {row.object_id: row.logical_object_id for row in arrangement.looked}

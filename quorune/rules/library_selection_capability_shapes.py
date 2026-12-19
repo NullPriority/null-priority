@@ -614,6 +614,19 @@ def fixed_library_selection_node_capabilities(
         return (FIXED_LIBRARY_SELECTION_CAPABILITY, REVEALED_PERMANENT_COUNTER_CAPABILITY,
                 "library.select.battlefield_controller", "counter.producer.effect_entry",
                 "zone.change.destination_replacement", ENTRY_ADMISSION_CAPABILITY)
+    from .winota_attack_trigger import WINOTA_CAPABILITY, WINOTA_VERSION, validate_winota_effect
+
+    if effect.get("schema_version") == WINOTA_VERSION:
+        try:
+            validate_winota_effect(effect)
+        except (TypeError, ValueError):
+            return ()
+        return (
+            FIXED_LIBRARY_SELECTION_CAPABILITY,
+            "library.select.battlefield_controller",
+            "combat.entry.selected_card_attacking",
+            WINOTA_CAPABILITY,
+        )
 
     if private_hand_top_shape(effect):
         return (FIXED_LIBRARY_SELECTION_CAPABILITY,)

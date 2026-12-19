@@ -280,6 +280,11 @@ def _artifact_counter_choice_node(*, node_id, line, material_line, span,
 
 def early_typed_event_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
+    if "winota" in material_line.casefold() or "non-human creature you control attacks" in material_line.casefold():
+        from ..rules.winota_attack_trigger import winota_trigger_node
+        if node := winota_trigger_node(node_id=node_id, line=line, material_line=material_line, span=span,
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals):
+            return node
     if "reselect" in material_line.casefold():
         from .attack_reselection import reselection_batch_node, reselection_node
         node = (
