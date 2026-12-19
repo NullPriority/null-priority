@@ -11,14 +11,14 @@ Cards covered:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from .p2_common import (
     PERMANENT_TYPES,
-    normalize_tokens as _norm_tokens,
     primary_types,
+    split_type_line,
 )
 
 GATE_TO_THE_AFTERLIFE_NAME = "Gate to the Afterlife"
@@ -186,9 +186,7 @@ def resolve_god_pharaohs_gift_trigger(
     if not _is_creature_card(match):
         raise ValueError(f"Chosen card {chosen_card_id!r} is not a creature card")
 
-    raw_types = str(match.get("type_line") or "")
-    left = raw_types.split("—", 1)[0].split("-", 1)[0]
-    card_types = tuple(sorted(_norm_tokens(left.split())))
+    card_types = tuple(sorted(primary_types(match.get("type_line"))))
     mana_cost = str(match.get("mana_cost")) if match.get("mana_cost") is not None else None
     mana_value = int(match["mana_value"]) if match.get("mana_value") is not None else 0
     etb_raw = match.get("etb_abilities") or ()
@@ -370,11 +368,9 @@ def on_wings_of_gold_buff(
     """
     if not same_controller:
         return AnthemBuff(0, 0, ())
-    parts = type_line.split("—", 1) if "—" in type_line else type_line.split("-", 1)
-    primary = _norm_tokens(parts[0].split())
+    primary, subtypes = split_type_line(type_line)
     if "creature" not in primary:
         return AnthemBuff(0, 0, ())
-    subtypes = _norm_tokens(parts[1].split()) if len(parts) > 1 else frozenset()
     if "zombie" in subtypes or is_token:
         return AnthemBuff(1, 1, ("flying",))
     return AnthemBuff(0, 0, ())

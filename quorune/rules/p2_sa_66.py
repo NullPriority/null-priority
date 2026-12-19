@@ -41,7 +41,7 @@ No locked engine/compiler/registry files are modified by this module.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from ..errors import GameRuleError
