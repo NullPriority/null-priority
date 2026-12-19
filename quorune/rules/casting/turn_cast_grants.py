@@ -431,7 +431,10 @@ def finalize_turn_cast_grant_option(option):
     if life is not None:
         life['base_option'] = option['id']
         option['id'] += '+life-reduction:' + hashlib.sha256(stable_json(life).encode('utf-8')).hexdigest()[:24]
-    usage = ' once' if spec.is_resolved_creature or spec.source_scope is TurnCastGrantScope.ONCE_ON_OWN_TURN else ''
+    usage = ' once' if (
+        spec.is_resolved_creature
+        or spec.source_scope in {TurnCastGrantScope.ONCE_ON_OWN_TURN, TurnCastGrantScope.ONCE_GRAVEYARD_MV3_DEATH_EXILE_LIFE}
+    ) else ''
     if spec.per_permanent_type:
         usage = f" for {use['permanent_type']}"
     prefix = 'Retrace' if spec.grants_retrace else 'Use'
@@ -472,7 +475,7 @@ def revalidate_retrace_grant_use(host, seat, card, option, *, origin):
         raise ValueError('The source, graveyard incarnation, or chosen Retrace price changed')
 
 
-def commit_turn_cast_grant_use(host, option, *, spell=None, caster=None):
+def commit_turn_cast_grant_use(host, option, *, spell=None, caster=None, permanent=None):
     use = option.get(TURN_CAST_GRANT_FIELD)
     if use is None:
         return
@@ -492,6 +495,19 @@ def commit_turn_cast_grant_use(host, option, *, spell=None, caster=None):
         commit_cast_grant_usage(
             source, ability_id=cast_grant_usage_key(use['program'], use.get("permanent_type")), turn_sequence=use['turn'],
         )
+    if spec.grants_death_exile_life:
+        from ..death_exile_life_grant import (
+            grant_death_exile_life_on_permanent,
+            stage_death_exile_life_on_spell,
+        )
+        if spell is not None:
+            stage_death_exile_life_on_spell(spell, source_ref=use['source_ref'], program_key=use['program'])
+        elif permanent is not None:
+            grant_death_exile_life_on_permanent(
+                host, permanent, source_ref=use['source_ref'], program_key=use['program'],
+            )
+        else:
+            raise ValueError('Granted death trigger requires the actual spell or entered land')
     if spec.cast_rider != 'none':
         from ...zone_object_state import mark_cast_grant_rider
         from ..cast_grant_riders import CastGrantRiderBinding

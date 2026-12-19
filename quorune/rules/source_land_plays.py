@@ -68,11 +68,11 @@ def source_land_offer_variants(host,player,card,offer):
     return variants
 
 
-def commit_source_land_choice(host,player,choice):
+def commit_source_land_choice(host,player,choice,*,played_card=None):
     from .casting.turn_cast_grants import commit_turn_cast_grant_use,underlying_cast_cost_option_id
     use=thaw_value(choice.source_use)
     option={'id':choice.permission_id,TURN_CAST_GRANT_FIELD:use}
     underlying_cast_cost_option_id(option)
     if host.state.active_player!=player:
         raise ValueError('Shared land allowance must be used during its controller turn')
-    commit_turn_cast_grant_use(host,option,caster=player)
+    commit_turn_cast_grant_use(host,option,caster=player,permanent=played_card)

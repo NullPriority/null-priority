@@ -763,6 +763,7 @@ def reset_card_after_zone_change(
                 FIXED_CAST_LIFECYCLE_STACK_ANNOTATION,
                 DECLARED_CAST_COSTS_FIELD,
                 PAID_IMPENDING_FIELD,
+                "death_exile_life_designation",
             }
         )
     card.annotations = {
