@@ -677,6 +677,14 @@ def _fixed_mass_damage_spec(
             _permanent_group(types_all=("creature",)),
             PlayerDamageGroup(PlayerDamageRelation.ALL),
         ),
+        "each creature and each opponent": (
+            _permanent_group(types_all=("creature",)),
+            PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
+        ),
+        "each opponent and each creature": (
+            PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
+            _permanent_group(types_all=("creature",)),
+        ),
         "each creature and each planeswalker": (
             _permanent_group(types_any=("creature", "planeswalker")),
         ),

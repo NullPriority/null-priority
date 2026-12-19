@@ -200,6 +200,10 @@ def _source_death_result(body, *, card_name, effect_template):
 
         return ("fixed-destruction-next-end-step-v1", (next_end_step_destruction_effect(),),
                 None, ("destroy", "destroy-fixed-set"), None)
+    from .fixed_effect_clause_sequences import fixed_proliferate_sequence_template
+
+    if proliferate := fixed_proliferate_sequence_template(body, allow_repeated_clause=True):
+        return (*proliferate, None)
     return None
 
 

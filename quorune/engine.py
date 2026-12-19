@@ -4171,6 +4171,16 @@ class CommanderEngine(
                     instruction_pointer=instruction_pointer + index,
                 )
                 return
+            if effect.get("op") == "time_travel" and "decisions" not in effect:
+                self._begin_semantic_choice(
+                    item=item,
+                    effect=effect,
+                    remaining=effects[index + 1 :],
+                    destination=destination,
+                    note=note,
+                    instruction_pointer=instruction_pointer + index,
+                )
+                return
             try:
                 typed_plan = default_semantic_interpreter().lower_for_seats(
                     effect,

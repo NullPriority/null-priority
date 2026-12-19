@@ -1669,6 +1669,15 @@ def _bound_target_announcement_result(binding, body, card_name, effect_template)
             and body.casefold() == "sacrifice it and create that many treasure tokens."):
         # The mandatory sacrifice and token creation use the same damage occurrence.
         body = "Sacrifice this permanent. Create that many Treasure tokens."
+    if (
+        (binding.event.value, binding.variant, binding.active_zone)
+        == ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+        and body.casefold().startswith("time travel")
+    ):
+        from .time_travel import time_travel_template
+
+        if result := time_travel_template(body):
+            return result, True
     event_result = tap_state_bound_result(binding, body, effect_template=effect_template, card_name=card_name)
     if event_result is not None:
         return event_result

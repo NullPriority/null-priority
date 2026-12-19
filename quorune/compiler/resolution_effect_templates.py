@@ -902,7 +902,7 @@ def typed_resolution_effect_template(
         from .time_travel import targeted_time_template
         if result := targeted_time_template(text, card_name):
             return result
-    if source_is_permanent is False and text.startswith("Time travel"):
+    if text.startswith("Time travel"):
         from .time_travel import time_travel_template
         return time_travel_template(text)
     # These sentences describe one event. Sequential sentences must never
