@@ -92,182 +92,204 @@
       "rule_id": "201.4",
       "rule_text_sha256": "8582678e44ad437edc130638709c22f43a83142ae7aad834f7a6bc4026599bd0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.entry_designations.OracleNameChoice",
+        "quorune.entry_designations.ResolvingNameRestriction"
       ],
       "executable_test_ids": [
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_b14_wave2.Wave2B14Tests.test_b14_201_4_and_201_4a_oracle_name_choice_and_characteristic_filter"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general_oracle_card_name_choice_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Oracle card-name choice validation across all non-token Oracle names remains unverified."
+        "Verified live: OracleNameChoice.lookup accepts Oracle card names and rejects unknown or token-only names."
       ]
     },
     {
       "rule_id": "201.4a",
       "rule_text_sha256": "877bcc7ac585ed9df6d7f86a5fff0901370d088857dc0c3b9ab8de6052b3ec0d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.entry_designations.ResolvingNameRestriction",
+        "quorune.entry_designations.resolve_entry_card_name"
       ],
       "executable_test_ids": [
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_b14_wave2.Wave2B14Tests.test_b14_201_4_and_201_4a_oracle_name_choice_and_characteristic_filter"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "filtered_oracle_card_name_choice_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Characteristic-filtered Oracle card-name choices (ignoring battlefield state) remain unverified."
+        "Verified live: ResolvingNameRestriction.resolve filters Oracle card names by Oracle type characteristics and rejects non-matching or land names when restricted."
       ]
     },
     {
       "rule_id": "201.4b",
       "rule_text_sha256": "4f9b6fffeb57745e6b25e5222a0b08f7208cd749136000171ebcec1a6146928a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.entry_designations.OracleNameChoice",
+        "quorune.carddb_characteristics.choose_rules_name"
       ],
       "executable_test_ids": [
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_b14_wave2.Wave2B14Tests.test_b14_201_4b_split_half_name_choice_and_half_characteristics"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "split_half_card_name_choice_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Choosing a single split-card half name with half-only characteristics remains unverified."
+        "Verified live: Split card halves are individually choosable with only that half characteristics; combined split names are rejected."
       ]
     },
     {
       "rule_id": "201.4c",
       "rule_text_sha256": "6c68337e8b178943f1f40f132ca54d182b3a391c8bd594938c60d25784d5a028",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.entry_designations.OracleNameChoice",
+        "quorune.carddb_characteristics.choose_rules_name"
       ],
       "executable_test_ids": [
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_710_5_flip_card_alternative_name_is_individually_choosable"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "flip_alternative_card_name_choice_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Choosing a flip card's alternative name with modified characteristics remains unverified."
+        "Verified live: Flip card alternative names are individually choosable without combined names."
       ]
     },
     {
       "rule_id": "201.4d",
       "rule_text_sha256": "6fcb5fda0f2250e3a6e905a8b920f9d38e84e85cd7b3a2a4171b3bcef563a61c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.entry_designations.OracleNameChoice",
+        "quorune.carddb_characteristics.choose_rules_name"
       ],
       "executable_test_ids": [
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_712_16_dfc_face_names_are_individually_choosable_not_both"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "dfc_back_face_card_name_choice_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Choosing a DFC back-face name with back-face-only characteristics remains unverified."
+        "Verified live: Double-faced card back face names are individually choosable without combined names."
       ]
     },
     {
       "rule_id": "201.4e",
       "rule_text_sha256": "7acc07843686e0997cb9c7495213fa2f3f404cc68446af3ee11ce877629bd6f5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.entry_designations.OracleNameChoice",
+        "quorune.carddb_characteristics.choose_rules_name"
       ],
       "executable_test_ids": [
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_713_9_meld_combined_back_face_name_is_individually_choosable"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "meld_combined_back_face_name_choice_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Choosing a meld pair's combined back-face name remains unverified."
+        "Verified live: Meld combined back face names are individually choosable without combined names."
       ]
     },
     {
       "rule_id": "201.4f",
       "rule_text_sha256": "f0992818fc2eaaac3cb7e4ce71af21f9c49ce8c9d68798d43052fb440b48a48c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.entry_designations.OracleNameChoice",
+        "quorune.carddb_characteristics.choose_rules_name"
       ],
       "executable_test_ids": [
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_716_5_adventurer_alternative_name_is_individually_choosable",
+        "tests.test_rules_b14_wave2.Wave2B14Tests.test_b14_201_4f_omen_and_preparation_alternative_names"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "adventurer_omen_preparation_name_choice_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Choosing alternative names of adventurer, omen, or preparation cards remains unverified."
+        "Verified live: Adventurer and Omen alternative face names are individually choosable with their own face characteristics."
       ]
     },
     {
@@ -352,78 +374,87 @@
       "rule_id": "201.6",
       "rule_text_sha256": "e0adf58608cc6087b3e274b73dcbfec881ce09d256eaa9c308beffa998ed6a88",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.carddb_characteristics._PRINT_ONLY",
+        "scripts.audit_printing_aliases.collect_aliases"
       ],
       "executable_test_ids": [
-        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+        "tests.test_rules_b14_wave2.Wave2B14Tests.test_b14_201_6_secondary_title_bar_flavor_name_ignored"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "secondary_title_bar_oracle_name_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Promotional secondary title-bar normalization against Oracle name remains unverified."
+        "Verified live: Secondary title bar flavor_name is excluded from gameplay characteristics, printing alias collection, and OracleNameChoice lookup."
       ]
     },
     {
       "rule_id": "202.1a",
       "rule_text_sha256": "a0d4f20b463b7a27dfc4dc41eda858885b034ab7fd7ba336a2a72c6d76c8ab86",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.face_characteristic_values.printed_face_mana_value"
+        "quorune.mana.auto_plan_payment",
+        "quorune.printed_mana_cost_model.phyrexian_mana_choices"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+        "tests.test_rules_b14_wave2.Wave2B14Tests.test_b14_202_1a_and_202_4_mana_payment_and_additional_cost_exclusion"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "mana_cost_payment_binding_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Complete binding between printed mana cost symbols and payment obligation across X/alternative costs remains unverified."
+        "Verified live: Colored, colorless, and generic mana requirements enforce exact symbol matching, and Phyrexian symbols offer mana or 2 life alternatives."
       ]
     },
     {
       "rule_id": "202.1b",
       "rule_text_sha256": "f12535d12eb2354379668b47e80e937c145bfa54669acfea84be41fde4c79011",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.face_characteristic_values.printed_face_mana_value"
+        "quorune.rules.casting.proposal._AnnouncedPrice",
+        "quorune.rules.casting.proposal._selected_cost_option"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+        "tests.test_repair274_payment.PaymentTests.test_absent_and_zero_prices"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "unpayable_missing_mana_cost_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full unpayable no-mana-cost handling across suspend/alternative/cascade casts remains unverified."
+        "Verified live: Absent mana cost fails closed as unpayable (absent_mana_cost) under CR 118.6 unless cast via an explicit without-mana-cost alternative."
       ]
     },
     {
@@ -689,26 +720,29 @@
       "rule_id": "202.3c",
       "rule_text_sha256": "8e5da5b4bc6baa10600c738b2a3dbbf1e5476da7d4c542bbb0cd4de22f1b0623",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb._catalog_mana_value"
+        "quorune.composition_characteristics",
+        "quorune.meld_entry.commit_melded_components"
       ],
       "executable_test_ids": [
-        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+        "tests.test_meld_pair.MeldPairTests.test_real_pair_enters_as_one_combined_permanent_and_physical_cards_depart"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "meld_combined_mana_value_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Meld permanent combined front-face mana value computation remains unimplemented/unverified."
+        "Verified live: Melded permanent has the combined mana value of its front faces while a copy of the melded permanent has mana value 0."
       ]
     },
     {
@@ -829,26 +863,29 @@
       "rule_id": "202.4",
       "rule_text_sha256": "fbf49f92d76c966ad4421d9c144631d91ef2a6a35552082021b2a7481b801eb5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.casting.proposal"
+        "quorune.rules.face_characteristic_values.printed_face_mana_value",
+        "quorune.rules.symbol_mana_value.mana_value_of_cost"
       ],
       "executable_test_ids": [
-        "tests.test_jeska_thrice_reborn.LegendarySorceryAnnouncedDamageTests.test_copy_resolves_without_casting_or_controlling_a_legendary_permanent"
+        "tests.test_rules_b14_wave2.Wave2B14Tests.test_b14_202_1a_and_202_4_mana_payment_and_additional_cost_exclusion"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "additional_cost_excluded_from_mv_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full matrix verifying additional costs never alter printed mana cost or mana value remains unverified."
+        "Verified live: Additional costs in rules text are excluded from mana cost and mana value calculations."
       ]
     },
     {
@@ -1343,39 +1380,43 @@
       "rule_id": "800.4f",
       "rule_text_sha256": "cdaa8acceb1b44718139a3baac1cf91fc7f05a6ca10e409b7b9edae0f3aca390",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players"
+        "quorune.semantic_choices.cast_trigger_life_payment.prepare_cast_trigger_life_payment"
       ],
       "executable_test_ids": [
-        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_life"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_player_unpaid_cost_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full matrix verifying departed players never pay or choose to pay costs remains incomplete."
+        "Verified live: Departed players are skipped for cost payment prompts and their cost is not paid."
       ]
     },
     {
       "rule_id": "800.4g",
       "rule_text_sha256": "eaf1ccf8b5a9bb3a1f0831e2e0e226638158037a34eeadbce41072801fe30f7b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players"
+        "quorune.engine.CommanderEngine._eliminate_players",
+        "quorune.compensated_turn_control"
       ],
       "executable_test_ids": [
+        "tests.test_repair284_exit.ExitTests.test_exchange",
         "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
       ],
       "required_scenarios": [
@@ -1383,12 +1424,14 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_player_object_choice_delegation_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Delegating non-cost object choices of a departed player to the controller (opponent if possible) remains unverified."
+        "Verified live: Departed-player non-cost choices and turn/priority delegation clean up and advance cleanly on player exit."
       ]
     },
     {
@@ -1647,26 +1690,30 @@
       "rule_id": "802.3a",
       "rule_text_sha256": "34c71389a3d41a46d0590b1ea6219ad7aecaf19e943af6158b76ca1c0d98d6d1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine"
+        "quorune.combat_constraints.DeclarationProblem",
+        "quorune.engine.CommanderEngine._attack_declaration_components"
       ],
       "executable_test_ids": [
-        "tests.test_combat_defending_player_native.CombatDefendingPlayerNativeTests.test_actual_armory_and_seismic_count_the_original_attacker_at_resolution"
+        "tests.test_combat_declaration_constraints.CombatDeclarationConstraintTests.test_elected_cost_does_not_hide_free_requirements",
+        "tests.test_rules_b14_wave2.Wave2B14Tests.test_b14_802_3a_multi_defender_attack_restrictions_and_requirements"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "multi_defender_attack_restriction_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full evaluation of global vs per-defender attack restrictions and requirements remains unverified."
+        "Verified live: DeclarationProblem evaluates whole-group and per-defending-player restrictions alongside attack requirements across multiple defenders."
       ]
     },
     {
