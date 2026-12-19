@@ -348,9 +348,12 @@ class MentorResolvedOccurrence:
         occurrence = MentorTriggerOccurrence.from_dict(
             item.context.get("mentor_trigger")
         )
+        is_copy = item.kind == "triggered_ability_copy" or (
+            isinstance(item.context, Mapping) and bool(item.context.get("copied_from_stack"))
+        )
         if (
             item.source_object_id != occurrence.source.object_id
-            or item.controller != occurrence.controller
+            or (item.controller != occurrence.controller and not is_copy)
             or len(item.targets) != 1
         ):
             raise AttackTransitionError("Resolved Mentor lost its source or target")
@@ -359,7 +362,7 @@ class MentorResolvedOccurrence:
             source_ref=occurrence.source.reference,
             source_logical_object_id=occurrence.source.logical_object_id,
             target_ref=target,
-            controller=occurrence.controller,
+            controller=item.controller,
             resolved_ability=item.ref,
         )
 

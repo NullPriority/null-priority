@@ -219,7 +219,7 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
         )
 
         for name, expected_tmpl, expect_exact_when_trusted in (
-            (MAROONED_NAME, "cant-be-beamed-up-continuous-v1", False),
+            (MAROONED_NAME, "cant-be-beamed-up-continuous-v1", True),
             (SCOTTY_NAME, "beam-me-up-graveyard-grant-v1", True),
         ):
             rec = self.db.lookup(name)
@@ -510,7 +510,13 @@ class RulesKwPartnerReferenceTests(unittest.TestCase):
                     rec, capability_registry=reg, capability_profile="commander_review"
                 )
                 ref_nodes = [
-                    n for n in ir.faces[0].nodes if n.template_id == PARTNER_REFERENCE_TEMPLATE_ID
+                    n
+                    for n in ir.faces[0].nodes
+                    if n.template_id == PARTNER_REFERENCE_TEMPLATE_ID
+                    or any(
+                        isinstance(h, dict) and h.get("handler_id") == PARTNER_REFERENCE_TEMPLATE_ID
+                        for h in n.handlers
+                    )
                 ]
                 self.assertEqual(1, len(ref_nodes))
                 self.assertEqual(expect_exact, ref_nodes[0].exact)

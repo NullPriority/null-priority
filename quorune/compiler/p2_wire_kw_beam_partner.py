@@ -32,6 +32,12 @@ from ..beam_me_up import (
     compile_cant_be_beamed_up_clause,
 )
 from ..commander_pairing import CommanderPairingKind
+from ..rules.akroma_vision_of_ixidor import (
+    AKROMA_COMBAT_PUMP_CAPABILITY_ID,
+    AKROMA_COMBAT_PUMP_TEMPLATE_ID,
+    AKROMA_COMBAT_PUMP_TRIGGER_TEXT_FRAGMENT,
+    akroma_pump_descriptor,
+)
 from ..rules.partner_references import (
     AKROMA_IXIDOR_NAME,
     AN_UNEARTHLY_CHILD_NAME,
@@ -42,6 +48,7 @@ from ..rules.partner_references import (
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .untap_step_templates import static_untap_step_handler
 
 BEAM_ME_UP_CARDS = (
     "Adversary by Algorithm",
@@ -203,12 +210,25 @@ def _compile_marooned_faces(
                     ),
                 )
             has_untap_clause = "doesn't untap" in material_line_for(node.text).casefold()
+            untap_handler = (
+                static_untap_step_handler(
+                    "Enchanted permanent doesn't untap during its controller's untap step.",
+                    source_name=MAROONED_NAME,
+                )
+                if has_untap_clause
+                else None
+            )
+            untap_lowered = untap_handler is not None
+            if untap_lowered:
+                lowered_texts.add(node.text)
+            elif not has_untap_clause:
+                lowered_texts.add(node.text)
             kept_residuals = (
-                tuple(r for r in node.residual_ids) if has_untap_clause else ()
+                tuple(r for r in node.residual_ids)
+                if (has_untap_clause and not untap_lowered)
+                else ()
             )
             combined_residuals = (*kept_residuals, *residual_ids)
-            if not has_untap_clause:
-                lowered_texts.add(node.text)
             new_nodes.append(
                 OracleNode(
                     node_id=node.node_id,
@@ -217,7 +237,7 @@ def _compile_marooned_faces(
                     span=node.span,
                     active_zone="battlefield",
                     event="continuous",
-                    lowerable=not has_untap_clause,
+                    lowerable=(not has_untap_clause) or untap_lowered,
                     exact=not combined_residuals,
                     template_id=CANT_BE_BEAMED_UP_TEMPLATE_ID,
                     mechanics=("beam-me-up", "cant-be-beamed-up"),
@@ -237,6 +257,59 @@ def _compile_marooned_faces(
                     capability_fingerprint=closure.fingerprint if closure is not None else None,
                 )
             )
+            if untap_handler is not None:
+                untap_template, untap_descriptor, untap_caps = untap_handler
+                untap_cap_tuple = (
+                    (untap_caps,) if isinstance(untap_caps, str) else tuple(untap_caps)
+                )
+                untap_gate = explicit_capabilities_gate(
+                    untap_cap_tuple,
+                    capability_registry=capability_registry,
+                    capability_profile=capability_profile,
+                )
+                untap_residuals: tuple[str, ...] = ()
+                if untap_gate.blockers:
+                    untap_residuals = (
+                        append_residual(
+                            residuals,
+                            kind="dependency_contract",
+                            text=node.text,
+                            span=node.span,
+                            reason=(
+                                "Marooned untap restriction requires trusted capability "
+                                f"{untap_cap_tuple!r} for profile {capability_profile!r}."
+                            ),
+                            blockers=untap_gate.blockers,
+                        ),
+                    )
+                untap_closure = untap_gate.closure
+                new_nodes.append(
+                    OracleNode(
+                        node_id=f"{node.node_id}:untap-step",
+                        kind="static_ability",
+                        text=node.text,
+                        span=node.span,
+                        active_zone="battlefield",
+                        event=untap_descriptor["event"],
+                        lowerable=True,
+                        exact=not untap_residuals,
+                        template_id=untap_template,
+                        mechanics=("cr-502.3-untap-step",),
+                        handlers=(untap_descriptor,),
+                        residual_ids=untap_residuals,
+                        runtime_coverage=("untap_step_static_participation",),
+                        capability_dependencies=untap_gate.capabilities,
+                        capability_closure=(
+                            untap_closure.reachable if untap_closure is not None else ()
+                        ),
+                        capability_profile=(
+                            untap_closure.profile if untap_closure is not None else None
+                        ),
+                        capability_fingerprint=(
+                            untap_closure.fingerprint if untap_closure is not None else None
+                        ),
+                    )
+                )
         if not changed:
             updated.append(face)
             continue
@@ -545,7 +618,7 @@ def _compile_akroma_faces(
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
     gate = explicit_capabilities_gate(
-        (PARTNER_CAP,),
+        (PARTNER_CAP, AKROMA_COMBAT_PUMP_CAPABILITY_ID),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
@@ -562,7 +635,10 @@ def _compile_akroma_faces(
         changed = False
         for node in face.nodes:
             mat = material_line_for(node.text).casefold()
-            if "vigilance, and partner" not in mat:
+            if (
+                "vigilance, and partner" not in mat
+                or AKROMA_COMBAT_PUMP_TRIGGER_TEXT_FRAGMENT not in mat
+            ):
                 new_nodes.append(node)
                 continue
             changed = True
@@ -574,13 +650,15 @@ def _compile_akroma_faces(
                         kind="dependency_contract",
                         text=node.text,
                         span=node.span,
-                        reason="Akroma partner reference requires trusted partner capability.",
+                        reason=(
+                            "Akroma combat trigger requires trusted "
+                            f"{PARTNER_CAP!r} and {AKROMA_COMBAT_PUMP_CAPABILITY_ID!r}."
+                        ),
                         blockers=gate.blockers,
                     ),
                 )
-            # Note: Akroma's full multi-keyword pump trigger stays honestly non-exact
-            # unless separately wired; we attach the typed partner_reference handler
-            # so CR 702.124n aggregate matching is lowered cleanly without rubber-stamping.
+            else:
+                lowered_texts.add(node.text)
             new_nodes.append(
                 OracleNode(
                     node_id=node.node_id,
@@ -589,11 +667,12 @@ def _compile_akroma_faces(
                     span=node.span,
                     active_zone="battlefield",
                     event="step.beginning_of_combat",
-                    lowerable=False,
-                    exact=False,
-                    template_id=PARTNER_REFERENCE_TEMPLATE_ID,
+                    lowerable=True,
+                    exact=not residual_ids,
+                    template_id=AKROMA_COMBAT_PUMP_TEMPLATE_ID,
                     mechanics=("cr-603-handling-triggered-abilities", "partner-reference"),
                     handlers=(
+                        akroma_pump_descriptor(),
                         {
                             "handler_id": PARTNER_REFERENCE_TEMPLATE_ID,
                             "schema_version": 1,
@@ -602,8 +681,8 @@ def _compile_akroma_faces(
                             "fingerprint": ref_spec.fingerprint,
                         },
                     ),
-                    residual_ids=node.residual_ids,
-                    runtime_coverage=("partner_ability_reference",),
+                    residual_ids=residual_ids,
+                    runtime_coverage=("partner_ability_reference", "akroma_multi_keyword_combat_pump"),
                     capability_dependencies=gate.capabilities,
                     capability_closure=closure.reachable if closure is not None else (),
                     capability_profile=closure.profile if closure is not None else None,
@@ -613,13 +692,18 @@ def _compile_akroma_faces(
         if not changed:
             updated.append(face)
             continue
+        remaining = [
+            r
+            for r in residuals
+            if not (r.text in lowered_texts and r.kind != "dependency_contract")
+        ]
         updated.append(
             OracleFaceIR(
                 face_id=face.face_id,
                 face_name=face.face_name,
                 oracle_text=face.oracle_text,
                 nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
+                residuals=tuple(remaining),
             )
         )
     return tuple(updated)
@@ -654,7 +738,7 @@ P2_FACE_HANDLERS = (
     P2FaceHandler(
         face_names=frozenset({AKROMA_IXIDOR_NAME}),
         compile_fn=_compile_akroma_faces,
-        required_capabilities=(PARTNER_CAP,),
+        required_capabilities=(PARTNER_CAP, AKROMA_COMBAT_PUMP_CAPABILITY_ID),
     ),
 )
 
