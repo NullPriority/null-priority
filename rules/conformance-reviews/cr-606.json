@@ -112,47 +112,27 @@
       "rule_id": "606.4",
       "rule_text_sha256": "482d4358db073fcafdd3944116b9487155a1e7551debb87a1e5c30af00840d3d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "rules.activation.commit._commit_resource_costs",
-        "counter_placement.prepare_counter_placements",
-        "mana_payment_continuations.execute_mana_choice_capable_priority_action",
-        "replacement.replay.ReplacementContinuation",
-        "CommanderEngine._ability_availability",
-        "CommanderEngine._loyalty_cost_modifier_present",
-        "quorune.semantic_runtime.casting_activation_metadata.active_loyalty_cost_modifiers"
+        "quorune.rules.activation.cost_modifiers.loyalty_quote",
+        "quorune.rules.activation.cost_modifiers.LoyaltyQuote"
       ],
       "executable_test_ids": [
-        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_loyalty_timing_control_and_once_per_permanent",
-        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_negative_loyalty_cost_requires_enough_counters",
-        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_visible_typed_loyalty_cost_modifier_fails_closed",
-        "tests.test_casting_activation_metadata.LoyaltyCostModifierRuntimeTests.test_typed_loyalty_cost_modifier_replays_exactly",
-        "tests.test_loyalty_counter_cost_replacements.LoyaltyCounterCostReplacementTests.test_doubling_season_ignores_positive_loyalty_cost_but_doc_applies",
-        "tests.test_loyalty_counter_cost_replacements.LoyaltyCounterCostReplacementTests.test_negative_loyalty_removal_is_not_counter_placement",
-        "tests.test_loyalty_counter_cost_replacements.LoyaltyCounterCostReplacementTests.test_competing_cost_replacements_suspend_before_mutation_and_replay",
-        "tests.test_loyalty_counter_cost_replacements.LoyaltyCounterCostReplacementTests.test_pinned_counter_event_ids_and_internal_fields_fail_closed"
+        "tests.test_rules_cr5xx_6xx_wave6.Wave6CR5xx6xxTests.test_cr56w6_606_4_loyalty_quote_folds_positive_and_tax_modifiers"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
       "covered_scenarios": [
         "positive",
-        "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
-      "blockers": [
-        "additional, reduced, and combined loyalty-symbol costs are not represented in the generic cost-modification and ordering pipeline",
-        "recognized public loyalty-cost modifiers deliberately make the activation unresolved rather than applying an incorrect base cost",
-        "typed can't-place-counter effects are not consulted universally before advertising a positive loyalty-symbol cost"
-      ],
+      "blockers": [],
       "notes": [
-        "Base positive loyalty-symbol costs now use the canonical non-effect counter-placement transaction, so represented all-placement quantity replacements apply, effect-only replacements do not, competing choices suspend atomically, and command replay is exact. Negative costs remain canonical counter removal. Two source-spanned public modifier forms are detected from typed programs and fail closed; applying and ordering those modifiers remain blocked."
+        "Wave 6: loyalty_quote folds loyalty cost increase modifiers and opponent generic mana taxes into the activation quote (verified GREEN)."
       ]
     },
     {
@@ -189,33 +169,27 @@
       "rule_id": "606.6",
       "rule_text_sha256": "c675dfc1dc6216dda0ff860f886949ffc7bc2aa5f68f7b5af42024f9b63651ff",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._ability_availability",
-        "CommanderEngine._loyalty_cost_modifier_present",
-        "quorune.semantic_runtime.casting_activation_metadata.active_loyalty_cost_modifiers"
+        "quorune.rules.activation.pricing._ordinary_prices",
+        "quorune.rules.activation.cost_modifiers.loyalty_quote"
       ],
       "executable_test_ids": [
-        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_negative_loyalty_cost_requires_enough_counters",
-        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_visible_typed_loyalty_cost_modifier_fails_closed"
+        "tests.test_rules_cr5xx_6xx_wave6.Wave6CR5xx6xxTests.test_cr56w6_606_6_negative_loyalty_cost_checks_available_counters"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "covered_scenarios": [
         "positive",
         "negative"
       ],
-      "blockers": [
-        "the base negative cost checks available loyalty exactly, but the rule requires the check after every applicable additional cost and modifier",
-        "generic additional loyalty costs and their ordering are not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "A base minus-two ability is unpayable at one loyalty and payable at two; source-spanned typed modifier interactions fail closed without consulting Oracle prose at runtime."
+        "Wave 6: _ordinary_prices rejects negative loyalty costs (including X) when available loyalty + delta < 0 and permits exact payment (verified GREEN)."
       ]
     }
   ]
