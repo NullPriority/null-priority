@@ -214,11 +214,18 @@ class SimultaneousExploreCoordinator:
             raise ValueError("SimultaneousExploreCoordinator requires a unique non-empty apnap_order")
         if any(not isinstance(entry, ExploreExplorerEntry) for entry in (*remaining, *completed)):
             raise ValueError("SimultaneousExploreCoordinator requires ExploreExplorerEntry records")
-        all_refs = [entry.ref for entry in (*remaining, *completed)]
+        all_entries = (*remaining, *completed)
+        all_refs = [entry.ref for entry in all_entries]
         if len(set(all_refs)) != len(all_refs):
             raise ValueError("SimultaneousExploreCoordinator requires unique explorer refs")
+        all_object_ids = [entry.object_id for entry in all_entries]
+        if len(set(all_object_ids)) != len(all_object_ids):
+            raise ValueError("SimultaneousExploreCoordinator requires unique explorer object_ids")
+        all_logical_ids = [entry.logical_object_id for entry in all_entries]
+        if len(set(all_logical_ids)) != len(all_logical_ids):
+            raise ValueError("SimultaneousExploreCoordinator requires unique explorer logical_object_ids")
         order_set = set(order)
-        if any(entry.controller not in order_set for entry in (*remaining, *completed)):
+        if any(entry.controller not in order_set for entry in all_entries):
             raise ValueError("Every explorer controller must appear in apnap_order")
         object.__setattr__(self, "apnap_order", order)
         object.__setattr__(self, "remaining", remaining)
@@ -276,6 +283,9 @@ class SimultaneousExploreCoordinator:
     def from_dict(cls, raw: Mapping[str, Any]) -> SimultaneousExploreCoordinator:
         if not isinstance(raw, Mapping) or set(raw) != {"apnap_order", "remaining", "completed"}:
             raise ValueError("Malformed SimultaneousExploreCoordinator snapshot")
+        for field_name in ("apnap_order", "remaining", "completed"):
+            if not isinstance(raw[field_name], (list, tuple)):
+                raise ValueError(f"SimultaneousExploreCoordinator field {field_name} must be a list or tuple")
         return cls(
             apnap_order=tuple(raw["apnap_order"]),
             remaining=tuple(ExploreExplorerEntry.from_dict(item) for item in raw["remaining"]),
