@@ -36,6 +36,7 @@ class RegenerationSource:
 # and ordinary Umbra armor do not imply either static relationship.
 AURA_REGENERATES = "Static regeneration of enchanted permanent"
 AURA_PROHIBITS_REGENERATION = "Enchanted permanent can't be regenerated"
+PERMANENT_PROHIBITS_REGENERATION = "Can't be regenerated"
 
 
 def _attached_regeneration_sources(host, card, recipient):
@@ -61,6 +62,8 @@ def _attached_regeneration_sources(host, card, recipient):
 
 def current_regeneration_sources(host, card, data) -> tuple[RegenerationSource, ...]:
     """Read only evaluated grants. Do not infer abilities from printed text."""
+    from .keyword_abilities import normalized_characteristic_keywords
+
     supplied = data.get("regeneration_sources", ())
     if not isinstance(supplied, tuple) or any(
         not isinstance(item, RegenerationSource) for item in supplied
@@ -68,6 +71,8 @@ def current_regeneration_sources(host, card, data) -> tuple[RegenerationSource, 
         raise RegenerationError("Regeneration requires typed effective sources")
     recipient = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
     active = set(_attached_regeneration_sources(host, card, recipient))
+    if PERMANENT_PROHIBITS_REGENERATION.casefold() in normalized_characteristic_keywords(data):
+        active.add(RegenerationSource(recipient, recipient, prohibits=True))
     for item in supplied:
         if item.recipient != recipient:
             continue
@@ -330,8 +335,13 @@ def apply_regeneration_replacement(
 
 
 __all__ = [
+    "AURA_PROHIBITS_REGENERATION",
+    "AURA_REGENERATES",
+    "PERMANENT_PROHIBITS_REGENERATION",
     "apply_regeneration_replacement",
     "RegenerationError",
     "RegenerationHost",
+    "RegenerationSource",
     "create_regeneration_shield",
+    "current_regeneration_sources",
 ]

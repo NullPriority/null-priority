@@ -109,4 +109,61 @@ def compile_amass_then_hexproof_face(*, face_id, face_name, oracle_text, materia
                         nodes=(node,), residuals=tuple(residuals))
 
 
-__all__ = ["FixedAmassTemplate", "fixed_amass_effect_template"]
+AMASSED_ARMY_RESULT_REF = "$amassed_army"
+
+
+@dataclass(frozen=True, slots=True)
+class AmassedArmyResultBinding:
+    """Typed object-result binding for CR 701.47c ('the Army you amassed')."""
+
+    object_id: str
+    object_ref: str
+    logical_object_id: str
+    subtype: str
+
+    def __post_init__(self) -> None:
+        if any(
+            type(value) is not str or not value
+            for value in (self.object_id, self.object_ref, self.logical_object_id, self.subtype)
+        ):
+            raise ValueError("Amassed Army binding requires identity, ref, incarnation, and subtype")
+        canonical = canonical_amass_subtype(self.subtype)
+        if canonical is None:
+            raise ValueError("Amassed Army binding requires a canonical creature subtype")
+        object.__setattr__(self, "subtype", canonical.title())
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "object_id": self.object_id,
+            "object_ref": self.object_ref,
+            "logical_object_id": self.logical_object_id,
+            "subtype": self.subtype,
+        }
+
+
+def bind_amassed_army_reference(
+    binding: AmassedArmyResultBinding,
+    effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Substitute '$amassed_army' placeholders in a follow-up effect mapping."""
+
+    if not isinstance(binding, AmassedArmyResultBinding):
+        raise ValueError("Amassed Army reference substitution requires a typed binding")
+    if not isinstance(effect, Mapping):
+        raise ValueError("Amassed Army follow-up effect must be a mapping")
+    bound: dict[str, Any] = {}
+    for key, value in effect.items():
+        if value == AMASSED_ARMY_RESULT_REF:
+            bound[key] = binding.object_ref
+        else:
+            bound[key] = value
+    return bound
+
+
+__all__ = [
+    "AMASSED_ARMY_RESULT_REF",
+    "AmassedArmyResultBinding",
+    "FixedAmassTemplate",
+    "bind_amassed_army_reference",
+    "fixed_amass_effect_template",
+]

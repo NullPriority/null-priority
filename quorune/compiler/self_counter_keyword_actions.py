@@ -82,6 +82,28 @@ def fixed_self_counter_keyword_action_template(
     )
 
 
+def zero_monstrosity_effect_template(
+    text: str,
+) -> tuple[str, tuple[Mapping[str, Any], ...], None, tuple[str, ...]] | None:
+    """Lower exact 'Monstrosity 0.' without widening fixed positive templates."""
+
+    if not re.fullmatch(r"Monstrosity\s+(?:0|zero)\.?", text.strip(), re.IGNORECASE):
+        return None
+    return (
+        "keyword-action-monstrosity-zero-v1",
+        (
+            {
+                "op": "fixed_self_counter_keyword_action",
+                "action": SelfCounterKeywordAction.MONSTROSITY.value,
+                "amount": 0,
+                "source": "$source",
+            },
+        ),
+        None,
+        (SelfCounterKeywordAction.MONSTROSITY.value, "cr-122-counters"),
+    )
+
+
 def controlled_counter_monstrosity_activation(ability, text, *, public_timing):
     """Lower the exact live counter-total definition on a nonmana activation."""
     if (not re.fullmatch(r"Monstrosity X, where X is the number of counters among creatures you control\.?",
@@ -105,4 +127,5 @@ __all__ = [
     "FixedSelfCounterKeywordActionTemplate",
     "SelfCounterKeywordAction",
     "fixed_self_counter_keyword_action_template",
+    "zero_monstrosity_effect_template",
 ]
