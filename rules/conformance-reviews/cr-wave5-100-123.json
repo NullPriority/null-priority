@@ -446,27 +446,29 @@
       "rule_id": "103.2d",
       "rule_text_sha256": "0dc4db7145f88108c9331c11d6b139d2409926f0e6fa699f2016d045f92e6b6f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.session.CommanderSession",
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.name_stickers.limited_registration",
+        "quorune.rules.name_stickers.registration"
       ],
       "executable_test_ids": [
-        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr103_2d_and_123_2a_constructed_sticker_sheet_registration"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_103_2d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 103.2d (starting-game procedure) remains unverified; representative section witness linked."
+        "Sticker sheet registration enforces constructed 10-unique minimum, limited up-to-3 opened pool selection, and fails closed on invalid or duplicate sheets."
       ]
     },
     {
@@ -828,81 +830,84 @@
       "rule_id": "104.3f",
       "rule_text_sha256": "13dd89abe9fed31ab18dc9ccbe46311addd7386e69d3d73c3ec50fb0b62efd39",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.state_based_actions"
+        "quorune.semantic_runtime.player_outcomes.SimultaneousResultHandler"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr104_3f_simultaneous_win_and_loss_loses"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_104_3f_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.3f (game-ending and draw rules) remains unverified; representative section witness linked."
+        "Simultaneous win and loss for the resolving controller places that player in the losses tuple and gates behind outcome.simultaneous.result."
       ]
     },
     {
       "rule_id": "104.4b",
       "rule_text_sha256": "d347802e97520a0e5c57d2ec373f0856e8bf827dcf2d687c52455dd5ec293283",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.state_based_actions"
+        "quorune.mandatory_loop_model.LoopTrace"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr104_4b_mandatory_loop_draws_and_optional_breaks"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_104_4b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.4b (game-ending and draw rules) remains unverified; representative section witness linked."
+        "Mandatory loop trace adjudicates to a draw when no independent actors or optional unless exits exist; an optional exit or multi-actor divergence prevents a draw."
       ]
     },
     {
       "rule_id": "104.4c",
       "rule_text_sha256": "407a2c21193700f72d28506bfa286c785da58e095d352eee0197fe04e202f2e8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players",
-        "quorune.state_based_actions"
+        "quorune.semantic_runtime.player_outcomes.SimultaneousResultHandler"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr104_4c_simultaneous_draw_effect"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_104_4c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 104.4c (game-ending and draw rules) remains unverified; representative section witness linked."
+        "Explicit simultaneous_result draw effects lower with empty losses and win_for_actor=False, rejecting malformed extra keys."
       ]
     },
     {
@@ -3147,27 +3152,29 @@
       "rule_id": "110.3",
       "rule_text_sha256": "c37aefc0e47085b3b06f8f659cdcea67e30cc591d93ba5153d1417884ef2a531",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.engine.CommanderEngine"
+        "quorune.engine.CommanderEngine._effective_card_data",
+        "quorune.continuous_effect_state.commit_continuous_effect"
       ],
       "executable_test_ids": [
-        "tests.test_a290_6_test_permanent_composition.CompositionCaptureNativeTests.test_buried_double_faces_veto_face_down_without_clock_or_value_changes"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr110_3_nontoken_permanent_characteristics_and_layer_effects"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_110_3_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 110.3 (permanent status, entering, and leaving rules) remains unverified; representative section witness linked."
+        "Nontoken permanent effective characteristics start from printed card data and reflect active continuous effects without mutating printed_name."
       ]
     },
     {
@@ -3205,81 +3212,86 @@
       "rule_id": "110.4a",
       "rule_text_sha256": "9b0127879424b0e3a573f24f97a323e3bc68a7a740482d5ebb5b825c966c4669",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.engine.CommanderEngine"
+        "quorune.activation_condition_model._PERMANENT_TYPES"
       ],
       "executable_test_ids": [
-        "tests.test_a290_6_test_permanent_composition.CompositionCaptureNativeTests.test_buried_double_faces_veto_face_down_without_clock_or_value_changes"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr110_4a_permanent_card_types_exact_set"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_110_4a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 110.4a (permanent status, entering, and leaving rules) remains unverified; representative section witness linked."
+        "Permanent card type classification covers exactly artifact, battle, creature, enchantment, land, and planeswalker while excluding instant and sorcery."
       ]
     },
     {
       "rule_id": "110.4b",
       "rule_text_sha256": "491b2e771391e6fb594b0f555963fa256f2a475ff7395376a6da3257c9a6605d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.engine.CommanderEngine"
+        "quorune.activation_condition_model._PERMANENT_TYPES",
+        "quorune.model.StackItem"
       ],
       "executable_test_ids": [
-        "tests.test_a290_6_test_permanent_composition.CompositionCaptureNativeTests.test_buried_double_faces_veto_face_down_without_clock_or_value_changes"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr110_4b_permanent_spell_excludes_land_and_nonpermanents"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_110_4b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 110.4b (permanent status, entering, and leaving rules) remains unverified; representative section witness linked."
+        "Permanent spell types exclude land, instant, and sorcery while stack spell objects preserve their card_object_id link."
       ]
     },
     {
       "rule_id": "110.4c",
       "rule_text_sha256": "f926f95fc691b8391bec32dbc332cc89b3c5abfcce2132beab97ae5c946bdc5a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.engine.CommanderEngine"
+        "quorune.engine.CommanderEngine.run_state_based_actions",
+        "quorune.continuous_effect_state.commit_continuous_effect"
       ],
       "executable_test_ids": [
-        "tests.test_a290_6_test_permanent_composition.CompositionCaptureNativeTests.test_buried_double_faces_veto_face_down_without_clock_or_value_changes"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr110_4c_typeless_permanent_stays_on_battlefield"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_110_4c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 110.4c (permanent status, entering, and leaving rules) remains unverified; representative section witness linked."
+        "Removing all permanent card types via a layer-4 continuous effect leaves the object on the battlefield across state-based actions."
       ]
     },
     {
@@ -3315,27 +3327,29 @@
       "rule_id": "110.5a",
       "rule_text_sha256": "5e862f8522fc4122e8f1e72e4803edea548ab653573ddd3d58cd34509c4fba89",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.engine.CommanderEngine"
+        "quorune.engine.CommanderEngine._effective_card_data",
+        "quorune.model.CardInstance"
       ],
       "executable_test_ids": [
-        "tests.test_a290_6_test_permanent_composition.CompositionCaptureNativeTests.test_buried_double_faces_veto_face_down_without_clock_or_value_changes"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr110_5a_status_is_distinct_from_characteristics"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_110_5a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 110.5a (permanent status, entering, and leaving rules) remains unverified; representative section witness linked."
+        "Toggling permanent status (tapped) persists independently and does not modify effective name, type line, power, or toughness."
       ]
     },
     {
@@ -8110,27 +8124,28 @@
       "rule_id": "122.1a",
       "rule_text_sha256": "1d2521b840ebbc24332c800d61e9dffee63ed82aa51650a16125d4edb3f08a40",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.counter_placement",
-        "quorune.counters"
+        "quorune.counter_names.power_toughness_counter_modifier"
       ],
       "executable_test_ids": [
-        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneActionTests.test_actual_sacrifice_uses_counter_lki_and_replays_private_draw"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr122_1a_signed_pt_counter_modifier"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_122_1a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 122.1a (counter placement, interaction, and trigger rules) remains unverified; representative section witness linked."
+        "Signed +X/+Y and -X/-Y counters sum independently per axis, ignore non-P/T counters, and fail closed on invalid stats, counts, or mappings."
       ]
     },
     {
@@ -8283,54 +8298,59 @@
       "rule_id": "123.2a",
       "rule_text_sha256": "3dd5e727e5b8550d52e41eec9528c4ce83bc04432575fdc612a95a178be9ce06",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers.registration",
+        "quorune.rules.name_stickers.limited_registration"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr103_2d_and_123_2a_constructed_sticker_sheet_registration"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_2a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.2a (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Constructed sticker sheet registration rejects fewer than 10 sheets or duplicates; limited registration caps revealed selection at 3 opened inserts."
       ]
     },
     {
       "rule_id": "123.2c",
       "rule_text_sha256": "33259a64ca195bffa50f5a4ac7cac717f171f3dadb7341a23e2634d8d063cb22",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers.access",
+        "quorune.rules.name_stickers.revealed_sheets",
+        "quorune.rules.name_stickers.unused_slots"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr123_2c_sticker_access_restricted_to_chosen_sheets"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_2c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.2c (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Sticker access reveals and supplies unused slots strictly from the player's chosen sheets and rejects malformed ACCESS schemas."
       ]
     },
     {
@@ -8597,162 +8617,168 @@
       "rule_id": "123.6",
       "rule_text_sha256": "8d5d5d035e08ca4ff2aab92b6f58a1a5f654d3e30adfa4a406e02d175e1435e9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers.characteristic_effects"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr123_6_and_123_6b_name_sticker_word_insertion_and_layer_effect"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_6_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.6 (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Name sticker placements emit Layer.TEXT sublayer 3 insert_name_sticker continuous effects on permanents and public-zone cards."
       ]
     },
     {
       "rule_id": "123.6a",
       "rule_text_sha256": "3bf72d124c9737fb6d7cb3b21de4ec4278db409804b9b0309bab7c25c64289df",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers.name_words"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr123_6a_name_word_splitting_rules"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_6a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.6a (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Name word splitting preserves hyphenated and punctuated words as single tokens while excluding blank line placeholders."
       ]
     },
     {
       "rule_id": "123.6b",
       "rule_text_sha256": "89383383c68decffc33e7eec5546ecb33b40c1d11300d76a4f51c52e246b2dfd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers.name_with_sticker"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr123_6_and_123_6b_name_sticker_word_insertion_and_layer_effect"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_6b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.6b (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Name sticker insertion adds the word at the chosen offset (clamping to end), handles empty names, preserves existing words, and rejects negative offsets."
       ]
     },
     {
       "rule_id": "123.6c",
       "rule_text_sha256": "480ed8c46f53d18f9e578eff66fb1cd8f960527256fe0e213c15b73df825084f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers.placements"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr123_6c_name_sticker_timestamp_order_and_public_zones"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_6c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.6c (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Name sticker placements are ordered by timestamp, persist across public zones (battlefield/graveyard), and fail closed in hidden zones."
       ]
     },
     {
       "rule_id": "123.6d",
       "rule_text_sha256": "8a8328b145004451521db24ab844f0ab36d84dd73d069a5cb57acfb24adb2d29",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers.NameSticker.letter_count"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr123_6d_name_sticker_letter_count_case_insensitive"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_6d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.6d (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Name sticker letter queries count occurrences case-insensitively without double-counting repeated query letters and reject non-alpha input."
       ]
     },
     {
       "rule_id": "123.6e",
       "rule_text_sha256": "abe5d55eea617c56924994c40a2dc2c50f1267532756b3f3c404e51bb3de4286",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers.NameSticker.red_mana"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr123_6e_name_sticker_unique_vowels"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_6e_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.6e (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Unique vowel counting checks distinct A, E, I, O, U, and Y letters case-insensitively across represented sticker slots."
       ]
     },
     {
@@ -8845,27 +8871,29 @@
       "rule_id": "123.8a",
       "rule_text_sha256": "6df7b75fb8c755ef3e1a5da5f9802a7784ed36181b243fd5b7243a36cc0c9f13",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers.Marker.stats",
+        "quorune.rules.name_stickers.characteristic_effects"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_rules_b11w2_wave5.RulesB11w2Wave5Tests.test_b11w2_cr123_8a_stats_marker_only_for_power_toughness_sticker"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_8a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.8a (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Power/toughness sticker queries and Layer.POWER_TOUGHNESS 7b effects apply solely to MarkerKind.STATS markers and return None for art/ability markers."
       ]
     }
   ]
