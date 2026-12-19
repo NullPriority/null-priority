@@ -11,18 +11,19 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.p2_wire_b27_morph_disguise import (
-    CLAY_GOLEM_CAPABILITY,
-    CLAY_GOLEM_NAME,
     COMPONENT_POUCH_CAPABILITY,
     COMPONENT_POUCH_NAME,
-    GHASTLY_CONSCRIPTION_CAPABILITY,
-    GHASTLY_CONSCRIPTION_NAME,
-    HOODED_HYDRA_CAPABILITY,
-    HOODED_HYDRA_NAME,
-    P2_FACE_HANDLERS,
-    YEDORA_CAPABILITY,
-    YEDORA_NAME,
 )
+# Constants migrated from p2_wire_b27_morph_disguise to p2_wire_specs/sb_1.json (except Component Pouch).
+YEDORA_NAME = "Yedora, Grave Gardener"
+HOODED_HYDRA_NAME = "Hooded Hydra"
+GHASTLY_CONSCRIPTION_NAME = "Ghastly Conscription"
+CLAY_GOLEM_NAME = "Clay Golem"
+YEDORA_CAPABILITY = "trigger.dies.return_face_down_as_forest_land"
+HOODED_HYDRA_CAPABILITY = "replacement.turn_face_up.hooded_hydra_five_plus_one_counters"
+GHASTLY_CONSCRIPTION_CAPABILITY = "spell.graveyard.exile_creatures_shuffle_manifest"
+CLAY_GOLEM_CAPABILITY = "activated.die_roll.clay_golem_monstrosity_x"
+P2_FACE_HANDLERS = tuple(h for h in discover_p2_face_handlers() if h.source == "p2_wire_b27_morph_disguise")
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import (
     CapabilityRegistry,

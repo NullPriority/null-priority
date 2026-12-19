@@ -9,20 +9,25 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b29_counter_eng import (
+# Constants migrated from retired quorune.compiler.p2_wire_b29_counter_eng to p2_wire_specs/sb_1.json.
+_SB1_B29_HANDLERS = {h["handler_id"]: h for h in json.loads((Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8"))["handlers"]}
+ARIXMETHES_NAME = "Arixmethes, Slumbering Isle"
+ARIXMETHES_CAPABILITY = "p2.b29_counter_eng.arixmethes_slumber_land_cast_trigger"
+ARIXMETHES_DEPENDENCIES = tuple(_SB1_B29_HANDLERS["b29-arixmethes-slumbering-isle"]["nodes"][0]["capability_deps"])
+EMPOWERED_NAME = "Empowered Autogenerator"
+EMPOWERED_CAPABILITY = "p2.b29_counter_eng.empowered_autogenerator_charge_mana"
+EMPOWERED_DEPENDENCIES = tuple(_SB1_B29_HANDLERS["b29-empowered-autogenerator"]["nodes"][0]["capability_deps"])
+FRACTAL_NAME = "Fractal Harness"
+FRACTAL_CAPABILITY = "p2.b29_counter_eng.fractal_harness_etb_x_token_attach"
+FRACTAL_DEPENDENCIES = tuple(_SB1_B29_HANDLERS["b29-fractal-harness"]["nodes"][0]["capability_deps"])
+GAVEL_NAME = "Gavel of the Righteous"
+GAVEL_CAPABILITY = "p2.b29_counter_eng.gavel_equip_mana_or_remove_counter"
+GAVEL_DEPENDENCIES = tuple(_SB1_B29_HANDLERS["b29-gavel-of-the-righteous"]["nodes"][0]["capability_deps"])
+WIRED_CAPABILITIES: tuple[str, ...] = (
     ARIXMETHES_CAPABILITY,
-    ARIXMETHES_DEPENDENCIES,
-    ARIXMETHES_NAME,
     EMPOWERED_CAPABILITY,
-    EMPOWERED_DEPENDENCIES,
-    EMPOWERED_NAME,
     FRACTAL_CAPABILITY,
-    FRACTAL_DEPENDENCIES,
-    FRACTAL_NAME,
     GAVEL_CAPABILITY,
-    GAVEL_DEPENDENCIES,
-    GAVEL_NAME,
-    WIRED_CAPABILITIES,
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs

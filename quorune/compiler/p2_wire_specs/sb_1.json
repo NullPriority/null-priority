@@ -1,0 +1,3376 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "af-flickerform",
+      "source": "p2_wire_aura_flicker",
+      "card_name": "Flickerform",
+      "face_name": "Flickerform",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{2}{W}{W}: Exile enchanted creature and all Auras attached to it. At the beginning of the next end step, return that card to the battlefield under its owner's control. If you do, return the other cards exiled this way to the battlefield under their owners' control attached to that creature."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "flickerform-exile-auras-return-v1",
+          "effects": [
+            {
+              "op": "flickerform_exile_auras_delayed_return",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "flickerform-aura-flicker",
+            "cr-303-auras",
+            "cr-602-activating-activated-abilities",
+            "cr-603-7-delayed-triggered-abilities"
+          ],
+          "capability_deps": [
+            "zone.exile.flicker_enchanted_with_auras_delayed_return"
+          ],
+          "reason": "Flickerform requires typed exile of enchanted creature and attached Auras with delayed next-end-step return."
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "af-shifting-shadow",
+      "source": "p2_wire_aura_flicker",
+      "card_name": "Shifting Shadow",
+      "face_name": "Shifting Shadow",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Enchanted creature has haste and \"At the beginning of your upkeep, destroy this creature. Reveal cards from the top of your library until you reveal a creature card. Put that card onto the battlefield and attach Shifting Shadow to it, then put all other cards revealed this way on the bottom of your library in a random order.\""
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "shifting-shadow-grant-haste-upkeep-v1",
+          "effects": [
+            {
+              "op": "shifting_shadow_grant_haste_and_upkeep",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "shifting-shadow-aura-grant",
+            "cr-303-auras",
+            "cr-603-handling-triggered-abilities",
+            "cr-613-interaction-of-continuous-effects"
+          ],
+          "capability_deps": [
+            "aura.grant.upkeep_destroy_reveal_creature_reattach"
+          ],
+          "reason": "Shifting Shadow requires granting haste and an upkeep destroy/reveal/reattach trigger to the enchanted creature."
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "af-songbirds-blessing",
+      "source": "p2_wire_aura_flicker",
+      "card_name": "Songbirds' Blessing",
+      "face_name": "Songbirds' Blessing",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever enchanted creature attacks, reveal cards from the top of your library until you reveal an Aura card. You may put that card onto the battlefield. If you don't, put it into your hand. Put the rest on the bottom of your library in a random order."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.attached_to"
+          },
+          "template_id": "songbirds-blessing-attack-reveal-aura-v1",
+          "effects": [
+            {
+              "op": "songbirds_blessing_attack_reveal_aura",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "songbirds-blessing-attack-reveal",
+            "cr-303-4f-aura-put-onto-battlefield",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "aura.trigger.attack_reveal_aura_put_or_hand"
+          ],
+          "reason": "Songbirds' Blessing requires an attack trigger revealing until an Aura card with optional non-targeting battlefield attachment or hand fallback."
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "af-rite-of-the-raging-storm",
+      "source": "p2_wire_aura_flicker",
+      "card_name": "Rite of the Raging Storm",
+      "face_name": "Rite of the Raging Storm",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures named Lightning Rager can't attack you or planeswalkers you control."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "rite-raging-storm-attack-restriction-v1",
+          "effects": [
+            {
+              "op": "rite_raging_storm_attack_restriction",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "rite-raging-storm-attack-restriction",
+            "cr-508-1c-attack-restrictions"
+          ],
+          "capability_deps": [
+            "combat.restriction.named_token_and_each_upkeep_create"
+          ],
+          "reason": "Rite of the Raging Storm requires a named-creature attack restriction protecting its controller and planeswalkers they control."
+        },
+        {
+          "match": {
+            "exact_material": "At the beginning of each player's upkeep, that player creates a 5/1 red Elemental creature token named Lightning Rager. It has trample, haste, and \"At the beginning of the end step, sacrifice this token.\""
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "field": "step",
+            "op": "eq",
+            "value": "upkeep"
+          },
+          "template_id": "rite-raging-storm-each-upkeep-token-v1",
+          "effects": [
+            {
+              "op": "rite_raging_storm_create_lightning_rager",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "rite-raging-storm-upkeep-token",
+            "cr-111-tokens",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "combat.restriction.named_token_and_each_upkeep_create"
+          ],
+          "reason": "Rite of the Raging Storm requires each-player upkeep creation of a 5/1 red Elemental token named Lightning Rager with trample, haste, and end-step sacrifice."
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "af-mimic-vat",
+      "source": "p2_wire_aura_flicker",
+      "card_name": "Mimic Vat",
+      "face_name": "Mimic Vat",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Imprint — Whenever a nontoken creature dies, you may exile that card. If you do, return each other card exiled with this artifact to its owner's graveyard."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "event_condition": {
+            "field": "is_token",
+            "op": "eq",
+            "value": false
+          },
+          "template_id": "mimic-vat-imprint-death-swap-v1",
+          "effects": [
+            {
+              "op": "mimic_vat_imprint_death_swap",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "mimic-vat-imprint",
+            "cr-603-handling-triggered-abilities",
+            "cr-607-linked-abilities"
+          ],
+          "capability_deps": [
+            "zone.exile.imprint_death_swap_and_delayed_exile_token_copy"
+          ],
+          "reason": "Mimic Vat requires optional nontoken creature death imprint swapping prior exiled cards back to their owners' graveyards."
+        },
+        {
+          "match": {
+            "exact_material": "{3}, {T}: Create a token that's a copy of a card exiled with this artifact. It gains haste. Exile it at the beginning of the next end step."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "mimic-vat-token-copy-delayed-exile-v1",
+          "effects": [
+            {
+              "op": "mimic_vat_token_copy_delayed_exile",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "mimic-vat-token-copy",
+            "cr-602-activating-activated-abilities",
+            "cr-603-7-delayed-triggered-abilities",
+            "cr-707-copying-objects"
+          ],
+          "capability_deps": [
+            "zone.exile.imprint_death_swap_and_delayed_exile_token_copy"
+          ],
+          "reason": "Mimic Vat requires creating a haste token copy of an imprinted permanent card with a delayed next-end-step exile trigger."
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b23-stalking-leonin",
+      "source": "p2_wire_b23_combat_util",
+      "card_name": "Stalking Leonin",
+      "face_name": "Stalking Leonin",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature enters, secretly choose an opponent."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-stalking-leonin-secret-opponent-etb-v1",
+          "effects": [
+            {
+              "op": "p2_stalking_leonin_secret_choice",
+              "p2_b23_combat_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.usage.once_per_object",
+            "trigger.etb.secret_opponent_reveal_exile_attacker",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Stalking Leonin requires per-object secret opponent choice tracking on entry.",
+          "event": "zone.enter",
+          "mechanics": [
+            "p2-b23-combat-util",
+            "cr-603-handling-triggered-abilities",
+            "hidden-opponent-choice"
+          ],
+          "node_index": 0,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        },
+        {
+          "match": {
+            "startswith": "Reveal the player you chose: Exile target creature that's attacking you if it's controlled by the chosen player. Activate only once."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-stalking-leonin-reveal-exile-v1",
+          "effects": [
+            {
+              "op": "p2_stalking_leonin_reveal_exile",
+              "p2_b23_combat_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.usage.once_per_object",
+            "trigger.etb.secret_opponent_reveal_exile_attacker",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Stalking Leonin requires a once-per-object reveal cost and exile check against creatures attacking its controller.",
+          "mechanics": [
+            "p2-b23-combat-util",
+            "cr-602-activating-abilities",
+            "hidden-opponent-choice"
+          ],
+          "node_index": 1
+        }
+      ],
+      "expected_node_count": 2,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b23-shadrix-silverquill",
+      "source": "p2_wire_b23_combat_util",
+      "card_name": "Shadrix Silverquill",
+      "face_name": "Shadrix Silverquill",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "At the beginning of combat on your turn, you may choose two. Each mode must target a different player."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-shadrix-silverquill-begin-combat-modal-v1",
+          "effects": [
+            {
+              "op": "p2_shadrix_silverquill_modal_trigger",
+              "p2_b23_combat_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.begin_combat.modal_two_distinct_players",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Shadrix Silverquill requires a beginning-of-combat modal trigger allowing 0 or 2 distinct modes targeting distinct players.",
+          "event": "phase.combat.begin",
+          "mechanics": [
+            "p2-b23-combat-util",
+            "cr-603-handling-triggered-abilities",
+            "cr-700-2-modal-abilities"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        },
+        {
+          "match": {
+            "startswith": "• Target player creates a 2/1 white and black Inkling creature token with flying."
+          },
+          "kind": "modal_option",
+          "active_zone": "battlefield",
+          "template_id": "p2-shadrix-silverquill-mode-inkling-v1",
+          "effects": [
+            {
+              "op": "p2_shadrix_mode_inkling",
+              "mode": "inkling",
+              "p2_b23_combat_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.begin_combat.modal_two_distinct_players",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Shadrix Silverquill mode 1 requires target-player 2/1 W/B flying Inkling token creation.",
+          "mechanics": [
+            "p2-b23-combat-util",
+            "cr-700-2-modal-abilities",
+            "cr-111-tokens"
+          ],
+          "node_index": 2
+        },
+        {
+          "match": {
+            "startswith": "• Target player draws a card and loses 1 life."
+          },
+          "kind": "modal_option",
+          "active_zone": "battlefield",
+          "template_id": "p2-shadrix-silverquill-mode-draw-lose-life-v1",
+          "effects": [
+            {
+              "op": "p2_shadrix_mode_draw_lose_life",
+              "mode": "draw_lose_life",
+              "p2_b23_combat_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.begin_combat.modal_two_distinct_players",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Shadrix Silverquill mode 2 requires target-player draw 1 and lose 1 life.",
+          "mechanics": [
+            "p2-b23-combat-util",
+            "cr-700-2-modal-abilities"
+          ],
+          "node_index": 3
+        },
+        {
+          "match": {
+            "startswith": "• Target player puts a +1/+1 counter on each creature they control."
+          },
+          "kind": "modal_option",
+          "active_zone": "battlefield",
+          "template_id": "p2-shadrix-silverquill-mode-counters-v1",
+          "effects": [
+            {
+              "op": "p2_shadrix_mode_counters",
+              "mode": "counters",
+              "p2_b23_combat_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.begin_combat.modal_two_distinct_players",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Shadrix Silverquill mode 3 requires target player putting +1/+1 counters on each creature they control.",
+          "mechanics": [
+            "p2-b23-combat-util",
+            "cr-700-2-modal-abilities"
+          ],
+          "node_index": 4
+        }
+      ],
+      "expected_node_count": 5,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b23-tardis",
+      "source": "p2_wire_b23_combat_util",
+      "card_name": "TARDIS",
+      "face_name": "TARDIS",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever this Vehicle attacks, if you control a Time Lord, the next spell you cast this turn has cascade and you may planeswalk."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-tardis-time-lord-cascade-planeswalk-v1",
+          "effects": [
+            {
+              "op": "p2_tardis_attack_trigger",
+              "p2_b23_combat_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "casting.ability.temporary_cascade_grant",
+            "trigger.attack.time_lord_cascade_grant_planeswalk",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "TARDIS requires an intervening-if Time Lord attack trigger granting cascade to the next spell cast this turn and optional Planechase planeswalk.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-b23-combat-util",
+            "cr-603-handling-triggered-abilities",
+            "cr-702-85-cascade"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ],
+      "expected_node_count": 3,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b23-wrexial-the-risen-deep",
+      "source": "p2_wire_b23_combat_util",
+      "card_name": "Wrexial, the Risen Deep",
+      "face_name": "Wrexial, the Risen Deep",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever Wrexial deals combat damage to a player, you may cast target instant or sorcery card from that player's graveyard without paying its mana cost. If that spell would be put into a graveyard, exile it instead."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-wrexial-graveyard-free-cast-exile-v1",
+          "effects": [
+            {
+              "op": "p2_wrexial_combat_damage_cast",
+              "p2_b23_combat_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.player_free_graveyard_cast_exile",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Wrexial, the Risen Deep requires combat-damage free casting of an instant or sorcery from the damaged player's graveyard with exile replacement.",
+          "event": "combat_damage.player",
+          "mechanics": [
+            "p2-b23-combat-util",
+            "cr-603-handling-triggered-abilities",
+            "cr-614-replacement-effects"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "source",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ],
+      "expected_node_count": 2,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b24-fresh-meat",
+      "source": "p2_wire_b24_spell_util",
+      "card_name": "Fresh Meat",
+      "face_name": "Fresh Meat",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "create a 3/3 green beast creature token for each creature put into your graveyard from the battlefield this turn."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "fresh-meat-beast-tokens-v1",
+          "effects": [
+            {
+              "op": "resolve_fresh_meat",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.token.graveyard_creatures_died_this_turn"
+          ],
+          "reason": "Fresh Meat requires counting creatures put into the caster's graveyard from the battlefield this turn (including tokens and owned nontokens).",
+          "event": "resolve",
+          "mechanics": [
+            "fresh-meat-beast-tokens",
+            "cr-111-tokens",
+            "cr-700-4-dies"
+          ],
+          "node_index": 0
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b24-illusionist-s-gambit",
+      "source": "p2_wire_b24_spell_util",
+      "card_name": "Illusionist's Gambit",
+      "face_name": "Illusionist's Gambit",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "cast this spell only during the declare blockers step on an opponent's turn."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "illusionists-gambit-timing-v1",
+          "effects": [
+            {
+              "op": "can_cast_illusionists_gambit",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.combat.gambit_extra_combat_forced_redirect"
+          ],
+          "reason": "Illusionist's Gambit requires declare-blockers timing on an opponent's turn, removing/untapping attackers, and scheduling a forced additional combat phase.",
+          "event": "resolve",
+          "mechanics": [
+            "illusionists-gambit-timing",
+            "cr-509-declare-blockers-step"
+          ],
+          "node_index": 0
+        },
+        {
+          "match": {
+            "exact_material": "remove all attacking creatures from combat and untap them. after this phase, there is an additional combat phase. each of those creatures attacks that combat if able. they can't attack you or planeswalkers you control that combat."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "illusionists-gambit-extra-combat-v1",
+          "effects": [
+            {
+              "op": "resolve_illusionists_gambit",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.combat.gambit_extra_combat_forced_redirect"
+          ],
+          "reason": "Illusionist's Gambit requires declare-blockers timing on an opponent's turn, removing/untapping attackers, and scheduling a forced additional combat phase.",
+          "event": "resolve",
+          "mechanics": [
+            "illusionists-gambit-extra-combat",
+            "cr-506-4-remove-from-combat",
+            "cr-508-1d-attack-requirements"
+          ],
+          "node_index": 1
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b24-unexpectedly-absent",
+      "source": "p2_wire_b24_spell_util",
+      "card_name": "Unexpectedly Absent",
+      "face_name": "Unexpectedly Absent",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "put target nonland permanent into its owner's library just beneath the top x cards of that library."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "unexpectedly-absent-tuck-x-v1",
+          "effects": [
+            {
+              "op": "resolve_unexpectedly_absent",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.library.tuck_nonland_beneath_top_x"
+          ],
+          "reason": "Unexpectedly Absent requires tucking a target nonland permanent beneath the top X cards of its owner's library (clamped for X=0 and small libraries).",
+          "event": "resolve",
+          "mechanics": [
+            "unexpectedly-absent-tuck-x",
+            "cr-401-library"
+          ],
+          "node_index": 0,
+          "target_schema": {
+            "kind": "nonland_permanent",
+            "count": 1
+          }
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b24-aetherspouts",
+      "source": "p2_wire_b24_spell_util",
+      "card_name": "Aetherspouts",
+      "face_name": "Aetherspouts",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "for each attacking creature, its owner puts it on their choice of the top or bottom of their library."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "aetherspouts-owner-top-bottom-v1",
+          "effects": [
+            {
+              "op": "resolve_aetherspouts",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.library.attackers_owner_top_or_bottom"
+          ],
+          "reason": "Aetherspouts requires APNAP owner-chosen top/bottom library placement for attacking creatures with hidden relative ordering.",
+          "event": "resolve",
+          "mechanics": [
+            "aetherspouts-owner-top-bottom",
+            "cr-101-4-apnap",
+            "cr-401-library"
+          ],
+          "node_index": 0
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b24-animist-s-awakening",
+      "source": "p2_wire_b24_spell_util",
+      "card_name": "Animist's Awakening",
+      "face_name": "Animist's Awakening",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "reveal the top x cards of your library. put all land cards from among them onto the battlefield tapped and the rest on the bottom of your library in a random order."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "animists-awakening-reveal-x-v1",
+          "effects": [
+            {
+              "op": "resolve_animists_awakening",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.library.reveal_x_lands_spell_mastery_untap"
+          ],
+          "reason": "Animist's Awakening requires revealing top X cards, putting lands onto the battlefield tapped (untapped if spell mastery), and bottoming the rest in a random order without triggering shuffle events.",
+          "event": "resolve",
+          "mechanics": [
+            "animists-awakening-reveal-x",
+            "cr-401-library"
+          ],
+          "node_index": 0
+        },
+        {
+          "match": {
+            "exact_material": "spell mastery — if there are two or more instant and/or sorcery cards in your graveyard, untap those lands."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "animists-awakening-spell-mastery-v1",
+          "effects": [
+            {
+              "op": "animists_awakening_spell_mastery",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.library.reveal_x_lands_spell_mastery_untap"
+          ],
+          "reason": "Animist's Awakening requires revealing top X cards, putting lands onto the battlefield tapped (untapped if spell mastery), and bottoming the rest in a random order without triggering shuffle events.",
+          "event": "resolve",
+          "mechanics": [
+            "animists-awakening-spell-mastery",
+            "cr-207-2c-ability-word"
+          ],
+          "node_index": 1
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b24-apex-of-power",
+      "source": "p2_wire_b24_spell_util",
+      "card_name": "Apex of Power",
+      "face_name": "Apex of Power",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "exile the top seven cards of your library. until end of turn, you may cast spells from among them."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "apex-of-power-exile-seven-v1",
+          "effects": [
+            {
+              "op": "resolve_apex_of_power_exile",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.exile.impulse_seven_hand_ten_mana"
+          ],
+          "reason": "Apex of Power requires exiling the top seven cards castable until end of turn and adding ten mana of one color only if cast from hand.",
+          "event": "resolve",
+          "mechanics": [
+            "apex-of-power-exile-seven",
+            "cr-406-exile"
+          ],
+          "node_index": 0
+        },
+        {
+          "match": {
+            "exact_material": "if this spell was cast from your hand, add ten mana of any one color."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "apex-of-power-hand-mana-v1",
+          "effects": [
+            {
+              "op": "resolve_apex_of_power_mana",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.exile.impulse_seven_hand_ten_mana"
+          ],
+          "reason": "Apex of Power requires exiling the top seven cards castable until end of turn and adding ten mana of one color only if cast from hand.",
+          "event": "resolve",
+          "mechanics": [
+            "apex-of-power-hand-mana",
+            "cr-106-mana"
+          ],
+          "node_index": 1
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b24-avacyn-s-judgment",
+      "source": "p2_wire_b24_spell_util",
+      "card_name": "Avacyn's Judgment",
+      "face_name": "Avacyn's Judgment",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "madness {x}{r}"
+          },
+          "kind": "keyword_ability",
+          "active_zone": "hand",
+          "template_id": "avacyns-judgment-madness-x-r-v1",
+          "effects": [
+            {
+              "op": "madness_discard_to_exile",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.damage.madness_x_divided_damage"
+          ],
+          "reason": "Avacyn's Judgment requires madness {X}{R} discard-to-exile casting and divided damage preserving original division on partial fizzle.",
+          "event": "zone.change",
+          "mechanics": [
+            "avacyns-judgment-madness",
+            "cr-702-35-madness"
+          ],
+          "node_index": 0
+        },
+        {
+          "match": {
+            "exact_material": "avacyn's judgment deals 2 damage divided as you choose among any number of targets. if this spell's madness cost was paid, it deals x damage divided as you choose among those permanents and/or players instead."
+          },
+          "kind": "replacement_effect",
+          "active_zone": "stack",
+          "template_id": "avacyns-judgment-divided-damage-v1",
+          "effects": [
+            {
+              "op": "resolve_avacyns_judgment",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.damage.madness_x_divided_damage"
+          ],
+          "reason": "Avacyn's Judgment requires madness {X}{R} discard-to-exile casting and divided damage preserving original division on partial fizzle.",
+          "event": "replace",
+          "mechanics": [
+            "avacyns-judgment-divided-damage",
+            "cr-601-2d-divided-damage",
+            "cr-614-replacement-effects"
+          ],
+          "node_index": 1
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b24-bathe-in-light",
+      "source": "p2_wire_b24_spell_util",
+      "card_name": "Bathe in Light",
+      "face_name": "Bathe in Light",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "radiance — choose a color. target creature and each other creature that shares a color with it gain protection from the chosen color until end of turn."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "bathe-in-light-radiance-protection-v1",
+          "effects": [
+            {
+              "op": "resolve_bathe_in_light",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.protection.radiance_shared_color_eot"
+          ],
+          "reason": "Bathe in Light requires radiance protection granting checked on resolution with single-target fizzle and colorless non-sharing.",
+          "event": "resolve",
+          "mechanics": [
+            "bathe-in-light-radiance",
+            "cr-702-16-protection",
+            "cr-207-2c-ability-word"
+          ],
+          "node_index": 0,
+          "target_schema": {
+            "kind": "creature",
+            "count": 1
+          }
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b24-benevolent-offering",
+      "source": "p2_wire_b24_spell_util",
+      "card_name": "Benevolent Offering",
+      "face_name": "Benevolent Offering",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "choose an opponent. you and that player each create three 1/1 white spirit creature tokens with flying."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "benevolent-offering-tokens-v1",
+          "effects": [
+            {
+              "op": "resolve_benevolent_offering_tokens",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.token_life.offering_dual_opponent_choice"
+          ],
+          "reason": "Benevolent Offering requires two sequential non-target opponent choices creating Spirit tokens before counting creatures for life gain with no SBAs between.",
+          "event": "resolve",
+          "mechanics": [
+            "benevolent-offering-tokens",
+            "cr-111-tokens"
+          ],
+          "node_index": 0
+        },
+        {
+          "match": {
+            "exact_material": "choose an opponent. you gain 2 life for each creature you control and that player gains 2 life for each creature they control."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "benevolent-offering-life-v1",
+          "effects": [
+            {
+              "op": "resolve_benevolent_offering_life",
+              "p2_b24_spell_util_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.token_life.offering_dual_opponent_choice"
+          ],
+          "reason": "Benevolent Offering requires two sequential non-target opponent choices creating Spirit tokens before counting creatures for life gain with no SBAs between.",
+          "event": "resolve",
+          "mechanics": [
+            "benevolent-offering-life",
+            "cr-704-3-sba-timing"
+          ],
+          "node_index": 1
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b25-wildfire-devils",
+      "source": "p2_wire_b25_burn_dmg",
+      "card_name": "Wildfire Devils",
+      "face_name": "Wildfire Devils",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature enters and at the beginning of your upkeep, choose a player at random. That player exiles an instant or sorcery card from their graveyard. Copy that card. You may cast the copy without paying its mana cost."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "wildfire-devils-random-exile-copy-free-cast-v1",
+          "effects": [
+            {
+              "op": "wildfire_devils_random_exile_copy_free_cast",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.etb_upkeep.random_player_exile_copy_free_cast"
+          ],
+          "reason": "Wildfire Devils requires ETB/upkeep trigger choosing a random player to exile an instant/sorcery from graveyard, creating a copy in exile, and casting it free.",
+          "event": "etb_or_upkeep",
+          "mechanics": [
+            "wildfire-devils-trigger",
+            "cr-603-handling-triggered-abilities",
+            "cr-707-12-copy-card-cast",
+            "cr-118-9-without-paying-mana-cost"
+          ],
+          "node_index": 0
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b25-bitter-feud",
+      "source": "p2_wire_b25_burn_dmg",
+      "card_name": "Bitter Feud",
+      "face_name": "Bitter Feud",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As this enchantment enters, choose two players."
+          },
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "template_id": "bitter-feud-as-enters-choose-two-players-v1",
+          "effects": [
+            {
+              "op": "bitter_feud_choose_two_players",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "replacement.damage.chosen_two_players_double"
+          ],
+          "reason": "Bitter Feud requires an as-enters replacement choosing two distinct players.",
+          "event": "etb.choose_players",
+          "mechanics": [
+            "bitter-feud-entry-choice",
+            "cr-614-12-as-enters"
+          ],
+          "node_index": 0
+        },
+        {
+          "match": {
+            "exact_material": "If a source controlled by one of the chosen players would deal damage to the other chosen player or a permanent that player controls, that source deals double that damage to that player or permanent instead."
+          },
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "template_id": "bitter-feud-symmetric-damage-double-v1",
+          "effects": [
+            {
+              "op": "bitter_feud_double_damage",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "replacement.damage.chosen_two_players_double"
+          ],
+          "reason": "Bitter Feud requires symmetric damage doubling between the two chosen players with affected-player-ordered replacement stacking.",
+          "event": "damage.replace",
+          "mechanics": [
+            "bitter-feud-damage-doubling",
+            "cr-614-replacement-effects",
+            "cr-616-interaction-of-replacement-effects"
+          ],
+          "node_index": 1
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b25-enchanter-s-bane",
+      "source": "p2_wire_b25_burn_dmg",
+      "card_name": "Enchanter's Bane",
+      "face_name": "Enchanter's Bane",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, target enchantment deals damage equal to its mana value to its controller unless that player sacrifices it."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "enchanters-bane-end-step-damage-or-sac-v1",
+          "effects": [
+            {
+              "op": "enchanters_bane_damage_or_sacrifice",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.end_step.target_enchantment_damage_unless_sacrifice"
+          ],
+          "reason": "Enchanter's Bane requires an end-step trigger targeting any enchantment (including itself) to deal its mana value in damage to its controller unless sacrificed.",
+          "event": "step.begin",
+          "mechanics": [
+            "enchanters-bane-end-step-trigger",
+            "cr-603-handling-triggered-abilities",
+            "cr-202-3-mana-value"
+          ],
+          "node_index": 0,
+          "event_condition": {
+            "field": "step",
+            "op": "eq",
+            "value": "end"
+          }
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b25-everlasting-torment",
+      "source": "p2_wire_b25_burn_dmg",
+      "card_name": "Everlasting Torment",
+      "face_name": "Everlasting Torment",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "All damage is dealt as though its source had wither."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "everlasting-torment-all-damage-wither-v1",
+          "effects": [
+            {
+              "op": "everlasting_torment_all_damage_wither",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "damage.static.all_damage_as_wither"
+          ],
+          "reason": "Everlasting Torment requires a static effect causing all damage from any source (including off-battlefield) to be dealt as though its source had wither.",
+          "event": "continuous",
+          "mechanics": [
+            "everlasting-torment-global-wither",
+            "cr-702-80-wither",
+            "cr-120-3d-damage-wither"
+          ],
+          "node_index": 2
+        }
+      ],
+      "expected_node_count": 3
+    },
+    {
+      "handler_id": "b25-flameblast-dragon",
+      "source": "p2_wire_b25_burn_dmg",
+      "card_name": "Flameblast Dragon",
+      "face_name": "Flameblast Dragon",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, you may pay {X}{R}. If you do, it deals X damage to any target."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "flameblast-dragon-attack-pay-xr-damage-v1",
+          "effects": [
+            {
+              "op": "flameblast_dragon_attack_pay_xr",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.attack.optional_pay_xr_damage_any_target"
+          ],
+          "reason": "Flameblast Dragon requires an attack trigger choosing any target on trigger and deciding X / paying {X}{R} on resolution with no response window.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "flameblast-dragon-attack-trigger",
+            "cr-603-handling-triggered-abilities",
+            "cr-107-3-x-mana"
+          ],
+          "node_index": 1,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b26-bloodlord-of-vaasgoth",
+      "source": "p2_wire_b26_fly_etb2",
+      "card_name": "Bloodlord of Vaasgoth",
+      "face_name": "Bloodlord of Vaasgoth",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a Vampire creature spell, it gains bloodthirst 3."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "event_condition": {
+            "controller": "$source.controller",
+            "types": [
+              "creature"
+            ],
+            "subtypes": [
+              "Vampire"
+            ]
+          },
+          "template_id": "bloodlord-of-vaasgoth-grant-bloodthirst-v1",
+          "effects": [
+            {
+              "op": "p2_b26_bloodlord_grant_bloodthirst",
+              "bloodthirst_amount": 3,
+              "cumulative": true,
+              "requires_cast": true,
+              "excludes_tokens": true
+            }
+          ],
+          "mechanics": [
+            "p2-b26-fly-etb2-bloodlord-of-vaasgoth",
+            "cr-702-54-bloodthirst",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "counter.producer.bloodthirst",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap",
+            "trigger.spell_cast.grant_vampire_bloodthirst_three"
+          ],
+          "reason": "Bloodlord of Vaasgoth requires a Vampire creature spell-cast trigger that grants cumulative bloodthirst 3."
+        }
+      ],
+      "expected_node_count": 3,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b26-celes-rune-knight",
+      "source": "p2_wire_b26_fly_etb2",
+      "card_name": "Celes, Rune Knight",
+      "face_name": "Celes, Rune Knight",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more other creatures you control enter, if one or more of them entered from a graveyard or was cast from a graveyard, put a +1/+1 counter on each creature you control."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enters_batch",
+          "event_condition": {
+            "controller": "$source.controller",
+            "other_only": true,
+            "types": [
+              "creature"
+            ],
+            "from_or_cast_from_zone": "graveyard"
+          },
+          "template_id": "celes-rune-knight-graveyard-entry-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b26_celes_team_plus_one_counter",
+              "counter": "+1/+1",
+              "amount": 1,
+              "scope": "creatures_you_control",
+              "once_per_batch": true
+            }
+          ],
+          "mechanics": [
+            "p2-b26-fly-etb2-celes-rune-knight",
+            "cr-603-2c-batch-triggers",
+            "cr-603-4-intervening-if"
+          ],
+          "capability_deps": [
+            "trigger.etb.batch_graveyard_entry_team_counter",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Celes, Rune Knight requires a batch other-creature entry trigger checking graveyard entry or cast-from-graveyard provenance."
+        }
+      ],
+      "expected_node_count": 2,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b26-ebony-fly",
+      "source": "p2_wire_b26_fly_etb2",
+      "card_name": "Ebony Fly",
+      "face_name": "Ebony Fly",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{4}: Roll a d6. Until end of turn, you may have this artifact become an X/X Insect artifact creature with flying, where X is the result."
+          },
+          "node_index": 2,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "ebony-fly-d6-animate-v1",
+          "effects": [
+            {
+              "op": "p2_b26_ebony_fly_animate_d6",
+              "cost": {
+                "mana": "{4}"
+              },
+              "die_sides": 6,
+              "optional_after_roll": true,
+              "priority_window_after_roll": false,
+              "subtypes": [
+                "Insect"
+              ],
+              "types": [
+                "artifact",
+                "creature"
+              ],
+              "keywords": [
+                "Flying"
+              ],
+              "duration": "end_of_turn"
+            }
+          ],
+          "mechanics": [
+            "p2-b26-fly-etb2-ebony-fly",
+            "cr-706-rolling-a-die",
+            "cr-602-activated-abilities"
+          ],
+          "capability_deps": [
+            "activated.die_roll.ebony_fly_optional_animate",
+            "activation.mana_cost.static_generic",
+            "random.die.controller_extra_ignore_lowest"
+          ],
+          "reason": "Ebony Fly requires a fixed d6 die-roll activated ability with inline optional end-of-turn animation."
+        }
+      ],
+      "expected_node_count": 4,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b26-esix-fractal-bloom",
+      "source": "p2_wire_b26_fly_etb2",
+      "card_name": "Esix, Fractal Bloom",
+      "face_name": "Esix, Fractal Bloom",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "The first time you would create one or more tokens during each of your turns, you may instead choose a creature other than Esix and create that many tokens that are copies of that creature."
+          },
+          "node_index": 1,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "token.create",
+          "template_id": "esix-fractal-bloom-token-copy-replacement-v1",
+          "effects": [
+            {
+              "op": "p2_b26_esix_token_copy_replacement",
+              "first_time_each_own_turn": true,
+              "consumes_window_if_declined": true,
+              "applies_before_entry_modifiers": true,
+              "exclude_self": true,
+              "any_token_kind": true,
+              "preserves_legendary": true
+            }
+          ],
+          "mechanics": [
+            "p2-b26-fly-etb2-esix-fractal-bloom",
+            "cr-614-replacement-effects",
+            "cr-707-copying-objects"
+          ],
+          "capability_deps": [
+            "replacement.token_creation.first_each_turn_creature_copy",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Esix, Fractal Bloom requires a first-time-each-turn optional token-creation replacement choosing another creature to copy."
+        }
+      ],
+      "expected_node_count": 2,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b26-estinien-varlineau",
+      "source": "p2_wire_b26_fly_etb2",
+      "card_name": "Estinien Varlineau",
+      "face_name": "Estinien Varlineau",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your second main phase, you draw X cards and lose X life, where X is the number of your opponents who were dealt combat damage by Estinien Varlineau or a Dragon this turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "phase.second_main_begin",
+          "event_condition": {
+            "active_player": "$source.controller"
+          },
+          "template_id": "estinien-varlineau-second-main-draw-life-v1",
+          "effects": [
+            {
+              "op": "p2_b26_estinien_second_main_draw_lose_life",
+              "count_distinct_opponents_hit": true,
+              "source_or_subtype": "Dragon",
+              "combat_damage_only": true
+            }
+          ],
+          "mechanics": [
+            "p2-b26-fly-etb2-estinien-varlineau",
+            "cr-505-main-phase",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.second_main.combat_hit_dragon_draw_lose_life"
+          ],
+          "reason": "Estinien Varlineau requires a second-main-phase trigger counting distinct opponents dealt combat damage by self or a Dragon this turn."
+        }
+      ],
+      "expected_node_count": 2,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b26-felisa-fang-of-silverquill",
+      "source": "p2_wire_b26_fly_etb2",
+      "card_name": "Felisa, Fang of Silverquill",
+      "face_name": "Felisa, Fang of Silverquill",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a nontoken creature you control dies, if it had counters on it, create X tapped 2/1 white and black Inkling creature tokens with flying, where X is the number of counters it had on it."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "event_condition": {
+            "controller": "$source.controller",
+            "nontoken_only": true,
+            "min_total_counters": 1
+          },
+          "template_id": "felisa-fang-of-silverquill-death-inklings-v1",
+          "effects": [
+            {
+              "op": "p2_b26_felisa_death_inklings",
+              "count_all_counter_kinds": true,
+              "tapped": true,
+              "token": {
+                "quantity": 1,
+                "name": "Inkling",
+                "characteristics": {
+                  "type_line": "Token Creature — Inkling",
+                  "power": "2",
+                  "toughness": "1",
+                  "colors": [
+                    "W",
+                    "B"
+                  ],
+                  "keywords": [
+                    "Flying"
+                  ]
+                }
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-b26-fly-etb2-felisa-fang-of-silverquill",
+            "cr-603-10a-dies-look-back",
+            "cr-702-134-mentor"
+          ],
+          "capability_deps": [
+            "counter.producer.mentor",
+            "trigger.dies.nontoken_counters_to_inkling_tokens",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Felisa, Fang of Silverquill requires a death trigger counting all counter kinds on a dying nontoken creature to create tapped Inkling tokens."
+        }
+      ],
+      "expected_node_count": 3,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b26-guardian-scalelord",
+      "source": "p2_wire_b26_fly_etb2",
+      "card_name": "Guardian Scalelord",
+      "face_name": "Guardian Scalelord",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Backup 1"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enters",
+          "event_condition": {
+            "card": "$source.ref"
+          },
+          "template_id": "guardian-scalelord-backup-1-v1",
+          "effects": [
+            {
+              "op": "p2_b26_guardian_scalelord_backup",
+              "backup_amount": 1,
+              "printed_below_backup": [
+                "Flying",
+                "attack_reanimate_nonland_mv_le_power"
+              ],
+              "snapshot_at_trigger": true,
+              "ignore_gained_abilities": true,
+              "self_gets_counter_only": true
+            }
+          ],
+          "mechanics": [
+            "p2-b26-fly-etb2-guardian-scalelord",
+            "cr-702-165-backup"
+          ],
+          "capability_deps": [
+            "trigger.backup.attack_reanimate_nonland_mv_le_power",
+            "trigger.event.normalized_public_action",
+            "trigger.keyword.backup",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Guardian Scalelord requires Backup 1 snapshotting only printed abilities below Backup at trigger time."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, return target nonland permanent card with mana value X or less from your graveyard to the battlefield, where X is this creature's power."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "card": "$source.ref"
+          },
+          "target_schema": {
+            "count": 1,
+            "zone": "graveyard",
+            "owner": "$source.controller",
+            "card_kind": "nonland_permanent",
+            "max_mana_value": "$source.power"
+          },
+          "template_id": "guardian-scalelord-attack-reanimate-v1",
+          "effects": [
+            {
+              "op": "p2_b26_guardian_scalelord_attack_reanimate",
+              "destination": "battlefield",
+              "controller": "$source.controller",
+              "max_mana_value": "$source.power"
+            }
+          ],
+          "mechanics": [
+            "p2-b26-fly-etb2-guardian-scalelord",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.backup.attack_reanimate_nonland_mv_le_power",
+            "trigger.event.normalized_public_action",
+            "trigger.keyword.backup",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Guardian Scalelord requires an attack trigger returning a nonland permanent card with mana value <= power from graveyard to battlefield."
+        }
+      ],
+      "expected_node_count": 3,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b26-harper-recruiter",
+      "source": "p2_wire_b26_fly_etb2",
+      "card_name": "Harper Recruiter",
+      "face_name": "Harper Recruiter",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, look at the top four cards of your library. You may reveal a Cleric card, a Rogue card, a Warrior card, and/or a Wizard card from among them and put those cards into your hand. Put the rest on the bottom of your library in a random order."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "card": "$source.ref"
+          },
+          "template_id": "harper-recruiter-party-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b26_harper_recruiter_attack",
+              "look_count": 4,
+              "party_types": [
+                "cleric",
+                "rogue",
+                "warrior",
+                "wizard"
+              ],
+              "distinct_picks_only": true,
+              "rest_destination": "library_bottom_random",
+              "is_shuffle_event": false
+            }
+          ],
+          "mechanics": [
+            "p2-b26-fly-etb2-harper-recruiter",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.attack.look_four_party_reveal_random_bottom",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Harper Recruiter requires an attack trigger looking at the top 4 cards, revealing up to one distinct card per party subtype, and random-bottoming the rest."
+        }
+      ],
+      "expected_node_count": 2,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b27-yedora-grave-gardener",
+      "source": "p2_wire_b27_morph_disguise",
+      "card_name": "Yedora, Grave Gardener",
+      "face_name": "Yedora, Grave Gardener",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever another nontoken creature you control dies, you may return it to the battlefield face down under its owner's control. It's a Forest land."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "event_condition": {
+            "from_zone": "battlefield",
+            "to_zone": "graveyard",
+            "subject": "other_nontoken_creature_controlled_by_source_controller"
+          },
+          "template_id": "yedora-grave-gardener-forest-return-v1",
+          "effects": [
+            {
+              "op": "p2_b27_yedora_return_face_down_forest",
+              "optional": true,
+              "controller": "$dying.owner",
+              "characteristics": {
+                "name": "",
+                "mana_cost": "",
+                "mana_value": 0,
+                "supertypes": [],
+                "card_types": [
+                  "Land"
+                ],
+                "subtypes": [
+                  "Forest"
+                ],
+                "colors": [],
+                "abilities": [
+                  "{T}: Add {G}."
+                ],
+                "power": null,
+                "toughness": null,
+                "face_down": true,
+                "forest_land_overlay": true
+              },
+              "expire_overlay_on_turn_up": true
+            }
+          ],
+          "mechanics": [
+            "p2-b27-morph-disguise-yedora",
+            "cr-708-face-down-spells-and-permanents",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.dies.return_face_down_as_forest_land",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Yedora, Grave Gardener requires a death trigger returning another nontoken creature face down under its owner's control as a Forest land."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b27-hooded-hydra",
+      "source": "p2_wire_b27_morph_disguise",
+      "card_name": "Hooded Hydra",
+      "face_name": "Hooded Hydra",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As this creature is turned face up, put five +1/+1 counters on it."
+          },
+          "node_index": 3,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "template_id": "hooded-hydra-turn-face-up-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b27_hooded_hydra_turn_up_counters",
+              "counters_added": 5,
+              "counter_kind": "+1/+1",
+              "uses_stack": false,
+              "applies_to_any_turn_up_method": true
+            }
+          ],
+          "mechanics": [
+            "p2-b27-morph-disguise-hooded-hydra",
+            "cr-702-37-morph",
+            "cr-614-replacement-effects"
+          ],
+          "capability_deps": [
+            "casting.morph.fixed_mana",
+            "replacement.turn_face_up.hooded_hydra_five_plus_one_counters"
+          ],
+          "reason": "Hooded Hydra requires a non-stack replacement effect adding five +1/+1 counters as it is turned face up."
+        }
+      ],
+      "expected_node_count": 4,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b27-ghastly-conscription",
+      "source": "p2_wire_b27_morph_disguise",
+      "card_name": "Ghastly Conscription",
+      "face_name": "Ghastly Conscription",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile all creature cards from target player's graveyard in a face-down pile, shuffle that pile, then manifest those cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "ghastly-conscription-exile-shuffle-manifest-v1",
+          "effects": [
+            {
+              "op": "p2_b27_ghastly_conscription_manifest",
+              "target_player": "any",
+              "source_zone": "graveyard",
+              "card_filter": "creature",
+              "shuffle_face_down_pile": true,
+              "controller": "$caster",
+              "preserve_owner": true,
+              "hidden_from_opponents": true
+            }
+          ],
+          "mechanics": [
+            "p2-b27-morph-disguise-ghastly-conscription",
+            "cr-701-34-manifest",
+            "cr-708-face-down-spells-and-permanents"
+          ],
+          "capability_deps": [
+            "keyword_action.manifest.card",
+            "spell.graveyard.exile_creatures_shuffle_manifest"
+          ],
+          "reason": "Ghastly Conscription requires exiling all creature cards from target player's graveyard into a face-down pile, shuffling, and manifesting them."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b27-clay-golem",
+      "source": "p2_wire_b27_morph_disguise",
+      "card_name": "Clay Golem",
+      "face_name": "Clay Golem",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{6}, Roll a d8: Monstrosity X, where X is the result."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "clay-golem-roll-d8-monstrosity-x-v1",
+          "effects": [
+            {
+              "op": "p2_b27_clay_golem_monstrosity_x",
+              "mana_cost": "{6}",
+              "die_sides": 8,
+              "die_rolled_as_cost": true,
+              "activatable_while_monstrous": true
+            }
+          ],
+          "mechanics": [
+            "p2-b27-morph-disguise-clay-golem",
+            "cr-701-37-monstrosity",
+            "cr-706-rolling-a-die"
+          ],
+          "capability_deps": [
+            "activated.die_roll.clay_golem_monstrosity_x",
+            "activation.mana_cost.static_generic",
+            "permanent.designation.monstrous",
+            "random.die.controller_extra_ignore_lowest"
+          ],
+          "reason": "Clay Golem requires an activated monstrosity X ability with {6} and rolling a d8 as part of the activation cost."
+        }
+      ],
+      "expected_node_count": 2,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b28-cauldron-of-souls",
+      "source": "p2_wire_b28_reanim_gy",
+      "card_name": "Cauldron of Souls",
+      "face_name": "Cauldron of Souls",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Choose any number of target creatures. Each of those creatures gains persist until end of turn."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-cauldron-grant-persist-eot-v1",
+          "effects": [
+            {
+              "op": "grant_persist_any_number_targets_eot",
+              "p2_b28_version": 1
+            }
+          ],
+          "mechanics": [
+            "grant-persist-eot",
+            "cr-702-79-persist",
+            "cr-603-3b-apnap"
+          ],
+          "capability_deps": [
+            "activation.grant_persist.any_number_target_creatures_eot"
+          ],
+          "preserve_fields": [
+            "event",
+            "event_condition"
+          ],
+          "reason": "Cauldron of Souls requires targeting any number of creatures to grant persist until end of turn with APNAP LKI death triggers (CR 702.79a)."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b28-diabolic-servitude",
+      "source": "p2_wire_b28_reanim_gy",
+      "card_name": "Diabolic Servitude",
+      "face_name": "Diabolic Servitude",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When the creature put onto the battlefield with this enchantment dies, exile it and return this enchantment to its owner's hand."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "event_condition": {
+            "field": "linked_source",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-diabolic-linked-creature-dies-v1",
+          "effects": [
+            {
+              "op": "diabolic_servitude_linked_dies_exile_and_bounce",
+              "p2_b28_version": 1
+            }
+          ],
+          "mechanics": [
+            "linked-reanimate-dies",
+            "cr-400-7-new-object",
+            "cr-607-linked-abilities"
+          ],
+          "capability_deps": [
+            "enchantment.linked_reanimate_dies_exile_bounce_ltb_exile"
+          ],
+          "reason": "Diabolic Servitude requires linked creature-dies exile and self-return to owner's hand with incarnation tracking (CR 400.7, 607)."
+        },
+        {
+          "match": {
+            "exact_material": "When this enchantment leaves the battlefield, exile the creature put onto the battlefield with this enchantment."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.leaves_battlefield",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-diabolic-ltb-exile-linked-v1",
+          "effects": [
+            {
+              "op": "diabolic_servitude_ltb_exile_linked",
+              "p2_b28_version": 1
+            }
+          ],
+          "mechanics": [
+            "linked-reanimate-ltb",
+            "cr-400-7-new-object",
+            "cr-607-linked-abilities"
+          ],
+          "capability_deps": [
+            "enchantment.linked_reanimate_dies_exile_bounce_ltb_exile"
+          ],
+          "reason": "Diabolic Servitude requires linked leaves-the-battlefield exile of the still-tracked creature (CR 400.7, 607)."
+        }
+      ],
+      "expected_node_count": 3,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b28-dredge-the-mire",
+      "source": "p2_wire_b28_reanim_gy",
+      "card_name": "Dredge the Mire",
+      "face_name": "Dredge the Mire",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each opponent chooses a creature card in their graveyard. Put those cards onto the battlefield under your control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-dredge-the-mire-apnap-reanimate-v1",
+          "effects": [
+            {
+              "op": "dredge_the_mire_apnap_reanimate",
+              "p2_b28_version": 1
+            }
+          ],
+          "mechanics": [
+            "apnap-opponent-gy-choice",
+            "simultaneous-reanimate",
+            "cr-101-4-apnap"
+          ],
+          "capability_deps": [
+            "spell.reanimate.apnap_opponent_graveyard_choice_simultaneous"
+          ],
+          "preserve_fields": [
+            "active_zone",
+            "event",
+            "event_condition"
+          ],
+          "reason": "Dredge the Mire requires sequential APNAP opponent graveyard choices followed by simultaneous battlefield entry and multiplayer leave-game cleanup."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b28-epochrasite",
+      "source": "p2_wire_b28_reanim_gy",
+      "card_name": "Epochrasite",
+      "face_name": "Epochrasite",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This creature enters with three +1/+1 counters on it if you didn't cast it from your hand."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-epochrasite-nonhand-entry-counters-v1",
+          "effects": [
+            {
+              "op": "epochrasite_nonhand_entry_counters",
+              "counter": "+1/+1",
+              "count": 3,
+              "p2_b28_version": 1
+            }
+          ],
+          "mechanics": [
+            "nonhand-entry-counters",
+            "cr-614-1c-entry-replacement"
+          ],
+          "capability_deps": [
+            "permanent.nonhand_entry_counters_and_death_suspend"
+          ],
+          "preserve_fields": [
+            "event",
+            "event_condition"
+          ],
+          "reason": "Epochrasite requires +1/+1 entry counter replacement whenever not cast from hand (CR 614.1c)."
+        },
+        {
+          "match": {
+            "exact_material": "When this creature dies, exile it with three time counters on it and it gains suspend."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-epochrasite-dies-exile-suspend-v1",
+          "effects": [
+            {
+              "op": "epochrasite_dies_exile_suspend",
+              "time_counters": 3,
+              "p2_b28_version": 1
+            }
+          ],
+          "mechanics": [
+            "death-exile-suspend",
+            "cr-702-62-suspend"
+          ],
+          "capability_deps": [
+            "permanent.nonhand_entry_counters_and_death_suspend"
+          ],
+          "reason": "Epochrasite requires death exile face up with 3 time counters and suspend (CR 702.62)."
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b28-general-leo-cristophe",
+      "source": "p2_wire_b28_reanim_gy",
+      "card_name": "General Leo Cristophe",
+      "face_name": "General Leo Cristophe",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When General Leo Cristophe enters, return up to one target creature card with mana value 3 or less from your graveyard to the battlefield. Then put a +1/+1 counter on General Leo Cristophe for each creature you control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-general-leo-reanimate-counters-v1",
+          "effects": [
+            {
+              "op": "general_leo_reanimate_mv_le_3_and_counters",
+              "max_mana_value": 3,
+              "p2_b28_version": 1
+            }
+          ],
+          "mechanics": [
+            "reanimate-mv-le-3",
+            "cr-202-3e-x-is-zero",
+            "cr-608-2b-fizzle"
+          ],
+          "capability_deps": [
+            "trigger.etb.reanimate_mv_le_3_then_counters_per_creature"
+          ],
+          "preserve_fields": [
+            "event",
+            "event_condition"
+          ],
+          "reason": "General Leo Cristophe requires up-to-one MV<=3 graveyard creature reanimation with fizzle-cancels-counters semantics (CR 202.3e, 608.2b)."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b28-grave-sifter",
+      "source": "p2_wire_b28_reanim_gy",
+      "card_name": "Grave Sifter",
+      "face_name": "Grave Sifter",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature enters, each player chooses a creature type and returns any number of cards of that type from their graveyard to their hand."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-grave-sifter-per-player-type-return-v1",
+          "effects": [
+            {
+              "op": "grave_sifter_per_player_type_return",
+              "p2_b28_version": 1
+            }
+          ],
+          "mechanics": [
+            "per-player-creature-type-return",
+            "cr-101-4-apnap",
+            "cr-205-3m-creature-types"
+          ],
+          "capability_deps": [
+            "trigger.etb.each_player_creature_type_return_from_graveyard"
+          ],
+          "preserve_fields": [
+            "event",
+            "event_condition"
+          ],
+          "reason": "Grave Sifter requires independent APNAP per-player creature type choices returning any number of matching cards from own graveyard to hand."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b28-havengul-lich",
+      "source": "p2_wire_b28_reanim_gy",
+      "card_name": "Havengul Lich",
+      "face_name": "Havengul Lich",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}: You may cast target creature card in a graveyard this turn. When you cast it this turn, this creature gains all activated abilities of that card until end of turn."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-havengul-lich-cast-copy-activated-v1",
+          "effects": [
+            {
+              "op": "havengul_lich_cast_and_copy_activated",
+              "p2_b28_version": 1
+            }
+          ],
+          "mechanics": [
+            "graveyard-cast-permission",
+            "delayed-ability-grant",
+            "cr-603-7-delayed-triggers"
+          ],
+          "capability_deps": [
+            "activation.graveyard_cast_creature_this_turn_delayed_copy_activated"
+          ],
+          "preserve_fields": [
+            "event",
+            "event_condition"
+          ],
+          "reason": "Havengul Lich requires same-turn graveyard creature cast permission with normal timing and a delayed trigger granting its activated abilities until EOT."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b29-arixmethes-slumbering-isle",
+      "source": "p2_wire_b29_counter_eng",
+      "card_name": "Arixmethes, Slumbering Isle",
+      "face_name": "Arixmethes, Slumbering Isle",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As long as Arixmethes has a slumber counter on it, it's a land."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-arixmethes-slumber-land-static-v1",
+          "effects": [
+            {
+              "op": "p2_arixmethes_slumber_land_static",
+              "p2_b29_counter_eng_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b29-counter-eng",
+            "cr-205-1a-type-setting",
+            "cr-613-1d-type-changing"
+          ],
+          "capability_deps": [
+            "continuous.characteristics.fixed_public_state",
+            "counter.producer.fixed_self_entry",
+            "p2.b29_counter_eng.arixmethes_slumber_land_cast_trigger",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "preserve_fields": [
+            "kind",
+            "event_condition"
+          ],
+          "reason": "Arixmethes, Slumbering Isle requires layer-4 land-not-creature type-setting while it has a slumber counter."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you cast a spell, you may remove a slumber counter from Arixmethes."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-arixmethes-cast-remove-slumber-v1",
+          "effects": [
+            {
+              "op": "p2_arixmethes_cast_remove_slumber",
+              "p2_b29_counter_eng_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b29-counter-eng",
+            "cr-603-2-triggered-abilities",
+            "cr-603-3-stacking-triggers"
+          ],
+          "capability_deps": [
+            "continuous.characteristics.fixed_public_state",
+            "counter.producer.fixed_self_entry",
+            "p2.b29_counter_eng.arixmethes_slumber_land_cast_trigger",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "preserve_fields": [
+            "kind",
+            "event_condition"
+          ],
+          "reason": "Arixmethes, Slumbering Isle requires an optional spell-cast trigger to remove a slumber counter."
+        }
+      ],
+      "expected_node_count": 4,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b29-empowered-autogenerator",
+      "source": "p2_wire_b29_counter_eng",
+      "card_name": "Empowered Autogenerator",
+      "face_name": "Empowered Autogenerator",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Put a charge counter on this artifact. Add X mana of any one color, where X is the number of charge counters on this artifact."
+          },
+          "node_index": 1,
+          "kind": "mana_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-empowered-autogenerator-charge-mana-v1",
+          "effects": [
+            {
+              "op": "p2_empowered_autogenerator_charge_mana",
+              "p2_b29_counter_eng_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b29-counter-eng",
+            "cr-106-1a-mana-colors",
+            "cr-605-1a-mana-abilities"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "mana.activated.fixed_output",
+            "p2.b29_counter_eng.empowered_autogenerator_charge_mana",
+            "zone.entry.tapped_state"
+          ],
+          "preserve_fields": [
+            "kind",
+            "event_condition"
+          ],
+          "reason": "Empowered Autogenerator requires an activated mana ability that puts a charge counter on it before adding X mana of any one color."
+        }
+      ],
+      "expected_node_count": 2,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b29-fractal-harness",
+      "source": "p2_wire_b29_counter_eng",
+      "card_name": "Fractal Harness",
+      "face_name": "Fractal Harness",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this Equipment enters, create a 0/0 green and blue Fractal creature token. Put X +1/+1 counters on it and attach this Equipment to it."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-fractal-harness-etb-x-token-attach-v1",
+          "effects": [
+            {
+              "op": "p2_fractal_harness_etb_x_token_attach",
+              "p2_b29_counter_eng_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b29-counter-eng",
+            "cr-107-3m-x-value-on-permanent",
+            "cr-301-5-equipment",
+            "cr-603-6a-etb-triggers"
+          ],
+          "capability_deps": [
+            "attachment.action.fixed_source",
+            "attachment.equip.fixed_mana",
+            "counter.producer.fixed_effect",
+            "p2.b29_counter_eng.fractal_harness_etb_x_token_attach",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "preserve_fields": [
+            "kind",
+            "event_condition"
+          ],
+          "reason": "Fractal Harness requires an ETB trigger creating a 0/0 green and blue Fractal token, placing X +1/+1 counters on it, and attaching itself."
+        }
+      ],
+      "expected_node_count": 3,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b29-gavel-of-the-righteous",
+      "source": "p2_wire_b29_counter_eng",
+      "card_name": "Gavel of the Righteous",
+      "face_name": "Gavel of the Righteous",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Equip—Pay {3} or remove a counter from this Equipment."
+          },
+          "node_index": 3,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-gavel-equip-mana-or-remove-counter-v1",
+          "effects": [
+            {
+              "op": "p2_gavel_equip_mana_or_remove_counter",
+              "p2_b29_counter_eng_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b29-counter-eng",
+            "cr-118-1-costs",
+            "cr-301-5-equipment",
+            "cr-702-6a-equip"
+          ],
+          "capability_deps": [
+            "activation.source_counter_removal.announced_named",
+            "attachment.action.fixed_source",
+            "attachment.equip.fixed_mana",
+            "p2.b29_counter_eng.gavel_equip_mana_or_remove_counter"
+          ],
+          "preserve_fields": [
+            "kind",
+            "event_condition"
+          ],
+          "reason": "Gavel of the Righteous requires an Equip ability with a choice of paying {3} or removing a counter from this Equipment."
+        }
+      ],
+      "expected_node_count": 4,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b30-decree-of-justice",
+      "source": "p2_wire_b30_tokens_go_wide",
+      "card_name": "Decree of Justice",
+      "face_name": "Decree of Justice",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When you cycle this card, you may pay {X}. If you do, create X 1/1 white Soldier creature tokens."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "hand",
+          "event": "card.cycled.self",
+          "template_id": "decree-of-justice-cycling-trigger-v1",
+          "effects": [
+            {
+              "op": "decree_of_justice_cycling_trigger",
+              "schema_version": 1
+            }
+          ],
+          "mechanics": [
+            "decree-of-justice-cycling-trigger",
+            "cr-702-29-cycling",
+            "cr-603-2-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.cycle.optional_pay_x_create_soldier_tokens"
+          ],
+          "preserve_fields": [
+            "active_zone"
+          ],
+          "reason": "Decree of Justice requires a cycling-triggered optional {X} payment that creates X 1/1 white Soldier tokens independently of the cycling draw."
+        }
+      ],
+      "expected_node_count": 3,
+      "require_siblings_exact": true
+    },
+    {
+      "handler_id": "b30-blinkmoth-urn",
+      "source": "p2_wire_b30_tokens_go_wide",
+      "card_name": "Blinkmoth Urn",
+      "face_name": "Blinkmoth Urn",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of each player's first main phase, if this artifact is untapped, that player adds {C} for each artifact they control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "phase": "precombat_main",
+            "is_first_main_phase": true,
+            "source_untapped": true
+          },
+          "template_id": "blinkmoth-urn-first-main-mana-v1",
+          "effects": [
+            {
+              "op": "blinkmoth_urn_first_main_mana",
+              "schema_version": 1
+            }
+          ],
+          "mechanics": [
+            "blinkmoth-urn-first-main-mana",
+            "cr-505-1-main-phase",
+            "cr-603-4-intervening-if"
+          ],
+          "capability_deps": [
+            "trigger.step.first_main_untapped_artifact_count_colorless_mana"
+          ],
+          "reason": "Blinkmoth Urn requires a precombat-main intervening-if untapped trigger adding {C} per artifact the active player controls."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b30-folk-hero",
+      "source": "p2_wire_b30_tokens_go_wide",
+      "card_name": "Folk Hero",
+      "face_name": "Folk Hero",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Commander creatures you own have \"Whenever you cast a spell that shares a creature type with this creature, draw a card. This ability triggers only once each turn.\""
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "folk-hero-background-cast-draw-v1",
+          "effects": [
+            {
+              "op": "folk_hero_background_cast_draw",
+              "schema_version": 1
+            }
+          ],
+          "mechanics": [
+            "folk-hero-background-cast-draw",
+            "cr-613-1f-ability-granting",
+            "cr-603-2-triggered-abilities",
+            "cr-903-3-commander"
+          ],
+          "capability_deps": [
+            "static.background.owned_commanders_shared_creature_type_cast_draw_opt"
+          ],
+          "reason": "Folk Hero requires granting owned commander creatures a once-per-turn shared-creature-type cast draw trigger."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b30-gahiji-honored-one",
+      "source": "p2_wire_b30_tokens_go_wide",
+      "card_name": "Gahiji, Honored One",
+      "face_name": "Gahiji, Honored One",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature attacks one of your opponents or a planeswalker an opponent controls, that creature gets +2/+0 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "defender": "opponent_or_opponent_planeswalker"
+          },
+          "template_id": "gahiji-honored-one-attack-pump-v1",
+          "effects": [
+            {
+              "op": "gahiji_honored_one_attack_pump",
+              "schema_version": 1
+            }
+          ],
+          "mechanics": [
+            "gahiji-honored-one-attack-pump",
+            "cr-508-1-declare-attackers",
+            "cr-603-2-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.attack.opponent_or_pw_power_pump"
+          ],
+          "reason": "Gahiji, Honored One requires triggering +2/+0 until end of turn whenever any creature attacks an opponent or an opponent's planeswalker."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b30-druid-of-purification",
+      "source": "p2_wire_b30_tokens_go_wide",
+      "card_name": "Druid of Purification",
+      "face_name": "Druid of Purification",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature enters, starting with you, each player may choose an artifact or enchantment you don't control. Destroy each permanent chosen this way."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "druid-of-purification-etb-apnap-destroy-v1",
+          "effects": [
+            {
+              "op": "druid_of_purification_etb_destroy",
+              "schema_version": 1
+            }
+          ],
+          "mechanics": [
+            "druid-of-purification-etb-destroy",
+            "cr-101-4-apnap-order",
+            "cr-603-2-triggered-abilities",
+            "cr-701-7-destroy"
+          ],
+          "capability_deps": [
+            "trigger.etb.apnap_optional_nontarget_artifact_enchantment_destroy"
+          ],
+          "reason": "Druid of Purification requires sequential visible APNAP non-target choices of artifacts/enchantments you don't control followed by simultaneous destruction."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b30-druidic-satchel",
+      "source": "p2_wire_b30_tokens_go_wide",
+      "card_name": "Druidic Satchel",
+      "face_name": "Druidic Satchel",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{2}, {T}: Reveal the top card of your library. If it's a creature card, create a 1/1 green Saproling creature token. If it's a land card, put that card onto the battlefield under your control. If it's a noncreature, nonland card, you gain 2 life."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "druidic-satchel-reveal-top-v1",
+          "effects": [
+            {
+              "op": "druidic_satchel_reveal_top",
+              "schema_version": 1
+            }
+          ],
+          "mechanics": [
+            "druidic-satchel-reveal-top",
+            "cr-602-activating-activated-abilities",
+            "cr-701-16-reveal"
+          ],
+          "capability_deps": [
+            "activated.reveal_top.creature_token_land_battlefield_else_life"
+          ],
+          "reason": "Druidic Satchel requires revealing the top library card with non-exclusive creature (Saproling token) and land (battlefield) branches or +2 life."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b31-boompile",
+      "source": "p2_wire_b31_chaos_wheel",
+      "card_name": "Boompile",
+      "face_name": "Boompile",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Flip a coin. If you win the flip, destroy all nonland permanents."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "boompile-coin-flip-destroy-nonland-v1",
+          "effects": [
+            {
+              "op": "boompile_coin_flip_destroy_all_nonland",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "boompile-coin-sweep",
+            "cr-602-activating-activated-abilities",
+            "cr-705-flipping-a-coin"
+          ],
+          "capability_deps": [
+            "activation.coin_flip.destroy_all_nonland_permanents"
+          ],
+          "reason": "Boompile requires an activated coin flip that simultaneously destroys all nonland permanents including itself when won."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b31-dance-with-calamity",
+      "source": "p2_wire_b31_chaos_wheel",
+      "card_name": "Dance with Calamity",
+      "face_name": "Dance with Calamity",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Shuffle your library. As many times as you choose, you may exile the top card of your library. If the total mana value of the cards exiled this way is 13 or less, you may cast any number of spells from among those cards without paying their mana costs."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "dance-with-calamity-push-luck-free-cast-v1",
+          "effects": [
+            {
+              "op": "dance_with_calamity_push_luck_free_cast_batch",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "dance-with-calamity-push-luck",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-608-resolving-spells",
+            "cr-701-20-shuffle"
+          ],
+          "capability_deps": [
+            "spell.library.shuffle_exile_push_luck_free_cast_batch"
+          ],
+          "reason": "Dance with Calamity requires shuffling, repeatable top-card exile with a total mana value <= 13 check, and batch free-casting during resolution."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b31-extract-brain",
+      "source": "p2_wire_b31_chaos_wheel",
+      "card_name": "Extract Brain",
+      "face_name": "Extract Brain",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target opponent chooses X cards from their hand. Look at those cards. You may cast a spell from among them without paying its mana cost."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "extract-brain-opponent-choose-x-cast-v1",
+          "effects": [
+            {
+              "op": "extract_brain_opponent_choose_x_free_cast_one",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "extract-brain-hand-choose",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-608-resolving-spells"
+          ],
+          "capability_deps": [
+            "spell.hand.opponent_choose_x_look_free_cast_one"
+          ],
+          "reason": "Extract Brain requires a target opponent choosing X cards from hand, private look by caster, and optional free cast of up to one spell among them."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b31-fight-rigging",
+      "source": "p2_wire_b31_chaos_wheel",
+      "card_name": "Fight Rigging",
+      "face_name": "Fight Rigging",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, put a +1/+1 counter on target creature you control. Then if you control a creature with power 7 or greater, you may play the exiled card without paying its mana cost."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "field": "step",
+            "op": "eq",
+            "value": "beginning_of_combat"
+          },
+          "template_id": "fight-rigging-combat-counter-hideaway-play-v1",
+          "effects": [
+            {
+              "op": "fight_rigging_combat_counter_hideaway_play",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "fight-rigging-hideaway-payoff",
+            "cr-603-handling-triggered-abilities",
+            "cr-607-linked-abilities",
+            "cr-702-75-hideaway"
+          ],
+          "capability_deps": [
+            "trigger.combat.counter_power_threshold_linked_hideaway_play"
+          ],
+          "reason": "Fight Rigging requires beginning-of-combat +1/+1 counter placement followed by a power >= 7 check to play the linked hideaway exiled card without paying mana."
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b31-furious-rise",
+      "source": "p2_wire_b31_chaos_wheel",
+      "card_name": "Furious Rise",
+      "face_name": "Furious Rise",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, if you control a creature with power 4 or greater, exile the top card of your library. You may play that card until you exile another card with this enchantment."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "field": "step",
+            "op": "eq",
+            "value": "end_step"
+          },
+          "template_id": "furious-rise-end-step-power4-impulse-v1",
+          "effects": [
+            {
+              "op": "furious_rise_end_step_impulse_exile",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "furious-rise-impulse-exile",
+            "cr-603-4-intervening-if",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.end_step.intervening_if_power_exile_until_next"
+          ],
+          "reason": "Furious Rise requires an intervening-if end-step trigger (power >= 4) exiling the top card with play permission lasting until another card is exiled by it."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b31-gogo-mysterious-mime",
+      "source": "p2_wire_b31_chaos_wheel",
+      "card_name": "Gogo, Mysterious Mime",
+      "face_name": "Gogo, Mysterious Mime",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, you may have Gogo become a copy of another target creature you control until end of turn, except its name is Gogo, Mysterious Mime. If you do, Gogo and that creature each get +2/+0 and gain haste until end of turn and attack this turn if able."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "field": "step",
+            "op": "eq",
+            "value": "beginning_of_combat"
+          },
+          "template_id": "gogo-mysterious-mime-combat-copy-pump-haste-v1",
+          "effects": [
+            {
+              "op": "gogo_temporary_self_copy_pump_haste_attack",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "gogo-temporary-self-copy",
+            "cr-508-1d-attack-requirements",
+            "cr-603-handling-triggered-abilities",
+            "cr-707-copying-objects"
+          ],
+          "capability_deps": [
+            "trigger.combat.temporary_self_copy_name_exception_pump_haste_attack"
+          ],
+          "reason": "Gogo, Mysterious Mime requires optional beginning-of-combat temporary self-copy with name exception, granting +2/+0, haste, and attack requirement to both."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b32-clan-defiance",
+      "source": "p2_wire_b32_spells_big",
+      "card_name": "Clan Defiance",
+      "face_name": "Clan Defiance",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one or more —"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "clan-defiance-modal-header-v1",
+          "effects": [
+            {
+              "op": "clan_defiance_modal_header",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "clan-defiance-modal-x-damage",
+            "cr-700-2-modal-spells",
+            "cr-107-3-x-costs"
+          ],
+          "capability_deps": [
+            "spell.modal.clan_defiance_shared_x_damage"
+          ],
+          "reason": "Clan Defiance requires choose-one-or-more modal X damage sharing a single X across chosen modes with partial-fizzle preservation."
+        },
+        {
+          "match": {
+            "exact_material": "• Clan Defiance deals X damage to target creature with flying."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "clan-defiance-mode-flying-v1",
+          "effects": [
+            {
+              "op": "clan_defiance_damage_flying",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "clan-defiance-modal-x-damage",
+            "cr-700-2-modal-spells",
+            "cr-107-3-x-costs"
+          ],
+          "capability_deps": [
+            "spell.modal.clan_defiance_shared_x_damage"
+          ],
+          "reason": "Clan Defiance requires choose-one-or-more modal X damage sharing a single X across chosen modes with partial-fizzle preservation."
+        },
+        {
+          "match": {
+            "exact_material": "• Clan Defiance deals X damage to target creature without flying."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "clan-defiance-mode-nonflying-v1",
+          "effects": [
+            {
+              "op": "clan_defiance_damage_nonflying",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "clan-defiance-modal-x-damage",
+            "cr-700-2-modal-spells",
+            "cr-107-3-x-costs"
+          ],
+          "capability_deps": [
+            "spell.modal.clan_defiance_shared_x_damage"
+          ],
+          "reason": "Clan Defiance requires choose-one-or-more modal X damage sharing a single X across chosen modes with partial-fizzle preservation."
+        },
+        {
+          "match": {
+            "exact_material": "• Clan Defiance deals X damage to target player or planeswalker."
+          },
+          "node_index": 3,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "clan-defiance-mode-player-pw-v1",
+          "effects": [
+            {
+              "op": "clan_defiance_damage_player_or_pw",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "clan-defiance-modal-x-damage",
+            "cr-700-2-modal-spells",
+            "cr-107-3-x-costs"
+          ],
+          "capability_deps": [
+            "spell.modal.clan_defiance_shared_x_damage"
+          ],
+          "reason": "Clan Defiance requires choose-one-or-more modal X damage sharing a single X across chosen modes with partial-fizzle preservation."
+        }
+      ],
+      "expected_node_count": 4
+    },
+    {
+      "handler_id": "b32-cleansing-beam",
+      "source": "p2_wire_b32_spells_big",
+      "card_name": "Cleansing Beam",
+      "face_name": "Cleansing Beam",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Radiance — Cleansing Beam deals 2 damage to target creature and each other creature that shares a color with it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "cleansing-beam-radiance-damage-v1",
+          "effects": [
+            {
+              "op": "cleansing_beam_radiance_damage",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "cleansing-beam-radiance",
+            "cr-105-4-sharing-colors",
+            "cr-608-2b-illegal-targets"
+          ],
+          "capability_deps": [
+            "spell.radiance.cleansing_beam_two_damage"
+          ],
+          "reason": "Cleansing Beam requires Radiance 2 damage to a single targeted creature and all other creatures sharing a color with it on resolution."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b32-cloud-s-limit-break",
+      "source": "p2_wire_b32_spells_big",
+      "card_name": "Cloud's Limit Break",
+      "face_name": "Cloud's Limit Break",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Tiered"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "clouds-limit-break-tiered-keyword-v1",
+          "effects": [
+            {
+              "op": "clouds_limit_break_tiered_cost",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "clouds-limit-break-tiered",
+            "cr-702-183a-tiered",
+            "cr-700-2-modal-spells"
+          ],
+          "capability_deps": [
+            "spell.tiered.clouds_limit_break_destroy_tapped"
+          ],
+          "reason": "Cloud's Limit Break requires Tiered additional-cost modal selection and tapped-creature destruction modes."
+        },
+        {
+          "match": {
+            "exact_material": "• Cross-Slash — {0} — Destroy target tapped creature."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "clouds-limit-break-cross-slash-v1",
+          "effects": [
+            {
+              "op": "clouds_limit_break_cross_slash",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "clouds-limit-break-tiered",
+            "cr-702-183a-tiered",
+            "cr-700-2-modal-spells"
+          ],
+          "capability_deps": [
+            "spell.tiered.clouds_limit_break_destroy_tapped"
+          ],
+          "reason": "Cloud's Limit Break requires Tiered additional-cost modal selection and tapped-creature destruction modes."
+        },
+        {
+          "match": {
+            "exact_material": "• Blade Beam — {1} — Destroy any number of target tapped creatures with different controllers."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "clouds-limit-break-blade-beam-v1",
+          "effects": [
+            {
+              "op": "clouds_limit_break_blade_beam",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "clouds-limit-break-tiered",
+            "cr-702-183a-tiered",
+            "cr-700-2-modal-spells"
+          ],
+          "capability_deps": [
+            "spell.tiered.clouds_limit_break_destroy_tapped"
+          ],
+          "reason": "Cloud's Limit Break requires Tiered additional-cost modal selection and tapped-creature destruction modes."
+        },
+        {
+          "match": {
+            "exact_material": "• Omnislash — {3}{W} — Destroy all tapped creatures."
+          },
+          "node_index": 3,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "clouds-limit-break-omnislash-v1",
+          "effects": [
+            {
+              "op": "clouds_limit_break_omnislash",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "clouds-limit-break-tiered",
+            "cr-702-183a-tiered",
+            "cr-700-2-modal-spells"
+          ],
+          "capability_deps": [
+            "spell.tiered.clouds_limit_break_destroy_tapped"
+          ],
+          "reason": "Cloud's Limit Break requires Tiered additional-cost modal selection and tapped-creature destruction modes."
+        }
+      ],
+      "expected_node_count": 4
+    },
+    {
+      "handler_id": "b32-collective-voyage",
+      "source": "p2_wire_b32_spells_big",
+      "card_name": "Collective Voyage",
+      "face_name": "Collective Voyage",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Join forces — Starting with you, each player may pay any amount of mana. Each player searches their library for up to X basic land cards, where X is the total amount of mana paid this way, puts them onto the battlefield tapped, then shuffles."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "collective-voyage-join-forces-ramp-v1",
+          "effects": [
+            {
+              "op": "collective_voyage_join_forces_ramp",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "collective-voyage-join-forces",
+            "cr-701-19-search",
+            "cr-101-4-apnap-order"
+          ],
+          "capability_deps": [
+            "spell.join_forces.collective_voyage_basic_ramp"
+          ],
+          "reason": "Collective Voyage requires Join forces mana contribution starting with the caster and mandatory basic-land library search/shuffle for every player."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b32-commander-s-insight",
+      "source": "p2_wire_b32_spells_big",
+      "card_name": "Commander's Insight",
+      "face_name": "Commander's Insight",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target player draws X cards plus an additional card for each time they've cast a commander from the command zone this game."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "commanders-insight-x-plus-casts-draw-v1",
+          "effects": [
+            {
+              "op": "commanders_insight_x_plus_casts_draw",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "commanders-insight-draw",
+            "cr-121-drawing-a-card",
+            "cr-903-commander-format"
+          ],
+          "capability_deps": [
+            "spell.draw.commanders_insight_x_plus_casts"
+          ],
+          "reason": "Commander's Insight requires drawing X plus the target player's own commander-from-command-zone cast count."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b32-divine-reckoning",
+      "source": "p2_wire_b32_spells_big",
+      "card_name": "Divine Reckoning",
+      "face_name": "Divine Reckoning",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player chooses a creature they control. Destroy the rest."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "divine-reckoning-apnap-keep-one-wipe-v1",
+          "effects": [
+            {
+              "op": "divine_reckoning_apnap_keep_one_wipe",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "divine-reckoning-apnap-wipe",
+            "cr-101-4-apnap-order",
+            "cr-701-7-destroy"
+          ],
+          "capability_deps": [
+            "spell.wipe.divine_reckoning_apnap_keep_one"
+          ],
+          "reason": "Divine Reckoning requires APNAP creature selection where players see prior choices and all unchosen non-indestructible creatures are destroyed."
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b32-heaven",
+      "source": "p2_wire_b32_spells_big",
+      "card_name": "Heaven",
+      "face_name": "Heaven",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Heaven deals X damage to each creature with flying."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "heaven-split-flying-x-damage-v1",
+          "effects": [
+            {
+              "op": "heaven_damage_creatures_with_flying",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "heaven-earth-aftermath-split",
+            "cr-702-127a-aftermath",
+            "cr-709-split-cards"
+          ],
+          "capability_deps": [
+            "spell.aftermath.heaven_earth_split_x_damage"
+          ],
+          "reason": "Heaven // Earth requires split Aftermath characteristics and X damage to creatures with flying on the Heaven half."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b32-earth",
+      "source": "p2_wire_b32_spells_big",
+      "card_name": "Earth",
+      "face_name": "Earth",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Earth deals X damage to each creature without flying."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "earth-aftermath-nonflying-x-damage-v1",
+          "effects": [
+            {
+              "op": "earth_damage_creatures_without_flying",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "heaven-earth-aftermath-split",
+            "cr-702-127a-aftermath",
+            "cr-709-split-cards"
+          ],
+          "capability_deps": [
+            "spell.aftermath.heaven_earth_split_x_damage"
+          ],
+          "reason": "Heaven // Earth requires split Aftermath characteristics and X damage to creatures without flying on the Earth half."
+        }
+      ],
+      "expected_node_count": 2
+    },
+    {
+      "handler_id": "b33-vedalken-humiliator",
+      "source": "p2_wire_b33_control_steal",
+      "card_name": "Vedalken Humiliator",
+      "face_name": "Vedalken Humiliator",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Metalcraft — Whenever this creature attacks, if you control three or more artifacts, creatures your opponents control lose all abilities and have base power and toughness 1/1 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b33-vedalken-humiliator-metalcraft-v1",
+          "effects": [
+            {
+              "op": "p2_b33_vedalken_humiliator_trigger",
+              "p2_b33_control_steal_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b33-metalcraft-humiliate-snapshot",
+            "cr-603-4-intervening-if",
+            "cr-613-1f-layer-6-abilities",
+            "cr-613-4b-layer-7b-set-pt"
+          ],
+          "capability_deps": [
+            "trigger.attack.metalcraft_opponents_creatures_humiliate",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ],
+          "reason": "Vedalken Humiliator requires a metalcraft intervening-if attack trigger creating a snapshot layer 6/7b continuous effect on all opponents' creatures."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b33-confiscation-coup",
+      "source": "p2_wire_b33_control_steal",
+      "card_name": "Confiscation Coup",
+      "face_name": "Confiscation Coup",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Choose target artifact or creature. You get {E}{E}{E}{E} (four energy counters), then you may pay an amount of {E} equal to that permanent's mana value. If you do, gain control of it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b33-confiscation-coup-energy-control-v1",
+          "effects": [
+            {
+              "op": "p2_b33_confiscation_coup_resolve",
+              "p2_b33_control_steal_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b33-energy-gain-pay-mv-control",
+            "cr-202-3-mana-value",
+            "cr-613-1b-layer-2-control",
+            "cr-800-4a-multiplayer-leave-game"
+          ],
+          "capability_deps": [
+            "continuous.control.fixed_resolution",
+            "cost.energy.fixed_resolution_payment",
+            "spell.energy.gain_four_pay_mv_gain_control"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ],
+          "reason": "Confiscation Coup requires gaining four energy counters on resolution and optionally paying the target permanent's mana value in energy to gain control."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b33-disorder-in-the-court",
+      "source": "p2_wire_b33_control_steal",
+      "card_name": "Disorder in the Court",
+      "face_name": "Disorder in the Court",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Exile X target creatures, then investigate X times. Return the exiled cards to the battlefield tapped under their owners' control at the beginning of the next end step. (To investigate, create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b33-disorder-in-the-court-exile-clues-v1",
+          "effects": [
+            {
+              "op": "p2_b33_disorder_in_the_court_resolve",
+              "p2_b33_control_steal_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b33-exile-x-investigate-delayed-return",
+            "cr-603-7-delayed-triggered-abilities",
+            "cr-608-2b-partial-resolution",
+            "cr-701-35-investigate"
+          ],
+          "capability_deps": [
+            "keyword_action.investigate.fixed",
+            "permanent.exile.effect",
+            "spell.exile_x.investigate_x_delayed_tapped_return",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ],
+          "reason": "Disorder in the Court requires exiling X target creatures, investigating X times, and returning nontoken exiled cards tapped under their owners' control at end step."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b33-domineering-will",
+      "source": "p2_wire_b33_control_steal",
+      "card_name": "Domineering Will",
+      "face_name": "Domineering Will",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Target player gains control of up to three target nonattacking creatures until end of turn. Untap those creatures. They block this turn if able."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b33-domineering-will-control-block-v1",
+          "effects": [
+            {
+              "op": "p2_b33_domineering_will_resolve",
+              "p2_b33_control_steal_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b33-target-player-control-untap-must-block",
+            "cr-509-1c-blocking-requirements",
+            "cr-613-1b-layer-2-control",
+            "cr-701-21b-untap"
+          ],
+          "capability_deps": [
+            "combat.block.requirement_this_combat",
+            "continuous.control.announced_creature_set",
+            "permanent.untap.effect",
+            "spell.control.target_player_three_nonattacking_untap_block"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ],
+          "reason": "Domineering Will requires granting a target player control of up to three nonattacking creatures until end of turn, untapping them, and requiring them to block."
+        }
+      ],
+      "expected_node_count": 1
+    },
+    {
+      "handler_id": "b33-espers-to-magicite",
+      "source": "p2_wire_b33_control_steal",
+      "card_name": "Espers to Magicite",
+      "face_name": "Espers to Magicite",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Exile each opponent's graveyard. When you do, choose up to one target creature card exiled this way. Create a token that's a copy of that card, except it's an artifact and it loses all other card types."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b33-espers-to-magicite-exile-copy-v1",
+          "effects": [
+            {
+              "op": "p2_b33_espers_to_magicite_resolve",
+              "p2_b33_control_steal_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b33-exile-opponents-gy-reflexive-artifact-copy",
+            "cr-205-3d-subtypes-on-type-change",
+            "cr-603-12-reflexive-triggered-abilities",
+            "cr-707-2-copiable-values"
+          ],
+          "capability_deps": [
+            "card.exile.public_graveyard",
+            "spell.graveyard_exile.reflexive_artifact_only_copy_token",
+            "token.creation.fixed_copy",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ],
+          "reason": "Espers to Magicite requires exiling each opponent's graveyard and firing a reflexive trigger that creates an artifact-only token copy of an exiled creature card."
+        }
+      ],
+      "expected_node_count": 1
+    }
+  ]
+}

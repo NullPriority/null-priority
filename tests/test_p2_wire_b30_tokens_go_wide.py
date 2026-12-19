@@ -9,34 +9,47 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b30_tokens_go_wide import (
-    BLINKMOTH_URN_CAPABILITY,
-    BLINKMOTH_URN_NAME,
-    BLINKMOTH_URN_ORACLE_ID,
-    BLINKMOTH_URN_TEMPLATE_ID,
-    DECREE_CYCLING_TRIGGER_TEMPLATE_ID,
-    DECREE_OF_JUSTICE_CAPABILITY,
-    DECREE_OF_JUSTICE_NAME,
-    DECREE_OF_JUSTICE_ORACLE_ID,
-    DRUIDIC_SATCHEL_CAPABILITY,
-    DRUIDIC_SATCHEL_NAME,
-    DRUIDIC_SATCHEL_ORACLE_ID,
-    DRUIDIC_SATCHEL_TEMPLATE_ID,
-    DRUID_OF_PURIFICATION_CAPABILITY,
-    DRUID_OF_PURIFICATION_NAME,
-    DRUID_OF_PURIFICATION_ORACLE_ID,
-    DRUID_OF_PURIFICATION_TEMPLATE_ID,
-    FOLK_HERO_CAPABILITY,
-    FOLK_HERO_NAME,
-    FOLK_HERO_ORACLE_ID,
-    FOLK_HERO_TEMPLATE_ID,
-    GAHIJI_HONORED_ONE_CAPABILITY,
-    GAHIJI_HONORED_ONE_NAME,
-    GAHIJI_HONORED_ONE_ORACLE_ID,
-    GAHIJI_TEMPLATE_ID,
-    P2_B30_TOKENS_GO_WIDE_CAPABILITIES,
-    P2_B30_TOKENS_GO_WIDE_ORACLE_IDS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b30_tokens_go_wide to p2_wire_specs/sb_1.json.
+DECREE_OF_JUSTICE_NAME = "Decree of Justice"
+BLINKMOTH_URN_NAME = "Blinkmoth Urn"
+FOLK_HERO_NAME = "Folk Hero"
+GAHIJI_HONORED_ONE_NAME = "Gahiji, Honored One"
+DRUID_OF_PURIFICATION_NAME = "Druid of Purification"
+DRUIDIC_SATCHEL_NAME = "Druidic Satchel"
+DECREE_OF_JUSTICE_ORACLE_ID = "67a98359-6f02-4556-ad47-c01b643686d6"
+BLINKMOTH_URN_ORACLE_ID = "08497e8f-3521-48e4-a1e7-c192b485d891"
+FOLK_HERO_ORACLE_ID = "c5126d6e-969c-4034-98e3-f8653163346f"
+GAHIJI_HONORED_ONE_ORACLE_ID = "110d5d45-7174-4d1b-9e9c-e1ccd950ee3b"
+DRUID_OF_PURIFICATION_ORACLE_ID = "5bb32efd-9e58-4021-bbda-4ffccfa1d601"
+DRUIDIC_SATCHEL_ORACLE_ID = "75a4ddf5-1b3c-4dde-a6e4-4346e46cebf1"
+P2_B30_TOKENS_GO_WIDE_ORACLE_IDS: dict[str, str] = {
+    DECREE_OF_JUSTICE_NAME: DECREE_OF_JUSTICE_ORACLE_ID,
+    BLINKMOTH_URN_NAME: BLINKMOTH_URN_ORACLE_ID,
+    FOLK_HERO_NAME: FOLK_HERO_ORACLE_ID,
+    GAHIJI_HONORED_ONE_NAME: GAHIJI_HONORED_ONE_ORACLE_ID,
+    DRUID_OF_PURIFICATION_NAME: DRUID_OF_PURIFICATION_ORACLE_ID,
+    DRUIDIC_SATCHEL_NAME: DRUIDIC_SATCHEL_ORACLE_ID,
+}
+DECREE_OF_JUSTICE_CAPABILITY = "trigger.cycle.optional_pay_x_create_soldier_tokens"
+BLINKMOTH_URN_CAPABILITY = "trigger.step.first_main_untapped_artifact_count_colorless_mana"
+FOLK_HERO_CAPABILITY = "static.background.owned_commanders_shared_creature_type_cast_draw_opt"
+GAHIJI_HONORED_ONE_CAPABILITY = "trigger.attack.opponent_or_pw_power_pump"
+DRUID_OF_PURIFICATION_CAPABILITY = "trigger.etb.apnap_optional_nontarget_artifact_enchantment_destroy"
+DRUIDIC_SATCHEL_CAPABILITY = "activated.reveal_top.creature_token_land_battlefield_else_life"
+P2_B30_TOKENS_GO_WIDE_CAPABILITIES: dict[str, str] = {
+    DECREE_OF_JUSTICE_NAME: DECREE_OF_JUSTICE_CAPABILITY,
+    BLINKMOTH_URN_NAME: BLINKMOTH_URN_CAPABILITY,
+    FOLK_HERO_NAME: FOLK_HERO_CAPABILITY,
+    GAHIJI_HONORED_ONE_NAME: GAHIJI_HONORED_ONE_CAPABILITY,
+    DRUID_OF_PURIFICATION_NAME: DRUID_OF_PURIFICATION_CAPABILITY,
+    DRUIDIC_SATCHEL_NAME: DRUIDIC_SATCHEL_CAPABILITY,
+}
+DECREE_CYCLING_TRIGGER_TEMPLATE_ID = "decree-of-justice-cycling-trigger-v1"
+BLINKMOTH_URN_TEMPLATE_ID = "blinkmoth-urn-first-main-mana-v1"
+FOLK_HERO_TEMPLATE_ID = "folk-hero-background-cast-draw-v1"
+GAHIJI_TEMPLATE_ID = "gahiji-honored-one-attack-pump-v1"
+DRUID_OF_PURIFICATION_TEMPLATE_ID = "druid-of-purification-etb-apnap-destroy-v1"
+DRUIDIC_SATCHEL_TEMPLATE_ID = "druidic-satchel-reveal-top-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b30_tokens_go_wide import (
