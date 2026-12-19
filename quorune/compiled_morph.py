@@ -57,7 +57,11 @@ def compiled_fixed_mana_face_down_method_spec(
     if (
         record is None or not identity or record.oracle_id != identity
         or method not in printed_face_down_cast_methods(record)
-        or not use_copiable_source and card.annotations.get("copy_overrides") is not None
+        or not use_copiable_source and (
+            card.annotations.get("copy_overrides") is not None
+            or getattr(card, "permanent_composition", None) is not None
+            or getattr(card, "active_face", None) is not None
+        )
     ):
         return None
     fixed_registry = default_fixed_mana_morph_registry()
@@ -68,6 +72,8 @@ def compiled_fixed_mana_face_down_method_spec(
         active_zone="all",
         event=FACE_DOWN_METHOD_RUNTIME_EVENTS[method],
     ):
+        if getattr(program, "oracle_id", record.oracle_id) != record.oracle_id:
+            continue
         if not host.semantic_program_is_current_trusted(program):
             continue
         if not program_has_complete_card_program_admission(program):
