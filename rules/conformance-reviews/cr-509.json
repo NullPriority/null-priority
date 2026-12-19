@@ -504,27 +504,30 @@
       "rule_id": "509.3b",
       "rule_text_sha256": "e0975e181aeeb9bbb64793ba392e2428d339a5d111ff3575186b295754bd6b67",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._issue_next_blocker",
-        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers",
-        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers",
+        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_blocks_and_becomes_blocked_by_pair_cardinality_and_put_blocking",
+        "tests.test_qualified_block_pairs.QualifiedBlockPairOwnerTests.test_sealed_counterpart_queries_keep_color_type_subtype_numeric_and_exact_pair_identity"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "per_attacker_blocks_trigger_provenance_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "One blocker blocking several attackers and per-relationship trigger provenance are absent.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: creature.blocks dispatches once per declared (blocker, attacker) pair with blocked_attacker provenance and does not fire for put-blocking entries."
       ]
     },
     {
@@ -563,27 +566,30 @@
       "rule_id": "509.3d",
       "rule_text_sha256": "f8ce3e0848233fbc7868caf702dea33f09d118bbca9b290adee1503016f1cce9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._issue_next_blocker",
-        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers",
-        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers",
+        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_blocks_and_becomes_blocked_by_pair_cardinality_and_put_blocking",
+        "tests.test_block_transitions.BlockTransitionModelTests.test_put_blocking_preserves_attacker_events_without_blocker_bushido"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "per_blocker_becomes_blocked_trigger_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Declared, effect-created, and enters-blocking relationship events are not distinguished.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: creature.becomes_blocked_by dispatches once per blocking creature for both declared blockers and creatures put onto the battlefield blocking."
       ]
     },
     {
@@ -612,28 +618,31 @@
       "rule_id": "509.3f",
       "rule_text_sha256": "d40d826c499f10b6b0eabe205245f16f558e6a5f0244b01055991fbf1c402b72",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._issue_next_blocker",
-        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers",
-        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers",
-        "quorune.rules.block_characteristics.block_characteristic_contexts"
+        "quorune.rules.block_characteristics.block_characteristic_contexts",
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_qualified_block_pairs.QualifiedBlockPairOwnerTests.test_sealed_counterpart_queries_keep_color_type_subtype_numeric_and_exact_pair_identity",
+        "tests.test_qualified_block_pairs.QualifiedBlockPairOwnerTests.test_fact_capture_is_immutable_and_historical_absence_keeps_the_old_event_shape",
+        "tests.test_qualified_block_pairs.QualifiedBlockPairOwnerTests.test_fact_capture_deduplicates_qualities_without_removing_ability_instances"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "block_trigger_characteristic_snapshot_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "The engine does not capture a trigger-time characteristic snapshot for blocker events.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: block_characteristic_contexts captures immutable participant characteristics at the block transition snapshot."
       ]
     },
     {
@@ -670,77 +679,87 @@
       "rule_id": "509.4",
       "rule_text_sha256": "1a17bf4673661a8ce4831acc093072bfd69aafb51eafe8e37dd51ab7e969e1de",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.block_transition_engine_adapter.commit_engine_put_blocking",
-        "quorune.combat_relationship_state.commit_block_declaration"
+        "quorune.block_transition_engine_adapter.prepare_blocking_entry",
+        "quorune.block_transition_engine_adapter.complete_blocking_entry",
+        "quorune.block_transition_engine_adapter.commit_engine_put_blocking"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_put_blocking_bypasses_declaration_restrictions_and_prompts_unspecified",
+        "tests.test_block_transitions.BlockTransitionCommitAndResolutionTests.test_relationship_commit_uses_one_typed_mutation_owner"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "put_onto_battlefield_blocking_choice_and_provenance_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Generic entry blocking, controller choice, and the distinction between blocking and having blocked are absent.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: put-onto-battlefield blocking prompts the entering controller when the attacker is unspecified and commits via the canonical relationship owner."
       ]
     },
     {
       "rule_id": "509.4a",
       "rule_text_sha256": "1ee9897784187269e43efff804d4ddd9c881305ee31eb76b6ed91b36ede2fc35",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.block_transition_engine_adapter.commit_engine_put_blocking",
-        "quorune.combat_relationship_state.commit_block_declaration"
+        "quorune.block_transition_engine_adapter._put_blocking_assignments",
+        "quorune.block_transition_engine_adapter.commit_engine_put_blocking"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_put_blocking_validates_defended_player_and_active_attacker"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "entry_blocking_attacker_and_defender_revalidation_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "The specified attacker and defending-player relationship are not revalidated for entry blocking.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: if the specified creature is no longer attacking (or not attacking the entering controller's defended side), the entering creature lands on the battlefield without blocking."
       ]
     },
     {
       "rule_id": "509.4b",
       "rule_text_sha256": "62a9f970cde4e8f1cc817425dc86724f538c3ce31060244bed9aa4684e37b6f8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.block_transition_engine_adapter.commit_engine_put_blocking",
-        "quorune.combat_relationship_state.commit_block_declaration"
+        "quorune.block_transition_engine_adapter._put_blocking_assignments"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_put_blocking_bypasses_declaration_restrictions_and_prompts_unspecified"
+      ],
       "required_scenarios": [
         "positive",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "entry_blocking_bypass_of_declaration_constraints_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No generic entry-blocking operation exists on which to enforce this declaration-only exception.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: put-onto-battlefield blocking does not consult block declaration requirements or restrictions."
       ]
     }
   ]

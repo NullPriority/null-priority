@@ -281,56 +281,64 @@
       "rule_id": "506.3d",
       "rule_text_sha256": "6b14882bbf706c8f58f86256ca6a79fac0ddf0a670ce2e94f5b3d17ea16dbe8e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.attacking_card_entry.commit_attacking_entry",
-        "quorune.engine.CommanderEngine._attack_target_details",
-        "quorune.combat_relationship_state.commit_attack_declaration",
-        "quorune.token_creation._prepare_token_objects",
-        "quorune.token_creation._commit_token_specs"
+        "quorune.combat_relationship_state.is_unblocked_attacker_after_declaration",
+        "quorune.combat_relationship_state.commit_blocked_status"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_late_entry_attacker_is_unblocked_until_blocked_status_or_removal",
+        "tests.test_attacking_card_entry.AttackingCardEntryNativeTests.test_captain_keeps_its_hand_private_and_enters_attacking_without_declaring_again"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "late_entry_attacking_and_unblocked_status_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "The engine has no generic late entry-attacking operation or explicit unblocked provenance.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: creatures entering attacking during declare blockers (after declaration), combat damage, or end of combat are unblocked until blocked status is committed or they are removed from combat."
       ]
     },
     {
       "rule_id": "506.3e",
       "rule_text_sha256": "a6f1beddc7a73dd60680d2b5721862bcc74b51ef203bf3269a8e4d15b23214a3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.block_transition_engine_adapter.commit_engine_put_blocking",
+        "quorune.block_transition_engine_adapter._put_blocking_assignments",
         "quorune.combat_relationship_state.commit_block_declaration"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_put_blocking_validates_defended_player_and_active_attacker",
+        "tests.test_block_transitions.BlockTransitionModelTests.test_put_blocking_preserves_attacker_events_without_blocker_bushido"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "entry_blocking_defended_object_validation_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Effect-created blockers and defended-player/planeswalker/Battle validation are not represented generically.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: entering creatures instructed to block an attacker not attacking their controller (or a permanent they control/protect) remain on the battlefield without becoming blocking creatures."
       ]
     },
     {
@@ -501,26 +509,30 @@
       "rule_id": "506.4d",
       "rule_text_sha256": "c7372ea6cb55518b4b74eaa96eca9f53258d8751ae9bbf0181a8ca0c87809f4a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._remove_invalid_combat_objects",
+        "quorune.engine.CommanderEngine._remove_invalid_combat_batch",
+        "quorune.combat_relationship_state.stabilize_attack_recipients",
         "quorune.combat_relationship_state.remove_combat_relationships"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_hybrid_blocking_creature_planeswalker_type_transitions"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "hybrid_blocking_creature_planeswalker_type_transition_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "The engine lacks a generic dual-role blocking-creature/attacked-planeswalker state model.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in Wave 8: a permanent that is both a blocking creature and an attacked planeswalker drops only the lost role on single-type loss and exits both roles when losing both types."
       ]
     },
     {
@@ -719,22 +731,33 @@
       "rule_id": "506.8d",
       "rule_text_sha256": "4ad57f6dd96e0c9e3680d6f7567d64e34d44c5248e42454f17c4c5df203a0b45",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.rules.combat_window.CombatWindow",
+        "quorune.rules.combat_window.record_first_combat_step",
+        "quorune.turn_history.record_begun_combat_phase"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_windows.CombatWindowTests.test_empty_attack_then_extra_combat",
+        "tests.test_combat_windows.CombatWindowTests.test_first_full_combat_remains_authoritative_through_empty_second",
+        "tests.test_combat_windows.CombatWindowTests.test_skipped_phase_and_reset",
+        "tests.test_combat_windows.CombatWindowCommandTests.test_skipped_blockers_reject_cast_and_replay"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "first_combat_only_relative_timing_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "The engine does not number multiple combat phases within a turn for timing predicates."
+        "Verified live in Wave 8: first-combat-only relative timing tracks the first combat phase across empty attacks, extra combat phases, and skipped combat phases."
       ]
     },
     {
