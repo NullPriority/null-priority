@@ -16,7 +16,7 @@ GRAVEYARD_SELF_RETURN_EVENTS = frozenset({
     "artifact.enter", "enchantment.enter", "permanent.sacrificed", FIRST_LIFE_GAIN_EVENT, "card.second_draw",
     DUNGEON_COMPLETED_EVENT,
 })
-GRAVEYARD_SELF_ENTRY_EVENTS = GRAVEYARD_SELF_RETURN_EVENTS | {'player.committed_crime', 'creature.dies'}
+GRAVEYARD_SELF_ENTRY_EVENTS = GRAVEYARD_SELF_RETURN_EVENTS | {'player.committed_crime', 'creature.dies', 'card.drawn'}
 
 
 def face_return():

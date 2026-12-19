@@ -1045,6 +1045,26 @@ def fixed_counter_trigger_binding(
             variant="controller_second_draw",
             body=second_draw.group("body"),
         )
+    ordinal_draw = re.fullmatch(
+        r"When(?:ever)? you draw your (?P<ordinal>third|fourth) card (?:each turn|in a turn), (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if ordinal_draw is not None:
+        from .public_event_binding_spec import FixedPublicEventBindingSpec
+
+        ordinal = {"third": 3, "fourth": 4}[ordinal_draw["ordinal"].casefold()]
+        binding = FixedPublicEventBindingSpec(
+            event="card.drawn", variant="controller_card_draw", body=ordinal_draw["body"],
+            template_id="fixed-counter-controller-card-draw-trigger-v1",
+            mechanic="trigger-event-normalized-card-draw",
+            condition={"all": [
+                {"field": "player", "op": "eq", "value": "$source.controller"},
+                {"field": "draw_ordinal", "op": "eq", "value": ordinal},
+            ]},
+        )
+        return public_binding_from_spec(binding, binding_type=FixedCounterTriggerBinding,
+                                        event_type=FixedCounterTriggerEvent)
     if material_line.casefold().startswith("whenever you draw your fifth card "):
         from _quorune_rules_native import controller_fifth_draw_body
         from .public_event_binding_spec import FixedPublicEventBindingSpec
