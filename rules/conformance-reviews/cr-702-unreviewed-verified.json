@@ -7614,6 +7614,94 @@
       "notes": [
         "B6 live-verified GREEN: test_reconfigure (17/17 OK). Covers both attach and unattach activated abilities, sorcery timing, self-attach rejection, and creature-type loss/restore."
       ]
+    },
+    {
+      "rule_id": "702.52a",
+      "rule_text_sha256": "8080ee0fbf4e606cad6d5aa8f0f4935fde21cc9f19a719d8d4e0a42786f7a34c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_nodes.dredge_keyword_node",
+        "quorune.semantic_runtime.draw_replacements.DredgeReplacementHandler",
+        "quorune.drawing.transaction._commit_dredge"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2DredgeTests.test_b5w2_702_52a_dredge_replaces_draw_mills_and_returns_source",
+        "tests.test_rules_b5w2_keywords.B5w2DredgeTests.test_b5w2_702_52a_dredge_exact_library_size_and_optional_decline"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b5w2_keywords (11/11 PASS): Dredge N replaces a draw from the graveyard, mills N cards, returns the pinned source to hand, succeeds at exact library size N, and leaves draw pending when optional Dredge is declined."
+      ]
+    },
+    {
+      "rule_id": "702.52b",
+      "rule_text_sha256": "ac7b65c91adf87c178d3d70196b456b46d5b8bcaf3874a6f1a1bb42e086f89a5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.replacement.application.apply_replacement",
+        "quorune.drawing.transaction._commit_dredge"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2DredgeTests.test_b5w2_702_52b_dredge_blocked_when_library_smaller_than_n"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b5w2_keywords (11/11 PASS): with library size < N, Dredge is not offered (normal draw occurs, 0 milled), direct DredgeDraw application raises ReplacementEffectError, and post-prepare library shrinkage fails closed in _commit_dredge with unchanged state hash."
+      ]
+    },
+    {
+      "rule_id": "702.65b",
+      "rule_text_sha256": "a235d7642c9de8bddca707887b842957cbb00e929a752653c4d410763a107665",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.zone_exchange.ZoneExchangePlan.aura_swap",
+        "quorune.rules.aura_swap.execute_aura_swap"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2AuraSwapTests.test_b5w2_702_65b_aura_swap_illegal_target_or_foreign_owner_has_no_effect",
+        "tests.test_rules_b5w2_keywords.B5w2AuraSwapTests.test_b5w2_702_65a_aura_swap_parser_and_live_exchange"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live via test_rules_b5w2_keywords (11/11 PASS): when the chosen Aura cannot legally enchant the host permanent, when the activating controller does not own the Aura, or when a non-Aura card is selected, ZoneExchangePlan.aura_swap / execute_aura_swap commits nothing and preserves authoritative_state_hash."
+      ]
     }
   ]
 }

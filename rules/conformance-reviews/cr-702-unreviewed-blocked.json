@@ -131,42 +131,6 @@
       ]
     },
     {
-      "rule_id": "702.52a",
-      "rule_text_sha256": "8080ee0fbf4e606cad6d5aa8f0f4935fde21cc9f19a719d8d4e0a42786f7a34c",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_52a_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.52a (702.52 (Dredge)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.52b",
-      "rule_text_sha256": "ac7b65c91adf87c178d3d70196b456b46d5b8bcaf3874a6f1a1bb42e086f89a5",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_52b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.52b (702.52 (Dredge)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
       "rule_id": "702.55a",
       "rule_text_sha256": "1617acfa63abf15c8ff79606bb2e1551b37eaf067b1a2eef9a5c17dfddd2882e",
       "classification": "behavioral",
@@ -236,24 +200,6 @@
       ],
       "notes": [
         "Rule 702.65a (702.65 (Aura Swap)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.65b",
-      "rule_text_sha256": "a235d7642c9de8bddca707887b842957cbb00e929a752653c4d410763a107665",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_65b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.65b (702.65 (Aura Swap)) has no verified executable conformance test covering this exact rule."
       ]
     },
     {
