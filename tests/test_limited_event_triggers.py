@@ -291,6 +291,7 @@ class LimitedEventTriggerRuntimeTests(unittest.TestCase):
         self.assertEqual(bhand,len(session.state.players['B'].zones['hand']))
         self.assertEqual(identity,session.state.cards[observer.object_id].logical_object_id)
         self.replay(session)
+        engine.permissions.invalidate_current();engine.state.pending_decision=None
         engine._begin_turn(TurnEntry(turn_id='limit-next-turn',player='B'))
         third=session.state.cards[spells[2].object_id]
         engine.state.players['A'].zones['hand'].remove(third.object_id)

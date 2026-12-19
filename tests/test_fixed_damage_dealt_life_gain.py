@@ -157,10 +157,10 @@ class FixedDamageDealtLifeGainTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="B")
         self.assert_closed(game, source)
         self.prepare(game)
-        game.engine._begin_turn(TurnEntry(turn_id="dealt-life-upkeep", player="A",
-                                          created_sequence=game.state.turn_sequence))
         game.engine.permissions.invalidate_current()
         game.state.pending_decision = None
+        game.engine._begin_turn(TurnEntry(turn_id="dealt-life-upkeep", player="A",
+                                          created_sequence=game.state.turn_sequence))
         game.engine.pump()
         self.assertEqual("upkeep", game.state.step)
         self.assertEqual(1, self.trigger_count(game, source))
