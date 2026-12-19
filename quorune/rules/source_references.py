@@ -290,7 +290,7 @@ def substitute_gained_ability_self_name(
         for name in sorted(spec.display_names, key=len, reverse=True)
     )
     pattern = re.compile(
-        rf"(?P<prefix>\bnamed\s+)?(?<!\w)(?P<self>{alternatives})(?!\w)",
+        rf"(?P<prefix>\bnamed\s+)?(?<![\w-])(?P<self>{alternatives})(?![\w-])",
         re.IGNORECASE,
     )
     return pattern.sub(
