@@ -891,6 +891,26 @@ def _attachment_death_spec(
 def _controlled_zone_departure_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    leaves_without_dying = re.fullmatch(
+        r"Whenever another creature you control leaves the battlefield without dying, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if leaves_without_dying is not None:
+        return _spec(
+            "permanent.leave",
+            "other_controlled_creature_leaves_without_dying",
+            leaves_without_dying["body"],
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "from", "op": "eq", "value": "battlefield"},
+                {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                {"field": "to", "op": "ne", "value": "graveyard"},
+            ),
+        )
     controlled_enchantment = _CONTROLLED_ENCHANTMENT_GRAVEYARD_TRIGGER.fullmatch(
         material_line
     )
@@ -937,6 +957,24 @@ def _controlled_zone_departure_spec(
 def _controlled_entry_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    villain_or_artifact = re.fullmatch(
+        r"Whenever another Villain and/or artifact you control enters, (?P<body>.+)",
+        material_line, re.I,
+    )
+    if villain_or_artifact is not None:
+        return _spec(
+            "permanent.enter", "other_controlled_villain_or_artifact_enters",
+            villain_or_artifact["body"], "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"any": [
+                    {"field": "subtypes", "op": "contains_any", "value": ["villain"]},
+                    {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                ]},
+            ),
+        )
     artifact_or_vehicle = re.fullmatch(
         r"Whenever another nontoken artifact creature or Vehicle you control enters, (?P<body>.+)",
         material_line, re.I,
