@@ -65,7 +65,11 @@ class SourcePowerMonstrosityCompilerTests(TestCase):
             "quorune.counter_placement_sets.source_power_combat_target_counter_node_capabilities",
             "quorune.compiler.self_counter_keyword_actions.controlled_counter_monstrosity_activation",
         ):
-            with self.subTest(owner=name), patch(name, return_value=()):
+            with (
+                self.subTest(owner=name),
+                patch("quorune.rules.special_node_shapes._LAZY_IMPORTS__OWNED_SPECIAL_RESULT_CAPABILITIES", None),
+                patch(name, return_value=()),
+            ):
                 self.assertNotEqual("exact", self.compile(text).status)
 
     def test_shape_validation_preserves_plain_and_frozen_scoped_amounts(self):

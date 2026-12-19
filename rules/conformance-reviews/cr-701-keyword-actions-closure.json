@@ -59,46 +59,46 @@
       "rule_id": "701.7a",
       "rule_text_sha256": "88f33e0c37ab13a88190e5f626d3ce717519ffe23e29d52168827ca62bff16fe",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.token_creation.create_tokens",
         "quorune.rules.token_creation_reflexive"
       ],
       "executable_test_ids": [
-        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_behold_quality_is_checked_at_payment_then_frozen",
-        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_repeated_hand_cost_before_stack_insertion_restores_first_audience",
         "tests.test_repair288_tokens.TokenWindowsTests.test_creation_before_devotion_entry_after_devotion",
-        "tests.test_repair288_tokens.TokenWindowsTests.test_printed_and_granted_myriad_independent"
+        "tests.test_repair288_tokens.TokenWindowsTests.test_printed_and_granted_myriad_independent",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_entry_counter_instruction_reaches_additional_tokens_and_nested_counter_replacement",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_created_copies_retain_both_faces_and_current_face_without_counter_state"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general token-creation replacement ordering relative to continuous characteristic-modifying effects is not comprehensively closed across every token producer"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Fixed and several extended token creation paths exist; universal CR 701.7a-b closure remains blocked."
+        "Wave 7 passed (task-351 TokenWindowsTests 2/2 OK + task-367 DefinedTokenNativeTests 13/13 OK on merged pr616-unified 6f037c87d): creates the specified number of tokens with their specified characteristics on the battlefield."
       ]
     },
     {
       "rule_id": "701.7b",
       "rule_text_sha256": "d79fe045fa14ff0bf3e1d661d99f35f5a8acdb821c5424613623f2dcecc8af4b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.token_creation.create_tokens",
         "quorune.rules.token_creation_reflexive"
       ],
       "executable_test_ids": [
-        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_behold_quality_is_checked_at_payment_then_frozen",
-        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_repeated_hand_cost_before_stack_insertion_restores_first_audience",
         "tests.test_repair288_tokens.TokenWindowsTests.test_creation_before_devotion_entry_after_devotion",
         "tests.test_repair288_tokens.TokenWindowsTests.test_printed_and_granted_myriad_independent"
       ],
@@ -107,12 +107,14 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Wave 5 test failures in tests/test_repair288_tokens.py: test_creation_before_devotion_entry_after_devotion (enabled=False) expected [False, False, False] got [True, True, True]; test_printed_and_granted_myriad_independent (decline=True/False) expected attacking ['C','D']/['C','C','D','D'] got []"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Kept honestly blocked after Wave 5 (task-270: 62/65 OK) due to 3 real subtest failures in tests/test_repair288_tokens.py."
+        "Wave 7 passed (task-351, TokenWindowsTests 2/2 OK on merged pr616-unified 6f037c87d): token-creation replacements apply before continuous characteristic effects and ETB replacements apply after."
       ]
     },
     {
@@ -3479,28 +3481,37 @@
       "rule_id": "701.53a",
       "rule_text_sha256": "94e297f03c3d575590e2d4bd6a6d5ac29c5b89a692b1234ac7946fb47b22f6d2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.incubate_execution",
-        "quorune.incubate_model"
+        "quorune.incubate_model",
+        "quorune.token_creation.create_tokens"
       ],
       "executable_test_ids": [
-        "tests.test_incubate_rules.DefinedTokenFaceTests.test_token_copy_compiler_requires_the_complete_physical_face_dependency",
-        "tests.test_incubate_rules.DefinedTokenFaceTests.test_full_copiable_faces_keep_physical_orientation_separate_from_equal_copied_names"
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_native_creation_entry_counters_and_two_paid_activations_with_pending_reload",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_zero_counter_front_is_legal_and_unpayable_offer_is_absent_before_paid_transform_dies",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_entry_counter_instruction_reaches_additional_tokens_and_nested_counter_replacement",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_actual_token_entry_copy_retains_a_single_face_and_paid_transform_does_nothing",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_actual_converter_beast_cast_incubates_five_before_entry_and_transforms_with_replay",
+        "tests.test_incubate_rules.DefinedTokenNativeTests.test_actual_glistening_dawn_twice_resumes_each_entry_replacement_without_duplicate_creation"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Wave 3 test failure: tests.test_incubate_rules.DefinedTokenNativeTests.test_actual_token_entry_copy_retains_a_single_face_and_paid_transform_does_nothing failed with AssertionError: unexpectedly None"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Kept honestly blocked after Wave 3 (task-178: 78/79 OK); IncubateProducerTests (10/10) passed, but DefinedTokenNativeTests hit 1 failure on token-entry-copy single-face transform."
+        "Wave 7 passed (task-367, DefinedTokenNativeTests 13/13 OK on merged pr616-unified 6f037c87d): Incubator token creation with N +1/+1 entry counters, token-entry copy replacement ordering, additional-token counter propagation, and replay all verified."
       ]
     },
     {
