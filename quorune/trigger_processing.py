@@ -1124,6 +1124,7 @@ def trigger_occurrence_observations(host, program, event, context):
     from .rules.entry_control_exchange import entry_exchange_trigger_context
     from .rules.discarded_card_exile import discarded_card_exile_trigger_context
     from .saga_lifecycle import final_saga_life_drain_context
+    from .rules.optional_counter_capability_shapes import death_object_power_counter_trigger_context
     from .rules.combat_receiving_life import combat_receiving_life_trigger_context
     from .rules.event_player_result_shapes import damaged_player_artifact_treasure_context
     from .rules.combat_damaged_player_metrics import trigger_context as combat_damage_metric_context
@@ -1141,6 +1142,7 @@ def trigger_occurrence_observations(host, program, event, context):
             **entry_exchange_trigger_context(program, event, context),
             **discarded_card_exile_trigger_context(program, event),
             **final_saga_life_drain_context(program, event, context, host.state.cards.values()),
+            **death_object_power_counter_trigger_context(program, event, context, host.state.cards.values()),
             **combat_receiving_life_trigger_context(host, program, event, context),
             **damaged_player_artifact_treasure_context(program, event, context),
             **combat_damage_metric_context(program, event, context),

@@ -304,11 +304,111 @@ def optional_fixed_counter_event_trigger_node_capabilities(
         dependency.startswith("counter.producer.")
         for dependency in nested_dependencies
     ):
-        return ()
+        scalar = _event_object_power_counter_dependencies(nested_effects, target_schema, mechanics)
+        if not scalar:
+            return ()
+        return scalar
     return (
         "counter.producer.optional_fixed_event_trigger",
         *sorted(nested_dependencies),
     )
+
+
+def _event_object_power_counter_dependencies(effects, target_schema, mechanics):
+    from ..scalar_effect_amount_model import (
+        SCALAR_AMOUNT_CAPABILITY,
+        ScalarAmountOrigin,
+        ScalarEffectAmountSpec,
+    )
+
+    if (
+        target_schema is not None
+        or len(effects) != 1
+        or not {"cr-122-counters", "scalar-effect-amount"} <= mechanics
+    ):
+        return ()
+    child = effects[0]
+    if (
+        not isinstance(child, Mapping)
+        or set(child) != {"op", "card", "counter", "amount", "source"}
+        or child.get("op") != "place_counters"
+        or child.get("card") != "$source.zone_object"
+        or child.get("counter") != "+1/+1"
+        or child.get("source") != "$source"
+        or not isinstance(child.get("amount"), Mapping)
+    ):
+        return ()
+    try:
+        spec = ScalarEffectAmountSpec.from_dict(child["amount"])
+    except (TypeError, ValueError):
+        return ()
+    if (
+        spec.origin is not ScalarAmountOrigin.EVENT_OBJECT
+        or spec.characteristic != "power"
+        or spec.coefficient != 1
+        or spec.history_fact is not None
+    ):
+        return ()
+    return (
+        "counter.producer.optional_fixed_event_trigger",
+        "counter.producer.fixed_effect",
+        "quantity_expression.declared_effect_amount",
+        SCALAR_AMOUNT_CAPABILITY,
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+    )
+
+
+def death_object_power_counter_trigger_context(program, event, context, cards):
+    if event != "creature.dies":
+        return {}
+    effects = getattr(program, "effects", ())
+    if (
+        len(effects) != 1
+        or not isinstance(effects[0], Mapping)
+        or effects[0].get("op") != "offer_optional_counter_placement"
+        or not isinstance(effects[0].get("effect"), Mapping)
+    ):
+        return {}
+    if not _event_object_power_counter_dependencies(
+        (effects[0]["effect"],),
+        getattr(program, "target_schema", None),
+        {str(value).casefold() for value in getattr(program, "coverage", ())},
+    ):
+        return {}
+    from ..scalar_effect_amount_model import SCALAR_REFERENCE_CONTEXT, ScalarAmountOrigin
+
+    ref = context.get("card")
+    identity = context.get("card_object_identity")
+    power = context.get("power")
+    if (
+        type(ref) is not str or not ref
+        or type(identity) is not str or not identity
+        or type(power) not in (int, float)
+    ):
+        return {}
+    matched = next(
+        (card for card in cards if card.ref == ref and card.logical_object_id == identity),
+        None,
+    )
+    if matched is None:
+        matched = next((card for card in cards if card.logical_object_id == identity), None)
+    object_id = matched.object_id if matched is not None else identity
+    toughness = context.get("toughness")
+    mana_value = context.get("mana_value")
+    return {
+        SCALAR_REFERENCE_CONTEXT: {
+            ScalarAmountOrigin.EVENT_OBJECT.value: {
+                "ref": ref,
+                "object_id": object_id,
+                "logical_object_id": identity,
+                "zone": "battlefield",
+                "power": int(power),
+                "toughness": int(toughness) if type(toughness) in (int, float) else None,
+                "mana_value": int(mana_value) if type(mana_value) in (int, float) else None,
+            }
+        }
+    }
 
 
 __all__ = ["optional_fixed_counter_event_trigger_node_capabilities"]

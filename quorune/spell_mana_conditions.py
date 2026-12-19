@@ -69,6 +69,15 @@ def _untargeted_payment_result(child, mechanics):
         except (TypeError, ValueError, KeyError):
             return False
         return True
+    if child.get("op") == "damage_fixed_set":
+        source = child.get("source")
+        if type(source) is not str or not source or "cr-120-damage" not in mechanics:
+            return False
+        from .rules.damage_capability_shapes import fixed_damage_node_capabilities
+        normalized = {**child, "source": "$source"}
+        return bool(fixed_damage_node_capabilities(
+            effects=(normalized,), target_schema=None, mechanic_ids=mechanics,
+        ))
     if child.get("op") != "create_damage_prevention_shield":
         return False
     source = child.get("source")

@@ -16,6 +16,7 @@ from .replacement import (
 )
 from .entry_counter_model import (
     DynamicEntryCounterAmountSpec,
+    DynamicEntryCounterCalculation,
     DynamicEntryCounterValueSource,
     PUBLIC_MAXIMUM_ENTRY_COUNTER_NAMES,
     ENTRY_CREATURE_VALUE_SOURCES,
@@ -228,7 +229,12 @@ def dynamic_entry_counter_amount(
             raise EntryCounterError(
                 "Dynamic entry mana-spent provenance is malformed"
             )
-        value = int((payment.total_for(card) if payment is not None else raw) > 0)
+        total = payment.total_for(card) if payment is not None else raw
+        value = (
+            total
+            if amount_spec.calculation is DynamicEntryCounterCalculation.MULTIPLY
+            else int(total > 0)
+        )
     elif source is DynamicEntryCounterValueSource.PUBLIC_QUERY:
         from .dynamic_characteristics import query_characteristic_count
 

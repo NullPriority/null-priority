@@ -500,8 +500,16 @@ def _affected_quantity_payload_dependencies(
 
         return half_library_draw_payload_dependencies(value) or None
     if value.get("op") == "mill" and isinstance(value.get("count"), Mapping):
-        from ..rules.mill_capability_shapes import half_mill_payload_dependencies, opponent_hand_mill_payload_dependencies
-        return opponent_hand_mill_payload_dependencies(value) or half_mill_payload_dependencies(value) or None
+        from ..rules.mill_capability_shapes import (
+            half_mill_payload_dependencies, opponent_hand_mill_payload_dependencies,
+            selected_graveyard_mill_payload_dependencies,
+        )
+        return (
+            opponent_hand_mill_payload_dependencies(value)
+            or selected_graveyard_mill_payload_dependencies(value)
+            or half_mill_payload_dependencies(value)
+            or None
+        )
     return None
 
 

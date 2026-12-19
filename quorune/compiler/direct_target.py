@@ -1296,6 +1296,25 @@ def direct_permanent_target_spec(
     phrase, numeric_characteristic = _strip_numeric_characteristic_predicate(
         phrase
     )
+    trailing_numeric_relation = None
+    if numeric_characteristic is None:
+        numeric_with_control = re.fullmatch(
+            r"(?P<body>.+ with (?:power|toughness|power or toughness|total power and toughness) \d+ or (?:less|greater)) "
+            r"(?P<control>an opponent controls|you don't control|you control)",
+            phrase,
+        )
+        if numeric_with_control is not None:
+            stripped_body, parsed_numeric = _strip_numeric_characteristic_predicate(
+                numeric_with_control.group("body")
+            )
+            if parsed_numeric is not None:
+                phrase = stripped_body
+                numeric_characteristic = parsed_numeric
+                trailing_numeric_relation = (
+                    "you"
+                    if numeric_with_control.group("control") == "you control"
+                    else "opponent"
+                )
     if (numeric_characteristic and phrase == "artifact, enchantment, or creature"
             and numeric_characteristic.characteristic is TargetNumericCharacteristic.POWER
             and numeric_characteristic.comparison is TargetNumericComparison.AT_LEAST):
@@ -1316,16 +1335,17 @@ def direct_permanent_target_spec(
     phrase, state_predicate = public_state
 
     phrase=_normalize_controlled_keyword_subject(phrase)
-    relation = "any"
-    for suffix, candidate in (
-        (" an opponent controls", "opponent"),
-        (" you don't control", "opponent"),
-        (" you control", "you"),
-    ):
-        if phrase.endswith(suffix):
-            phrase = phrase[: -len(suffix)]
-            relation = candidate
-            break
+    relation = trailing_numeric_relation or "any"
+    if trailing_numeric_relation is None:
+        for suffix, candidate in (
+            (" an opponent controls", "opponent"),
+            (" you don't control", "opponent"),
+            (" you control", "you"),
+        ):
+            if phrase.endswith(suffix):
+                phrase = phrase[: -len(suffix)]
+                relation = candidate
+                break
 
     kwargs: dict[str, Any] = {
         "controller_relation": relation,

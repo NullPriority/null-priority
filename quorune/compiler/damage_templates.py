@@ -55,6 +55,41 @@ def off_turn_cast_damage_node(*, node_id, line, material_line, span, capability_
         capability_fingerprint=closure.fingerprint if closure else None)
 
 
+def off_turn_cast_draw_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
+    normalized = " ".join(material_line.casefold().replace("’", "'").split())
+    if normalized != "whenever a player casts a spell, if it's not their turn, that player draws a card.":
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.spell_cast_events import (
+        OFF_TURN_CAST_DRAW_DEPENDENCIES, OFF_TURN_CAST_DRAW_TEMPLATE, off_turn_cast_condition, off_turn_cast_draw_effect,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    gate = explicit_capabilities_gate(
+        OFF_TURN_CAST_DRAW_DEPENDENCIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Off-turn caster draw needs the committed cast and intervening-if recheck",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="spell.cast", event_condition=off_turn_cast_condition(), effects=(off_turn_cast_draw_effect(),),
+        lowerable=True, exact=not blocked, residual_ids=blocked, template_id=OFF_TURN_CAST_DRAW_TEMPLATE,
+        mechanics=("cr-121-drawing-a-card", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
+        capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
 def fixed_damage_dealt_life_template(text, *, source_name, source_is_permanent):
     match = re.fullmatch(
         r"(?P<source>.+?) deals (?P<amount>[1-9][0-9]*) damage to each (?P<recipients>opponent|other player)"

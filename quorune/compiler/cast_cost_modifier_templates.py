@@ -506,6 +506,9 @@ def _object_count_metric(value: str) -> CastReductionMetric | None:
         "creature you attacked with this turn": (
             CastReductionTurnFact.CONTROLLER_ATTACKED_CREATURE_COUNT
         ),
+        "opponent you attacked this turn": (
+            CastReductionTurnFact.OPPONENTS_ATTACKED_COUNT
+        ),
         "creature that attacked this turn": (
             CastReductionTurnFact.CONTROLLER_ATTACKED_CREATURE_COUNT
         ),

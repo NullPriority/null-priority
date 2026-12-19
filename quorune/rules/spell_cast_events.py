@@ -927,6 +927,69 @@ def recheck_off_turn_cast_damage(state, context):
     return caster != state.active_player and state.active_player in state.players
 
 
+OFF_TURN_CAST_DRAW_TEMPLATE = "off-turn-cast-caster-draw-v1"
+OFF_TURN_CAST_DRAW_FIELD = "draw_off_turn_cast_controller"
+OFF_TURN_CAST_DRAW_DEPENDENCIES = (
+    "resolution.event_player.fixed_result",
+    "trigger.effect.fixed_event",
+    "trigger.event.normalized_spell_cast",
+    "trigger.placement.apnap",
+    "zone.draw.library_to_hand",
+)
+
+
+def off_turn_cast_draw_effect():
+    return {
+        "op": "draw",
+        "player": "$context.controller",
+        "count": 1,
+        "private": True,
+        OFF_TURN_CAST_DRAW_FIELD: 1,
+    }
+
+
+def off_turn_cast_draw_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import FrozenMap
+
+    if not any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects):
+        return ()
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(off_turn_cast_condition())
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or len(program.effects) != 1
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"} <= set(program.coverage)
+            or type(program.effects[0].get(OFF_TURN_CAST_DRAW_FIELD)) is not int
+            or type(program.effects[0].get("count")) is not int
+            or program.effects[0].get("private") is not True
+            or FrozenMap(program.effects[0]) != FrozenMap(off_turn_cast_draw_effect())):
+        raise SpellCastEventError("Off-turn caster draw requires the original intervening condition and one private draw")
+    return OFF_TURN_CAST_DRAW_DEPENDENCIES
+
+
+def bind_off_turn_cast_draw(host, item, raw):
+    if OFF_TURN_CAST_DRAW_FIELD not in raw:
+        return raw
+    from ..replacement.immutable import FrozenMap
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.context.get("event") != "spell.cast"
+            or item.context.get("currently_resolving") is not True
+            or item.targets
+            or not host.semantic_program_is_current_trusted(program)
+            or not off_turn_cast_draw_program_dependencies(program)
+            or FrozenMap(raw) != FrozenMap(off_turn_cast_draw_effect())):
+        raise SpellCastEventError("Off-turn caster draw lost its original resolving cast trigger")
+    if not recheck_off_turn_cast_damage(host.state, item.context):
+        return None
+    caster = item.context["controller"]
+    if caster not in host.active_seats:
+        return None
+    return {"op": "draw", "player": caster, "count": 1, "private": True}
+
+
 OFF_TURN_OPPONENT_TOKEN_CAPABILITY = "trigger.spell_cast.off_turn_opponent_fixed_token"
 OFF_TURN_OPPONENT_TOKEN_TEMPLATE = "off-turn-opponent-cast-elephant-v1"
 OFF_TURN_OPPONENT_TOKEN_DEPENDENCIES = (
@@ -1092,6 +1155,10 @@ def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, 
         if subscriptions is not None:
             raise SpellCastEventError("Off-turn caster damage needs one original cast subscription")
         return off_turn
+    if off_turn_draw := off_turn_cast_draw_program_dependencies(program):
+        if subscriptions is not None:
+            raise SpellCastEventError("Off-turn caster draw needs one original cast subscription")
+        return off_turn_draw
     from .affected_player_discard_capability_shapes import casting_player_discard_program_dependencies
 
     if casting_player_discard := casting_player_discard_program_dependencies(program):

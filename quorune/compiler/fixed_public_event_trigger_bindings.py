@@ -871,6 +871,20 @@ def _attachment_death_spec(
 def _controlled_zone_departure_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    other_owner = re.fullmatch(
+        r"Whenever a permanent owned by another player is put into a graveyard from the battlefield, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if other_owner is not None:
+        return _spec(
+            "permanent.graveyard",
+            "other_owner_permanent_graveyard",
+            other_owner.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition={"field": "owner", "op": "ne", "value": "$source.controller"},
+        )
     controlled_enchantment = _CONTROLLED_ENCHANTMENT_GRAVEYARD_TRIGGER.fullmatch(
         material_line
     )

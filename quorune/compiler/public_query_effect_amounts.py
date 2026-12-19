@@ -933,6 +933,16 @@ def public_query_amount_shape_context(
             ):
                 return None
             return tuple(effects), set(mechanics)
+        if (len(effects) == 1 and effects[0].get("op") == "offer_optional_counter_placement"
+                and isinstance(effects[0].get("effect"), Mapping)):
+            from ..rules.optional_counter_capability_shapes import (
+                optional_fixed_counter_event_trigger_node_capabilities,
+            )
+            if not optional_fixed_counter_event_trigger_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            ):
+                return None
+            return tuple(effects), set(mechanics)
         scalar=scalar_amount_shape_context(effects, mechanics)
         if scalar is None:return None
         if PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in scalar[1]:
