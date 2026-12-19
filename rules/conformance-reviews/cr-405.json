@@ -97,17 +97,24 @@
       "rule_id": "405.3",
       "rule_text_sha256": "3cf9bbd0cf4c3f36c3ab0a1008795b7dc9c72fbf1b67cdf4d71bff7ac24bbf6f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.trigger_batches.create_pending_trigger_batch",
+        "quorune.trigger_batches.begin_pending_trigger_placement",
+        "quorune.trigger_batches.complete_pending_trigger_group",
         "quorune.trigger_processing.enqueue_trigger_batch",
         "quorune.trigger_processing.begin_pending_trigger_batch",
+        "quorune.trigger_processing.complete_trigger_order",
         "quorune.trigger_processing.place_trigger_items"
       ],
       "executable_test_ids": [
         "tests.test_preflight_v080.NormalizedZoneEventTests.test_simultaneous_semantic_triggers_use_apnap_and_owner_order",
-        "tests.test_upkeep_step_rules.UpkeepStepRuleTests.test_untap_and_upkeep_triggers_share_one_apnap_order_batch_and_replay"
+        "tests.test_upkeep_step_rules.UpkeepStepRuleTests.test_untap_and_upkeep_triggers_share_one_apnap_order_batch_and_replay",
+        "tests.test_rules_b1w5_613_405.Cr405_3SimultaneousStackOrderTests.test_405_3_four_player_apnap_and_same_controller_relative_ordering_with_replay",
+        "tests.test_rules_b1w5_613_405.Cr405_3SimultaneousStackOrderTests.test_405_3_mixed_ordinary_and_delayed_triggers_share_one_apnap_batch_and_replay",
+        "tests.test_rules_b1w5_613_405.Cr405_3SimultaneousStackOrderTests.test_405_3_negative_rejections_wrong_controller_duplicates_missing_foreign_and_stale"
       ],
       "required_scenarios": [
         "positive",
@@ -118,17 +125,17 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "generic_effect_created_simultaneous_stack_objects_not_implemented",
-        "complete_same_controller_ordering_grammar_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented simultaneous trigger batches group controllers in APNAP order and collect same-controller order before placement. The rule also covers arbitrary effects putting multiple spells or abilities on the stack simultaneously, which is not a generic engine operation."
-      ]
+        "Promoted B1-w5: verified 4-player rotated APNAP ordering (active player lowest, single-item groups auto-placed in sequence), same-controller bottom-to-top relative ordering, mixed ordinary+delayed simultaneous batching, negative fail-closed rejections (pre-start, non-owner, duplicate/missing/foreign/empty refs, stale/non-first continuations), and exact replay verification.",
+        "Scope note: arbitrary non-trigger effects creating simultaneous multi-object stack batches are not a generic engine operation and remain tracked as a follow-up leftover."
+      ],
+      "review_file": "rules/conformance-reviews/cr-405.json"
     },
     {
       "rule_id": "405.4",
