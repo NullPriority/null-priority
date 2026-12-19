@@ -916,6 +916,7 @@ _OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT = "opponent_creature_nondeclaratio
 def _opponent_creature_nondeclaration_tap_draw(material_line, *, card_name):
     from .draw_templates import fixed_draw_effect_template
     from .optional_effect_templates import fixed_optional_effect_template
+    from ..rules.source_references import SourceReferenceSpec
 
     spec = tap_state_event_binding_spec(material_line, card_name=card_name)
     condition = {"all": [
@@ -928,6 +929,21 @@ def _opponent_creature_nondeclaration_tap_draw(material_line, *, card_name):
     if (spec is None or (spec.event, spec.variant) != ("permanent.tap", TAP_STATE_EVENT_VARIANT)
             or spec.condition != condition):
         return None
+    counter_match = re.fullmatch(
+        r"put a \+1/\+1 counter on (?P<target>this creature|.+?)\.",
+        " ".join(spec.body.split()),
+        re.IGNORECASE,
+    )
+    if counter_match is not None and (
+        counter_match["target"].casefold() == "this creature"
+        or (card_name and SourceReferenceSpec(card_name).matches(counter_match["target"]))
+    ):
+        return public_binding_from_spec(
+            replace(spec, variant=_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT,
+                    body="put a +1/+1 counter on this creature.",
+                    template_id="fixed-opponent-creature-nondeclaration-tap-counter-v1"),
+            binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+        )
     draw = fixed_optional_effect_template(spec.body, compile_effect=fixed_draw_effect_template)
     if draw is None or draw.effects != ({
         "op": "offer_optional_effect", "player": "$controller",

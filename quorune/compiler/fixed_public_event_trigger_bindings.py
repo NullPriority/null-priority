@@ -491,6 +491,28 @@ def _battalion_spec(
 def _artifact_graveyard_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    gy_or_exile = re.fullmatch(
+        r"Whenever an artifact is put into a graveyard from the battlefield "
+        r"or is put into exile from the battlefield, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if gy_or_exile is not None:
+        return _spec(
+            "permanent.leave",
+            "artifact_leaves_to_graveyard_or_exile",
+            gy_or_exile["body"],
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition={"all": [
+                {"field": "from", "op": "eq", "value": "battlefield"},
+                {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                {"any": [
+                    {"field": "to", "op": "eq", "value": "graveyard"},
+                    {"field": "to", "op": "eq", "value": "exile"},
+                ]},
+            ]},
+        )
     match = re.fullmatch(
         r"Whenever an artifact(?P<controller> an opponent controls)? is put into "
         r"(?P<owner>an opponent's|a) graveyard from the battlefield, "
