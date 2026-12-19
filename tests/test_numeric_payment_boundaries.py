@@ -21,26 +21,24 @@ class NumericPaymentTests(unittest.TestCase):
     def test_exact_integer_boundary(self):
         # 107.1, 107.1a, 107.1b. Reject before truncation, including -0.5.
         policy = ManaSpendingPolicy(frozenset({ManaSpendingMode.ANY_COLOR}))
-        for backend in (native_rules.native, None):
-            with patch.object(native_rules, "native", backend):
-                for bad in (True, False, 1.5, -0.5, -1, "1"):
-                    with self.subTest(bad=bad, native=backend is not None):
+        for bad in (True, False, 1.5, -0.5, -1, "1"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    spendable_total({"R": bad})
+                for mode in (None, policy):
+                    for pool, cost, payment in (
+                        ({"R": bad}, {}, None),
+                        ({"R": 2}, {"R": bad}, None),
+                        ({"R": 2}, {"GENERIC": bad}, None),
+                        ({"R": 2}, {"R": max(0, int(bad))}, {"R": bad}),
+                    ):
+                        before = pool.copy()
                         with self.assertRaises(ValueError):
-                            spendable_total({"R": bad})
-                        for mode in (None, policy):
-                            for pool, cost, payment in (
-                                ({"R": bad}, {}, None),
-                                ({"R": 2}, {"R": bad}, None),
-                                ({"R": 2}, {"GENERIC": bad}, None),
-                                ({"R": 2}, {"R": max(0, int(bad))}, {"R": bad}),
-                            ):
-                                before = pool.copy()
-                                with self.assertRaises(ValueError):
-                                    pay_mana_from_pool(pool, cost, payment=payment, spending_policy=mode)
-                                self.assertEqual(pool, before)
-                huge = 2**65
-                remaining, spent = pay_mana_from_pool({"R": huge}, {"GENERIC": huge})
-                self.assertEqual((remaining["R"], spent["R"]), (0, huge))
+                            pay_mana_from_pool(pool, cost, payment=payment, spending_policy=mode)
+                        self.assertEqual(pool, before)
+        huge = 2**65
+        remaining, spent = pay_mana_from_pool({"R": huge}, {"GENERIC": huge})
+        self.assertEqual((remaining["R"], spent["R"]), (0, huge))
 
     def test_fixed_generic_and_colorless_matrix(self):
         # 107.4a-c. No spending effects. Only generic accepts every unit.

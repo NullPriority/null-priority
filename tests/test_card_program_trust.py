@@ -367,10 +367,14 @@ class CardProgramTrustTests(unittest.TestCase):
         self.assertTrue(shapes.contains_nested_key(deep, "op"))
         with shapes.decoded_effect_shapes():
             self.assertEqual((child,), tuple(shapes.nested_effects(deep)))
-        with patch.object(shapes, "_EffectShape", wraps=shapes._EffectShape) as factory:
+        with (
+            patch.object(shapes, "_EffectShape", wraps=shapes._EffectShape) as factory,
+            patch.object(shapes, "_NATIVE_READ_SHAPE", wraps=shapes._NATIVE_READ_SHAPE) as native_read,
+        ):
             with shapes.decoded_effect_shapes():
                 self.assertEqual((child,), tuple(shapes.nested_effects(child)))
-            factory.assert_called_once()
+            native_read.assert_called_once()
+            factory.assert_not_called()
 
     def test_corrected_bare_subtype_anthem_supersedes_only_matching_reviewed_source(self):
         from dataclasses import replace

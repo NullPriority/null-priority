@@ -14,9 +14,6 @@ from .mana_spending_model import mana_count
 
 MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
 SPACE_RE = re.compile(r"\s+")
-# Retained temporarily for out-of-scope readers (record.py, record_trust.py,
-# rules/capabilities.py); no longer consulted in stable_json/stable_json_bytes.
-_native_canonical_enabled = True
 
 
 def normalize_card_name(value: str) -> str:
