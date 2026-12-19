@@ -20,6 +20,7 @@ SOURCE_ENTRY_CAST_MECHANIC='source-entry-cast-condition'
 PAID_COLOR_SACRIFICE_MECHANIC = "source-entry-sacrifice-unless-paid"
 PAID_COLOR_CONDITION_MECHANIC = "source-entry-paid-color"
 PAID_TREASURE_CONDITION_MECHANIC = "source-entry-paid-treasure"
+TREASURE_PAID_CAST_CAPABILITY = "trigger.condition.cast_paid_with_treasure_mana"
 SOURCE_ENTRY_ESCAPE_SACRIFICE_CAPABILITY='trigger.result.source_entry_escape_sacrifice'
 SOURCE_ENTRY_CAST_HAND_CAPABILITY='trigger.condition.source_entry_cast_hand'
 SOURCE_ENTRY_CAST_HAND_COVERAGE='source_entry_cast_hand_intervening'
@@ -84,8 +85,6 @@ def source_entry_cast_program_dependencies(program):
     if hand!=(SOURCE_ENTRY_CAST_HAND_COVERAGE in program.coverage) or hand_claim and not hand:
         raise ValueError('A hand-origin cast condition requires its explicit predicate and coverage')
     if treasure:
-        from .rules.treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY
-
         return SOURCE_ENTRY_CAST_CAPABILITY, TREASURE_PAID_CAST_CAPABILITY
     if paid:
         from .spell_mana_counts import MANA_SPENT_COUNTS_CAPABILITY

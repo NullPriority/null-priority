@@ -11,9 +11,13 @@ from ..replacement.model import ReplacementClass, ReplacementEffect
 from ..replacement.operations import SetField
 
 
-NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY = "zone.entry.noncast_creature_exile_replacement"
+from ..replacement_shield_model import (
+    NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY,
+    NONCAST_CREATURE_ENTRY_EXILE_KIND,
+    ResolvedNoncastCreatureEntryExile,
+)
+
 NONCAST_CREATURE_ENTRY_EXILE_HANDLER = "replacement.zone.noncast-creature-entry-exile.v1"
-NONCAST_CREATURE_ENTRY_EXILE_KIND = "resolution_noncast_creature_entry_exile"
 NONCAST_CREATURE_ENTRY_EXILE_DEPENDENCIES = (
     NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY,
     "zone.change.destination_replacement",
@@ -29,60 +33,6 @@ def noncast_creature_entry_exile_descriptor(*, nontoken_only: bool = True) -> di
         "event": "zone.change",
         "nontoken_only": nontoken_only,
     }
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedNoncastCreatureEntryExile:
-    """End-of-turn shield replacing non-cast creature entries with exile."""
-
-    effect_id: str
-    source_id: str
-    timestamp: int
-    nontoken_only: bool
-    duration: ContinuousEffectDuration = ContinuousEffectDuration.UNTIL_END_OF_TURN
-
-    def __post_init__(self) -> None:
-        if (
-            any(type(value) is not str or not value for value in (self.effect_id, self.source_id))
-            or type(self.timestamp) is not int
-            or self.timestamp < 0
-            or type(self.nontoken_only) is not bool
-            or self.duration is not ContinuousEffectDuration.UNTIL_END_OF_TURN
-        ):
-            raise ContinuousEffectError("Non-cast creature entry exile shield requires exact closed fields")
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "effect_kind": NONCAST_CREATURE_ENTRY_EXILE_KIND,
-            "schema_version": 1,
-            "effect_id": self.effect_id,
-            "source_id": self.source_id,
-            "timestamp": self.timestamp,
-            "nontoken_only": self.nontoken_only,
-            "duration": self.duration.value,
-        }
-
-    @classmethod
-    def from_dict(cls, value: Mapping[str, object]) -> "ResolvedNoncastCreatureEntryExile":
-        expected_fields = {
-            "effect_kind", "schema_version", "effect_id", "source_id",
-            "timestamp", "nontoken_only", "duration",
-        }
-        if (
-            not isinstance(value, Mapping)
-            or set(value) != expected_fields
-            or value["effect_kind"] != NONCAST_CREATURE_ENTRY_EXILE_KIND
-            or type(value["schema_version"]) is not int
-            or value["schema_version"] != 1
-        ):
-            raise ContinuousEffectError("Non-cast creature entry exile shield journal fields are closed")
-        return cls(
-            value["effect_id"],
-            value["source_id"],
-            value["timestamp"],
-            value["nontoken_only"],
-            ContinuousEffectDuration(value["duration"]),
-        )
 
 
 @dataclass(frozen=True, slots=True)
