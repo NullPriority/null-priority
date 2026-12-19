@@ -6,19 +6,70 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_38 import (
-    COIN_OF_MASTERY_CAPS,
-    COIN_OF_MASTERY_DEPS,
-    ELECTRIC_SEAWEED_CAPS,
-    ELECTRIC_SEAWEED_DEPS,
-    FAST_FORWARD_CAPS,
-    FAST_FORWARD_DEPS,
-    FOOT_CHOPPER_CAPS,
-    FOOT_CHOPPER_DEPS,
-    HERO_CAPS,
-    HERO_DEPS,
-    PIZZASAUR_CAPS,
-    PIZZASAUR_DEPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+COIN_OF_MASTERY_CAPS: tuple[str, ...] = (
+    'counter.placement.quantity_replacement',
+    'replacement.entry.creature_artifact_mana_plus_one_counters',
+    'trigger.event.normalized_public_action',
+    'zone.change.destination_replacement',
+)
+COIN_OF_MASTERY_DEPS: tuple[str, ...] = (
+    'counter.placement.quantity_replacement',
+    'trigger.event.normalized_public_action',
+    'zone.change.destination_replacement',
+)
+ELECTRIC_SEAWEED_CAPS: tuple[str, ...] = (
+    'trigger.etb.delayed_dies_damage_non_wall_creatures',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.change.destination_replacement',
+)
+ELECTRIC_SEAWEED_DEPS: tuple[str, ...] = (
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.change.destination_replacement',
+)
+FAST_FORWARD_CAPS: tuple[str, ...] = (
+    'casting.cost.modifier.fixed_query',
+    'casting.cost.self_reduction_per_opponent_attacked_this_turn',
+    'trigger.event.normalized_public_action',
+)
+FAST_FORWARD_DEPS: tuple[str, ...] = (
+    'casting.cost.modifier.fixed_query',
+    'trigger.event.normalized_public_action',
+)
+FOOT_CHOPPER_CAPS: tuple[str, ...] = (
+    'attachment.equip.fixed_mana',
+    'permanent.sacrifice.fixed_source',
+    'trigger.combat_damage.equipped_optional_sacrifice_draw_last_power',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+FOOT_CHOPPER_DEPS: tuple[str, ...] = (
+    'attachment.equip.fixed_mana',
+    'permanent.sacrifice.fixed_source',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+HERO_CAPS: tuple[str, ...] = (
+    'spell.draw_x_and_copy_token_mv_le_x',
+    'token.creation.fixed_copy',
+    'zone.change.destination_replacement',
+)
+HERO_DEPS: tuple[str, ...] = (
+    'token.creation.fixed_copy',
+    'zone.change.destination_replacement',
+)
+PIZZASAUR_CAPS: tuple[str, ...] = (
+    'counter.placement.quantity_replacement',
+    'trigger.etb.counters_reflexive_destroy_mv_le_total_counters',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+PIZZASAUR_DEPS: tuple[str, ...] = (
+    'counter.placement.quantity_replacement',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs

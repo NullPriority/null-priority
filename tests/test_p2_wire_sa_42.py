@@ -6,21 +6,58 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_42 import (
-    JEGANTHA_COMPANION_CAPABILITY,
-    JEGANTHA_COMPANION_CAPS,
-    JEGANTHA_MANA_CAPABILITY,
-    JEGANTHA_MANA_CAPS,
-    NECROSKITTER_CAPABILITY,
-    NECROSKITTER_CAPS,
-    PUCAS_COVENANT_CAPABILITY,
-    PUCAS_COVENANT_CAPS,
-    REAPER_CAPABILITY,
-    REAPER_CAPS,
-    SLITHERMUSE_CAPABILITY,
-    SLITHERMUSE_CAPS,
-    SUBTERFUGE_CAPABILITY,
-    SUBTERFUGE_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+JEGANTHA_COMPANION_CAPABILITY = 'setup.commander.companion_unique_mana_symbols'
+JEGANTHA_COMPANION_CAPS: tuple[str, ...] = (
+    'mana.spend.noncast_payment',
+    'setup.commander.companion_role_ban',
+    'setup.commander.companion_unique_mana_symbols',
+)
+JEGANTHA_MANA_CAPABILITY = 'mana.activated.wubrg_no_generic_spend'
+JEGANTHA_MANA_CAPS: tuple[str, ...] = (
+    'mana.activated.fixed_output',
+    'mana.activated.restricted_fixed_output',
+    'mana.activated.typed_spend_rules',
+    'mana.activated.wubrg_no_generic_spend',
+)
+NECROSKITTER_CAPABILITY = 'trigger.dies.opponent_minus_one_counter_reanimate'
+NECROSKITTER_CAPS: tuple[str, ...] = (
+    'trigger.dies.opponent_minus_one_counter_reanimate',
+    'trigger.event.counter_qualified_zone_change',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+)
+PUCAS_COVENANT_CAPABILITY = 'trigger.dies.controlled_with_counter_return_permanent_mv_le'
+PUCAS_COVENANT_CAPS: tuple[str, ...] = (
+    'trigger.dies.controlled_with_counter_return_permanent_mv_le',
+    'trigger.event.counter_qualified_zone_change',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+    'trigger.usage.once_per_turn_optional_result',
+)
+REAPER_CAPABILITY = 'trigger.dies.opponent_minus_one_counter_reanimate_once_per_turn'
+REAPER_CAPS: tuple[str, ...] = (
+    'trigger.dies.opponent_minus_one_counter_reanimate_once_per_turn',
+    'trigger.event.counter_qualified_zone_change',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+    'trigger.usage.once_per_turn_optional_result',
+)
+SLITHERMUSE_CAPABILITY = 'trigger.ltb.choose_opponent_draw_hand_difference'
+SLITHERMUSE_CAPS: tuple[str, ...] = (
+    'trigger.event.normalized_card_draw',
+    'trigger.event.normalized_zone_change',
+    'trigger.ltb.choose_opponent_draw_hand_difference',
+    'trigger.placement.apnap',
+)
+SUBTERFUGE_CAPABILITY = 'trigger.etb.grant_flying_and_combat_damage_draw_eot'
+SUBTERFUGE_CAPS: tuple[str, ...] = (
+    'combat.block.flying',
+    'target.revalidate_resolution',
+    'trigger.etb.grant_flying_and_combat_damage_draw_eot',
+    'trigger.event.normalized_card_draw',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
