@@ -25,12 +25,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.morph.FixedManaMorphSpec", "quorune.compiler.keyword_nodes.fixed_mana_morph_keyword_node", "quorune.rules.casting.proposal.build_cast_offer", "quorune.rules.morph_actions.commit_turn_face_up"],
-      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphCompilerTests.test_fixed_mana_morph_compiles_source_spanned_typed_program", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay", "tests.test_morph_rules.FixedManaMorphCompilerTests.test_nonordinary_morph_costs_remain_residual"],
+      "implementation_components": ["quorune.morph.FixedManaMorphSpec", "quorune.nonmana_morph_model.FixedNonmanaMorphSpec", "quorune.compiler.keyword_nodes.fixed_mana_morph_keyword_node", "quorune.rules.casting.proposal.build_cast_offer", "quorune.rules.morph_actions.commit_turn_face_up"],
+      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphCompilerTests.test_fixed_mana_morph_compiles_source_spanned_typed_program", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay", "tests.test_morph_rules.FixedManaMorphCompilerTests.test_nonordinary_morph_costs_remain_residual", "tests.test_nonmana_morph.FixedNonmanaMorphRuntimeTests.test_actual_zombie_cutthroat_pays_life_to_turn_face_up_without_a_stack_item"],
       "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "blockers": ["variable and nonmana Morph costs remain outside the fixed ordinary-mana capability", "copied, granted, text-changed, multiface, and merged objects remain excluded"],
-      "notes": ["The narrow capability is tested and trusted; the aggregate rule remains blocked by the named excluded families."]
+      "blockers": ["variable X-valued Morph costs remain outside the fixed-mana and fixed-nonmana slices", "copied, granted, text-changed, multiface, and merged Morph grants remain excluded"],
+      "notes": ["Fixed ordinary-mana and fixed-nonmana Morph slices are verified; the aggregate rule remains blocked by variable X costs and excluded grant families."]
     },
     {
       "rule_id": "702.37b",
@@ -83,11 +83,11 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": ["quorune.rules.casting.costs.build_cast_cost_options", "quorune.rules.casting.proposal.build_cast_proposal", "quorune.rules.casting.commit.commit_cast", "quorune.characteristic_evaluation.evaluate_card_characteristics", "quorune.zone_transitions.ZoneTransitionOwner"],
-      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_land_card_has_only_the_trusted_morph_cast_offer", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_stale_morph_cast_contract_rolls_back_before_payment"],
+      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_land_card_has_only_the_trusted_morph_cast_offer", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_stale_morph_cast_contract_rolls_back_before_payment", "tests.test_702_disguise.ConcealedCastTests.test_exile_needs_permission_then_preserves_public_values_through_entry", "tests.test_702_disguise.ConcealedCastTests.test_anonymous_name_and_creature_type_control_prohibitions"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["unrepresented external alternate-cost prohibitions and replacement-sensitive mana-source costs remain fail-closed", "casting from every unusual authorized zone is not independently certified"],
-      "notes": ["The face-down spell uses only its represented characteristics, typed {3} alternative, ordinary priority, and canonical cast and zone owners."]
+      "blockers": ["cards with variable X-valued or residual Morph costs cannot be cast face down for {3} because the compiler leaves them residual", "unrepresented external alternate-cost prohibitions and replacement-sensitive mana-source costs remain fail-closed"],
+      "notes": ["Hand, command, library-top, and permitted-exile face-down casting plus face-down characteristic prohibitions are verified; residual Morph cards remain excluded from cast-morph offers."]
     },
     {
       "rule_id": "702.37d",
@@ -110,12 +110,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.morph_actions.build_turn_face_up_offer", "quorune.rules.morph_actions.commit_turn_face_up", "quorune.turn_priority_owner.TurnPriorityDecisionOwner.complete_special_action", "quorune.zone_object_state.turn_card_face_up"],
-      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_stale_or_ability_removed_turn_up_rolls_back", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_face_down_static_source_is_inert_until_turned_face_up"],
+      "implementation_components": ["quorune.rules.morph_actions.build_turn_face_up_offer", "quorune.rules.morph_actions.commit_turn_face_up", "quorune.nonmana_morph_model.FixedNonmanaMorphSpec", "quorune.turn_priority_owner.TurnPriorityDecisionOwner.complete_special_action", "quorune.zone_object_state.turn_card_face_up"],
+      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_stale_or_ability_removed_turn_up_rolls_back", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_face_down_static_source_is_inert_until_turned_face_up", "tests.test_nonmana_morph.FixedNonmanaMorphRuntimeTests.test_actual_zombie_cutthroat_pays_life_to_turn_face_up_without_a_stack_item", "tests.test_nonmana_morph.FixedNonmanaMorphRuntimeTests.test_actual_discard_cost_uses_current_subtype_and_discards_before_turn_up"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["nonmana and variable costs remain unrepresented", "arbitrary copied or granted Morph and broader static ability applicability remain excluded"],
-      "notes": ["The fixed slice uses no stack object, no response window, and the shared effective-keyword boundary before atomic payment."]
+      "blockers": ["variable X-valued Morph turn-up costs remain unrepresented", "arbitrary copied or granted Morph and broader static ability applicability remain excluded"],
+      "notes": ["Fixed-mana, hybrid, Megamorph, and fixed-nonmana (life/reveal/discard/return) turn-face-up special actions are verified without stack objects or response windows; variable X costs remain blocked."]
     },
     {
       "rule_id": "702.37f",
@@ -177,15 +177,15 @@
       "rule_id": "708.3",
       "rule_text_sha256": "e17560b6aab6aa862874a4136cd9c61937b294a7e1b7a3d6e6786ee7c99268a1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.card_programs.runtime.collect_card_program_continuous_effects", "quorune.trigger_discovery.dispatch_semantic_event", "quorune.zone_transitions.ZoneTransitionOwner"],
-      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_face_down_static_source_is_inert_until_turned_face_up"],
+      "implementation_components": ["quorune.card_programs.runtime.collect_card_program_continuous_effects", "quorune.trigger_discovery.dispatch_semantic_event", "quorune.zone_transitions.ZoneTransitionOwner", "quorune.manifest"],
+      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_face_down_static_source_is_inert_until_turned_face_up", "tests.test_rules_b4_face_down_and_tba.B4FaceDownTests.test_b4_708_3_manifest_and_cloak_suppress_static_and_etb_unlike_face_up"],
       "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["non-Morph put-onto-battlefield face-down producers remain unimplemented"],
-      "notes": ["A resolving Morph spell enters with the same face-down method while its printed static component is inert."]
+      "covered_scenarios": ["positive", "negative", "interaction"],
+      "blockers": [],
+      "notes": ["Promoted in B4 Wave 2 (test_rules_b4_face_down_and_tba 3/3 OK): objects put onto the battlefield face down via manifest or cloak (as well as resolving morph spells) suppress both static abilities (Lumithread Field) and enters-the-battlefield triggers/keywords (Viashino Firstblade), contrary to face-up entry."]
     },
     {
       "rule_id": "708.4",
@@ -205,15 +205,15 @@
       "rule_id": "708.5",
       "rule_text_sha256": "92d962d5612f72030537c520043c40ef9f28334a120bdee5ee2eaa93078b3201",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": ["quorune.projection.StateProjector"],
-      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay"],
+      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay", "tests.test_rules_b4_face_down_and_tba.B4FaceDownTests.test_b4_708_5_visibility_battlefield_phased_out_stack_and_exile"],
       "required_scenarios": ["positive", "negative", "multiplayer", "hidden_information"],
       "covered_scenarios": ["positive", "negative", "multiplayer", "hidden_information"],
-      "blockers": ["face-down identities in other zones and every merged-object view are not generalized"],
-      "notes": ["The controller view retains physical identity while unrelated seats receive only the stable face-down object."]
+      "blockers": [],
+      "notes": ["Promoted in B4 Wave 2 (test_rules_b4_face_down_and_tba 3/3 OK): controller sees own face-down spell on the stack and own face-down permanent on the battlefield (including while phased out); control transfer revokes the prior controller's view; unrelated players and undisclosed face-down exile cards remain hidden."]
     },
     {
       "rule_id": "708.8",
@@ -233,15 +233,15 @@
       "rule_id": "708.9",
       "rule_text_sha256": "fdb4fc89649d5cbb792d5f9dd19cc9bb89b736cea3a92e24ecb7cd7b8e4c9a7a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.zone_transition_journal.journal_zone_move", "quorune.zone_object_state.reset_card_after_zone_change", "quorune.projection.StateProjector"],
-      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_face_down_departure_reveals_identity_and_resets_method"],
-      "required_scenarios": ["positive", "interaction", "multiplayer", "hidden_information"],
-      "covered_scenarios": ["positive", "interaction", "multiplayer", "hidden_information"],
-      "blockers": ["merged components, player departure, and end-of-game reveal are not independently certified"],
-      "notes": ["Battlefield and stack departures reveal publicly before the destination incarnation loses its face-down method."]
+      "implementation_components": ["quorune.zone_transition_journal.journal_zone_move", "quorune.zone_transition_journal.journal_face_down_departure", "quorune.composition_departure_commit._component_move_plan", "quorune.face_down_characteristics_model.reveal_face_down_results", "quorune.player_result_events.prepare_player_elimination_departures", "quorune.state_based_execution._commit_terminal", "quorune.zone_object_state.reset_card_after_zone_change", "quorune.projection.StateProjector"],
+      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_face_down_departure_reveals_identity_and_resets_method", "tests.test_rules_b4_face_down_and_tba.B4FaceDownTests.test_b4_708_9_stack_departure_reveals_face_down_spell_unlike_resolution", "tests.test_repair278_terminal.TerminalTests.test_owner_departure", "tests.test_repair278_terminal.TerminalTests.test_terminal_stack", "tests.test_repair278_terminal.TerminalTests.test_legacy_terminal", "tests.test_repair287_face.Merged.test_checkpoint_and_owner_sweep"],
+      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information"],
+      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information"],
+      "blockers": [],
+      "notes": ["Promoted in B4 Wave 2 (test_rules_b4_face_down_and_tba 3/3 OK, test_repair287_face and test_repair278_terminal OK): battlefield departures, stack-to-non-battlefield departures (contrary to resolution), owner departure, game end, and merged permanent components all reveal owned face-down identities publicly."]
     },
     {
       "rule_id": "708.10",
@@ -261,15 +261,15 @@
       "rule_id": "708.11",
       "rule_text_sha256": "68950f5559b748487095be99a3635708413774efb496387d6ecb5f6640073c38",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.morph_actions.commit_turn_face_up"],
-      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphCompilerTests.test_nonordinary_morph_costs_remain_residual"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["as-turned-face-up replacement abilities and broader turn-up trigger grammar are not represented"],
-      "notes": ["Residual CardPrograms cannot expose the bounded turn-face-up action."]
+      "implementation_components": ["quorune.rules.morph_actions.commit_turn_face_up", "quorune.composition_face_changes.commit_face_up_status", "quorune.semantic_runtime.entry_copy.resolve_face_up_copy", "quorune.replacement.face_status_copy"],
+      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphRuntimeTests.test_prospective_copy_lookup_precedes_status_and_turn_up_dispatch", "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_megamorph_counter_precedes_face_up_trigger_and_replays", "tests.test_face_status_copy.FaceStatusCopyTests.test_entry_copy_upkeep_refaces_then_paid_turn_up_preserves_one_incarnation", "tests.test_face_status_copy.FaceStatusCopyTests.test_spell_turn_up_is_controller_choice_and_can_copy_anonymous_public_values"],
+      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "blockers": [],
+      "notes": ["Promoted in B4 Wave 2 (test_face_status_copy and test_morph_rules OK): prospective 'As [this permanent] is turned face up' copy replacements suspend and apply while turning face up before status change and face-up trigger dispatch, and Megamorph +1/+1 counter placement precedes face-up triggers."]
     },
     {
       "rule_id": "708.12",

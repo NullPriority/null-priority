@@ -40,11 +40,11 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": ["CommanderEngine._repair_battle_protectors", "CommanderEngine._complete_battle_protector_choice"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_battle_protector_waits_while_it_is_attacked", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_protector_choice_replays_exactly"],
+      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_battle_protector_waits_while_it_is_attacked", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_protector_choice_replays_exactly", "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_missing_typeless_waits_until_last_attacker_leaves", "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_no_candidate_fallback_distinguishes_missing_and_ineligible", "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_repair_choice_rejects_stale_candidates_even_if_selection_still_legal"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["Protector predicates for non-Siege Battle subtypes and simultaneous APNAP repair choices remain unsupported"],
-      "notes": ["Represented absent-protector repair waits while a Battle is attacked, but the new subtype-open rule remains blocked."]
+      "blockers": ["simultaneous APNAP repair choices across multiple battles needing repair remain unsupported (_repair_battle_protectors breaks on the first match in active_seats order)"],
+      "notes": ["Per CR 205.3q, Siege is the unique battle subtype; absent-protector repair, attacker waiting, typeless fallback, no-candidate graveyard move, and stale-candidate rejection are verified, but multi-battle simultaneous APNAP repair remains blocked."]
     },
     {
       "rule_id": "704.5y",
@@ -54,11 +54,11 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": ["CommanderEngine._repair_battle_protectors", "CommanderEngine._complete_battle_protector_choice"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_controller_protector_is_repaired_even_while_attacked", "tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_siege_protector_is_repaired_by_its_controller"],
+      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_controller_protector_is_repaired_even_while_attacked", "tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_siege_protector_is_repaired_by_its_controller", "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_ineligible_active_protector_is_repaired_during_attack", "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_controller_only_siege_choice_is_atomic", "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_no_candidate_fallback_distinguishes_missing_and_ineligible"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "blockers": ["Protector validity for non-Siege Battle subtypes and complete replayable simultaneous repair ordering remain unsupported"],
-      "notes": ["The represented Siege repair does not wait for attackers, matching the narrowed current rule within its blocked broader family."]
+      "blockers": ["simultaneous APNAP repair ordering across multiple battles needing repair remains unsupported (_repair_battle_protectors breaks on the first match in active_seats order)"],
+      "notes": ["Per CR 205.3q, Siege is the unique battle subtype; ineligible active protector repair during combat, atomic controller-only choice, and no-candidate graveyard fallback are verified, but multi-battle simultaneous APNAP repair remains blocked."]
     },
     {
       "rule_id": "704.5z",
