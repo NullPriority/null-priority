@@ -419,6 +419,9 @@ def fixed_optional_mana_payment_node_capabilities(
     if any(effect.get("action") == "attacker_discard_draw" for effect in effects):
         from .attack_discard import DEPS, closed
         return DEPS if target_schema is None and closed(effects) else ()
+    if any(effect.get("action") == "attack_sacrifice_combat_mana" for effect in effects):
+        from .attack_sacrifice_combat_mana import DEPS, closed
+        return DEPS if target_schema is None and closed(effects) else ()
     if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .commander_learn_shapes import commander_learn_node_capabilities
         return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
