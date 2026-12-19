@@ -1643,6 +1643,10 @@ def _program_qualifies_for_linked_static_paragraph(program: SemanticProgram) -> 
     # and `quorune/tap_state.py` does not yet supply `authorizing_paragraph`.
     if program.event == "permanent.exerted":
         return False
+    # `fading-fixed-upkeep-v1` triggers on `step.begin` (which does not carry `authorizing_paragraph`),
+    # even though its keyword line also emits `fading-fixed-entry-counter-v1` as a static ability.
+    if program.provenance.get("template_id") == "fading-fixed-upkeep-v1":
+        return False
     return True
 
 

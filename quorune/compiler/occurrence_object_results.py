@@ -232,11 +232,25 @@ def _optional_combat_dealer_blink_result(binding, body, *, card_name):
 
 
 def occurrence_object_result(binding,body,*,effect_template,card_name):
+    from ..rules.opponent_mana_tap_lands import (
+        OPPONENT_MANA_TAP_LANDS_TEMPLATE,
+        OPPONENT_MANA_TAP_LANDS_VARIANT,
+        opponent_mana_tap_lands_effect,
+    )
     from ..rules.tap_state_capability_shapes import MANA_TAPPED_LAND_UNTAP_VARIANT, mana_tapped_land_untap_effect
     from ..triggered_mana_model import LAND_MANA_TAP_RETURN_VARIANT, land_mana_tap_return_effect
 
     if binding.variant == MANA_TAPPED_LAND_UNTAP_VARIANT and body == binding.body:
         return ("mana-tapped-land-untap-v1", (mana_tapped_land_untap_effect(),), None, ("tap-and-untap",)), True
+    if binding.variant == OPPONENT_MANA_TAP_LANDS_VARIANT and body == binding.body:
+        from .public_tap_state_set_templates import FIXED_PUBLIC_TAP_STATE_SET_MECHANIC
+
+        return (
+            OPPONENT_MANA_TAP_LANDS_TEMPLATE,
+            (opponent_mana_tap_lands_effect(),),
+            None,
+            ("tap-and-untap", FIXED_PUBLIC_TAP_STATE_SET_MECHANIC),
+        ), True
     if binding.variant == LAND_MANA_TAP_RETURN_VARIANT and body == binding.body:
         return ("land-mana-tap-return-v1", (land_mana_tap_return_effect(),), None, ("return-to-owner-hand",)), True
     if blink := _optional_combat_dealer_blink_result(binding, body, card_name=card_name):

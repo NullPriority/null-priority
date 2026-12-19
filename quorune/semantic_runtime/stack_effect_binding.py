@@ -530,6 +530,15 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
         if raw_effect is None:
             return scoped_item, None
         raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
+        from ..rules.opponent_mana_tap_lands import bind_opponent_mana_tap_lands
+        from ..rules.upkeep_fade_counter_tap import bind_upkeep_fade_tap
+
+        raw_effect = bind_opponent_mana_tap_lands(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
+        raw_effect = bind_upkeep_fade_tap(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
         from ..rules.source_power_firebending import bind_source_power_firebending
 
         raw_effect = bind_source_power_firebending(host, scoped_item, raw_effect)

@@ -1096,7 +1096,20 @@ def fixed_public_tap_state_set_node_capabilities(
     ):
         return ()
     from ..affected_permanents import COMBAT_PLAYER_LAND_TAP_FIELD, decode_combat_player_land_tap
+    from .opponent_mana_tap_lands import (
+        OPPONENT_MANA_TAP_LANDS_FIELD,
+        decode_opponent_mana_tap_lands,
+    )
 
+    if OPPONENT_MANA_TAP_LANDS_FIELD in effects[0]:
+        if target_schema is not None or "cr-115-targets" in mechanics:
+            return ()
+        try:
+            group = decode_opponent_mana_tap_lands(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return ("permanent.tap_state.fixed_set", "trigger.event.normalized_public_action",
+                *object_query_capabilities(group.query))
     if COMBAT_PLAYER_LAND_TAP_FIELD in effects[0]:
         if target_schema is not None or "cr-115-targets" in mechanics:
             return ()
