@@ -530,6 +530,11 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
         effects=effects, target_schema=target_schema, cost_schema=cost_schema,
     ):
         return power
+    from .target_hand_count_shapes import target_hand_count_draw_node_capabilities
+    if hand_draw := target_hand_count_draw_node_capabilities(
+        effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+    ):
+        return hand_draw
     predicate = target_schema.get("predicate") if isinstance(target_schema, MappingABC) else None
     if predicate in (CHOSEN_CREATURE_TYPE_TARGET_PREDICATE, CHOSEN_COLOR_TARGET_PREDICATE):
         from .chosen_color_target_shapes import chosen_color_target_node_capabilities

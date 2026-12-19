@@ -816,6 +816,8 @@ def normalized_source_result_body(body: str) -> str | None:
     """Bind only a complete source-led result, never new-object anaphora."""
     if re.fullmatch(r"It becomes prepared\.?", body, re.I):
         return "This creature becomes prepared."
+    if re.fullmatch(r"(?:it|he|she) explores\.?", body, re.I):
+        return "This creature explores."
     if re.fullmatch(r"Switch its power and toughness until end of turn\.?", body, re.I):
         return "Switch this creature's power and toughness until end of turn."
     attach = re.fullmatch(

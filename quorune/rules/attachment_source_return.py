@@ -43,6 +43,35 @@ def attachment_source_return_node_capabilities(*, effects, target_schema, mechan
             return attachment_death_transform_capabilities(effects)
         except (TypeError, ValueError, KeyError):
             return ()
+    if (len(effects) == 2 and target_schema is None
+            and is_attachment_source_return(effects[0])
+            and effects[1].get("op") == "create_token"):
+        from .fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY
+        from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+        try:
+            aura_spec = validate_attachment_source_return(effects[0], compiled=True)
+            token_mechanics = set(mechanic_ids) - {
+                "generated_oracle_ir",
+                "triggered_ability",
+                "current_ability_fragment_required",
+                "fixed-typed-event-effect-trigger",
+                "attachment-departure-source-return",
+                "fixed-effect-clause-sequence",
+                "trigger-event-normalized-zone-change",
+                "trigger-placement-apnap",
+                "cr-603-handling-triggered-abilities",
+                "attachment-reference-current-or-lki",
+            }
+            token_caps = fixed_token_creation_node_capabilities(
+                effects=(effects[1],), target_schema=None, mechanic_ids=token_mechanics,
+            )
+            if aura_spec.returns_to_owner_hand and token_caps:
+                return tuple(dict.fromkeys((
+                    *aura_spec.capabilities, *token_caps, FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
+                )))
+        except (TypeError, ValueError, KeyError):
+            return ()
     if len(effects) != 1 or not is_attachment_source_return(effects[0]) or target_schema is not None:
         return ()
     try:

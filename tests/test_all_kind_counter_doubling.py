@@ -457,3 +457,52 @@ class CounterInstructionOrderTests(unittest.TestCase):
         self.assertEqual("battlefield", entered.zone)
         self.assertEqual({}, entered.counters)
         self.replay(game, load=True)
+
+    def test_optimization_annex_adds_one_charge_counter_only_to_controlled_artifacts(self):
+        from quorune.compiler.counter_replacement_templates import static_counter_quantity_replacement_handler
+        from quorune.semantic_runtime.counter_replacements import (
+            CounterPlacementEventSpec, CounterQuantityReplacementV2Handler,
+            CounterReplacementSourceContext, resolve_counter_placement_replacements,
+        )
+
+        text = (
+            "If one or more charge counters would be put on an artifact you control, "
+            "that many plus one charge counters are put on it instead."
+        )
+        compiled = static_counter_quantity_replacement_handler(text)
+        self.assertIsNotNone(compiled)
+        template_id, descriptor, capability = compiled
+        self.assertEqual("static-counter-quantity-replacement-v2", template_id)
+        self.assertEqual("counter.placement.quantity_replacement", capability)
+        self.assertEqual(["artifact"], descriptor["condition"]["target_types_all"])
+        self.assertEqual(["charge"], descriptor["condition"]["counter_names"])
+        self.assertEqual(1, descriptor["modification"]["additional"])
+        # Negative: wrong subject / mismatched counter names fail closed.
+        self.assertIsNone(static_counter_quantity_replacement_handler(
+            "If one or more charge counters would be put on an artifact you control, "
+            "that many plus one +1/+1 counters are put on it instead."
+        ))
+        self.assertIsNone(static_counter_quantity_replacement_handler(
+            "If one or more lore counters would be put on an artifact you control, "
+            "that many plus one lore counters are put on it instead."
+        ))
+
+        handler = CounterQuantityReplacementV2Handler()
+        effect = handler.replacement_effect(descriptor, CounterReplacementSourceContext("annex", "A"))
+        def run_amount(subject_controller, types, counter_name, amount):
+            event = CounterPlacementEventSpec(
+                event_id="ev1", subject_kind="permanent", subject_id="obj1",
+                placing_player="A", counter_name=counter_name, amount=amount,
+                source_ref="src", effect_generated=True, owner=subject_controller,
+                controller=subject_controller, target_zone="battlefield",
+                target_types=types, logical_object_id="obj1@1",
+            )
+            res = resolve_counter_placement_replacements(
+                batch_id="opt-annex", events=(event.event(),), effects=(effect,),
+                apnap_order=("A", "B", "C", "D"),
+            )
+            return res.batch.events[0].payload["amount"]
+        self.assertEqual(3, run_amount("A", ("artifact",), "charge", 2))
+        self.assertEqual(2, run_amount("B", ("artifact",), "charge", 2))
+        self.assertEqual(2, run_amount("A", ("creature",), "charge", 2))
+        self.assertEqual(2, run_amount("A", ("artifact",), "+1/+1", 2))

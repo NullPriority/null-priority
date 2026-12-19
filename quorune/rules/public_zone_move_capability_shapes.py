@@ -648,11 +648,14 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
         same_turn_graveyard_return_history_query(spec.seat_relation).capability_dependencies
         if spec.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS else ()
     )
+    from ..target_controller_information import TARGET_OWNER_INFORMATION_CAPABILITY
+
     return (
         "zone.move.fixed_public_set",
         *history,
         *(("zone.move.current_turn_graveyard_arrivals",) if spec.schema_version == ARRIVAL_BATCH_VERSION else ()),
         *object_query_capabilities(spec.query),
+        *((TARGET_OWNER_INFORMATION_CAPABILITY,) if isinstance(spec.target_seat, Mapping) else ()),
         *((CAST_NAME_RETURN_CAPABILITY,) if spec.schema_version == CAST_NAME_RETURN_VERSION else ()),
         *((PUBLIC_GRAVEYARD_POWER_RETURN_CAPABILITY,)
           if spec.schema_version == PUBLIC_GRAVEYARD_POWER_RETURN_VERSION else ()),

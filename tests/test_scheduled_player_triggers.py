@@ -791,5 +791,114 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 self.test_original_vault_pending_draw_damage_rechecks_after_a_real_untap()
         omitted.assert_called_once()
 
+    def test_magus_and_eladamris_vineyard_first_main_mana_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        class NoRulings:
+            def rulings(self, card): return ()
+
+        vineyard_cards = [
+            {
+                "oracle_id": "fixture:magus-of-the-vineyard",
+                "name": "Magus of the Vineyard",
+                "mana_cost": "{G}", "cmc": 1.0,
+                "type_line": "Creature — Human Wizard",
+                "oracle_text": "At the beginning of each player's first main phase, that player adds {G}{G}.",
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": ["G"], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2007-05-04",
+            },
+            {
+                "oracle_id": "fixture:eladamris-vineyard",
+                "name": "Eladamri's Vineyard",
+                "mana_cost": "{G}", "cmc": 1.0,
+                "type_line": "Enchantment",
+                "oracle_text": "At the beginning of each player's first main phase, that player adds {G}{G}.",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": ["G"], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "1997-10-14",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "vineyards.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Vineyard witnesses", "cards": vineyard_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "vineyards.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                for name in ("Magus of the Vineyard", "Eladamri's Vineyard"):
+                    with self.subTest(name=name):
+                        rec = db.lookup(name, fuzzy=False)
+                        ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        program = _compile_best_available_card_program_from_ir(
+                            NoRulings(), rec, ir, semantic_registry=SemanticRegistry(),
+                            capability_registry=self.registry, capability_profile="commander_review",
+                        )
+                        bound = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+                        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                        self.assertEqual("capability_closed", bound["trust_basis"])
+                        trigger, = program.abilities
+                        self.assertEqual("step.begin", trigger.event)
+                        self.assertEqual({"op": "mana", "player": "$context.player", "color": "G", "amount": 2, "source": "$source"},
+                                         dict(trigger.effects[0]))
+                # Negative: opponent-only or postcombat main phase or wrong recipient fail closed.
+                base = db.lookup("Magus of the Vineyard", fuzzy=False)
+                for bad_text in (
+                    "At the beginning of each opponent's first main phase, that player adds {G}{G}.",
+                    "At the beginning of each player's second main phase, that player adds {G}{G}.",
+                    "At the beginning of each player's first main phase, you add {G}{G}.",
+                ):
+                    with self.subTest(bad_text=bad_text):
+                        self.assertNotEqual(
+                            "exact",
+                            compile_oracle_card(replace(base, oracle_text=bad_text),
+                                                capability_registry=self.registry,
+                                                capability_profile="commander_review").status,
+                        )
+                # Runtime: Magus on A's battlefield grants {G}{G} to active player A on A's first main and B on B's first main.
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Vineyard witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    s = self.session(94827520)
+                    magus = self.add(s.engine, "Magus of the Vineyard", seat="A", ref="magus-a")
+                    self.assert_closed(s, magus)
+                    for uid in tuple(s.state.players["A"].zones["hand"])[6:]:
+                        s.engine.move_card(uid, "library", log=False)
+                    s.state.config.semantic_policy = "trusted_only"
+                    s.engine.pump()
+                    self.checkpoint(s)
+                    # Move to A's precombat main
+                    self.until(s, lambda g: g.state.active_player == "A" and g.state.phase == "precombat_main" and g.state.step == "main")
+                    a_before = s.state.players["A"].mana_pool.get("G", 0)
+                    b_before = s.state.players["B"].mana_pool.get("G", 0)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(a_before + 2, s.state.players["A"].mana_pool.get("G", 0))
+                    self.assertEqual(b_before, s.state.players["B"].mana_pool.get("G", 0))
+                    s = self.replay(s, load=True)
+                    # Move to B's precombat main
+                    self.until(s, lambda g: g.state.active_player == "B" and g.state.phase == "precombat_main" and g.state.step == "main")
+                    a_before_b = s.state.players["A"].mana_pool.get("G", 0)
+                    b_before_b = s.state.players["B"].mana_pool.get("G", 0)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(a_before_b, s.state.players["A"].mana_pool.get("G", 0))
+                    self.assertEqual(b_before_b + 2, s.state.players["B"].mana_pool.get("G", 0))
+                    self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()
+
 
 if __name__=='__main__':unittest.main()

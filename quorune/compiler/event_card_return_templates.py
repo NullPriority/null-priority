@@ -481,6 +481,20 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
         spec = compile_attachment_source_return_body(body)
         if spec is not None:
             return ('attachment-source-return-v1', (spec.effect(),), None, (MECHANIC,))
+        and_token = re.fullmatch(
+            r"(?P<ret>return this card to its owner['’]s hand) and (?:you )?(?P<tok>create .+\.)",
+            " ".join(body.split()), re.I,
+        )
+        if and_token is not None:
+            from .token_templates import fixed_token_creation_effect_template
+            from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+
+            ret_spec = compile_attachment_source_return_body(and_token["ret"] + ".")
+            tok = fixed_token_creation_effect_template(and_token["tok"])
+            if (ret_spec is not None and ret_spec.returns_to_owner_hand
+                    and tok is not None and tok.target_schema is None):
+                return ("attachment-source-return-and-token-v1", (ret_spec.effect(), tok.effect), None,
+                        (MECHANIC, *tok.mechanics, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC))
     if binding.variant in {"source_departure_hand_return", OTHER_LEGENDARY_HAND_RETURN_VARIANT} and body == binding.body:
         return (binding.template_id, (event_hand_return_effect(),), None, (EVENT_HAND_RETURN_MECHANIC,))
     if binding.variant == CONTROLLED_CREATURE_DEATH_LIBRARY_VARIANT:

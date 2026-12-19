@@ -237,9 +237,15 @@ def reviewed_contextual_effect_template(
         if scan := opponent_nonland_template(text):
             return scan
     # These instructions own the complete resolving operation.
-    from .reanimation_templates import returned_creature_counters_template
+    from .reanimation_templates import (
+        reanimate_then_exile_owner_graveyard_template, returned_creature_counters_template,
+    )
 
-    whole = returned_creature_counters_template(text) or _whole_contextual_effect_template(text, card_name=card_name, cast_x_available=cast_x_available and not source_context.get("source_is_permanent"))
+    whole = (
+        reanimate_then_exile_owner_graveyard_template(text)
+        or returned_creature_counters_template(text)
+        or _whole_contextual_effect_template(text, card_name=card_name, cast_x_available=cast_x_available and not source_context.get("source_is_permanent"))
+    )
     if whole is not None:
         return whole
     if source_context.get("source_is_permanent") is False:

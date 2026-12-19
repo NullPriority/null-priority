@@ -84,6 +84,61 @@ class CounteredCreatureCombatDrawTests(InheritedNativeFixture, unittest.TestCase
                     changed, capability_registry=self.registry, capability_profile="commander_review",
                 ).status)
 
+    def test_oonas_blackguard_countered_combat_discard_compiles_closed_and_enforces_guards(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        base = self.db.lookup("Bred for the Hunt", fuzzy=False)
+        record = replace(
+            base,
+            oracle_id="fixture:oonas-blackguard",
+            name="Oona's Blackguard",
+            mana_cost="{1}{B}", mana_value=2.0,
+            type_line="Creature — Faerie Rogue",
+            oracle_text=(
+                "Flying\n"
+                "Each other Rogue creature you control enters with an additional +1/+1 counter on it.\n"
+                "Whenever a creature you control with a +1/+1 counter on it deals combat damage to a player, "
+                "that player discards a card."
+            ),
+            power="1", toughness="1", colors=("B",), color_identity=("B",),
+            keywords=("Flying",),
+        )
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        class NoRulings:
+            def rulings(self, card): return ()
+        program = _compile_best_available_card_program_from_ir(
+            NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+            capability_registry=self.registry, capability_profile="commander_review",
+        )
+        bound = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        trigger, = (a for a in program.abilities if a.event == "damage.dealt")
+        self.assertEqual(countered_creature_combat_damage_condition(), trigger.event_condition)
+        self.assertIn(COUNTERED_DAMAGE_SOURCE_CAPABILITY, trigger.capability_dependencies)
+        self.assertEqual("choose_cards_apnap", trigger.effects[0]["op"])
+        self.assertEqual(["$context.target"], trigger.effects[0]["players"])
+        self.assertEqual("discard", trigger.effects[0]["then"])
+        # Negative: changing the discard actor/count/target or dropping counter capability fails closed.
+        for bad_effect in (
+            {**trigger.effects[0], "players": ["$controller"]},
+            {**trigger.effects[0], "count": 2},
+        ):
+            bad = replace(trigger, effects=[bad_effect])
+            self.assertFalse(bind_semantic_program_runtime(
+                bad, capability_registry=self.registry, profile="commander_review",
+            )["strict"])
+        weak_deps = tuple(d for d in trigger.capability_dependencies if d != COUNTERED_DAMAGE_SOURCE_CAPABILITY)
+        weak = replace(
+            trigger, capability_dependencies=weak_deps,
+            capability_closure=self.registry.closure(weak_deps, profile="commander_review").to_dict(),
+        )
+        self.assertFalse(bind_semantic_program_runtime(
+            weak, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+
     def test_damage_source_counter_presence_is_optional_and_preserves_legacy_snapshots(self):
         game = self.session(74492010)
         bearer = self.add(game.engine, "Grizzly Bears")

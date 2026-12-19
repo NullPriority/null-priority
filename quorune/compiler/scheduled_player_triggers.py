@@ -31,7 +31,7 @@ from .affected_player_discard_templates import (
 
 SCHEDULED_PLAYER_VARIANTS = frozenset({'each_player_upkeep','each_opponent_upkeep','enchanted_object_controller_upkeep',
                                      'each_player_draw','each_opponent_draw','each_other_player_draw',
-                                     'each_player_end_step'})
+                                     'each_player_end_step', 'each_player_first_main'})
 
 
 _UPKEEP_SACRIFICE_LIFE_VARIANT = "controller_upkeep_selected_sacrifice_life"
@@ -184,10 +184,19 @@ def scheduled_player_binding_spec(text, *, card_name=None):
             mechanic="cr-603-handling-triggered-abilities", condition=linked_opponent_upkeep_condition(),
             capabilities=(SCHEDULED_PLAYER_CAPABILITY, ENTRY_DESIGNATION_CAPABILITY),
         )
-    match=re.fullmatch(r"At the beginning of each (?P<who>player|opponent|other player)['’]s (?P<step>upkeep|draw step|end step), (?P<body>.+)",text,re.I)
+    match=re.fullmatch(r"At the beginning of each (?P<who>player|opponent|other player)['’]s (?P<step>upkeep|draw step|end step|first main phase|precombat main phase), (?P<body>.+)",text,re.I)
     attached=re.fullmatch(r"At the beginning of the upkeep of enchanted (?P<type>creature|permanent|artifact|enchantment|land)['’]s controller, (?P<body>.+)",text,re.I)
     if match is None and attached is None:return None
-    step={'draw step':'draw','end step':'end_step'}.get(match['step'].casefold() if match is not None else '','upkeep')
+    raw_step = match['step'].casefold() if match is not None else 'upkeep'
+    if raw_step in {'first main phase', 'precombat main phase'}:
+        if match['who'].casefold() != 'player':
+            return None
+        conditions = [{'field': 'step', 'op': 'eq', 'value': 'main'},
+                      {'field': 'phase', 'op': 'eq', 'value': 'precombat_main'}]
+        return FixedPublicEventBindingSpec(event='step.begin',variant='each_player_first_main',body=match['body'],
+            template_id='fixed-counter-step-trigger-v1',mechanic='cr-603-handling-triggered-abilities',
+            condition={'all':conditions},capabilities=(SCHEDULED_PLAYER_CAPABILITY,))
+    step={'draw step':'draw','end step':'end_step'}.get(raw_step,'upkeep')
     if step=='end_step' and match is not None and match['who'].casefold()!='player':return None
     conditions=[{'field':'step','op':'eq','value':step}]
     if attached is not None:
@@ -236,6 +245,22 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
             from ..rules.enchanted_player_graveyard_mill import TEMPLATE, enchantment_end_step_mill_effect
 
             return (TEMPLATE, (enchantment_end_step_mill_effect(),), None, ("mill",)), True
+    if binding.variant == "each_player_first_main" and body == binding.body:
+        mana_match = re.fullmatch(r"That player adds (?P<symbols>(?:\{[WUBRGC]\})+)\.?", body.strip(), re.I)
+        if mana_match is not None:
+            from collections import Counter
+            from ..resolution_conditions import FIXED_RESOLUTION_MANA_MECHANIC
+
+            symbols = re.findall(r"\{([WUBRGC])\}", mana_match["symbols"].upper())
+            if 1 <= len(symbols) <= 10:
+                counts = Counter(symbols)
+                effects = tuple(
+                    {"op": "mana", "player": "$context.player", "color": color,
+                     "amount": counts[color], "source": "$source"}
+                    for color in "WUBRGC" if counts[color]
+                )
+                return ("scheduled-player-fixed-mana-v1", effects, None,
+                        (SCHEDULED_PLAYER_MECHANIC, FIXED_RESOLUTION_MANA_MECHANIC)), False
     if binding.variant == "each_opponent_upkeep" and body == binding.body:
         from _quorune_rules_native import EventPlayerTargets
 

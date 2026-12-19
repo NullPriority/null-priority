@@ -1005,12 +1005,20 @@ def _bind_public_state_trigger(match, *, card_name, compile_binding, compile_sou
         and match["prefix"].casefold() in {"at the beginning of the end step", "at the beginning of each end step"}
         and match["body"].casefold().rstrip(".") == "you may flip it"
     )
+    is_zero_counter_return = (
+        isinstance(condition, FixedPublicStateConditionSpec)
+        and condition.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST
+        and condition.amount == 0
+        and match["prefix"].casefold() == "at the beginning of your upkeep"
+        and re.fullmatch(r"return it to its owner['’]s hand\.?", match["body"], re.I) is not None
+    )
     from .optional_effect_templates import is_opposing_graveyard_quest_text
 
     graveyard_quest = is_opposing_graveyard_quest_text(match, condition)
-    if not is_counter_flip and not graveyard_quest and isinstance(condition, FixedPublicStateConditionSpec) and any(leaf.kind in {
+    if not is_counter_flip and not is_zero_counter_return and not graveyard_quest and isinstance(condition, FixedPublicStateConditionSpec) and any(leaf.kind in {
         FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN,
         FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
+        FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
         FixedPublicStateConditionKind.ATTACHED_MATCHES_QUERY,
     } for leaf in condition.leaf_conditions()):
         return None
@@ -1021,6 +1029,16 @@ def _bind_public_state_trigger(match, *, card_name, compile_binding, compile_sou
     elif (match["condition"].casefold() == "this permanent is a creature"
             and re.fullmatch(r"it becomes an enchantment\.?", body, re.I)):
         body = "This permanent becomes an enchantment."
+    elif (isinstance(condition, FixedPublicStateConditionSpec)
+            and condition.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST
+            and condition.amount == 0
+            and re.fullmatch(r"return it to its owner['’]s hand\.?", body, re.I)):
+        source_noun = re.match(
+            r"this (artifact|battle|creature|enchantment|equipment|land|permanent|planeswalker|token)\b",
+            match["condition"], re.I,
+        )
+        if source_noun is not None:
+            body = f"return this {source_noun.group(1).casefold()} to its owner's hand."
     if (
         isinstance(condition, FixedPublicStateConditionSpec)
         and condition.fact is FixedPublicStateFact.CONTROLLER_BELOW_STARTING_LIFE

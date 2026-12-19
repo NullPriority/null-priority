@@ -1356,6 +1356,23 @@ def _source_history_public_state_condition(
         return FixedPublicStateConditionSpec(
             FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN
         )
+    no_counter = re.fullmatch(
+        rf"{subject} has no (?P<counter>[A-Za-z0-9+/-]+) counters? on it",
+        normalized,
+        re.IGNORECASE,
+    ) or re.fullmatch(
+        r"there (?:is|are) no (?P<counter>[A-Za-z0-9+/-]+) counters? on "
+        r"this (?:artifact|battle|creature|enchantment|equipment|land|"
+        r"permanent|planeswalker|token)",
+        normalized,
+        re.IGNORECASE,
+    )
+    if no_counter is not None:
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
+            amount=0,
+            counter_name=no_counter.group("counter"),
+        )
     direct_counter = re.fullmatch(
         rf"{subject} has (?P<count>a|an|one|two|three|four|five|six|"
         r"seven|eight|nine|ten|[0-9]+)(?: or more)? "
@@ -1479,6 +1496,12 @@ def fixed_public_state_condition(
         if maximum is not None:return maximum
         atomic=_fixed_public_state_condition(term,source_name=source_name)
         if atomic is not None:return atomic
+        if term.casefold().startswith('you control no other '):
+            other = _fixed_public_state_condition(
+                re.sub('no other ', 'no ', term, count=1, flags=re.I), source_name=source_name,
+            )
+            if other is not None and other.quantity is not None:
+                return replace(other, quantity=replace(other.quantity, exclude_source=True))
         from .public_characteristic_aggregates import public_creature_power_threshold
         from .public_history_conditions import fixed_public_history_condition
         return public_creature_power_threshold(term) or fixed_public_history_condition(

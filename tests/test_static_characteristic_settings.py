@@ -176,6 +176,45 @@ class ConditionalCreatureTypeRemovalTests(unittest.TestCase):
             self.assertNotEqual('exact', ir.status)
             self.assertTrue(ir.material_residuals)
 
+    def test_devotion_at_least_condition_compiles_march_of_the_canonized_and_rejects_invalid_thresholds(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.compiler.public_state_queries import fixed_public_state_condition
+        from quorune.continuous_conditions import FixedPublicStateConditionKind
+        from quorune.semantics import SemanticRegistry
+
+        spec = fixed_public_state_condition('your devotion to white and black is seven or greater', source_name='March of the Canonized')
+        self.assertIsNotNone(spec)
+        self.assertIs(FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, spec.kind)
+        self.assertEqual(7, spec.amount)
+        self.assertEqual(('B', 'W'), spec.quantity.mana_colors)
+        for bad in (
+            'your devotion to blue and blue is seven or greater',
+            'your devotion to white is zero or greater',
+            'your devotion to white is 0 or greater',
+            'your devotion to white and black and green is seven or greater',
+        ):
+            self.assertIsNone(fixed_public_state_condition(bad, source_name='March of the Canonized'))
+
+        record = replace(
+            query_record(
+                "At the beginning of your upkeep, if your devotion to white and black is seven or greater, "
+                "create a 4/3 white and black Vampire Demon creature token with flying."
+            ),
+            name='March of the Canonized', type_line='Enchantment', mana_cost='{X}{W}{W}',
+        )
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(record, capability_registry=registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        class NoRulings:
+            def rulings(self, card): return ()
+        program = _compile_best_available_card_program_from_ir(
+            NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+            capability_registry=registry, capability_profile='commander_review',
+        )
+        bound = bind_card_program_runtime(program, capability_registry=registry, profile='commander_review')
+        self.assertTrue(bound['strict_capability_ready'], bound['blockers'])
+
 
 class StaticSettingCompilerTests(unittest.TestCase):
     def test_commander_setting_query_keeps_owner_controller_and_designation_distinct(self):

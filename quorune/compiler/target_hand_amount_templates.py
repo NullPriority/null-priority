@@ -50,6 +50,27 @@ def target_hand_count_producer(value,schema):
     return None
 
 
+_DRAW_TARGET_HAND = re.compile(
+    r"Draw cards equal to the number of cards in target (?P<relation>player|opponent)['’]s hand\.?",
+    re.I,
+)
+
+
+def target_hand_count_draw_template(text):
+    match = _DRAW_TARGET_HAND.fullmatch(text.strip())
+    if match is None:
+        return None
+    relation = match["relation"].casefold()
+    return (
+        "draw-target-hand-count-v1",
+        ({"op": "draw", "player": "$controller",
+          "count": ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET_HAND_COUNT, schema_version=4).to_dict(),
+          "private": True},),
+        {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": relation},
+        ("cr-121-drawing-a-card", "cr-115-targets", SCALAR_AMOUNT_MECHANIC, TARGET_HAND_COUNT_MECHANIC),
+    )
+
+
 def normalized_target_hand_damage(text,source_name):
     source=rf'(?:{SourceReferenceSpec(source_name).regex_pattern}|this (?:artifact|creature|enchantment|permanent))'
     match=re.fullmatch(rf'(?P<source>{source}) deals damage to (?P<recipient>target (?:player|opponent)) equal to (?P<count>{_COUNT})\.',text,re.I)

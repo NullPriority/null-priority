@@ -350,7 +350,7 @@ def single_explore_node_capabilities(
     if (
         target_schema is None
         and effect.get("player") == "$source.controller"
-        and effect.get("card") == "$source"
+        and effect.get("card") in ("$source", "$source.zone_object")
     ):
         return ("keyword_action.explore.single",)
     if (

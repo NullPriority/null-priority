@@ -1229,3 +1229,63 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
                     expected.fingerprint,
                     changed.fingerprint,
                 )
+
+    def test_mana_bloom_zero_counter_condition_compiles_closed_and_evaluates_counters(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.compiler.public_state_queries import fixed_public_state_condition
+        from quorune.continuous_conditions import (
+            FixedPublicStateConditionKind, FixedPublicStateConditionSnapshot,
+        )
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+
+        spec = fixed_public_state_condition("this enchantment has no charge counters on it", source_name="Mana Bloom")
+        self.assertIsNotNone(spec)
+        self.assertIs(FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST, spec.kind)
+        self.assertEqual(0, spec.amount)
+        self.assertEqual("charge", spec.counter_name)
+        def snap(counters):
+            return FixedPublicStateConditionSnapshot(
+                source_controller="A", active_player="A",
+                controller_hand_count=0, controller_graveyard_card_count=0,
+                controller_life=40, opponent_life_totals=(40, 40, 40),
+                turn_sequence=1, source_entered_battlefield_turn_sequence=1,
+                source_counters=tuple(counters.items()),
+            )
+        self.assertTrue(spec.matches(snap({})))
+        self.assertTrue(spec.matches(snap({"+1/+1": 3})))
+        self.assertFalse(spec.matches(snap({"charge": 1})))
+
+        base = self.db.lookup("Fresh-Faced Recruit")
+        record = replace(
+            base,
+            oracle_id="fixture:mana-bloom",
+            name="Mana Bloom",
+            mana_cost="{X}{G}", mana_value=1.0,
+            type_line="Enchantment",
+            oracle_text=(
+                "This enchantment enters with X charge counters on it.\n"
+                "Remove a charge counter from this enchantment: Add one mana of any color. Activate only once each turn.\n"
+                "At the beginning of your upkeep, if this enchantment has no charge counters on it, return it to its owner's hand."
+            ),
+            power=None, toughness=None, colors=("G",), color_identity=("G",),
+        )
+        ir = compile_oracle_card(record, capability_registry=self.capabilities, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        class NoRulings:
+            def rulings(self, card): return ()
+        program = _compile_best_available_card_program_from_ir(
+            NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+            capability_registry=self.capabilities, capability_profile="commander_review",
+        )
+        bound = bind_card_program_runtime(program, capability_registry=self.capabilities, profile="commander_review")
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        # Negative: unsupported intervening-if body with zero-counter condition stays fail-closed.
+        rejected = replace(
+            record,
+            oracle_text="At the beginning of your upkeep, if this enchantment has no charge counters on it, draw a card.",
+        )
+        bad_ir = compile_oracle_card(rejected, capability_registry=self.capabilities, capability_profile="commander_review")
+        self.assertNotEqual("exact", bad_ir.status)
