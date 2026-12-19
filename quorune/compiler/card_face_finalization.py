@@ -52,12 +52,22 @@ def finalize_card_faces(record,faces,*,material_line_for,capability_registry,cap
     from .linked_exile_return_templates import scope_repeated_blink_slots
     from .balor import compile_balor_faces
     from .wand_of_wonder import compile_wand_of_wonder_faces
+    from .descendants_fury import compile_descendants_fury_faces
+    from .kinetic_ooze import compile_kinetic_ooze_faces
 
     faces = compile_balor_faces(
         faces, material_line_for=material_line_for,
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
     faces = compile_wand_of_wonder_faces(
+        faces, material_line_for=material_line_for,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    faces = compile_descendants_fury_faces(
+        faces, material_line_for=material_line_for,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    faces = compile_kinetic_ooze_faces(
         faces, material_line_for=material_line_for,
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
