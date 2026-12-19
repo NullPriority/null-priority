@@ -1360,14 +1360,25 @@
       "rule_id": "603.10g",
       "rule_text_sha256": "372bf32533ab22054b47514d904f4664e432647093e320edaf133a80c6b722d2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.oracle_ir.compile_oracle_card"
+        "quorune.planar.PlanarTransition.capture",
+        "quorune.planar.PlanarTransition.capture_away",
+        "quorune.planar.PlanarTable._walk",
+        "quorune.planar.PlanarTable._reveal",
+        "quorune.planar.PlanarTable.depart",
+        "quorune.planar.PlanarTable.recipients",
+        "quorune.planar.PlanarTable._replay_queues"
       ],
       "executable_test_ids": [
-        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+        "tests.test_rules_b7w7_603_10g.CR60310gPlaneswalkAwayTests.test_positive_away_grant_captured_with_pre_concealment_generation_only",
+        "tests.test_rules_b7w7_603_10g.CR60310gPlaneswalkAwayTests.test_negative_tampered_away_grants_fail_closed_without_state_drift",
+        "tests.test_rules_b7w7_603_10g.CR60310gPlaneswalkAwayTests.test_interaction_away_and_encounter_coexist_across_turn_rotation",
+        "tests.test_rules_b7w7_603_10g.CR60310gPlaneswalkAwayTests.test_interaction_replay_determinism_and_cycling_generations",
+        "tests.test_rules_b7w7_603_10g.CR60310gPlaneswalkAwayTests.test_multiplayer_departure_and_multiple_origins_capture_away_grants",
+        "tests.test_rules_b7w7_603_10g.CR60310gPlaneswalkAwayTests.test_multiplayer_2hg_recipients_expand_teammates_on_away_grant"
       ],
       "required_scenarios": [
         "positive",
@@ -1375,13 +1386,15 @@
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Plane cards, planar decks, and planeswalk-away events are outside the implemented game model",
-        "no pre-event plane snapshot exists"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Commander profile support does not imply Planechase support."
+        "Wave B7-w7 (CR 603.10g promotion): PlanarTransition.capture / capture_away snapshot departing planes and phenomena carrying the planeswalk_away triggered slot with their pre-concealment PlanarRef and planar controller into PlanarTransition.away_grants (parity with phenomenon encounter_grant), covering both face-down transitions and owner-departure removals. PlanarTable.recipients validates lookback-in-time away_grants (including departed cards via opening history and 2HG team expansion) and fails closed on forged controller/generation/ability/premature triggers; _replay_queues verifies exact away_grants equality for replay determinism. Arbitrary printed Oracle-text compilation of Planechase plane cards outside the PlanarTable printed-slot catalog remains separate from this transition layer."
       ]
     },
     {

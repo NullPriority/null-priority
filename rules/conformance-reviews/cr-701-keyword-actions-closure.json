@@ -1941,24 +1941,36 @@
       "rule_id": "701.31d",
       "rule_text_sha256": "3aedd3ec11b44b3ee3a2bfe20a7fcd3915f3dad2843c82adbece76f5691ee867",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.variant_setup"
+        "quorune.planar.PlanarTransition.planeswalked_to",
+        "quorune.planar.PlanarTransition.planeswalked_away_from",
+        "quorune.planar.PlanarTable._walk",
+        "quorune.planar.PlanarTable._reveal",
+        "quorune.planar.PlanarTable.depart",
+        "quorune.planar.PlanarTable._replay_queues"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b7w7_603_10g.CR70131dPlaneswalkEndpointsTests.test_positive_planes_and_phenomena_report_to_and_away_from",
+        "tests.test_rules_b7w7_603_10g.CR70131dPlaneswalkEndpointsTests.test_interaction_departure_phenomenon_leaves_game_as_away_from",
+        "tests.test_rules_b7w7_603_10g.CR70131dPlaneswalkEndpointsTests.test_negative_non_controller_trigger_and_invalid_endpoints_fail_closed",
+        "tests.test_rules_b9w6_701.CR70131abcPlaneswalkTests.test_701_31a_b_walk_moves_away_and_reveals_next_plane_with_new_generation"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Planechase planar decks, planar controller, and planeswalk action (CR 901) are outside supported Commander profiles"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Planechase variant action CR 701.31a-d is not implemented."
+        "Wave B7-w7 (CR 701.31d promotion): PlanarTransition exposes planeswalked_to (destination turned face up) and planeswalked_away_from (all pre-event origins turned face down or removed when their owner leaves the game) identically for both planes and phenomena. Verified for plane->phenomenon, phenomenon->plane, owner-departure of a face-up phenomenon (not bottomed), bystander departure (no walk), non-controller trigger (no walk), and fail-closed replay validation of bottom/destination/encounter metadata."
       ]
     },
     {
