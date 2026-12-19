@@ -91,6 +91,14 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
             return apply_hit_counter_combat_exile(
                 host, effect, actor=actor, operation=op, reason=reason,
             )
+        from ..rules.cait_sith_fortune_teller import (
+            FIELD as CAIT_SITH_EXILE_FIELD, apply_lucky_slots as apply_cait_sith_lucky_slots,
+        )
+
+        if CAIT_SITH_EXILE_FIELD in effect:
+            return apply_cait_sith_lucky_slots(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
     if op == "sacrifice":
         from ..rules.sacrifice_reveal_creature_demon import (
             FIELD as SACRIFICE_REVEAL_DEMON_FIELD, apply_sacrifice_reveal_creature_demon,
@@ -139,6 +147,22 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
 
         if SYCORAX_APPLY_FIELD in effect:
             return apply_sycorax_branch(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.cait_sith_fortune_teller import (
+            APPLY_FIELD as CAIT_SITH_APPLY_FIELD, apply_pump as apply_cait_sith_pump,
+        )
+
+        if CAIT_SITH_APPLY_FIELD in effect:
+            return apply_cait_sith_pump(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.mysterious_stranger import (
+            APPLY_FIELD as MYSTERIOUS_STRANGER_APPLY_FIELD, apply_action as apply_mysterious_stranger_action,
+        )
+
+        if MYSTERIOUS_STRANGER_APPLY_FIELD in effect:
+            return apply_mysterious_stranger_action(
                 host, effect, actor=actor, operation=op, reason=reason,
             )
         from ..rules.selected_commander_entry import FIELD, apply_selected_commander_entry

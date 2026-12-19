@@ -30,6 +30,8 @@ from .end_step_sacrifice_reveal_lesser import end_step_sacrifice_reveal_lesser_n
 from .industrial_advancement import industrial_advancement_node
 from .boonweaver_giant import boonweaver_giant_node
 from .sycorax_commander import sycorax_commander_node
+from .cait_sith_fortune_teller import cait_sith_fortune_teller_node
+from .mysterious_stranger import mysterious_stranger_node
 
 
 def _optional_equipment_set_node(*, node_id, line, material_line, span, capability_registry,
@@ -227,6 +229,8 @@ def typed_observer_node(*, card_name, **source):
             or industrial_advancement_node(**source)
             or boonweaver_giant_node(**source)
             or sycorax_commander_node(**source)
+            or cait_sith_fortune_teller_node(**source)
+            or mysterious_stranger_node(**source)
             or _optional_second_cast_token_attachment_node(**source)
             or bounty_node(**source)
             or fight_block_node(**source)

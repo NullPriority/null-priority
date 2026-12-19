@@ -30,6 +30,11 @@ from .industrial_advancement import (
 )
 from .boonweaver_giant import BoonweaverGiantSearchHandler
 from .sycorax_commander import SycoraxVillainousChoiceHandler
+from .cait_sith_fortune_teller import CaitSithLuckySlotsPumpHandler
+from .mysterious_stranger import (
+    MysteriousStrangerCopyOfferHandler,
+    MysteriousStrangerExileHandler,
+)
 from .incubate import INCUBATE_HANDLERS
 from .investigate import SequentialInvestigateHandler
 from .endure import SourceEndureChoiceHandler
@@ -455,4 +460,7 @@ def _selection_and_replacement_handlers():
         IndustrialAdvancementSelectHandler(),
         BoonweaverGiantSearchHandler(),
         SycoraxVillainousChoiceHandler(),
+        CaitSithLuckySlotsPumpHandler(),
+        MysteriousStrangerExileHandler(),
+        MysteriousStrangerCopyOfferHandler(),
     )
