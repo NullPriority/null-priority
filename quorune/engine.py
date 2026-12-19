@@ -5103,6 +5103,23 @@ class CommanderEngine(
                             )
                         )
                         continue
+                    if template.mode == "maximum_total_selections":
+                        constraints.append(
+                            DeclarationRestriction(
+                                restriction_id=(
+                                    f"{kind}:restriction:{participant_id}:"
+                                    f"{variable}:maximum"
+                                ),
+                                kind="maximum_total_selections",
+                                count=template.count,
+                                trigger_variable=variable,
+                                label=(
+                                    f"{self.display_name(subject.object_id)} "
+                                    f"can only {kind} alone."
+                                ),
+                            )
+                        )
+                        continue
                     if template.mode == "minimum_matching_selections":
                         matching_variables = tuple(
                             candidate
