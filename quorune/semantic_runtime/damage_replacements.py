@@ -955,6 +955,7 @@ class AllDamagePreventionHandler:
 
 
 MILL_PREVENTION_HANDLER = "prevention.damage.controller-twice-mill.v1"
+OPPONENTS_MILL_PREVENTION_HANDLER = "prevention.damage.source-controller-opponents-mill.v1"
 MILL_PREVENTION_DEPENDENCIES = (
     "damage.prevention.persistent_amount", "zone.mill.fixed", "zone.change.destination_replacement",
 )
@@ -962,6 +963,22 @@ MILL_PREVENTION_DEPENDENCIES = (
 
 def mill_prevention_descriptor():
     return _controller_prevention_descriptor(MILL_PREVENTION_HANDLER)
+
+
+def opponents_mill_prevention_descriptor():
+    return {
+        "handler_id": OPPONENTS_MILL_PREVENTION_HANDLER,
+        "schema_version": 1, "event": "damage",
+        "condition": {"scopes": [{
+            "damage_kind": "any", "source_controller_turn_only": False,
+            "scope": DamagePreventionScope(
+                source_controller_relation="source_controller",
+                target_controller_relation="opponent",
+                target_kinds=("player",),
+            ).to_dict(),
+        }]},
+        "modification": {"amount": "all"},
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -981,6 +998,30 @@ class MillPreventionHandler(AllDamagePreventionHandler):
         from ..replacement.operations import TWICE_DAMAGE_MILL_VERSION
 
         operation = PreventAmount(schema_version=TWICE_DAMAGE_MILL_VERSION, mill_player=context.source_controller)
+        return tuple(replace(effect, operations=(operation,))
+                     for effect in AllDamagePreventionHandler.lower(self, descriptor, context))
+
+
+@dataclass(frozen=True, slots=True)
+class OpponentsMillPreventionHandler(AllDamagePreventionHandler):
+    handler_id: str = OPPONENTS_MILL_PREVENTION_HANDLER
+    family: str = "prevention.damage.source-controller-opponents-mill"
+    rule_references: tuple[str, ...] = ("120.4b", "615.5", "615.12", "615.12a", "701.17")
+    capability_dependencies: tuple[str, ...] = MILL_PREVENTION_DEPENDENCIES
+
+    def validate(self, descriptor):
+        if dict(descriptor) != opponents_mill_prevention_descriptor():
+            raise SemanticNodeError("Opponents mill prevention requires controlled sources damaging opponents")
+        return AllDamagePreventionHandler.validate(self, descriptor)
+
+    def lower(self, descriptor, context):
+        from dataclasses import replace
+        from ..replacement.operations import OPPONENTS_DAMAGE_MILL_VERSION
+
+        operation = PreventAmount(
+            schema_version=OPPONENTS_DAMAGE_MILL_VERSION,
+            mill_opponents_of=context.source_controller,
+        )
         return tuple(replace(effect, operations=(operation,))
                      for effect in AllDamagePreventionHandler.lower(self, descriptor, context))
 
@@ -1258,6 +1299,7 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
             StaticSelfPreventionTriggerHandler(),
             StaticIncarnationPreventionHandler(),
             MillPreventionHandler(),
+            OpponentsMillPreventionHandler(),
             NoncombatPreventionLifeGainHandler(),
             FixedDamageRemainderHandler(),
             HalfDamagePreventionHandler(),
