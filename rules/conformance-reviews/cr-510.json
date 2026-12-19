@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/combat-damage-step.json"],
-      "executable_test_ids": ["tests.test_combat_damage_rules.CombatDamageRuleTests.test_contract_traces_every_cr_510_rule"],
+      "implementation_components": [
+        "mechanics/contracts/combat-damage-step.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_contract_traces_every_cr_510_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; CR 510.1-4 carry the behavioral requirements."]
+      "notes": [
+        "Section heading; CR 510.1-4 carry the behavioral requirements."
+      ]
     },
     {
       "rule_id": "510.1",
@@ -25,16 +31,29 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._begin_combat_damage", "CommanderEngine._complete_combat_damage"],
+      "implementation_components": [
+        "CommanderEngine._begin_combat_damage",
+        "CommanderEngine._complete_combat_damage"
+      ],
       "executable_test_ids": [
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_discretionary_assignments_are_collected_in_apnap_order_and_replay",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiplayer_assignment_announcements_follow_apnap"
       ],
-      "required_scenarios": ["positive", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "interaction", "multiplayer"],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["Players with assigning creatures announce in APNAP order. Forced assignments are derived without a strategic task, discretionary divisions are capability-scoped, and earlier assignments are public to later assigning players before simultaneous dealing."]
+      "notes": [
+        "Players with assigning creatures announce in APNAP order. Forced assignments are derived without a strategic task, discretionary divisions are capability-scoped, and earlier assignments are public to later assigning players before simultaneous dealing."
+      ]
     },
     {
       "rule_id": "510.1a",
@@ -43,16 +62,27 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._validated_combat_damage_assignments", "CommanderEngine._numeric_stat"],
+      "implementation_components": [
+        "CommanderEngine._validated_combat_damage_assignments",
+        "CommanderEngine._numeric_stat"
+      ],
       "executable_test_ids": [
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_assignment_above_power_is_rejected_atomically",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_nonpositive_source_cannot_submit_zero_assignment",
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_negative_power_combat_source_assigns_no_damage"
       ],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "blockers": [],
-      "notes": ["The server derives effective power, requires exactly that much assignment when legal recipients exist, and treats zero or lower power as no damage."]
+      "notes": [
+        "The server derives effective power, requires exactly that much assignment when legal recipients exist, and treats zero or lower power as no damage."
+      ]
     },
     {
       "rule_id": "510.1b",
@@ -61,17 +91,33 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CombatState.attack_target_context", "CommanderEngine._combat_damage_source_options", "CommanderEngine._validated_combat_damage_assignments", "quorune.engine.CommanderEngine._apply_combat_assignments", "quorune.engine.CommanderEngine._combat_damage_target_exists"],
+      "implementation_components": [
+        "CombatState.attack_target_context",
+        "CommanderEngine._combat_damage_source_options",
+        "CommanderEngine._validated_combat_damage_assignments",
+        "quorune.engine.CommanderEngine._apply_combat_assignments",
+        "quorune.engine.CommanderEngine._combat_damage_target_exists"
+      ],
       "executable_test_ids": [
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_unblocked_attacker_damages_planeswalker_loyalty",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_lethal_planeswalker_combat_damage_applies_state_action",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_unblocked_attacker_damages_battle_defense",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_departed_planeswalker_keeps_defender_but_not_damage_target"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["An unblocked attacker assigns damage only to its recorded attack target. Player life, planeswalker loyalty, and Battle defense are updated by target kind; a departed or no-longer-matching attacked permanent is not offered as a damage recipient."]
+      "notes": [
+        "An unblocked attacker assigns damage only to its recorded attack target. Player life, planeswalker loyalty, and Battle defense are updated by target kind; a departed or no-longer-matching attacked permanent is not offered as a damage recipient."
+      ]
     },
     {
       "rule_id": "510.1c",
@@ -80,16 +126,28 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._validated_combat_damage_assignments"],
+      "implementation_components": [
+        "CommanderEngine._validated_combat_damage_assignments"
+      ],
       "executable_test_ids": [
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_blocked_attacker_assigns_nothing_after_blocker_leaves",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_attacker_cannot_assign_damage_to_unrelated_target"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["A blocked attacker divides its full power among current blockers only; unrelated recipients and incorrect totals are rejected."]
+      "notes": [
+        "A blocked attacker divides its full power among current blockers only; unrelated recipients and incorrect totals are rejected."
+      ]
     },
     {
       "rule_id": "510.1d",
@@ -98,12 +156,24 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._validated_combat_damage_assignments"],
-      "executable_test_ids": ["tests.test_combat_damage_rules.CombatDamageRuleTests.test_discretionary_assignments_are_collected_in_apnap_order_and_replay"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._validated_combat_damage_assignments"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_discretionary_assignments_are_collected_in_apnap_order_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["Given an authoritative combat state in which a blocker blocks several attackers, its controller receives the full recipient set and must divide exactly its power among those attackers. Ordinary declaration support for producing that state remains a separate CR 509 concern."]
+      "notes": [
+        "Given an authoritative combat state in which a blocker blocks several attackers, its controller receives the full recipient set and must divide exactly its power among those attackers. Ordinary declaration support for producing that state remains a separate CR 509 concern."
+      ]
     },
     {
       "rule_id": "510.1e",
@@ -112,31 +182,64 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._validated_combat_damage_assignments", "CommanderEngine.transaction"],
+      "implementation_components": [
+        "CommanderEngine._validated_combat_damage_assignments",
+        "CommanderEngine.transaction"
+      ],
       "executable_test_ids": [
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_assignment_above_power_is_rejected_atomically",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_noncombat_source_is_rejected",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_assignment_rejects_client_supplied_semantic_fields",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously"
       ],
-      "required_scenarios": ["negative", "interaction", "replay"],
-      "covered_scenarios": ["negative", "interaction", "replay"],
+      "required_scenarios": [
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["The complete submitted assignment is validated before damage and an illegal final response rolls back to the pre-response authoritative hash."]
+      "notes": [
+        "The complete submitted assignment is validated before damage and an illegal final response rolls back to the pre-response authoritative hash."
+      ]
     },
     {
       "rule_id": "510.2",
       "rule_text_sha256": "46f8d453d36b26f6d89d9695d09cd36fa46e4353f78f7401f0cc7668107af856",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._apply_combat_assignments"],
-      "executable_test_ids": ["tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously"],
-      "required_scenarios": ["positive", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["universal_simultaneous_damage_replacement_prevention_batch_not_implemented"],
-      "notes": ["Ordinary damage is applied before stabilization and without priority between assignment and dealing; complete simultaneous replacement/prevention semantics remain blocked."]
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._apply_combat_assignments",
+        "quorune.damage.resolve_damage_batch",
+        "quorune.combat_damage_engine_adapter.combat_damage_proposals"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_damage_replacement_choices_follow_apnap",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_fixed_prevention_applies_per_controller",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_protection_prevents_player_and_colored_permanent_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 3: CommanderEngine._apply_combat_assignments resolves the entire combat damage batch simultaneously through resolve_damage_batch (collecting replacement/prevention ordering via ReplacementChoiceRequired before dealing) with zero priority between assignment and dealing, and resulting death triggers share one order batch."
+      ]
     },
     {
       "rule_id": "510.3",
@@ -145,12 +248,27 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._begin_combat_damage", "CommanderEngine._apply_combat_assignments", "CommanderEngine._stabilize", "CommanderEngine._grant_priority"],
-      "executable_test_ids": ["tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._begin_combat_damage",
+        "CommanderEngine._apply_combat_assignments",
+        "CommanderEngine._stabilize",
+        "CommanderEngine._grant_priority"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["After the stackless assignment and dealing actions, state-based actions stabilize, represented waiting triggers are placed, and only then does the active player receive priority."]
+      "notes": [
+        "After the stackless assignment and dealing actions, state-based actions stabilize, represented waiting triggers are placed, and only then does the active player receive priority."
+      ]
     },
     {
       "rule_id": "510.3a",
@@ -159,12 +277,29 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["DamageEvent", "CommanderEngine._apply_combat_assignments", "quorune.trigger_processing.enqueue_trigger_batch", "CommanderEngine._stabilize"],
-      "executable_test_ids": ["tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch"],
-      "required_scenarios": ["positive", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "interaction", "multiplayer"],
+      "implementation_components": [
+        "DamageEvent",
+        "CommanderEngine._apply_combat_assignments",
+        "quorune.trigger_processing.enqueue_trigger_batch",
+        "CommanderEngine._stabilize"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["Normalized source-recipient damage triggers and triggers discovered during the resulting state-based-action fixed point merge into one unstarted APNAP/controller-order batch. Their chronological trigger order does not constrain the controller's submitted order, and exact command replay is verified."]
+      "notes": [
+        "Normalized source-recipient damage triggers and triggers discovered during the resulting state-based-action fixed point merge into one unstarted APNAP/controller-order batch. Their chronological trigger order does not constrain the controller's submitted order, and exact command replay is verified."
+      ]
     },
     {
       "rule_id": "510.4",
@@ -173,7 +308,11 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.combat.assigns_in_damage_step", "CommanderEngine._begin_combat_damage", "CommanderEngine._advance_step"],
+      "implementation_components": [
+        "quorune.combat.assigns_in_damage_step",
+        "CommanderEngine._begin_combat_damage",
+        "CommanderEngine._advance_step"
+      ],
       "executable_test_ids": [
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_first_strike_creates_the_initial_combat_damage_step",
         "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_second_step_uses_the_first_step_snapshot_and_current_double_strike",
@@ -181,10 +320,22 @@
         "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_double_strike_creates_two_real_damage_steps_and_replays",
         "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_double_strike_does_not_hit_player_after_its_blocker_dies"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["A frozen first-step participant snapshot and current double-strike state control two real combat-damage steps, including gain/loss mutations and exact replay."]
+      "notes": [
+        "A frozen first-step participant snapshot and current double-strike state control two real combat-damage steps, including gain/loss mutations and exact replay."
+      ]
     }
   ]
 }

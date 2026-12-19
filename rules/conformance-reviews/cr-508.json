@@ -323,8 +323,7 @@
         "optional_as_attacks_cost_grammar_not_implemented"
       ],
       "notes": [
-        "Optional as-attacks costs cannot yet be selected.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Optional Enlist and Exert as-attacks costs are implemented and collected after attackers tap before locking total costs (CR 508.1f-h); broader arbitrary optional as-attacks costs remain blocked."
       ]
     },
     {
@@ -462,25 +461,33 @@
       "rule_id": "508.1m",
       "rule_text_sha256": "866df58da4326a88501afae4a1f01282e5ccd37895aa72b3c4d8756ad574522e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._complete_attackers"
+        "quorune.engine.CommanderEngine._complete_attackers",
+        "quorune.attack_transition_engine_adapter.attack_transition_stack_items"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_1m_2b_3a_declared_attackers_trigger_before_priority_unlike_entry",
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_3d_player_attacks_fires_once_per_nonempty_declaration",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_direct_player_attack_facts_group_per_player_and_ignore_permanents"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "generic_attack_declaration_trigger_detection_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "One exact semantic witness is insufficient for the complete trigger family."
+        "Verified live in B3 Wave 2: attack_transition_stack_items fires represented keyword, mentor, counter, ring, player.attacks, creature.attacks, direct-player, and observer triggers for declared attackers and emits nothing for empty declarations."
       ]
     },
     {
@@ -547,24 +554,29 @@
       "rule_id": "508.2b",
       "rule_text_sha256": "d072ce5ee9ef4217d928ad29eb98a58af6734d0a6d7513484be819ed9ab0850b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.engine.CommanderEngine._complete_attackers",
         "quorune.trigger_processing.enqueue_trigger_batch"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_1m_2b_3a_declared_attackers_trigger_before_priority_unlike_entry"
+      ],
       "required_scenarios": [
         "positive",
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "complete_attack_trigger_batch_and_apnap_ordering_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "The generic before-priority batch for every trigger created during CR 508.1 is incomplete."
+        "Verified live in B3 Wave 2: CommanderEngine._complete_attackers collects CR 508.1 triggers (including Exert, Enlist, and attack_transition_stack_items) into one batch and calls enqueue_trigger_batch before _grant_priority(active)."
       ]
     },
     {
@@ -591,28 +603,31 @@
       "rule_id": "508.3a",
       "rule_text_sha256": "22ebe11be3761b973e4920fe897989d833ecb1c431656f4cb3ce97c7f973c347",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.attack_transition_engine_adapter.commit_engine_attack_declaration",
         "quorune.attack_transition_engine_adapter.attack_transition_stack_items",
-        "quorune.rules.qualified_attacks.attack_characteristic_context",
-        "quorune.rules.attack_batches.seal_attack_declaration"
+        "quorune.rules.attacking_card_entry.commit_attacking_entry"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_1m_2b_3a_declared_attackers_trigger_before_priority_unlike_entry",
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_508_4_existing_creature_choice_and_never_triggers_attacks"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "declared_attacker_trigger_provenance_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Declared attacking and put-onto-battlefield attacking provenance are not modeled generically for trigger matching.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in B3 Wave 2: creature.attacks triggers once per declared attacker with its exact recipient (player, planeswalker, or battle), and does not trigger when a creature is put onto the battlefield or made attacking by an effect."
       ]
     },
     {
@@ -676,28 +691,29 @@
       "rule_id": "508.3d",
       "rule_text_sha256": "6ecf6179f49ae981c7848f5985114430cdfb9a6f7a69ac0b7f33e9f2d91ab0d2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.attack_transition_engine_adapter.commit_engine_attack_declaration",
-        "quorune.attack_transition_engine_adapter.attack_transition_stack_items",
-        "quorune.rules.qualified_attacks.attack_characteristic_context",
-        "quorune.rules.attack_batches.seal_attack_declaration"
+        "quorune.rules.attack_declaration_mana.dispatch_player_attack_declaration",
+        "quorune.attack_transition_engine_adapter._begin_attack_event_discovery"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_3d_player_attacks_fires_once_per_nonempty_declaration"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "noncontroller_player_attacks_trigger_relations_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "The exact controller 'Whenever you attack' form aggregates per-attacker occurrences into one trigger per declaration; arbitrary player and opponent relations remain unsupported.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "Verified live in B3 Wave 2: player.attacks fires once per nonempty attack declaration regardless of attacker count, and does not fire on an empty declaration."
       ]
     },
     {
@@ -779,25 +795,35 @@
       "rule_id": "508.4",
       "rule_text_sha256": "a12a40a1a50c3da7343570b76279a51c32b3a833e681b2d1bfae400f220c4b04",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine.create_token"
+        "quorune.rules.attacking_card_entry.attacking_choice_candidates",
+        "quorune.rules.attacking_card_entry.apply_attacking_entry_move",
+        "quorune.rules.attacking_card_entry.commit_attacking_entry",
+        "quorune.combat_relationship_state.commit_attack_declaration"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_508_4_existing_creature_choice_and_never_triggers_attacks",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_late_entry_attacker_is_unblocked_until_blocked_status_or_removal",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_attacking_entry_bypasses_declaration_constraints"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "generic_enters_or_becomes_attacking_choice_and_provenance_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "A low-level token field exists, but there is no validated generic semantic operation implementing this rule."
+        "Verified live in B3 Wave 1: creatures entering or made attacking via effect offer legal defending players, planeswalkers, and battles when unspecified, accept fixed recipients without prompting, bypass declaration constraints, never fire creature.attacks, and remain attacking until removed from combat or combat ends."
       ]
     },
     {
@@ -839,23 +865,32 @@
       "rule_id": "508.4b",
       "rule_text_sha256": "258c19f1396d5fcd6bfd5f5cfacf221f772848458700ff99c015521e91594b2a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.rules.attacking_card_entry._live_assignment",
+        "quorune.rules.attacking_card_entry._current_destination",
+        "quorune.engine.CommanderEngine._attack_target_details"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_508_4b_specified_destination_revalidated_at_resolution"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "becomes_attacking_destination_revalidation_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Effect-resolution revalidation for a specified attack destination is absent."
+        "Verified live in B3 Wave 1: resolving specified attack destinations are revalidated for departed player, permanent off battlefield, lost planeswalker/battle type, planeswalker no longer controlled by a defending player, and battle no longer protected by a defending player."
       ]
     },
     {
@@ -986,25 +1021,32 @@
       "rule_id": "508.6",
       "rule_text_sha256": "d6ff7ec4dd2dc500417be03359e5a5e3eaedbc1d8709db375c5d2bb521c203d5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CombatState.attackers"
+        "quorune.rules.opponents_attacked.opponents_being_attacked",
+        "quorune.rules.opponents_attacked.opponents_attacked",
+        "quorune.engine.CommanderEngine._complete_attackers"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_6_attacking_vs_has_attacked_provenance"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "attacked_provenance_and_player_level_query_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Current attacking relationships exist, but the distinction between is attacking and has attacked is not a durable queryable provenance model."
+        "Verified live in B3 Wave 2: opponents_being_attacked tracks live in-game attacking relationships (including attacking entry, excluding departed players and removed attackers), while opponents_attacked tracks sealed creature_attacked declarations (including departed players, excluding attacking entry)."
       ]
     },
     {
@@ -1152,22 +1194,31 @@
       "rule_id": "508.7e",
       "rule_text_sha256": "b80755b645b8ec1f22721ba89b718676d5771cf509da36698ddd4cdb484bcf3f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.combat_relationship_state.reselect_attack",
+        "quorune.rules.team_combat.TeamCombat.reachable_defenders",
+        "quorune.rules.influence_snapshot.influence_snapshot"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_508_7e_reselection_enforces_limited_range_of_influence",
+        "tests.test_repair276_range.RangeTests.test_prior_controller_frozen_ring"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "limited_range_of_influence_option_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Range-of-influence validation is outside the implemented multiplayer profile."
+        "Verified live in B3 Wave 1: attack reselection checks defending_player against TeamCombat.reachable_defenders using the turn-start influence snapshot, rejecting out-of-range players, planeswalkers, and battles (including battles controlled by the attacker whose protector is out of range, per CR 508.7e and CR 801.2d)."
       ]
     },
     {
