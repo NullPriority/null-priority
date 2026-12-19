@@ -170,6 +170,29 @@ def fixed_public_history_condition(text, *, source_pattern=None):
     if discard:
         return _condition('card_discarded', {'you': 'controller', 'a player': 'any_player', 'an opponent': 'opponents'}[discard[1]])
     if text=='a card was put into your graveyard from anywhere this turn':return _condition('card_arrived_graveyard')
+    non_bf = re.fullmatch(
+        rf"(?P<n>{_N})(?P<more> or more)? cards? (?:was|were) put into your graveyard "
+        r"from anywhere other than the battlefield this turn",
+        text,
+    )
+    if non_bf:
+        from ..public_history_query_model import NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION
+
+        amount = fixed_number(non_bf["n"])
+        if amount > 1 and not non_bf["more"]:
+            return None
+        query = PublicHistoryQuerySpec(
+            "card_arrived_graveyard",
+            "controller",
+            schema_version=NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION,
+            excluded_origin="battlefield",
+        )
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
+            amount=amount,
+            schema_version=8,
+            history_query=query,
+        )
     arrival = re.fullmatch(
         r"(?:a|an) (artifact|battle|creature|enchantment|kindred|land|planeswalker|instant|sorcery|permanent) card "
         r"was put into your graveyard from anywhere this turn", text,

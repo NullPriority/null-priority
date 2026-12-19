@@ -15,6 +15,13 @@ OPPONENT_MAXIMUM_ARTIFACT_COST_CAPABILITY = "casting.cost.self_opponent_maximum_
 def self_cost_numeric_count_dependencies(value):
     if isinstance(value, Mapping):
         own = ()
+        aggregate = value.get("aggregate")
+        if (value.get("kind") == "public_characteristic_aggregate" and isinstance(aggregate, Mapping)
+                and aggregate.get("schema_version") == 6):
+            from ..self_cast_reductions import CastReductionMetric
+
+            metric = CastReductionMetric.from_dict(value)
+            own = metric.aggregate.capability_dependencies
         if value.get("kind") == "opponent_maximum_artifact_count":
             from ..self_cast_reductions import CastReductionMetric
 
