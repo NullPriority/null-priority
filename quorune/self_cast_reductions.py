@@ -76,6 +76,7 @@ class CastReductionTurnFact(str, Enum):
     CONTROLLER_DISCARDED_COUNT = "controller_discarded_count"
     CONTROLLER_LIFE_GAINED_AMOUNT = "controller_life_gained_amount"
     CONTROLLER_ATTACKED_CREATURE_COUNT = "controller_attacked_creature_count"
+    OPPONENTS_ATTACKED_COUNT = "opponents_attacked_count"
     CONTROLLER_SACRIFICED_PERMANENT_COUNT = (
         "controller_sacrificed_permanent_count"
     )

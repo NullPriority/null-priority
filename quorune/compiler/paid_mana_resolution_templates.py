@@ -82,8 +82,15 @@ def independent_paid_mana_results_template(text, *, source_name, compile_compone
     if len(set(colors)) != len(colors):
         return None
     effects, mechanics = [], []
-    for match, color in zip(matched, colors, strict=True):
-        clause = f"If at least one {_MANA_NAMES[color]} mana was spent to cast this spell, {match['body']}."
+    shared_dealer = None
+    first_dealer = re.match(r"^(?P<dealer>.+? deals) (?=[1-9]\d* damage to )", matched[0]["body"], re.I)
+    if first_dealer is not None and SourceReferenceSpec(source_name).matches(first_dealer["dealer"].rsplit(" ", 1)[0]):
+        shared_dealer = first_dealer["dealer"]
+    for index, (match, color) in enumerate(zip(matched, colors, strict=True)):
+        body = match["body"]
+        if index > 0 and shared_dealer is not None and re.match(r"^[1-9]\d* damage to ", body, re.I):
+            body = f"{shared_dealer} {body}"
+        clause = f"If at least one {_MANA_NAMES[color]} mana was spent to cast this spell, {body}."
         compiled = paid_mana_resolution_template(clause, source_name=source_name, compile_component=compile_component)
         if compiled is None or compiled[0] != "paid-mana-resolution-condition-v1" or len(compiled[1]) != 1:
             return None

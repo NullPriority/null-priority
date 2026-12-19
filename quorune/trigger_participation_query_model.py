@@ -37,6 +37,7 @@ class TriggerParticipationRule:
 def _q(**values):return ObjectQuerySpec(**values)
 
 
+_DRAW_EVENTS = ("card.drawn", "card.second_draw", "card.draw_except_first_draw_step")
 _ENTERING_EVENTS = ("permanent.enter", "artifact.enter", "creature.enter", "land.enter", "enchantment.enter")
 _LEAVING_EVENTS = ("permanent.leave", "creature.dies", "artifact.graveyard", "permanent.graveyard")
 _PERMANENT_SOURCE = _q(types_any=("artifact", "battle", "creature", "enchantment", "land", "planeswalker"))
@@ -89,6 +90,7 @@ def trigger_participation_rule(name,subtype=None):
     if name=='legendary_or_artifact_enters_leaves':return TriggerParticipationRule((*entering,*leaving),(permanent,),(_q(supertypes_all=('legendary',)),_q(types_any=('artifact',))))
     if name=='creature_dies':return TriggerParticipationRule(leaving,(permanent,),(creature,))
     if name=='creature_attacks':return TriggerParticipationRule(('creature.attacks',),(permanent,))
+    if name=='player_draws_card':return TriggerParticipationRule(_DRAW_EVENTS,(permanent,))
     if name=='controlled_creature_attacks':return TriggerParticipationRule(('creature.attacks',),(permanent,),event_relation='you')
     if name=='controlled_combat_damage_player':return TriggerParticipationRule(('damage.dealt',),(permanent,),event_relation='you')
     if name=='cast_or_copy_instant_sorcery':return TriggerParticipationRule(('spell.cast','spell.cast_or_copy'),(permanent,),(_q(types_any=('instant','sorcery')),),event_relation='you')
