@@ -27,8 +27,8 @@ from ..rules.p2_sa_63 import (
     CAPABILITY_CORAM_PERMISSION,
     CAPABILITY_CORAM_PT,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .p2_wire_helpers import NodeWireSpec, rewrite_residual_nodes
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
 
 _MARKER_FIELD = "p2_sa_63_version"
@@ -149,131 +149,6 @@ _CORAM_PERMISSION_TEXT = (
 )
 
 
-def _norm_text(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
-    line = material_line_for(node.text)
-    target = _norm_text(expected_text)
-    return _norm_text(line) == target or _norm_text(node.text) == target
-
-
-def _wire_node(
-    *,
-    face: OracleFaceIR,
-    node: OracleNode,
-    residuals: list[Any],
-    kind: str,
-    active_zone: str,
-    event: str | None,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    capability_registry: Any,
-    capability_profile: str,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start:span.end]
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=text,
-            span=span,
-            reason=reason,
-            blockers=gate.blockers,
-        ),
-    ) if gate.blockers else ()
-    return OracleNode(
-        node_id=node.node_id,
-        kind=kind,
-        text=text,
-        span=span,
-        active_zone=active_zone,
-        event=event,
-        event_condition=None,
-        lowerable=False,
-        exact=not blocked,
-        template_id=template_id,
-        effects=({"op": operation, _MARKER_FIELD: 1},),
-        mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
-    )
-
-
-def _compile_single_face(
-    faces: Sequence[OracleFaceIR],
-    *,
-    face_name: str,
-    specs: Sequence[dict[str, Any]],
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != face_name:
-            updated.append(face)
-            continue
-        new_nodes: list[OracleNode] = []
-        residuals: list[Any] = []
-        replaced = False
-        for node in face.nodes:
-            matched = None
-            if not node.exact:
-                for spec in specs:
-                    if _node_matches(node, spec["text"], material_line_for):
-                        matched = spec
-                        break
-            if matched is None:
-                new_nodes.append(node)
-                continue
-            new_nodes.append(
-                _wire_node(
-                    face=face,
-                    node=node,
-                    residuals=residuals,
-                    kind=matched["kind"],
-                    active_zone=matched["active_zone"],
-                    event=matched["event"],
-                    template_id=matched["template_id"],
-                    operation=matched["operation"],
-                    mechanics=matched["mechanics"],
-                    required_capabilities=matched["required_capabilities"],
-                    reason=matched["reason"],
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
-                )
-            )
-            replaced = True
-        if not replaced:
-            updated.append(face)
-            continue
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
-
-
 def compile_angelic_aberration_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -281,34 +156,33 @@ def compile_angelic_aberration_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _compile_single_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Angelic Aberration",
-        specs=(
-            {
-                "text": _ANGELIC_ABERRATION_TEXT,
-                "kind": "triggered_ability",
-                "active_zone": "battlefield",
-                "event": "zone.enter_battlefield",
-                "template_id": "p2-sa-63-angelic-aberration-etb-v1",
-                "operation": "p2_sa_63_angelic_aberration_etb",
-                "mechanics": (
-                    "p2-sa-63-sacrifice-base-pt-lte-one",
-                    "cr-603-2",
-                    "cr-701-21a",
-                    "cr-208-4",
-                ),
-                "required_capabilities": ANGELIC_ABERRATION_CAPS,
-                "reason": (
-                    "Angelic Aberration requires ETB sacrifice of any number of "
-                    "creatures with base power or toughness 1 or less to create "
-                    "that many 4/4 colorless Eldrazi Angel tokens with flying and vigilance."
-                ),
-            },
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_ANGELIC_ABERRATION_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="zone.enter_battlefield",
+                template_id="p2-sa-63-angelic-aberration-etb-v1",
+                effects=({"op": "p2_sa_63_angelic_aberration_etb", _MARKER_FIELD: 1},),
+                mechanics=(
+                                "p2-sa-63-sacrifice-base-pt-lte-one",
+                                "cr-603-2",
+                                "cr-701-21a",
+                                "cr-208-4",
+                            ),
+                capability_deps=ANGELIC_ABERRATION_CAPS,
+                reason="Angelic Aberration requires ETB sacrifice of any number of "
+                                "creatures with base power or toughness 1 or less to create "
+                                "that many 4/4 colorless Eldrazi Angel tokens with flying and vigilance.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -319,33 +193,32 @@ def compile_aurora_shifter_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _compile_single_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Aurora Shifter",
-        specs=(
-            {
-                "text": _AURORA_SHIFTER_TEXT,
-                "kind": "triggered_ability",
-                "active_zone": "battlefield",
-                "event": "step.beginning_of_combat",
-                "template_id": "p2-sa-63-aurora-shifter-copy-v1",
-                "operation": "p2_sa_63_aurora_shifter_copy",
-                "mechanics": (
-                    "p2-sa-63-reflexive-energy-copy",
-                    "cr-507-1",
-                    "cr-603-12",
-                    "cr-707-2",
-                ),
-                "required_capabilities": AURORA_SHIFTER_CAPS,
-                "reason": (
-                    "Aurora Shifter requires beginning-of-combat optional {E}{E} "
-                    "payment with reflexive copy trigger retaining both energy abilities."
-                ),
-            },
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_AURORA_SHIFTER_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="step.beginning_of_combat",
+                template_id="p2-sa-63-aurora-shifter-copy-v1",
+                effects=({"op": "p2_sa_63_aurora_shifter_copy", _MARKER_FIELD: 1},),
+                mechanics=(
+                                "p2-sa-63-reflexive-energy-copy",
+                                "cr-507-1",
+                                "cr-603-12",
+                                "cr-707-2",
+                            ),
+                capability_deps=AURORA_SHIFTER_CAPS,
+                reason="Aurora Shifter requires beginning-of-combat optional {E}{E} "
+                                "payment with reflexive copy trigger retaining both energy abilities.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -356,33 +229,32 @@ def compile_benthic_anomaly_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _compile_single_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Benthic Anomaly",
-        specs=(
-            {
-                "text": _BENTHIC_ANOMALY_TEXT,
-                "kind": "triggered_ability",
-                "active_zone": "stack",
-                "event": "spell.cast",
-                "template_id": "p2-sa-63-benthic-anomaly-cast-v1",
-                "operation": "p2_sa_63_benthic_anomaly_cast",
-                "mechanics": (
-                    "p2-sa-63-each-opponent-total-pt-copy-token",
-                    "cr-601-2",
-                    "cr-707-9a",
-                    "cr-707-9b",
-                ),
-                "required_capabilities": BENTHIC_ANOMALY_CAPS,
-                "reason": (
-                    "Benthic Anomaly requires cast trigger choosing one creature per "
-                    "opponent and creating a colorless Eldrazi token copy with combined P/T."
-                ),
-            },
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_BENTHIC_ANOMALY_TEXT,
+                kind="triggered_ability",
+                active_zone="stack",
+                event="spell.cast",
+                template_id="p2-sa-63-benthic-anomaly-cast-v1",
+                effects=({"op": "p2_sa_63_benthic_anomaly_cast", _MARKER_FIELD: 1},),
+                mechanics=(
+                                "p2-sa-63-each-opponent-total-pt-copy-token",
+                                "cr-601-2",
+                                "cr-707-9a",
+                                "cr-707-9b",
+                            ),
+                capability_deps=BENTHIC_ANOMALY_CAPS,
+                reason="Benthic Anomaly requires cast trigger choosing one creature per "
+                                "opponent and creating a colorless Eldrazi token copy with combined P/T.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -393,33 +265,32 @@ def compile_bismuth_mindrender_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _compile_single_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Bismuth Mindrender",
-        specs=(
-            {
-                "text": _BISMUTH_MINDRENDER_TEXT,
-                "kind": "triggered_ability",
-                "active_zone": "battlefield",
-                "event": "damage.combat_to_player",
-                "template_id": "p2-sa-63-bismuth-mindrender-hit-v1",
-                "operation": "p2_sa_63_bismuth_mindrender_hit",
-                "mechanics": (
-                    "p2-sa-63-exile-nonland-life-alt-cast",
-                    "cr-510-1",
-                    "cr-701-13a",
-                    "cr-118-9",
-                ),
-                "required_capabilities": BISMUTH_MINDRENDER_CAPS,
-                "reason": (
-                    "Bismuth Mindrender requires combat-damage trigger exiling until "
-                    "a nonland card with immediate optional cast paying life equal to MV."
-                ),
-            },
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_BISMUTH_MINDRENDER_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="damage.combat_to_player",
+                template_id="p2-sa-63-bismuth-mindrender-hit-v1",
+                effects=({"op": "p2_sa_63_bismuth_mindrender_hit", _MARKER_FIELD: 1},),
+                mechanics=(
+                                "p2-sa-63-exile-nonland-life-alt-cast",
+                                "cr-510-1",
+                                "cr-701-13a",
+                                "cr-118-9",
+                            ),
+                capability_deps=BISMUTH_MINDRENDER_CAPS,
+                reason="Bismuth Mindrender requires combat-damage trigger exiling until "
+                                "a nonland card with immediate optional cast paying life equal to MV.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -430,51 +301,48 @@ def compile_blaster_hulk_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _compile_single_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Blaster Hulk",
-        specs=(
-            {
-                "text": _BLASTER_HULK_COST_TEXT,
-                "kind": "static_ability",
-                "active_zone": "stack",
-                "event": None,
-                "template_id": "p2-sa-63-blaster-hulk-cost-v1",
-                "operation": "p2_sa_63_blaster_hulk_cost",
-                "mechanics": (
-                    "p2-sa-63-energy-lost-cost-reduction",
-                    "cr-601-2f",
-                    "cr-122-1",
-                ),
-                "required_capabilities": BLASTER_HULK_COST_CAPS,
-                "reason": (
-                    "Blaster Hulk requires generic cost reduction of {1} per {E} "
-                    "paid or lost this turn."
-                ),
-            },
-            {
-                "text": _BLASTER_HULK_ATTACK_TEXT,
-                "kind": "triggered_ability",
-                "active_zone": "battlefield",
-                "event": "combat.declare_attacker",
-                "template_id": "p2-sa-63-blaster-hulk-attack-v1",
-                "operation": "p2_sa_63_blaster_hulk_attack",
-                "mechanics": (
-                    "p2-sa-63-reflexive-pay-eight-divided-damage",
-                    "cr-508-1",
-                    "cr-603-12",
-                    "cr-120-3",
-                ),
-                "required_capabilities": BLASTER_HULK_ATTACK_CAPS,
-                "reason": (
-                    "Blaster Hulk requires attack trigger gaining {E}{E} with optional "
-                    "eight {E} payment for a reflexive 8-damage divided trigger."
-                ),
-            },
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_BLASTER_HULK_COST_TEXT,
+                kind="static_ability",
+                active_zone="stack",
+                event=None,
+                template_id="p2-sa-63-blaster-hulk-cost-v1",
+                effects=({"op": "p2_sa_63_blaster_hulk_cost", _MARKER_FIELD: 1},),
+                mechanics=(
+                                "p2-sa-63-energy-lost-cost-reduction",
+                                "cr-601-2f",
+                                "cr-122-1",
+                            ),
+                capability_deps=BLASTER_HULK_COST_CAPS,
+                reason="Blaster Hulk requires generic cost reduction of {1} per {E} "
+                                "paid or lost this turn.",
+            ),
+            NodeWireSpec(
+                exact_text=_BLASTER_HULK_ATTACK_TEXT,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="combat.declare_attacker",
+                template_id="p2-sa-63-blaster-hulk-attack-v1",
+                effects=({"op": "p2_sa_63_blaster_hulk_attack", _MARKER_FIELD: 1},),
+                mechanics=(
+                                "p2-sa-63-reflexive-pay-eight-divided-damage",
+                                "cr-508-1",
+                                "cr-603-12",
+                                "cr-120-3",
+                            ),
+                capability_deps=BLASTER_HULK_ATTACK_CAPS,
+                reason="Blaster Hulk requires attack trigger gaining {E}{E} with optional "
+                                "eight {E} payment for a reflexive 8-damage divided trigger.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 
@@ -485,51 +353,48 @@ def compile_coram_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    return _compile_single_face(
+    return rewrite_residual_nodes(
         faces,
         face_name="Coram, the Undertaker",
-        specs=(
-            {
-                "text": _CORAM_PT_TEXT,
-                "kind": "static_ability",
-                "active_zone": "battlefield",
-                "event": None,
-                "template_id": "p2-sa-63-coram-pt-v1",
-                "operation": "p2_sa_63_coram_pt",
-                "mechanics": (
-                    "p2-sa-63-greatest-graveyard-power",
-                    "cr-613-4c",
-                    "cr-604-2",
-                ),
-                "required_capabilities": CORAM_PT_CAPS,
-                "reason": (
-                    "Coram, the Undertaker requires dynamic +X/+0 based on greatest "
-                    "power among creature cards in all graveyards while on battlefield."
-                ),
-            },
-            {
-                "text": _CORAM_PERMISSION_TEXT,
-                "kind": "static_ability",
-                "active_zone": "battlefield",
-                "event": None,
-                "template_id": "p2-sa-63-coram-permission-v1",
-                "operation": "p2_sa_63_coram_permission",
-                "mechanics": (
-                    "p2-sa-63-graveyard-milled-this-turn-permission",
-                    "cr-305-1",
-                    "cr-601-3",
-                    "cr-701-17a",
-                ),
-                "required_capabilities": CORAM_PERMISSION_CAPS,
-                "reason": (
-                    "Coram, the Undertaker requires per-turn permission to play a land "
-                    "and cast a spell from graveyards put there from libraries this turn."
-                ),
-            },
+        node_specs=(
+            NodeWireSpec(
+                exact_text=_CORAM_PT_TEXT,
+                kind="static_ability",
+                active_zone="battlefield",
+                event=None,
+                template_id="p2-sa-63-coram-pt-v1",
+                effects=({"op": "p2_sa_63_coram_pt", _MARKER_FIELD: 1},),
+                mechanics=(
+                                "p2-sa-63-greatest-graveyard-power",
+                                "cr-613-4c",
+                                "cr-604-2",
+                            ),
+                capability_deps=CORAM_PT_CAPS,
+                reason="Coram, the Undertaker requires dynamic +X/+0 based on greatest "
+                                "power among creature cards in all graveyards while on battlefield.",
+            ),
+            NodeWireSpec(
+                exact_text=_CORAM_PERMISSION_TEXT,
+                kind="static_ability",
+                active_zone="battlefield",
+                event=None,
+                template_id="p2-sa-63-coram-permission-v1",
+                effects=({"op": "p2_sa_63_coram_permission", _MARKER_FIELD: 1},),
+                mechanics=(
+                                "p2-sa-63-graveyard-milled-this-turn-permission",
+                                "cr-305-1",
+                                "cr-601-3",
+                                "cr-701-17a",
+                            ),
+                capability_deps=CORAM_PERMISSION_CAPS,
+                reason="Coram, the Undertaker requires per-turn permission to play a land "
+                                "and cast a spell from graveyards put there from libraries this turn.",
+            ),
         ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        require_all_specs_matched=False,
     )
 
 

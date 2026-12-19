@@ -15,7 +15,6 @@ exact on both nodes) completely untouched:
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from ..rules.p2_sa_78 import (
@@ -26,8 +25,8 @@ from ..rules.p2_sa_78 import (
     DIAMOND_CITY_MOVE_DEPS,
     DOGMEAT_ETB_DEPS,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .p2_wire_helpers import NodeWireSpec, rewrite_residual_nodes
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
 
 CRAIG_BOONE_NAME = "Craig Boone, Novac Guard"
@@ -37,115 +36,6 @@ DIAMOND_CITY_NAME = "Diamond City"
 DOGMEAT_NAME = "Dogmeat, Ever Loyal"
 
 
-@dataclass(frozen=True, slots=True)
-class _NodeWireSpec:
-    kind: str
-    active_zone: str
-    event: str | None
-    template_id: str
-    effect: dict[str, Any]
-    mechanics: tuple[str, ...]
-    dependencies: tuple[str, ...]
-    reason: str
-    event_condition: dict[str, Any] | None = None
-    expected_prefix: str = ""
-
-
-def _norm(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def _rewrite_residual_nodes(
-    faces: Sequence[OracleFaceIR],
-    *,
-    face_name: str,
-    expected_node_count: int,
-    specs_by_index: dict[int, _NodeWireSpec],
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != face_name or len(nodes) != expected_node_count:
-            updated.append(face)
-            continue
-        if any(nodes[i].residual_ids for i in range(expected_node_count) if i not in specs_by_index):
-            updated.append(face)
-            continue
-        matched = True
-        for idx, spec in specs_by_index.items():
-            line = _norm(material_line_for(nodes[idx].text))
-            if spec.expected_prefix and not line.startswith(_norm(spec.expected_prefix)):
-                matched = False
-                break
-        if not matched:
-            updated.append(face)
-            continue
-
-        residuals: list[Any] = []
-        new_nodes: list[OracleNode] = []
-        for idx, node in enumerate(nodes):
-            spec = specs_by_index.get(idx)
-            if spec is None:
-                new_nodes.append(node)
-                continue
-            gate = explicit_capabilities_gate(
-                spec.dependencies,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-            closure = gate.closure
-            span = SourceSpan(node.span.start, node.span.end, node.span.line)
-            text = face.oracle_text[span.start:span.end]
-            blocked = (
-                (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=text,
-                        span=span,
-                        reason=spec.reason,
-                        blockers=gate.blockers,
-                    ),
-                )
-                if gate.blockers
-                else ()
-            )
-            new_nodes.append(
-                OracleNode(
-                    node_id=node.node_id,
-                    kind=spec.kind,
-                    text=text,
-                    span=span,
-                    active_zone=spec.active_zone,
-                    event=spec.event,
-                    event_condition=spec.event_condition,
-                    lowerable=False,
-                    exact=not blocked,
-                    template_id=spec.template_id,
-                    effects=(dict(spec.effect),),
-                    mechanics=spec.mechanics,
-                    residual_ids=blocked,
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure else (),
-                    capability_profile=closure.profile if closure else None,
-                    capability_fingerprint=closure.fingerprint if closure else None,
-                )
-            )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
-
-
 def compile_craig_boone_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -153,25 +43,28 @@ def compile_craig_boone_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    attack_spec = _NodeWireSpec(
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="player.attacks",
-        template_id="p2-sa-78-craig-boone-attack-reflexive-v1",
-        effect={"op": "p2_sa_78_craig_boone_attack", "p2_sa_78_version": 1},
-        mechanics=("p2-sa-78", "cr-603-12-reflexive-trigger", "cr-122-counters"),
-        dependencies=CRAIG_BOONE_ATTACK_DEPS,
-        reason="Craig Boone puts two quest counters on attack with 2+ creatures and triggers reflexive punisher damage.",
-        expected_prefix="One for My Baby — Whenever you attack with two or more creatures,",
-    )
-    return _rewrite_residual_nodes(
+    return rewrite_residual_nodes(
         faces,
         face_name=CRAIG_BOONE_NAME,
-        expected_node_count=2,
-        specs_by_index={1: attack_spec},
+        node_specs=(
+            NodeWireSpec(
+                node_index=1,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="player.attacks",
+                template_id="p2-sa-78-craig-boone-attack-reflexive-v1",
+                effects=({"op": "p2_sa_78_craig_boone_attack", "p2_sa_78_version": 1},),
+                mechanics=("p2-sa-78", "cr-603-12-reflexive-trigger", "cr-122-counters"),
+                capability_deps=CRAIG_BOONE_ATTACK_DEPS,
+                reason="Craig Boone puts two quest counters on attack with 2+ creatures and triggers reflexive punisher damage.",
+                startswith="One for My Baby — Whenever you attack with two or more creatures,",
+            ),
+        ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        expected_node_count=2,
+        require_siblings_exact=True,
     )
 
 
@@ -182,36 +75,40 @@ def compile_curie_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    draw_spec = _NodeWireSpec(
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="damage.dealt.self",
-        template_id="p2-sa-78-curie-combat-damage-draw-v1",
-        effect={"op": "p2_sa_78_curie_draw", "p2_sa_78_version": 1},
-        mechanics=("p2-sa-78", "cr-208-1-base-power", "cr-603-2-triggered"),
-        dependencies=CURIE_DRAW_DEPS,
-        reason="Curie draws cards equal to its base power on combat damage to a player.",
-        expected_prefix="Whenever Curie deals combat damage to a player, draw cards equal to its base power.",
-    )
-    copy_spec = _NodeWireSpec(
-        kind="activated_ability",
-        active_zone="battlefield",
-        event=None,
-        template_id="p2-sa-78-curie-become-copy-v1",
-        effect={"op": "p2_sa_78_curie_copy", "p2_sa_78_version": 1},
-        mechanics=("p2-sa-78", "cr-707-2-copy", "cr-602-2-activated"),
-        dependencies=CURIE_COPY_DEPS,
-        reason="Curie exiles another nontoken artifact creature you control to become a copy with the draw trigger.",
-        expected_prefix="{1}{U}, Exile another nontoken artifact creature you control:",
-    )
-    return _rewrite_residual_nodes(
+    return rewrite_residual_nodes(
         faces,
         face_name=CURIE_NAME,
-        expected_node_count=2,
-        specs_by_index={0: draw_spec, 1: copy_spec},
+        node_specs=(
+            NodeWireSpec(
+                node_index=0,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="damage.dealt.self",
+                template_id="p2-sa-78-curie-combat-damage-draw-v1",
+                effects=({"op": "p2_sa_78_curie_draw", "p2_sa_78_version": 1},),
+                mechanics=("p2-sa-78", "cr-208-1-base-power", "cr-603-2-triggered"),
+                capability_deps=CURIE_DRAW_DEPS,
+                reason="Curie draws cards equal to its base power on combat damage to a player.",
+                startswith="Whenever Curie deals combat damage to a player, draw cards equal to its base power.",
+            ),
+            NodeWireSpec(
+                node_index=1,
+                kind="activated_ability",
+                active_zone="battlefield",
+                event=None,
+                template_id="p2-sa-78-curie-become-copy-v1",
+                effects=({"op": "p2_sa_78_curie_copy", "p2_sa_78_version": 1},),
+                mechanics=("p2-sa-78", "cr-707-2-copy", "cr-602-2-activated"),
+                capability_deps=CURIE_COPY_DEPS,
+                reason="Curie exiles another nontoken artifact creature you control to become a copy with the draw trigger.",
+                startswith="{1}{U}, Exile another nontoken artifact creature you control:",
+            ),
+        ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        expected_node_count=2,
+        require_siblings_exact=True,
     )
 
 
@@ -222,25 +119,28 @@ def compile_desdemona_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    escape_spec = _NodeWireSpec(
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="creature.attacks",
-        template_id="p2-sa-78-desdemona-grant-escape-v1",
-        effect={"op": "p2_sa_78_desdemona_escape", "p2_sa_78_version": 1},
-        mechanics=("p2-sa-78", "cr-702-138-escape", "cr-603-2-triggered"),
-        dependencies=DESDEMONA_ESCAPE_DEPS,
-        reason="Desdemona grants escape until end of turn to a target artifact or MV<=3 creature card in your graveyard.",
-        expected_prefix="Whenever Desdemona attacks, target creature card in your graveyard",
-    )
-    return _rewrite_residual_nodes(
+    return rewrite_residual_nodes(
         faces,
         face_name=DESDEMONA_NAME,
-        expected_node_count=2,
-        specs_by_index={1: escape_spec},
+        node_specs=(
+            NodeWireSpec(
+                node_index=1,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="creature.attacks",
+                template_id="p2-sa-78-desdemona-grant-escape-v1",
+                effects=({"op": "p2_sa_78_desdemona_escape", "p2_sa_78_version": 1},),
+                mechanics=("p2-sa-78", "cr-702-138-escape", "cr-603-2-triggered"),
+                capability_deps=DESDEMONA_ESCAPE_DEPS,
+                reason="Desdemona grants escape until end of turn to a target artifact or MV<=3 creature card in your graveyard.",
+                startswith="Whenever Desdemona attacks, target creature card in your graveyard",
+            ),
+        ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        expected_node_count=2,
+        require_siblings_exact=True,
     )
 
 
@@ -251,25 +151,28 @@ def compile_diamond_city_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    move_spec = _NodeWireSpec(
-        kind="activated_ability",
-        active_zone="battlefield",
-        event=None,
-        template_id="p2-sa-78-diamond-city-move-shield-v1",
-        effect={"op": "p2_sa_78_diamond_city_move", "p2_sa_78_version": 1},
-        mechanics=("p2-sa-78", "cr-122-5-move-counter", "cr-602-5b-restriction"),
-        dependencies=DIAMOND_CITY_MOVE_DEPS,
-        reason="Diamond City moves a shield counter onto target creature if two or more creatures entered under your control this turn.",
-        expected_prefix="{T}: Move a shield counter from this land onto target creature.",
-    )
-    return _rewrite_residual_nodes(
+    return rewrite_residual_nodes(
         faces,
         face_name=DIAMOND_CITY_NAME,
-        expected_node_count=3,
-        specs_by_index={2: move_spec},
+        node_specs=(
+            NodeWireSpec(
+                node_index=2,
+                kind="activated_ability",
+                active_zone="battlefield",
+                event=None,
+                template_id="p2-sa-78-diamond-city-move-shield-v1",
+                effects=({"op": "p2_sa_78_diamond_city_move", "p2_sa_78_version": 1},),
+                mechanics=("p2-sa-78", "cr-122-5-move-counter", "cr-602-5b-restriction"),
+                capability_deps=DIAMOND_CITY_MOVE_DEPS,
+                reason="Diamond City moves a shield counter onto target creature if two or more creatures entered under your control this turn.",
+                startswith="{T}: Move a shield counter from this land onto target creature.",
+            ),
+        ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        expected_node_count=3,
+        require_siblings_exact=True,
     )
 
 
@@ -280,25 +183,28 @@ def compile_dogmeat_faces(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    etb_spec = _NodeWireSpec(
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="zone.enter.self",
-        template_id="p2-sa-78-dogmeat-etb-mill-return-v1",
-        effect={"op": "p2_sa_78_dogmeat_etb", "p2_sa_78_version": 1},
-        mechanics=("p2-sa-78", "cr-701-13-mill", "cr-603-2-triggered"),
-        dependencies=DOGMEAT_ETB_DEPS,
-        reason="Dogmeat mills five cards on ETB, then returns an Aura or Equipment card from your graveyard to your hand.",
-        expected_prefix="When Dogmeat enters, mill five cards,",
-    )
-    return _rewrite_residual_nodes(
+    return rewrite_residual_nodes(
         faces,
         face_name=DOGMEAT_NAME,
-        expected_node_count=2,
-        specs_by_index={0: etb_spec},
+        node_specs=(
+            NodeWireSpec(
+                node_index=0,
+                kind="triggered_ability",
+                active_zone="battlefield",
+                event="zone.enter.self",
+                template_id="p2-sa-78-dogmeat-etb-mill-return-v1",
+                effects=({"op": "p2_sa_78_dogmeat_etb", "p2_sa_78_version": 1},),
+                mechanics=("p2-sa-78", "cr-701-13-mill", "cr-603-2-triggered"),
+                capability_deps=DOGMEAT_ETB_DEPS,
+                reason="Dogmeat mills five cards on ETB, then returns an Aura or Equipment card from your graveyard to your hand.",
+                startswith="When Dogmeat enters, mill five cards,",
+            ),
+        ),
         material_line_for=material_line_for,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        expected_node_count=2,
+        require_siblings_exact=True,
     )
 
 
