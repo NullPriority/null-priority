@@ -529,11 +529,13 @@ def _keyword_node_for_mechanics(
         trusted_mechanics=trusted_mechanics,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        source_name=record.name,
     )
     enchant_target_schema = keyword_target_schema(material_line, mechanics)
     fragment_lowering = lower_ability_keyword_fragments(
         material_line,
         mechanics,
+        source_name=record.name,
     )
     residual_id_values: list[str] = []
     if gate.blockers:

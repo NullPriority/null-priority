@@ -1162,9 +1162,9 @@ class WardNonmanaAbilityFragmentHandler:
             event=self.event,
             expected_type=WardSpec,
         )
-        if spec.schema_version not in {2, 8, 9}:
+        if spec.schema_version not in {2, 8, 9, 10, 11, 12, 13}:
             raise SemanticNodeError(
-                "Fixed-nonmana Ward handler requires its life or discard cost"
+                "Fixed-nonmana Ward handler requires a represented nonmana Ward cost"
             )
         return spec
 

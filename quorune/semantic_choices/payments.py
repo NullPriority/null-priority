@@ -23,10 +23,12 @@ from ..semantic_runtime.intents import (
     MoveObjectsSimultaneouslyIntent,
     PayLifeIntent,
     PayManaCostIntent,
+    PlacePlayerCountersIntent,
     ZoneMoveIntent,
 )
 from ..trigger_participation import (
     TriggerParticipationError,
+    WARD_DISCARD_OR_MANA_VERSION,
     WardSpec,
 )
 from ..zone_trigger_events import COUNTER_DESTINATION_FIELD, ZoneTransitionKind
@@ -934,7 +936,7 @@ class WardPaymentChoiceHandler:
             "_choice_actor": context.actor,
             "_stack_label": context.stack_label,
         }
-        if spec.generic_cost is not None:
+        if spec.generic_cost is not None and spec.schema_version != WARD_DISCARD_OR_MANA_VERSION:
             requirements = {"GENERIC": spec.generic_cost}
             payable = context.query.cost_is_affordable(
                 context.actor, requirements
@@ -970,6 +972,132 @@ class WardPaymentChoiceHandler:
                 f"Pay {spec.life_payment} life to prevent the stack item "
                 "from being countered."
             )
+        elif spec.collect_evidence_amount is not None:
+            amount = spec.collect_evidence_amount
+            rows = tuple(
+                row
+                for row in context.query.objects(zones=("graveyard",), owner=context.actor)
+                if not row.token and row.physical_card
+            )
+            legal_objects = tuple(
+                FrozenMap(
+                    {
+                        "ref": row.ref,
+                        "logical_object_id": row.logical_object_id,
+                        "mana_value": row.mana_value,
+                    }
+                )
+                for row in rows
+            )
+            continuation["_legal_objects"] = legal_objects
+            payable = sum(row.mana_value for row in rows) >= amount
+            public.update({"collect_evidence_amount": amount, "payable": payable})
+            if payable:
+                choice = ObjectChoice(
+                    field_name="cards",
+                    legal_refs=tuple(row.ref for row in rows),
+                    zones=("graveyard",),
+                    minimum=0,
+                    maximum=len(rows),
+                    optional=True,
+                    visibility="public",
+                    owner_relation="actor",
+                    schema_extras=FrozenMap(
+                        {
+                            "cards": [
+                                {
+                                    "id": row.ref,
+                                    "name": row.printed_name,
+                                    "mana_value": row.mana_value,
+                                }
+                                for row in rows
+                            ],
+                            "minimum_mana_value": amount,
+                        }
+                    ),
+                )
+                prompt = (
+                    f"Exile cards with total mana value {amount} or greater from your "
+                    "graveyard to pay Ward, or choose none to decline."
+                )
+            else:
+                choice = ScalarChoice(field_name="pay", legal_values=(False,))
+                prompt = f"The collect evidence {amount} Ward cost cannot be paid."
+        elif spec.poison_counters is not None:
+            amount = spec.poison_counters
+            payable = True
+            choice = ScalarChoice(field_name="pay", legal_values=(True, False))
+            public.update({"poison_counters": amount, "payable": payable})
+            prompt = (
+                f"Get {amount} poison counters to prevent the stack item from being countered."
+            )
+        elif spec.source_power_life:
+            # Resolved to 0 life payment (CR 107.1b: negative power pays 0 life).
+            payable = True
+            choice = ScalarChoice(field_name="pay", legal_values=(True, False))
+            continuation["_life_payment"] = 0
+            public.update({"life_payment": 0, "payable": payable})
+            prompt = "Pay 0 life to prevent the stack item from being countered."
+        elif spec.schema_version == WARD_DISCARD_OR_MANA_VERSION:
+            requirements = {"GENERIC": spec.generic_cost}
+            mana_payable = context.query.cost_is_affordable(context.actor, requirements)
+            rows = context.query.objects(zones=("hand",), owner=context.actor)
+            if context.query.ward_discard_order_version == 1:
+                rows = tuple(sorted(rows, key=lambda row: row.ref))
+            legal_objects = tuple(
+                FrozenMap(
+                    {
+                        "ref": row.ref,
+                        "logical_object_id": row.logical_object_id,
+                    }
+                )
+                for row in rows
+            )
+            continuation["_requirements"] = requirements
+            continuation["_legal_objects"] = legal_objects
+            discard_payable = bool(rows)
+            payable = mana_payable or discard_payable
+            public.update(
+                {
+                    "cost": requirements,
+                    "mana_payable": mana_payable,
+                    "discard_payable": discard_payable,
+                    "payable": payable,
+                }
+            )
+            if discard_payable:
+                choice = ObjectChoice(
+                    field_name="cards",
+                    legal_refs=tuple(row.ref for row in rows),
+                    zones=("hand",),
+                    minimum=0,
+                    maximum=1,
+                    optional=True,
+                    visibility="actor_private",
+                    owner_relation="actor",
+                    schema_extras=FrozenMap(
+                        {
+                            "cards": [
+                                {"id": row.ref, "name": row.printed_name}
+                                for row in rows
+                            ],
+                            "alternative_mana_cost": requirements,
+                            "mana_payable": mana_payable,
+                        }
+                    ),
+                )
+                prompt = (
+                    f"Discard a card or pay {{{spec.generic_cost}}} to prevent the stack "
+                    "item from being countered, or decline."
+                )
+            elif mana_payable:
+                choice = ScalarChoice(field_name="pay", legal_values=(True, False))
+                prompt = (
+                    f"Pay {{{spec.generic_cost}}} to prevent the stack item from being countered."
+                )
+            else:
+                choice = ScalarChoice(field_name="pay", legal_values=(False,))
+                prompt = "The discard-or-mana Ward cost cannot be paid."
         elif spec.discard_random:
             rows = context.query.objects(
                 zones=("hand",), owner=context.actor
@@ -1117,7 +1245,7 @@ class WardPaymentChoiceHandler:
             return paid if paid.intents else self._counter_completion(
                 effect, actor=actor, source_controller=continuation.semantic_frame.controller, query=query, label=label,
             )
-        if spec.generic_cost is not None:
+        if spec.generic_cost is not None and spec.schema_version != WARD_DISCARD_OR_MANA_VERSION:
             requirements = _strict_fixed_mana_requirements(
                 effect.get("_requirements"),
                 label="Ward",
@@ -1177,6 +1305,134 @@ class WardPaymentChoiceHandler:
             return self._counter_completion(
                 effect, actor=actor, source_controller=continuation.semantic_frame.controller,
                 query=query, label=label,
+            )
+        if spec.collect_evidence_amount is not None:
+            amount = spec.collect_evidence_amount
+            selected = tuple(str(value) for value in response.get("cards", ()))
+            if len(selected) != len(set(selected)):
+                raise SemanticChoiceError("Ward collect-evidence selection is malformed")
+            legal = {
+                str(value["ref"]): str(value["logical_object_id"])
+                for value in effect.get("_legal_objects", ())
+            }
+            if any(ref not in legal for ref in selected):
+                raise SemanticChoiceError("Ward collect-evidence selection is not authoritative")
+            if not selected:
+                if "pay" in response and _payment_choice(response):
+                    raise SemanticChoiceError("Ward collect-evidence payment requires graveyard cards")
+                return self._counter_completion(
+                    effect, actor=actor, source_controller=continuation.semantic_frame.controller,
+                    query=query, label=label,
+                )
+            total_mv = 0.0
+            for ref in selected:
+                card = query.object(ref, zones=("graveyard",))
+                if (
+                    card is None
+                    or card.owner != actor
+                    or card.token
+                    or not card.physical_card
+                    or card.logical_object_id != legal[ref]
+                ):
+                    raise SemanticChoiceError("A selected collect-evidence card is no longer payable")
+                total_mv += card.mana_value
+            if total_mv < amount:
+                raise SemanticChoiceError("Selected collect-evidence cards do not meet the required mana value")
+            return SemanticChoiceCompletion(
+                intents=(
+                    MoveObjectsSimultaneouslyIntent(
+                        actor=actor,
+                        object_refs=selected,
+                        expected_zones=("graveyard",),
+                        destination="exile",
+                        reason=label,
+                        owned_only=True,
+                    ),
+                )
+            )
+        if spec.poison_counters is not None:
+            pay = _payment_choice(response)
+            if pay:
+                return SemanticChoiceCompletion(
+                    intents=(
+                        PlacePlayerCountersIntent(
+                            actor=actor,
+                            player_ids=(actor,),
+                            counter_name="poison",
+                            amount=spec.poison_counters,
+                            reason=label,
+                        ),
+                    )
+                )
+            return self._counter_completion(
+                effect, actor=actor, source_controller=continuation.semantic_frame.controller,
+                query=query, label=label,
+            )
+        if spec.source_power_life:
+            pay = _payment_choice(response)
+            if pay:
+                return SemanticChoiceCompletion()
+            return self._counter_completion(
+                effect, actor=actor, source_controller=continuation.semantic_frame.controller,
+                query=query, label=label,
+            )
+        if spec.schema_version == WARD_DISCARD_OR_MANA_VERSION:
+            selected = tuple(str(value) for value in response.get("cards", ()))
+            if len(selected) > 1 or len(selected) != len(set(selected)):
+                raise SemanticChoiceError("Ward discard selection is malformed")
+            pay_mana = bool(response.get("pay_mana")) or (
+                not selected and "pay" in response and _payment_choice(response)
+            )
+            if selected and pay_mana:
+                raise SemanticChoiceError("Choose either discard or mana for Ward, not both")
+            if pay_mana:
+                requirements = _strict_fixed_mana_requirements(
+                    effect.get("_requirements"),
+                    label="Ward",
+                    require_positive=True,
+                )
+                if not query.cost_is_affordable(actor, requirements):
+                    raise SemanticChoiceError("The Ward mana cost is no longer payable")
+                return SemanticChoiceCompletion(
+                    intents=(
+                        PayManaCostIntent(
+                            actor=actor,
+                            player=actor,
+                            requirements=FrozenMap(requirements),
+                            reason=label,
+                            event_code="ward.paid",
+                            message=f"{actor} paid Ward for {target}.",
+                            details=FrozenMap({"cost": requirements, "stack": target}),
+                        ),
+                    )
+                )
+            if not selected:
+                return self._counter_completion(
+                    effect, actor=actor, source_controller=continuation.semantic_frame.controller,
+                    query=query, label=label,
+                )
+            legal = {
+                str(value["ref"]): str(value["logical_object_id"])
+                for value in effect.get("_legal_objects", ())
+            }
+            if selected[0] not in legal:
+                raise SemanticChoiceError("Ward discard selection is not authoritative")
+            card = query.object(selected[0], zones=("hand",))
+            if card is None or card.owner != actor or card.logical_object_id != legal[selected[0]]:
+                raise SemanticChoiceError("The Ward discard card is no longer payable")
+            return SemanticChoiceCompletion(
+                intents=(
+                    MoveObjectsSimultaneouslyIntent(
+                        actor=actor,
+                        object_refs=selected,
+                        expected_zones=("hand",),
+                        destination="graveyard",
+                        reason=label,
+                        transition_kind=ZoneTransitionKind.DISCARD,
+                        owned_only=True,
+                        discard_effect_origin=getattr(query, "discard_effect_origin", None),
+                    ),
+                )
             )
         if spec.discard_random:
             if "cards" in response:
