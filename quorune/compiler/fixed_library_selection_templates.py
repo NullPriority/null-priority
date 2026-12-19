@@ -53,7 +53,7 @@ LIBRARY_SELECTION_SUBTYPES = (CREATURE_SUBTYPES | DIRECT_NONCREATURE_SUBTYPES
 
 _START = re.compile(
     rf"(?P<verb>look at|reveal) the top "
-    rf"(?P<count>{FIXED_COUNT_PATTERN}) cards? of your library\.",
+    rf"(?P<count>{FIXED_COUNT_PATTERN}) cards? of your library(?:\.|,\s+then\b)",
     re.IGNORECASE,
 )
 _REMAINDER = re.compile(
@@ -473,6 +473,7 @@ class PrivateTopLandOrGoblinEffectTemplate:
 @dataclass(frozen=True, slots=True)
 class RevealedTopHandLifeEffectTemplate:
     repeat: bool = False
+    gain: bool = False
 
     def compiled(self):
         from ..rules.repeat_top_hand_life import REPEAT_TOP_HAND_LIFE_MECHANIC, repeat_top_hand_life_effect
@@ -482,7 +483,7 @@ class RevealedTopHandLifeEffectTemplate:
                     (FIXED_LIBRARY_SELECTION_MECHANIC, REPEAT_TOP_HAND_LIFE_MECHANIC))
         from ..rules.library_selection_capability_shapes import revealed_top_hand_life_effect
 
-        return ("revealed-top-hand-life-v1", (revealed_top_hand_life_effect(),), None,
+        return ("revealed-top-hand-life-v1", (revealed_top_hand_life_effect(gain=self.gain),), None,
                 (FIXED_LIBRARY_SELECTION_MECHANIC,))
 
 
@@ -685,6 +686,11 @@ def _normalized_top_selection(
         hand_reveal + "you lose life equal to that card's mana value.",
     ):
         return RevealedTopHandLifeEffectTemplate()
+    if normalized_top in (
+        hand_reveal + "you gain life equal to its mana value.",
+        hand_reveal + "you gain life equal to that card's mana value.",
+    ):
+        return RevealedTopHandLifeEffectTemplate(gain=True)
     if normalized_top == top_land:
         return PrivateTopLandEntryEffectTemplate()
     if normalized_top in (

@@ -125,19 +125,24 @@ def validate_revealed_top_creature_or_graveyard_effect(effect, *, player="$contr
         raise ValueError("Reveal the exact library top for its mandatory creature or optional noncreature destination")
 
 
-def revealed_top_hand_life_effect(*, player="$controller"):
+def revealed_top_hand_life_effect(*, player="$controller", gain=False):
     return {
         "op": "fixed_library_selection",
         "schema_version": REVEALED_TOP_HAND_LIFE_VERSION,
         "player": player,
-        "life_loss": "revealed_top_mana_value",
+        "life_gain" if gain else "life_loss": "revealed_top_mana_value",
     }
 
 
 def validate_revealed_top_hand_life(effect, *, player="$controller"):
-    if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
-            or dict(effect) != revealed_top_hand_life_effect(player=player)):
-        raise ValueError("Reveal the current top card, move it to hand, then lose its mana value")
+    if not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int:
+        raise ValueError("Reveal the current top card, move it to hand, then apply its mana value")
+    raw = dict(effect)
+    if raw == revealed_top_hand_life_effect(player=player, gain=False):
+        return False
+    if raw == revealed_top_hand_life_effect(player=player, gain=True):
+        return True
+    raise ValueError("Reveal the current top card, move it to hand, then apply its mana value")
 
 
 
