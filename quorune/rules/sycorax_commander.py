@@ -135,7 +135,7 @@ def apply_branch(host, effect: Mapping, *, actor: str, operation: str, reason: s
                 discarded += 1
         draw_count = discarded - 1
         if draw_count > 0:
-            host._apply_effect(
+            host.apply_effect(
                 {"op": "draw", "player": opponent, "count": draw_count, "private": True},
                 actor=actor,
             )
@@ -145,7 +145,7 @@ def apply_branch(host, effect: Mapping, *, actor: str, operation: str, reason: s
     if damage_amount > 0:
         source_card = host.state.cards.get(item.source_object_id) if item.source_object_id else None
         source_ref = source_card.ref if source_card is not None else item.source_ref
-        host._apply_effect(
+        host.apply_effect(
             {"op": "damage", "source": source_ref, "target": opponent, "amount": damage_amount},
             actor=actor,
         )
