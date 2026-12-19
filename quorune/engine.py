@@ -681,6 +681,7 @@ class CommanderEngine(
         rules_names: tuple[str, ...] | None = None,
         spell_colors: tuple[str, ...] | None = None,
         treasure_mana_spent: int | None = None,
+        has_x_cost: bool | None = None,
     ) -> None:
         """Append one authoritative current-turn look-back fact.
 
@@ -707,6 +708,7 @@ class CommanderEngine(
                 creature_subtypes=creature_subtypes,
                 token=token, rules_names=rules_names, spell_colors=spell_colors,
                 treasure_mana_spent=treasure_mana_spent,
+                has_x_cost=has_x_cost,
                 amount=max(0, int(amount)),
             )
         )

@@ -6475,3 +6475,98 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w16_owlin_spiralmancer_and_x_history(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.spell_cast_events import FIRST_X_COST_SPELL_FIELD, first_x_cost_spell_this_turn_holds
+        from quorune.semantics import SemanticRegistry
+        from quorune.turn_history_model import TurnHistoryEvent
+
+        owlin_record = {
+            "oracle_id": "7b2e11c4-5a9d-4c11-8e22-c4d49100d001",
+            "name": "Owlin Spiralmancer",
+            "mana_cost": "{3}{U}", "cmc": 4.0,
+            "type_line": "Creature \u2014 Bird Wizard",
+            "oracle_text": (
+                "Flying, vigilance\n"
+                "Whenever you cast your first spell with {X} in its mana cost each turn, "
+                "you may copy it. You may choose new targets for the copy. "
+                "(A copy of a permanent spell becomes a token.)"
+            ),
+            "power": "3", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying", "Vigilance"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-04-01",
+        }
+        # Hash-compat check: has_x_cost omitted when None, preserved when bool.
+        ev_plain = TurnHistoryEvent(kind="spell_cast", actor="A", object_incarnation="c1@0")
+        self.assertNotIn("has_x_cost", ev_plain.to_dict())
+        ev_x = TurnHistoryEvent(kind="spell_cast", actor="A", object_incarnation="c2@0", has_x_cost=True)
+        self.assertIs(True, TurnHistoryEvent.from_dict(ev_x.to_dict()).has_x_cost)
+        with self.assertRaises(ValueError):
+            TurnHistoryEvent(kind="permanent_entered", actor="A", object_incarnation="c3@0", has_x_cost=True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w16-owlin.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [owlin_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w16-owlin.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                owlin_orig = local_db.lookup("Owlin Spiralmancer")
+                ir = compile_oracle_card(owlin_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, owlin_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(
+                        replace(owlin_orig, oracle_text=owlin_orig.oracle_text.replace("first spell", "second spell")),
+                        capability_registry=self.registry,
+                    ).status,
+                )
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+                    s = self.session(376001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (owlin_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    owlin = self.add(eng, "Owlin Spiralmancer", seat="A", ref="owlin")
+                    cond = {"field": FIRST_X_COST_SPELL_FIELD, "op": "eq", "value": True}
+
+                    # Non-X spell does not hold.
+                    eng._record_turn_history("spell_cast", actor="A", object_incarnation="n0@0")
+                    self.assertFalse(first_x_cost_spell_this_turn_holds(eng, cond, {"controller": "A", "has_x_cost": False}, source=owlin))
+
+                    # First X spell holds; second X spell does NOT (CR 603.2 even if Owlin entered mid-turn).
+                    eng._record_turn_history("spell_cast", actor="A", object_incarnation="x1@0", has_x_cost=True)
+                    self.assertTrue(first_x_cost_spell_this_turn_holds(eng, cond, {"controller": "A", "has_x_cost": True}, source=owlin))
+                    eng._record_turn_history("spell_cast", actor="A", object_incarnation="x2@0", has_x_cost=True)
+                    self.assertFalse(first_x_cost_spell_this_turn_holds(eng, cond, {"controller": "A", "has_x_cost": True}, source=owlin))
+                    # Opponent's first X spell does not match A's Owlin.
+                    self.assertFalse(first_x_cost_spell_this_turn_holds(eng, cond, {"controller": "B", "has_x_cost": True}, source=owlin))
+                    self.checkpoint(s)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()

@@ -417,6 +417,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (_base_power_zero_combat_token_node, False),
         (_cast_entry_graveyard_subtype_nonlegendary_copy_node, True),
         (_entrant_conditional_exile_node, True),
+        (_first_x_spell_copy_node, False),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -1017,6 +1018,68 @@ def _entrant_conditional_exile_node(
         template_id="entrant-conditional-source-departure-exile-v1", effects=effects,
         mechanics=("cr-603-handling-triggered-abilities", LINKED_EXILE_RETURN_MECHANIC),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_FIRST_X_SPELL_COPY = re.compile(
+    r"Whenever you cast your first spell with \{X\} in its mana cost each turn, "
+    r"you may copy it\. You may choose new targets for the copy\."
+    r"(?: \(A copy of a permanent spell becomes a token\.\))?",
+    re.IGNORECASE,
+)
+
+
+def _first_x_spell_copy_node(
+    *, node_id, line, material_line, span,
+    capability_registry, capability_profile, residuals,
+):
+    if _FIRST_X_SPELL_COPY.fullmatch(" ".join(material_line.split())) is None:
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..event_spell_copy_model import (
+        EVENT_SPELL_COPY_CAPABILITY, EVENT_SPELL_COPY_MECHANIC, event_spell_copy_effect,
+    )
+    from ..rules.fixed_effect_clause_shapes import FIXED_OPTIONAL_EFFECT_CAPABILITY, FIXED_OPTIONAL_EFFECT_MECHANIC
+    from ..rules.spell_cast_events import FIRST_X_COST_SPELL_FIELD
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    condition = {"field": FIRST_X_COST_SPELL_FIELD, "op": "eq", "value": True}
+    effect = {"op": "offer_optional_effect", "player": "$controller", "effects": [event_spell_copy_effect()]}
+    needs = (
+        "trigger.event.normalized_spell_cast",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        FIXED_OPTIONAL_EFFECT_CAPABILITY,
+        EVENT_SPELL_COPY_CAPABILITY,
+        "target.revalidate_resolution",
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="First X-cost spell copy requires optional event-spell copy capabilities",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="spell.cast", event_condition=condition, lowerable=True, exact=not blocked,
+        template_id="first-x-cost-spell-optional-copy-v1", effects=(effect,),
+        mechanics=(
+            "cr-603-handling-triggered-abilities",
+            "trigger-event-normalized-spell-cast",
+            FIXED_OPTIONAL_EFFECT_MECHANIC,
+            EVENT_SPELL_COPY_MECHANIC,
+            "cr-707-copying-objects",
+            "cr-115-targets",
+        ),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None,
