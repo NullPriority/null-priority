@@ -41,7 +41,7 @@ from ...mana_activation import complete_mana_activation
 from ..creature_ability_activation import capture_creature_ability_activation, publish_creature_ability_activation
 from ..chosen_color_draw_price import draw_spend_context
 from ..hand_artifact_mana import artifact_hand_selection_for_commit
-from ...mana_restrictions import ability_mana_spend_context, ability_source_colors_if_relevant
+from ...mana_restrictions import ability_has_x_if_relevant, ability_mana_spend_context, ability_source_colors_if_relevant
 from ...mana_undo import clear_mana_undo_stack
 from ...model import StackItem, YieldPolicy
 from ...control_effects import capture_control_duration
@@ -677,7 +677,8 @@ def _pay_object_and_mana_costs(
         base_context=draw_spend_context(host,source,ability,ability_mana_spend_context(
             str(host._effective_card_data(source).get("type_line") or ""),
             source_zone=source_zone,source_type_line=source_type_line,activation_id=ability.ability_id,payer=proposal.seat,
-            source_colors=ability_source_colors_if_relevant(host, proposal.seat, source)))
+            source_colors=ability_source_colors_if_relevant(host, proposal.seat, source),
+            has_x=ability_has_x_if_relevant(host, proposal.seat, ability)))
         mana_payment = host._pay_for_cost(
             proposal.seat,
             requirements,

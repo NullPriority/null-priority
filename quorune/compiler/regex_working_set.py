@@ -17,18 +17,75 @@ _VERBOSE_FLAG = int(_stdlib_re.VERBOSE)
 _ACTIVE_SOURCE_REFS: ContextVar[dict[str, tuple[tuple[str, ...], tuple[str, ...]]] | None] = ContextVar(
     "_ACTIVE_SOURCE_REFS", default=None,
 )
+_ACTIVE_RAW_REFS: ContextVar[dict[str, tuple[str, ...]] | None] = ContextVar(
+    "_ACTIVE_RAW_REFS", default=None,
+)
 _SENTINEL_FULL = "\ue000"
 _SENTINEL_SHORT = "\ue001"
 _UNSAFE_CASE_B_MARKERS = (r"\b", r"\B", r"\w", r"\W", r"\d", r"\D", "[")
 
 
+def _record_raw_ref(raw_active: dict[str, tuple[str, ...]], raw: str) -> None:
+    if type(raw) is not str or len(raw) < 4 or not raw.isascii():
+        return
+    cleaned = " ".join(raw.split())
+    if len(cleaned) >= 4:
+        raw_active.setdefault(escape(cleaned), (cleaned.lower(),))
+
+
+def _is_safe_raw_sub(pattern: str, needle: str) -> bool:
+    """Return True iff every literal needle occurrence sits outside [], escapes, and quantifiers."""
+    in_class = False
+    i = 0
+    n = len(pattern)
+    m = len(needle)
+    while i < n:
+        if pattern.startswith(needle, i):
+            if in_class:
+                return False
+            # Reject if preceded by an odd number of backslashes or followed by a quantifier.
+            bs = 0
+            j = i - 1
+            while j >= 0 and pattern[j] == "\\":
+                bs += 1
+                j -= 1
+            if bs & 1:
+                return False
+            if i + m < n and pattern[i + m] in "?*+{":
+                return False
+            i += m
+            continue
+        ch = pattern[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "[" and not in_class:
+            in_class = True
+            i += 1
+            if i < n and pattern[i] == "^":
+                i += 1
+            if i < n and pattern[i] == "]":
+                i += 1
+            continue
+        if ch == "]" and in_class:
+            in_class = False
+        i += 1
+    return True
+
+
 @contextmanager
-def source_reference_cache_scope():
-    """Collect ASCII SourceReferenceSpec patterns for one compile unit."""
-    token = _ACTIVE_SOURCE_REFS.set({})
+def source_reference_cache_scope(source_names: tuple[str, ...] = ()):
+    """Collect ASCII SourceReferenceSpec and raw self-name patterns for one compile unit."""
+    active: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+    raw_active: dict[str, tuple[str, ...]] = {}
+    for raw in source_names:
+        _record_raw_ref(raw_active, raw)
+    token = _ACTIVE_SOURCE_REFS.set(active)
+    raw_token = _ACTIVE_RAW_REFS.set(raw_active)
     try:
         yield
     finally:
+        _ACTIVE_RAW_REFS.reset(raw_token)
         _ACTIVE_SOURCE_REFS.reset(token)
 
 
@@ -44,6 +101,10 @@ def register_source_reference_pattern(
     ordered = tuple(sorted(display_names, key=len, reverse=True))
     lowered = tuple(name.lower() for name in ordered)
     active[pattern] = (ordered, lowered)
+    raw_active = _ACTIVE_RAW_REFS.get()
+    if raw_active is not None:
+        for name in ordered:
+            _record_raw_ref(raw_active, name)
 
 
 class _RestoringMatch:
@@ -164,11 +225,13 @@ def _normalize_placeholder_string(string: str, ordered: tuple[str, ...], flags: 
     return "".join(parts), pos_map, replacements, sentinels
 
 
-def _match_with_source_refs(pattern: str, string: str, flags: int, method: str = "fullmatch", active=None):
+def _match_with_source_refs(pattern: str, string: str, flags: int, method: str = "fullmatch", active=None, raw_active=None):
     """Reuse compiled patterns by pruning absent self-refs or normalizing them."""
     if active is None:
         active = _ACTIVE_SOURCE_REFS.get()
-    if (not active or "(?:" not in pattern or not isinstance(string, str)
+    if raw_active is None:
+        raw_active = _ACTIVE_RAW_REFS.get()
+    if ((not active and not raw_active) or "(?:" not in pattern or not isinstance(string, str)
             or "\u017f" in string or "\u212a" in string
             or "(?x" in pattern or (isinstance(flags, int) and flags & _VERBOSE_FLAG)):
         compiled = _compile_stock(pattern, flags)
@@ -177,16 +240,27 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
     s_low: str | None = None
     pruned = pattern
     matched_refs: list[tuple[str, tuple[str, ...]]] = []
-    for needle, (ordered, lowered) in active.items():
-        if needle not in pruned:
-            continue
-        if s_low is None:
-            s_low = string.lower()
-        if not any(name in s_low for name in lowered):
-            # Absent ASCII literal names can never match (excluding U+017F/U+212A).
-            pruned = pruned.replace(needle, "(?!)")
-        else:
-            matched_refs.append((needle, ordered))
+    if active:
+        for needle, (ordered, lowered) in active.items():
+            if needle not in pruned:
+                continue
+            if s_low is None:
+                s_low = string.lower()
+            if not any(name in s_low for name in lowered):
+                # Absent ASCII literal names can never match (excluding U+017F/U+212A).
+                pruned = pruned.replace(needle, "(?!)")
+            else:
+                matched_refs.append((needle, ordered))
+
+    if raw_active and not matched_refs:
+        for needle in sorted(raw_active, key=len, reverse=True):
+            if needle not in pruned:
+                continue
+            if s_low is None:
+                s_low = string.lower()
+            lowered = raw_active[needle]
+            if not any(name in s_low for name in lowered) and _is_safe_raw_sub(pruned, needle):
+                pruned = pruned.replace(needle, "(?:(?!))")
 
     if not matched_refs:
         compiled = _compile_stock(pruned, flags)
@@ -226,12 +300,13 @@ def _match_with_source_refs(pattern: str, string: str, flags: int, method: str =
 class _LazySourceRefPattern:
     """Defer compiling a self-ref pattern until match text is known."""
 
-    __slots__ = ("_pattern", "_flags", "_active", "_real")
+    __slots__ = ("_pattern", "_flags", "_active", "_raw_active", "_real")
 
-    def __init__(self, pattern: str, flags: int, active: dict):
+    def __init__(self, pattern: str, flags: int, active: dict, raw_active: dict | None = None):
         self._pattern = pattern
         self._flags = flags
         self._active = active
+        self._raw_active = raw_active
         self._real = None
 
     def _compile_real(self):
@@ -241,17 +316,17 @@ class _LazySourceRefPattern:
 
     def fullmatch(self, string, pos=0, endpos=None):
         if pos == 0 and endpos is None:
-            return _match_with_source_refs(self._pattern, string, self._flags, "fullmatch", self._active)
+            return _match_with_source_refs(self._pattern, string, self._flags, "fullmatch", self._active, self._raw_active)
         return self._compile_real().fullmatch(string, pos) if endpos is None else self._compile_real().fullmatch(string, pos, endpos)
 
     def match(self, string, pos=0, endpos=None):
         if pos == 0 and endpos is None:
-            return _match_with_source_refs(self._pattern, string, self._flags, "match", self._active)
+            return _match_with_source_refs(self._pattern, string, self._flags, "match", self._active, self._raw_active)
         return self._compile_real().match(string, pos) if endpos is None else self._compile_real().match(string, pos, endpos)
 
     def search(self, string, pos=0, endpos=None):
         if pos == 0 and endpos is None:
-            return _match_with_source_refs(self._pattern, string, self._flags, "search", self._active)
+            return _match_with_source_refs(self._pattern, string, self._flags, "search", self._active, self._raw_active)
         return self._compile_real().search(string, pos) if endpos is None else self._compile_real().search(string, pos, endpos)
 
     def __getattr__(self, name):
@@ -282,18 +357,20 @@ def compile(pattern, flags=0):
     """Retain only stock immutable patterns; defer scoped self-ref patterns."""
     if isinstance(pattern, str) and "(?:" in pattern:
         active = _ACTIVE_SOURCE_REFS.get()
-        if active:
-            matched = {k: v for k, v in active.items() if k in pattern}
-            if matched:
-                return _LazySourceRefPattern(pattern, flags, matched)
+        raw_active = _ACTIVE_RAW_REFS.get()
+        matched = {k: v for k, v in active.items() if k in pattern} if active else {}
+        matched_raw = {k: v for k, v in raw_active.items() if k in pattern} if raw_active else {}
+        if matched or matched_raw:
+            return _LazySourceRefPattern(pattern, flags, matched, matched_raw)
     return _compile_stock(pattern, flags)
 
 
 def fullmatch(pattern, string, flags=0):
     if isinstance(pattern, str) and "(?:" in pattern:
         active = _ACTIVE_SOURCE_REFS.get()
-        if active:
-            return _match_with_source_refs(pattern, string, flags, "fullmatch", active)
+        raw_active = _ACTIVE_RAW_REFS.get()
+        if active or raw_active:
+            return _match_with_source_refs(pattern, string, flags, "fullmatch", active, raw_active)
     return _compile_stock(pattern, flags).fullmatch(string)
 
 

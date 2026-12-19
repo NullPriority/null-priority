@@ -1455,7 +1455,8 @@ def compile_oracle_card(
                 record.keywords,
             )
         )
-    with source_reference_cache_scope():
+    scope_names = tuple(dict.fromkeys((record.name, *(face_name for _, face_name, *_ in face_values))))
+    with source_reference_cache_scope(scope_names):
         faces = tuple(
             _compile_face(
                 record,

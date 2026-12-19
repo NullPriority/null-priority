@@ -73,7 +73,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
     tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_only", "colorless_spell_or_ability",
                "colorless_eldrazi_spell_or_ability", "face_down_or_turn_creature_up",
                "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
-               "prohibit_spell_from_hand", "nonhand_spell_only", "spell_five_or_x", "creature_four_or_x")
+               "prohibit_spell_from_hand", "nonhand_spell_only", "spell_five_or_x", "creature_four_or_x", "x_cost_only")
     player = host.state.players[seat]
     if any(lot.restriction and (lot.restriction in tracked
                                 or lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|"))

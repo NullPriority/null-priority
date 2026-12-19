@@ -223,6 +223,9 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
     if marker == "this mana can't be spent to" && tail == "cast spells from your hand" {
         return Some("prohibit_spell_from_hand");
     }
+    if marker == "spend this mana only on" && tail == "costs that contain {x}" {
+        return Some("x_cost_only");
+    }
     if marker != "spend this mana only to" {
         return None;
     }
@@ -276,6 +279,10 @@ fn native_special_mana_allowed(
         .unwrap_or("");
     match restriction {
         "spell_five_or_x" => kind == "spell" && matches!(value, "5+" | "X"),
+        "x_cost_only" => {
+            (kind == "spell" && value == "X")
+                || (kind == "ability" && context.split(';').any(|f| f == "has-x=1"))
+        }
         "creature_four_or_x" => {
             kind == "spell"
                 && matches!(value, "4" | "5+" | "X")

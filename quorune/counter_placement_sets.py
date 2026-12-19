@@ -206,12 +206,22 @@ def is_source_power_combat_counter_amount(amount):
 
 
 def uses_source_power_combat_counter_set(effect):
-    from .scalar_effect_amount_model import SCALAR_AMOUNT_KIND
+    from .scalar_effect_amount_model import SCALAR_AMOUNT_KIND, ScalarAmountOrigin, ScalarEffectAmountSpec
 
     amount = effect.get("amount") if isinstance(effect, Mapping) else None
-    return (isinstance(amount, Mapping)
-            and (_matches_source_power_combat_binding(amount.get("binding_id"))
-                 or effect.get("op") == "place_counters_on_set" and amount.get("kind") == SCALAR_AMOUNT_KIND))
+    if not isinstance(amount, Mapping):
+        return False
+    if _matches_source_power_combat_binding(amount.get("binding_id")):
+        return True
+    if effect.get("op") != "place_counters_on_set" or amount.get("kind") != SCALAR_AMOUNT_KIND:
+        return False
+    if amount.get("origin") == ScalarAmountOrigin.HISTORY_COUNT.value:
+        try:
+            ScalarEffectAmountSpec.from_dict(amount)
+        except (TypeError, ValueError):
+            return True
+        return False
+    return True
 
 
 def source_power_combat_counter_projection(effect):

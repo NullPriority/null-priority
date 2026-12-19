@@ -192,3 +192,45 @@ class CompilerRegexWorkingSetTests(unittest.TestCase):
                 self.result(re.fullmatch(inline_pat, "ant-man attacks")),
                 self.result(cached.fullmatch(inline_pat, "ant-man attacks")),
             )
+
+    def test_source_reference_raw_name_pruning_is_ordered_and_safe(self):
+        from quorune.rules.source_references import SourceReferenceSpec
+
+        cached.purge()
+        with cached.source_reference_cache_scope(("Nissa, Worldsoul Speaker", "Mine Security")):
+            # Unregistered raw escaped names share one compiled entry when absent.
+            p_nissa = rf"Untap (?:{re.escape('Nissa, Worldsoul Speaker')}|this creature)\."
+            p_mine = rf"Untap (?:{re.escape('Mine Security')}|this creature)\."
+            before = cached._compiled.cache_info().misses
+            m1 = cached.fullmatch(p_nissa, "Untap this creature.", re.I)
+            m2 = cached.fullmatch(p_mine, "Untap this creature.", re.I)
+            self.assertIsNotNone(m1)
+            self.assertIsNotNone(m2)
+            self.assertEqual(1, cached._compiled.cache_info().misses - before)
+            self.assertIsNotNone(cached.fullmatch(p_nissa, "Untap Nissa, Worldsoul Speaker.", re.I))
+            self.assertIsNone(cached.fullmatch(p_nissa, "Untap Mine Security.", re.I))
+
+            # Registered alternation must run before raw full name so shortened alias is also pruned.
+            spec_nissa = SourceReferenceSpec("Nissa, Worldsoul Speaker").regex_pattern
+            spec_ant = SourceReferenceSpec("Ant-Man, Scott Lang").regex_pattern
+            r1 = rf"Target (?:{spec_nissa}|this creature)\."
+            r2 = rf"Target (?:{spec_ant}|this creature)\."
+            before_reg = cached._compiled.cache_info().misses
+            self.assertIsNotNone(cached.fullmatch(r1, "Target this creature.", re.I))
+            self.assertIsNotNone(cached.fullmatch(r2, "Target this creature.", re.I))
+            self.assertEqual(1, cached._compiled.cache_info().misses - before_reg)
+
+        # Unsafe raw occurrences (character class, escaped prefix, quantifier) must stay identical to stdlib.
+        with cached.source_reference_cache_scope(("Abcd",)):
+            for pat, text in (
+                (r"(?:a|b) [Abcd]", "a A"),
+                (r"(?:a|b) Abcd?", "a Abc"),
+                (r"(?:a|b) \Abcd", r"a \Abcd"),
+            ):
+                try:
+                    expected = self.result(re.fullmatch(pat, text, re.I))
+                except re.error as exc:
+                    with self.assertRaises(type(exc)):
+                        cached.fullmatch(pat, text, re.I)
+                else:
+                    self.assertEqual(expected, self.result(cached.fullmatch(pat, text, re.I)))

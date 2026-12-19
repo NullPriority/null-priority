@@ -191,10 +191,12 @@ def acquired_ability_any_color_payer(context):
 def ability_mana_spend_context(
     type_line: str, *, source_zone: str | None = None, source_type_line: str | None = None,
     activation_id: str | None = None, payer: str | None = None,
-    source_colors=None,
+    source_colors=None, has_x: bool = False,
 ) -> str:
     """Encode the ability's source and any payment permission of its current occurrence."""
     context = _typed_context("ability", type_line, source_zone=source_zone, source_type_line=source_type_line)
+    if has_x:
+        context += ";has-x=1"
     if source_colors is not None:
         context += ";ability-colors=" + "".join(color for color in "WUBRG" if color in source_colors)
     if activation_id is not None:
@@ -203,6 +205,26 @@ def ability_mana_spend_context(
         if is_opponent_acquired_activation(activation_id):
             return _bind_acquired_ability_any_color(context, payer)
     return context
+
+
+def ability_has_x_if_relevant(host, seat, ability) -> bool:
+    """Return True only for X-cost abilities when an x_cost_only restriction is live."""
+    if not getattr(ability, "chooses_activation_x", False):
+        return False
+    from .mana_provenance import mana_provenance_lots
+
+    player = host.state.players.get(seat)
+    if player is None:
+        return False
+    if any(lot.restriction == "x_cost_only" for lot in mana_provenance_lots(player)):
+        return True
+    return any(
+        candidate.mana_spend_restriction == "x_cost_only"
+        for oid in player.zones["battlefield"]
+        for card in (host.state.cards[oid],)
+        if not card.phased_out and card.controller == seat
+        for candidate in host._activated_abilities(card)
+    )
 
 
 def ability_source_colors_if_relevant(host, seat, source):
@@ -347,6 +369,8 @@ def _context_facts(
             base, _, raw_colors = spend_context.rpartition(";ability-colors=")
             if raw_colors == "".join(color for color in "WUBRG" if color in raw_colors):
                 spend_context = base
+        if spend_context.endswith(";has-x=1"):
+            spend_context = spend_context.removesuffix(";has-x=1")
         if spend_context.endswith(";power-up=1"):
             spend_context = spend_context.removesuffix(";power-up=1")
         else:
@@ -420,7 +444,7 @@ def mana_restriction_allows(
                        "face_down_or_turn_creature_up",
                        "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
                        "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only",
-                       "spell_five_or_x", "creature_four_or_x"}:
+                       "spell_five_or_x", "creature_four_or_x", "x_cost_only"}:
         from .native_rules import native
 
         _, original = _read_acquired_ability_any_color(spend_context)
