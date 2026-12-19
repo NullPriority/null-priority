@@ -1174,6 +1174,9 @@ def _create_spell_item(
 
         if HARMONIZE_FINGERPRINT in selected_option:
             mark_card_harmonized(card)
+        from .beam_me_up import mark_card_beamed_up
+
+        mark_card_beamed_up(card, selected_option)
         _mark_selected_cast_lifecycle(card, lifecycle_spec, rebound)
     method_spec = _face_down_method_spec_from_details(details)
     if method_spec is not None and existing_item is None:
@@ -1188,6 +1191,12 @@ def _create_spell_item(
         destination,
         rebound=rebound,
     )
+    from .beam_me_up import beam_me_up_stack_context
+
+    beam_context = beam_me_up_stack_context(selected_option)
+    if beam_context:
+        destination = "exile"
+        lifecycle_context = {**lifecycle_context, **beam_context}
     ref = existing_item.ref if existing_item is not None else host._next_ref("S")
     from ...next_spell_costs import consume_next_spell_rules
     from ..paid_discard_damage import paid_discard_cast_context
@@ -1855,6 +1864,19 @@ def _revalidate_cast_contracts(
     selected_option = dict(details["selected_cost_option"])
     _validate_random_leaf(selected_option)
     _revalidate_face_down_exile_quality(host, proposal, card, details, selected_option)
+    from ...beam_me_up import BeamMeUpError
+    from .beam_me_up import validate_beam_me_up_proposal
+
+    try:
+        validate_beam_me_up_proposal(
+            host,
+            proposal.seat,
+            card,
+            selected_option,
+            resulting_type_line=proposal.type_line,
+        )
+    except BeamMeUpError as exc:
+        raise CastProposalError(str(exc), reason="stale_beam_me_up_contract") from exc
     if selected_option.get("kind") == "alternate":
         from ...disturb_model import MORE_THAN_MEETS_THE_EYE_COST_ID
         from .disturb_costs import cast_view_zone_permission, more_than_meets_the_eye_back_face
@@ -2429,6 +2451,35 @@ def _commit_cast_costs_and_stack_body(
         costs = _commit_additional_costs(
             host, proposal, response, card, selected_option, program=program, blight_payment=blight_payment,
         )
+    from ...beam_me_up import (
+        BEAM_ME_UP_GRANT_SOURCE_FIELD,
+        BEAM_ME_UP_PAYMENT_FIELD,
+        BeamMeUpError,
+        commit_beam_me_up_return,
+    )
+    from .beam_me_up import is_beam_me_up_option
+
+    if is_beam_me_up_option(selected_option):
+        try:
+            payment = selected_option.get(BEAM_ME_UP_PAYMENT_FIELD)
+            grant_source = selected_option.get(BEAM_ME_UP_GRANT_SOURCE_FIELD)
+            if not isinstance(payment, Mapping):
+                raise BeamMeUpError("Beam me up return payment receipt is malformed")
+            creature = host.state.cards.get(payment.get("object_id"))
+            if (
+                creature is None
+                or creature.ref != payment.get("object_ref")
+                or creature.logical_object_id != payment.get("logical_object_id")
+            ):
+                raise BeamMeUpError("Beam me up creature changed before commit")
+            commit_beam_me_up_return(
+                host,
+                proposal.seat,
+                creature,
+                grant_source=grant_source,
+            )
+        except BeamMeUpError as exc:
+            raise CastProposalError(str(exc), reason="stale_beam_me_up_contract") from exc
     validate_payment()
     item = _create_spell_item(
         host,

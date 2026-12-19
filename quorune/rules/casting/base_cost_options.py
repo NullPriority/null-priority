@@ -190,6 +190,9 @@ def _zone_cast_base_options(
     base.extend(
         zone_lifecycle_base_options(host, seat, card, printed, **common)
     )
+    from .beam_me_up import beam_me_up_base_options
+
+    base.extend(beam_me_up_base_options(host, seat, card, **common))
     return base
 
 
