@@ -68,38 +68,43 @@
       ],
       "covered_scenarios": [],
       "blockers": [
-        "several enumerated turn-based actions (phasing, archenemy schemes, attractions, full combat declarations) remain blocked under CR 703.4"
+        "several enumerated turn-based actions (untap restrictions 703.4c, single-defender choice 703.4h, combat declarations 703.4i/j/m, cleanup expiry 703.4p, mana emptying 703.4q) remain blocked under CR 703.4"
       ],
       "notes": [
-        "General stackless/automatic turn-based action contract cannot be closed while member actions remain incomplete."
+        "General stackless/automatic turn-based action contract cannot be closed while member actions remain incomplete (phasing 703.4a, day/night 703.4b, draw 703.4d, scheme 703.4e, lore 703.4f, attraction 703.4g, combat damage assignment 703.4k, and cleanup discard 703.4n are passing)."
       ]
     },
     {
       "rule_id": "703.1a",
       "rule_text_sha256": "e6a4ce0074b3822a6d3d07e573310fc9e4bd7c29efa4949ef7d8c5f29e11ed7f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._enter_step",
         "quorune.turn_counter_coordination"
       ],
       "executable_test_ids": [
-        "tests.test_a290_1_test_turn_structure_rules.TurnStructureRuleTests.test_turn_action_index_has_distinct_heading_and_action_list",
-        "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority"
+        "tests.test_upkeep_step_rules.UpkeepStepRuleTests.test_untap_and_upkeep_triggers_share_one_apnap_order_batch_and_replay",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_draw_step_triggers_wait_until_after_the_turn_draw",
+        "tests.test_beginning_of_combat_rules.BeginningOfCombatRuleTests.test_permanent_and_delayed_triggers_precede_active_priority"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "separation of step-beginning triggered abilities from turn-based actions is not universally verified across all blocked turn-based actions"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Individual turn-based steps (e.g. draw step 703.4d) delay triggers properly, but phasing/scheme/attraction boundaries remain blocked."
+        "Promoted in B4 Wave 2 (18/18 existing tests OK): step-beginning abilities across upkeep, draw, and beginning of combat are collected and placed on the stack in APNAP order as triggered abilities after stackless turn-based actions, never executed as turn-based actions."
       ]
     },
     {
@@ -152,25 +157,31 @@
       ],
       "covered_scenarios": [],
       "blockers": [
-        "universal ordering (turn-based actions before SBAs, triggers, and priority) cannot be marked passing while phasing, scheme, attraction, and full combat-declaration actions remain blocked"
+        "universal ordering (turn-based actions before SBAs, triggers, and priority) cannot be marked passing while 703.4c, 703.4h, 703.4i, 703.4j, 703.4m, 703.4p, and 703.4q remain blocked"
       ],
       "notes": [
-        "Ordering is tested for draw/cleanup/untap subsets, not all CR 703.4 actions."
+        "Ordering is tested for phasing, day/night, draw, scheme, lore, attraction, combat damage assignment, and cleanup discard subsets, not all CR 703.4 actions."
       ]
     },
     {
       "rule_id": "703.4a",
       "rule_text_sha256": "a09d0d9f28ac8e2e642d4aae0d5cf0c945a8006c1b6669780408b763a6be136d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.phased_out",
         "quorune.phasing.plan_untap_phasing",
+        "quorune.phasing._commit_phasing",
+        "quorune.untap_step_coordination.coordinate_untap_step",
         "CommanderEngine._enter_step"
       ],
       "executable_test_ids": [
+        "tests.test_phasing.PhasingRuntimeTests.test_actual_phasing_is_simultaneous_and_restores_actions_and_attachments",
+        "tests.test_phasing.PhasingRuntimeTests.test_actual_departed_controller_crosses_only_the_next_regular_seat_slot",
+        "tests.test_phasing.PhasingRuntimeTests.test_native_phasing_detects_omitted_status_batch",
+        "tests.test_phasing.PhasingRuntimeTests.test_skip_untap_preserves_both_pending_directions_until_real_untap",
         "tests.test_untap_step_rules.UntapStepRuleTests.test_phasing_turn_action_fails_closed_before_untap_mutation"
       ],
       "required_scenarios": [
@@ -180,14 +191,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "direct_and_indirect_phasing_not_implemented",
-        "controller_at_phase_out_history_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Mirrors CR 502.1 (blocked) in cr-502.json."
+        "Promoted in B4 Wave 2 (test_phasing 4/4 OK): direct and indirect phasing, controller-at-phase-out return scheduling (including departed controller slots), simultaneous phase-in/phase-out, skip-untap preservation, and omitted-batch detection are implemented and verified. Note: cr-502.json (502.1) is outside B4 ownership and remains for its owner to reconcile."
       ]
     },
     {
