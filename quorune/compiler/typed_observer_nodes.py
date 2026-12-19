@@ -32,6 +32,7 @@ from .boonweaver_giant import boonweaver_giant_node
 from .sycorax_commander import sycorax_commander_node
 from .cait_sith_fortune_teller import cait_sith_fortune_teller_node
 from .mysterious_stranger import mysterious_stranger_node
+from .etb_mana_spent_return import etb_mana_spent_return_node
 
 
 def _optional_equipment_set_node(*, node_id, line, material_line, span, capability_registry,
@@ -231,6 +232,7 @@ def typed_observer_node(*, card_name, **source):
             or sycorax_commander_node(**source)
             or cait_sith_fortune_teller_node(**source)
             or mysterious_stranger_node(**source)
+            or etb_mana_spent_return_node(card_name=card_name, **source)
             or _optional_second_cast_token_attachment_node(**source)
             or bounty_node(**source)
             or fight_block_node(**source)
