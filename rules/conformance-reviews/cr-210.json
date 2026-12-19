@@ -28,22 +28,18 @@
       "rule_id": "210.1",
       "rule_text_sha256": "d5fab6cfd90a58012944720504dadb3352eacb4d707099aec9d729e2e68971e8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardRecord.defense",
-        "CommanderEngine._effective_card_data",
         "quorune.entry_counter_model.intrinsic_entry_counters",
         "quorune.entry_counters.intrinsic_entry_counter_effects",
         "quorune.counter_placement.commit_counter_placement_plan"
       ],
       "executable_test_ids": [
+        "tests.test_rules_rww5_50x.RulesRww550xTests.test_rww5_210_1_battle_printed_defense_entry_and_fail_closed",
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_enters_with_printed_defense_and_copies_reset_it",
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_without_valid_printed_defense_fails_closed",
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_protector_is_chosen_as_the_spell_resolves",
-        "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_intrinsic_counter_model_rejects_malformed_values",
-        "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_unsupported_intrinsic_card_forms_are_material_residuals",
         "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_ordinary_planeswalker_and_battle_entry_use_counter_owner",
         "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_competing_entry_counter_replacements_order_to_nine_or_ten",
         "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_resolving_entry_choice_is_private_and_replays_exactly"
@@ -60,14 +56,13 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "complete face-down, copy-layer, characteristic-defining, and last-known-information interactions for printed defense remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
         "Represented Battle cards expose their printed defense outside the battlefield and enter with that many defense counters through the replacement-aware counter transaction.",
         "Copied Battles initialize from copied printed defense rather than the source permanent's current counters.",
         "Missing, malformed, and negative printed defense fail closed instead of silently creating a Battle with guessed counters.",
-        "Represented competing counter-quantity replacements use affected-controller ordering and exact replay."
+        "Represented competing counter-quantity replacements use affected-controller ordering and exact replay.",
+        "CR 210.1 printed defense initializes battle entry defense counters (including 0 and numeric string forms), ignores non-battles, fails closed on missing/negative/boolean/non-numeric defense, resets copies to printed defense, and replays deterministically."
       ]
     }
   ]

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.33 \u2014 Fixed-mana Kicker and kicked entry",
+  "family": "CR 702.33 — Fixed-mana Kicker and kicked entry",
   "cases": [
     {
       "rule_id": "702.33",
@@ -203,18 +203,21 @@
       "rule_id": "702.33f",
       "rule_text_sha256": "520979c815ae85f8258ba1ab3072a3b6af7bb9d750816f0b0edf0e77fbfaee91",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.kicker.FixedKickedEntrySpec",
-        "quorune.semantic_runtime.kicker.FixedKickedEntryHandler",
-        "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot"
+        "quorune.rules.kicker.PairedManaKickerSpec",
+        "quorune.rules.kicker.KickerReceipt",
+        "quorune.rules.kicker.recheck_source_paired_kicker",
+        "quorune.rules.kicker._matches_printed_kicker"
       ],
       "executable_test_ids": [
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay",
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_counter_replacement_is_nested_and_replays",
-        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_haste_consumes_existing_attack_legality"
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_haste_consumes_existing_attack_legality",
+        "tests.test_kicker_rules.PairedKickerPriceModelTests.test_paired_kicker_schema_v2_accepts_equal_prices_with_ordinals",
+        "tests.test_rules_rw702_kc.Rw702KickerAndCyclingTests.test_rw702_kc_702_33f_paired_kicker_links_distinct_and_equal_prices"
       ],
       "required_scenarios": [
         "positive",
@@ -230,11 +233,10 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "conditional spell effects, cast and entry triggers, modes, targets, and result alternatives remain outside this entry-replacement slice"
-      ],
+      "blockers": [],
       "notes": [
-        "The paid fact selects only the closed counter-plus-keyword self-replacement; no runtime prose decides a result."
+        "The paid fact selects only the closed counter-plus-keyword self-replacement; no runtime prose decides a result.",
+        "Promoted in rw-702-kc: prior review entry had stale FixedKickedEntrySpec notes unrelated to CR 702.33f. Verified live across PairedManaKickerSpec (v1 distinct and v2 equal-price ordinal links), KickerReceipt.linked_to, recheck_source_paired_kicker, _matches_printed_kicker printed-order check, and paired_kicker_trigger_node compiler."
       ]
     },
     {

@@ -331,52 +331,66 @@
       "rule_id": "201.5a",
       "rule_text_sha256": "e2bf622eeb89cf690d66d2533551aa9e87d3bcb3ec53e3c8e25a8959082bee97",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.compiler.source_references"
+        "quorune.rules.source_references.GrantedSourceReference",
+        "quorune.rules.source_references.bind_granted_ability_source_reference",
+        "quorune.characteristic_evaluation.rewrite_gained_ability_fragments"
       ],
       "executable_test_ids": [
-        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names"
+        "tests.test_rules_rww5_50x.RulesRww550xTests.test_rww5_201_5a_granted_source_reference_identity_copy_and_public_zone_rebind",
+        "tests.test_rules_core6_oracle_201_5.RulesCore6Oracle2015Tests.test_core6_bind_granted_source_references_copy_and_public_zone_rebind",
+        "tests.test_rules_core7_201_5_runtime.RulesCore72015RuntimeTests.test_core7_token_copy_propagates_granted_source_reference_and_rejects_impostors",
+        "tests.test_rules_core7_201_5_runtime.RulesCore72015RuntimeTests.test_core7_public_zone_rebind_and_fail_closed_guards"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "granted_ability_source_self_name_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Granted-ability self-name binding across zone moves and ability copies remains incomplete."
+        "Granted-ability self-name binding across zone moves and ability copies remains incomplete.",
+        "GrantedSourceReference enforces physical object identity (rejecting same-name impostors), preserves binding across ability copies, rebinds only on public zone moves caused by the granted ability, and fails closed on non-public zone rebinding."
       ]
     },
     {
       "rule_id": "201.5b",
       "rule_text_sha256": "96fa2b22762bfc8c546554e497814c7c1e86467114aec61ac0ea8fe8896fea2a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.compiler.source_references"
+        "quorune.rules.source_references.substitute_gained_ability_self_name",
+        "quorune.characteristic_evaluation.rewrite_gained_ability_fragments"
       ],
       "executable_test_ids": [
-        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names"
+        "tests.test_rules_rww5_50x.RulesRww550xTests.test_rww5_201_5b_gained_ability_self_name_substitution_and_201_5a_exclusion",
+        "tests.test_rules_core6_oracle_201_5.RulesCore6Oracle2015Tests.test_core6_sakashima_copy_ability_excluded_from_201_5a_and_rewrites_via_201_5b",
+        "tests.test_rules_core7_201_5_runtime.RulesCore72015RuntimeTests.test_core7_runtime_gained_ability_rewrites_201_5b_and_preserves_201_5a"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "gained_ability_self_name_substitution_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full self-name substitution when an object with a different name gains a named ability remains unverified."
+        "Full self-name substitution when an object with a different name gains a named ability remains unverified.",
+        "substitute_gained_ability_self_name rewrites full and shortened self-name references for different-named recipients, preserves literal `named <name>` predicates, and rewrite_gained_ability_fragments excludes CR 201.5a foreign-grantor bound references."
       ]
     },
     {

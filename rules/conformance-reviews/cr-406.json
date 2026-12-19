@@ -336,18 +336,22 @@
       "rule_id": "406.6",
       "rule_text_sha256": "8508fef07364068acb4a896961c1419072c047cbc4dc358205826f51a5ddc6b9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.annotations",
-        "CommanderEngine.apply_effect",
-        "quorune.oracle_ir.compile_oracle_card",
-        "quorune.linked_ability_exile_state.card_has_current_exile_link"
+        "quorune.linked_ability_exile_model.LinkedAbilityExile",
+        "quorune.linked_ability_exile_state.record_linked_ability_exile",
+        "quorune.linked_ability_exile_state.exile_batch_for_linked_ability",
+        "quorune.linked_ability_exile_state.current_linked_ability_exile",
+        "quorune.linked_ability_exile_state.card_has_current_exile_link",
+        "quorune.linked_ability_exile_state.public_linked_exile_refs",
+        "quorune.linked_ability_exile_state.return_linked_ability_exile"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule",
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free"
+        "tests.test_rules_rw607_linked.RW607ExileLinkTests.test_rw607_406_6_exiled_with_identity_set_isolates_pairs_incarnations_and_replays",
+        "tests.test_linked_ability_exile_state.LinkedAbilityExileStateTests.test_copied_entry_links_multiple_cards_and_does_not_follow_reentry",
+        "tests.test_linked_ability_exile_state.LinkedAbilityExileStateTests.test_cross_object_link_payload_is_rejected"
       ],
       "required_scenarios": [
         "positive",
@@ -359,14 +363,9 @@
         "positive",
         "interaction"
       ],
-      "blockers": [
-        "generic_linked_ability_pair_recognition_missing",
-        "exiled_with_exact_source_identity_set_missing",
-        "copied_link_and_zone_change_behavior_missing",
-        "linked_exile_set_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Dauthi has an exact void-counter permission, but that witness is not generic recognition of printed linked abilities or an exiled-with identity set. CR 607 remains blocked for the required pairing, copying, and zone-change semantics."
+        "Promoted in rw-607: linked exile identity sets (CR 406.6 / CR 607) bind actual exiled incarnations to exact (source incarnation, ability pair) keys, exclude foreign sources and other pairs, reject duplicate batches atomically without mutation, gate face-down links out of public_linked_exile_refs, sever links across zone changes (CR 400.7/406.7), survive source departure without leaking to new source incarnations, return only current linked members in APNAP owner order, and match authoritative_state_hash on save/load/replay (verified live GREEN)."
       ]
     },
     {

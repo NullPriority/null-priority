@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 607 \u2014 Linked Abilities",
+  "family": "CR 607 — Linked Abilities",
   "cases": [
     {
       "rule_id": "607",
@@ -583,15 +583,21 @@
       "rule_id": "607.2m",
       "rule_text_sha256": "1b8c4f82f78daa454c509e90209324df5e94a809ad5f585a57c9e4b3264ee970",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects.ReplacementEffect",
-        "quorune.oracle_ir.compile_oracle_card"
+        "quorune.entry_designations.EntryDesignationKind",
+        "quorune.compiler.entry_designation_templates.entry_designation_handler",
+        "quorune.compiler.faction_trigger_templates.faction_face_ability_compiler",
+        "quorune.rules.khans_dragons_faction"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_rules_rw607_linked.RW607AnchorWordTests.test_rw607_607_2m_two_outpost_sieges_isolate_khans_and_dragons_anchors",
+        "tests.test_rules_rw607_linked.RW607AnchorWordTests.test_rw607_607_2m_anchor_pair_rejects_foreign_values_and_compiles_frostcliff_exact",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_outpost_siege_entry_choice_gates_upkeep_play_or_own_departure_damage",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_temur_grants_live_characteristics_and_reentry_requires_a_fresh_choice",
+        "tests.test_believe_doubt_choice.PairedChoiceTests.test_entry_is_pair_scoped"
       ],
       "required_scenarios": [
         "positive",
@@ -600,13 +606,9 @@
         "replay"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "anchor-word selection and identity are not represented in the IR",
-        "replacement abilities cannot query an anchor-word-specific link",
-        "CR 614.12b anchor behavior is not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Anchor words remain unsupported."
+        "Promoted in rw-607: anchor-word abilities (Outpost Siege Khans/Dragons, Frostcliff Siege Jeskai/Temur, Struggle for Project Purity Brotherhood/Enclave, Believe/Doubt) compile exact and bind strictly to their paired entry choice. CR 607.2m cross-references CR 614.12b, which in the 2026-11-06 pinned CR is CR 614.12c (already passing). Verified live GREEN with multi-permanent isolation, forged/cross-seat rejection, foreign anchor-word rejection, and exact replay."
       ]
     },
     {
@@ -736,14 +738,20 @@
       "rule_id": "607.4",
       "rule_text_sha256": "0f4478ae4b99bb56b0a10233b4832a2af38a69fb5b3969cdd9efa3cdfb1aa60f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.oracle_ir.compile_oracle_card"
+        "quorune.entry_designations.EntryDesignationKind",
+        "quorune.chosen_color_mana_runtime.chosen_color_mana_modes",
+        "quorune.rules.chosen_color_mana_abilities",
+        "quorune.compiler.chosen_color_event_bindings.chosen_color_event_binding_spec",
+        "quorune.rules.chosen_color_events"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_rules_rw607_linked.RW607ParadisePlumeTests.test_rw607_607_4_paradise_plume_links_entry_choice_to_both_trigger_and_mana",
+        "tests.test_chosen_color_events.ChosenColorNativeTests.test_actual_multicolor_any_caster_and_optional_result_principals",
+        "tests.test_chosen_color_mana.ChosenColorManaRuntimeTests.test_actual_coldsteel_tapped_entry_untap_and_reentry_reset_the_color"
       ],
       "required_scenarios": [
         "positive",
@@ -751,12 +759,9 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "abilities have no set of stable link-pair memberships",
-        "one ability cannot be proven to participate in multiple independent pairs without cross-contamination"
-      ],
+      "blockers": [],
       "notes": [
-        "Multiple-pair membership requires the missing typed link registry."
+        "Promoted in rw-607: directly witnesses the CR 607.4 example card (Paradise Plume), which compiles exact with all three abilities (entry color choice, spell-cast life-gain trigger, and chosen-color mana ability). Both consumer abilities independently link to the single entry choice per permanent incarnation, stay isolated across two Paradise Plumes choosing different colors, suppress output when chosen_color is undefined (CR 607.5a), and replay deterministically (verified live GREEN)."
       ]
     },
     {

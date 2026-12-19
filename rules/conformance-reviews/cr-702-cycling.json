@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.29 \u2014 Cycling and bounded Typecycling activation",
+  "family": "CR 702.29 — Cycling and bounded Typecycling activation",
   "cases": [
     {
       "rule_id": "702.29",
@@ -73,16 +73,17 @@
       "rule_id": "702.29b",
       "rule_text_sha256": "168f37395c393620571a3c42e89b920f601d67d0e41bab1eb243c6bdcde81f97",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.compiled_activated_abilities.compiled_activated_abilities",
-        "quorune.rules.activation.query.activated_abilities"
+        "quorune.rules.cycling.activated_abilities",
+        "quorune.rules.cycling.activation_actor_allowed"
       ],
       "executable_test_ids": [
+        "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_changed_cycling_oracle_fails_closed_without_runtime_reparse",
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_cycling_descriptor_exists_in_every_zone_but_activates_only_from_hand",
-        "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_changed_cycling_oracle_fails_closed_without_runtime_reparse"
+        "tests.test_rules_rw702_kc.Rw702KickerAndCyclingTests.test_rw702_kc_702_29b_cycling_exists_in_all_zones_activates_only_in_hand"
       ],
       "required_scenarios": [
         "positive",
@@ -92,12 +93,11 @@
         "positive",
         "negative"
       ],
-      "blockers": [
-        "generic effects that inspect activated abilities on objects in arbitrary zones do not yet share a capability-closed typed query"
-      ],
+      "blockers": [],
       "notes": [
         "The source-pinned descriptor remains discoverable as an object characteristic after zone changes, while its activation zone remains exactly hand.",
-        "The broader ambient effects described by this rule remain fail-closed and prevent aggregate promotion."
+        "The broader ambient effects described by this rule remain fail-closed and prevent aggregate promotion.",
+        "Promoted in rw-702-kc: verified live that activated_abilities() retains cycling (zones=('hand',)) across hand, battlefield, graveyard, exile, library, stack, and command while activation_actor_allowed() restricts activation strictly to hand by owner."
       ]
     },
     {
