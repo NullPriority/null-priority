@@ -267,9 +267,22 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             return frozenset()
         return viewers
 
+    def _process_draw_view(self, card: CardInstance, principal: str) -> dict[str, Any] | None:
+        from .rules.casting.commit import (
+            PROCESS_DRAW_HOLD_ANNOTATION,
+            project_process_draw_for_viewer,
+        )
+
+        if PROCESS_DRAW_HOLD_ANNOTATION not in card.annotations:
+            return None
+        viewer = self.seat_for(principal) or principal
+        return project_process_draw_for_viewer(card, viewer=viewer)
+
     def _card_visible(self, card: CardInstance, principal: str) -> bool:
         if principal in {"analyst", "admin"} or is_public_companion(self.state, card):
             return True
+        if (process_view := self._process_draw_view(card, principal)) is not None and process_view.get("face_down"):
+            return False
         if card.zone == "library":
             from .semantic_runtime.action_permissions import library_top_held
 
@@ -522,6 +535,16 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
     def _obj(
         self, card: CardInstance, principal: str, *, public_hand: bool = False, known_library_top: bool = False,
     ) -> dict[str, Any]:
+        if principal not in {"analyst", "admin"}:
+            if (process_view := self._process_draw_view(card, principal)) is not None and process_view.get("face_down"):
+                return {
+                    "n": "?",
+                    "fd": 1,
+                    "held_during": process_view["held_during"],
+                    "reveal_deferred": process_view["reveal_deferred"],
+                    "owner_visible_slot": process_view["owner_visible_slot"],
+                    "characteristics": dict(process_view["characteristics"]),
+                }
         visible = (
             (public_hand and card.zone == "hand")
             or (known_library_top and card.zone == "library")

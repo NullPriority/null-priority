@@ -1504,12 +1504,12 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             order.append("lookup")
             return result
 
-        def observe_dispatch(host, source, actor):
+        def observe_dispatch(host, source, actor, *, announced_x=None):
             self.assertIs(card, source)
             self.assertFalse(source.face_down)
             self.assertEqual("Lumithread Field", host._effective_card_data(source)["name"])
             order.append("dispatch")
-            return dispatch(host, source, actor)
+            return dispatch(host, source, actor, announced_x=announced_x)
 
         with patch.object(entry_copy, "resolve_face_up_copy", observe_lookup), patch.object(
             morph_actions, "dispatch_permanent_turn_face_up", observe_dispatch
