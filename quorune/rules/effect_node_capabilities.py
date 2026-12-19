@@ -384,6 +384,8 @@ def effect_node_capabilities(
         dependencies.update(REFILL_DEPENDENCIES)
     from .departing_x_reflexive import node_capabilities as departure_x_node_capabilities
     dependencies.update(departure_x_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from .turned_face_up_pump import turned_face_up_pump_node_capabilities
+    dependencies.update(turned_face_up_pump_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from .name_stickers import node_capabilities as name_sticker_node_capabilities
     dependencies.update(name_sticker_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from ..resolving_cast_budget_model import node_capabilities as budgeted_cast_node_capabilities

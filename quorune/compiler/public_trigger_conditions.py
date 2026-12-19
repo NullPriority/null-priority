@@ -946,6 +946,10 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
 
 
 def _bind_public_state_trigger(match, *, card_name, compile_binding, compile_source_binding):
+    # "it" refers to the turned-face-up permanent, not the trigger source.
+    if (match["prefix"].casefold() == "whenever a permanent you control is turned face up"
+            and match["condition"].replace("’", "'").casefold() == "it's a creature"):
+        return None
     token_absence = _each_upkeep_creature_token_absence(match['prefix'], match['condition'])
     keyword_absence = _controller_end_step_creature_keyword_absence(match['prefix'], match['condition'])
     death_absence = _death_keyword_absence(match['prefix'], match['condition'])

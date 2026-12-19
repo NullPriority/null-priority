@@ -980,6 +980,11 @@ def fixed_counter_trigger_binding(
                 event=FixedCounterTriggerEvent.SOURCE_ATTACKS,
                 variant='source_attacks', body=intervening['body'], attacked_player_life=True,
             )
+        if (intervening["prefix"].casefold() == "whenever a permanent you control is turned face up"
+                and intervening["condition"].replace("’", "'").casefold() == "it's a creature"):
+            turned = _public_trigger_binding(material_line, card_name=card_name)
+            if turned is not None:
+                return turned
         return bind_public_intervening_trigger(
             intervening, card_name=card_name, compile_binding=fixed_counter_trigger_binding,
             compile_source_binding=_public_state_source_self_trigger_binding,

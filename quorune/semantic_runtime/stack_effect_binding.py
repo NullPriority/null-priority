@@ -450,6 +450,42 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
         raw_effect = bind_upkeep_hand_count_mill(host, scoped_item, raw_effect)
         if raw_effect is None:
             return scoped_item, None
+        from ..rules.turned_face_up_pump import bind_turned_face_up_pump
+
+        raw_effect = bind_turned_face_up_pump(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
+        from ..rules.library_selection_capability_shapes import (
+            SADDLED_TOP_HAND_BRANCH_FIELD,
+            revealed_top_hand_life_effect,
+            revealed_top_hand_opponent_life_effect,
+            validate_revealed_top_hand_life,
+        )
+
+        if SADDLED_TOP_HAND_BRANCH_FIELD in raw_effect:
+            from ..saddle import SADDLED_ATTACK_FIELD, is_saddled
+
+            try:
+                validate_revealed_top_hand_life(raw_effect, allow_saddled_branch=True)
+            except (TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            source_card = (
+                host.state.cards.get(scoped_item.source_object_id)
+                if scoped_item.source_object_id
+                else None
+            )
+            if (source_card is not None
+                    and source_card.zone == "battlefield"
+                    and not source_card.phased_out
+                    and source_card.logical_object_id == scoped_item.source_logical_object_id):
+                saddled = is_saddled(source_card)
+            else:
+                saddled = (scoped_item.context or {}).get(SADDLED_ATTACK_FIELD) is True
+            raw_effect = (
+                revealed_top_hand_opponent_life_effect("lose_life_each_opponent")
+                if saddled
+                else revealed_top_hand_life_effect()
+            )
         raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
         raw_effect = bind_experience_scheduled_result(host, scoped_item, raw_effect)
         if raw_effect is None:
