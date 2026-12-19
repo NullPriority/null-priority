@@ -393,15 +393,18 @@
       "rule_id": "602.4",
       "rule_text_sha256": "2f37bb99688014eaf3fc65d9172c2656d8e7b476f47fe2e23d78a544f0c20180",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._activate",
-        "StackItem.context"
+        "quorune.rules.activation.commit._pay_and_publish_activation",
+        "quorune.rules.casting.commit._StackPayment",
+        "quorune.next_spell_cost_model.ResolvedNextSpellCostReduction",
+        "quorune.next_spell_costs.apply_next_spell_cost_reduction"
       ],
       "executable_test_ids": [
-        "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_contract_traces_every_cr_602_rule"
+        "tests.test_rules_b8w3_cr601_611.RulesB8W3Tests.test_b8w3_602_4_activating_cost_modifier_leaves_existing_stack_items_untouched",
+        "tests.test_next_spell_cost_reductions.NextSpellCostNativeTests.test_actual_kaza_locks_wizard_count_and_retains_it_across_a_nonmatching_cast"
       ],
       "required_scenarios": [
         "positive",
@@ -409,13 +412,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cost-altering activated effects do not use a generic prospective-cost continuous-effect representation",
-        "existing stack objects do not retain a universal immutable announced-cost fact for this interaction audit"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Selected cost changes are exact handlers; the broad nonretroactivity rule remains blocked."
+        "B8-w3 (CR 602.4): verified live with Kaza, Roil Chaser creating a ResolvedNextSpellCostReduction in state.continuous_effects while Think Twice is already on the stack; _StackPayment.history/validate_stack enforces immutable stack payment receipts (failing closed with stale_cast_declaration on mutation), Think Twice retains its original mana_spent_total and does not consume the reduction, Concentrate receives/consumes it on the next matching cast, and replay matches (live GREEN)."
       ]
     },
     {

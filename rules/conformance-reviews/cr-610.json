@@ -269,23 +269,37 @@
       "rule_id": "610.4b",
       "rule_text_sha256": "4bf354d0c19d9a1670d28d13e055e3757522a7451fb7305c9a79626a06e4b47f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.phase_state"
+        "quorune.phasing_model.activated_battlefield_phase_out_effect",
+        "quorune.phasing_model.validate_activated_battlefield_phase_out",
+        "quorune.rules.battlefield_phase_hold.activated_battlefield_phase_hold_capabilities",
+        "quorune.rules.battlefield_phase_hold.activated_battlefield_phase_hold_runtime_dependencies",
+        "quorune.rules.battlefield_phase_hold.admitted_phase_hold_source",
+        "quorune.rules.battlefield_phase_hold.battlefield_phase_hold_ticket",
+        "quorune.phasing.apply_phase_out_effect",
+        "quorune.rules.occurrence_object_results.phase_out_runtime_dependencies",
+        "quorune.compiler.resolution_effect_templates._fixed_phase_out_template",
+        "quorune.compiler.activated_mana_nodes._activated_effect_dependency_gate"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b8w3_cr601_611.RulesB8W3Tests.test_b8w3_610_4b_activated_phase_hold_positive_and_untapped_return_with_replay",
+        "tests.test_rules_b8w3_cr601_611.RulesB8W3Tests.test_b8w3_610_4b_pre_resolution_departure_cancels_phase_out_after_untap",
+        "tests.test_rules_b8w3_cr601_611.RulesB8W3Tests.test_b8w3_610_4b_activated_phase_hold_rejects_forged_shapes_and_wrong_stack_kind"
+      ],
       "required_scenarios": [
         "positive",
         "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "conditional phase-out-until pre-resolution cancellation for spells/activated abilities is not implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Depends on the unimplemented CR 610.4 conditional phase-out runtime."
+        "B8-w3 (CR 610.4b): extended battlefield_phase_hold to admit activated_ability sources (The Moment compiles exact and capability_closed). Pre-resolution departure of the source cancels phase-out after the preceding untap one-shot effect while preserving logical identity and attachments; normal resolution holds the creature with linked_phase_in_tapped=False and returns it untapped on source departure with full replay (live GREEN)."
       ]
     },
     {

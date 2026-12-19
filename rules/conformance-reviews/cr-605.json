@@ -81,15 +81,22 @@
       "rule_id": "605.1b",
       "rule_text_sha256": "ef007d1bf1c92ff0224b543ada88a31f512ee020690d8f470cc4f772b790a765",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.trigger_processing.enqueue_trigger_batch",
-        "CommanderEngine._matching_delayed_triggers"
+        "quorune.triggered_mana.TriggeredManaClassification",
+        "quorune.triggered_mana.TRIGGERED_MANA_EVENTS",
+        "quorune.triggered_mana.classify_triggered_mana_ability",
+        "quorune.triggered_mana.is_triggered_mana_ability",
+        "quorune.triggered_mana.queue_resolution_mana",
+        "quorune.triggered_mana.commit_triggered_mana",
+        "quorune.compiler.triggered_mana_nodes.fixed_triggered_mana_node"
       ],
       "executable_test_ids": [
-        "tests.test_mana_abilities.ManaAbilityRuleTests.test_contract_traces_every_cr_605_rule"
+        "tests.test_rules_b8w3_cr601_611.RulesB8W3Tests.test_b8w3_605_1b_triggered_mana_classifier_positive_negative_and_live_replay",
+        "tests.test_source_chosen_triggered_mana.SourceChosenTriggeredManaTests.test_controller_land_chosen_mana",
+        "tests.test_source_chosen_triggered_mana.SourceChosenTriggeredManaTests.test_land_stack_mana_requires_resolving_ability"
       ],
       "required_scenarios": [
         "positive",
@@ -97,14 +104,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "trigger IR does not generically classify target-free triggers caused by activated mana abilities, their resolution, or mana addition",
-        "possible mana output from a triggered ability is not represented as a typed classifier",
-        "no generic triggered-mana replay witness exists"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Ordinary and delayed triggers are represented, but no partial trigger is promoted to a mana-ability classification."
+        "B8-w3 (CR 605.1b): added typed TriggeredManaClassification / classify_triggered_mana_ability checking all three CR 605.1b criteria (no target, mana-ability/mana-addition trigger event, can add mana). Verified live with Caged Sun, Gauntlet of Power, Utopia Sprawl (positive, immediate non-stack resolution), Manabarbs (negative, does_not_add_mana, stacks normally), targeted/ETB negative cases, queue_resolution_mana non-mana land ability distinction, and replay (live GREEN)."
       ]
     },
     {
