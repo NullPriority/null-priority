@@ -162,10 +162,13 @@ def _type_words(card_or_perm: Mapping[str, Any]) -> set[str]:
     return words
 
 
-def _is_creature(obj: Mapping[str, Any]) -> bool:
+def _is_creature(obj: Mapping[str, Any], *, default: bool = False) -> bool:
     if "is_creature" in obj:
         return bool(obj["is_creature"])
-    return any(w.casefold() == "creature" for w in _type_words(obj))
+    words = _type_words(obj)
+    if not words:
+        return default
+    return any(w.casefold() == "creature" for w in words)
 
 
 def _is_land(obj: Mapping[str, Any]) -> bool:
@@ -215,7 +218,7 @@ def resolve_incite_rebellion(
 
     creatures_by_player: dict[str, list[Mapping[str, Any]]] = {s: [] for s in seats}
     for creature in battlefield_creatures:
-        if not _is_creature(creature):
+        if not _is_creature(creature, default=True):
             continue
         controller = creature.get("controller")
         if controller in creatures_by_player:
@@ -326,7 +329,7 @@ def resolve_infernal_offering(
         eligible_ids = [
             _require_nonempty_str(c.get("id"), "creature.id")
             for c in battlefield_creatures
-            if _is_creature(c) and c.get("controller") == seat
+            if _is_creature(c, default=True) and c.get("controller") == seat
         ]
         if not eligible_ids:
             sacrifices.append({"seat": seat, "sacrificed_id": None, "drew": 0})
