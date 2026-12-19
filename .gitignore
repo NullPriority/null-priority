@@ -44,3 +44,41 @@ runs/
 local/
 scratch/
 tmp/
+
+# Compiled native extensions (inputs are tracked in rust/ and pyproject.toml).
+*.pyd
+*.so
+*.dylib
+
+# Artifact-delivered derived reports and status mirrors (regenerated in CI and
+# on demand locally; never committed per PR). See platform/generated-artifacts.json.
+platform/module-classifications.json
+coverage/architecture-audit.json
+coverage/card-program-coverage.json
+coverage/card-program-coverage-commander.json
+coverage/card-unlock-frontier.json.gz
+coverage/card-unlock-frontier.md
+coverage/ci-escape-report.json
+coverage/ci-escape-report.md
+coverage/compact-ci-card-dependencies.json.gz
+coverage/compact-ci-card-dependencies.md
+coverage/complex-card-composition.json
+coverage/complex-card-composition.md
+coverage/oracle-coverage.json
+coverage/oracle-coverage-commander.json
+coverage/platform-readiness.json
+coverage/platform-readiness.md
+coverage/protocol-inventory.json
+coverage/reusable-piece-card-index.json.gz
+coverage/reusable-piece-delta.json
+coverage/reusable-piece-delta.md
+coverage/reusable-piece-interactions.json.gz
+coverage/reusable-piece-matrix.json.gz
+coverage/reusable-piece-matrix.md
+coverage/rules-dependency-queue.json
+coverage/work-selection-cohort-measurements.json
+docs/ARCHITECTURE_DEBT_STATUS.md
+docs/COMPILER_COVERAGE_STATUS.md
+docs/PLATFORM_IMPLEMENTATION_STATUS.md
+docs/RULES_DEPENDENCY_QUEUE.md
+docs/reference/protocol-inventory.md

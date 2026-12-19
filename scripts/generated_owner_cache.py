@@ -44,6 +44,8 @@ _IDENTITY_IMPLEMENTATION_PATHS = frozenset(
         "scripts/source_tree_fingerprint.py",
     }
 )
+_EXCLUDED_OPERATIONAL_PREFIXES = ("local/", "_cloud/")
+_EXCLUDED_BUILD_SUFFIXES = (".pyd", ".so", ".dylib")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _GIT_OID = re.compile(r"[0-9a-f]{40,64}")
 
@@ -455,6 +457,12 @@ def _owner_patterns(
     return tuple([*grouped, *spec.input_paths])
 
 
+def _is_operational_or_build_artifact(relative: str) -> bool:
+    return relative.startswith(_EXCLUDED_OPERATIONAL_PREFIXES) or relative.endswith(
+        _EXCLUDED_BUILD_SUFFIXES
+    )
+
+
 def _resolve_owner_inputs(
     spec: GeneratorSpec,
     *,
@@ -465,11 +473,14 @@ def _resolve_owner_inputs(
     import_cache: dict[str, tuple[str, ...]] | None = None,
     content_import_cache: dict[tuple[str, str], tuple[str, ...]] | None = None,
 ) -> tuple[str, ...]:
-    available = set(paths)
+    filtered_paths = tuple(
+        path for path in paths if not _is_operational_or_build_artifact(path)
+    )
+    available = set(filtered_paths)
     generated = set(all_outputs(specs))
-    direct = _match_patterns(paths, _owner_patterns(spec, input_groups))
+    direct = _match_patterns(filtered_paths, _owner_patterns(spec, input_groups))
     direct -= generated | {MANIFEST_GIT_PATH}
-    implementation = _match_patterns(paths, spec.implementation_inputs)
+    implementation = _match_patterns(filtered_paths, spec.implementation_inputs)
     implementation = _python_import_closure(
         implementation,
         available=available,

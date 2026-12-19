@@ -19,9 +19,11 @@ if str(ROOT) not in sys.path:
 from scripts.generated_artifacts import (
     GeneratorSpec,
     all_outputs,
+    artifact_outputs,
     check_command,
     load_input_groups,
     load_manifest,
+    tracked_outputs,
     write_command,
 )
 from scripts.generated_finalization_receipt import write_finalization_receipt
@@ -251,6 +253,53 @@ def _install_shared_frontier(owner: str, outputs: Sequence[str]) -> bool:
     return True
 
 
+_RECEIPT_RELATIVE_ROOT = Path("local") / "cloud-receipts"
+_SINGLE_PASS_WRITE_AND_VERIFY = frozenset(
+    {"compact-ci-card-dependencies", "architecture-audit"}
+)
+_FAST_METADATA_VERIFY = frozenset(
+    {"compact-ci-card-dependencies", "architecture-audit"}
+)
+
+
+def _fast_check_command(spec: GeneratorSpec) -> tuple[str, ...]:
+    base = check_command(spec)
+    if spec.id in _FAST_METADATA_VERIFY:
+        return tuple(
+            "--verify-metadata" if item == "--check" else item for item in base
+        )
+    return base
+
+
+def _write_and_verify_command(
+    spec: GeneratorSpec, command: tuple[str, ...]
+) -> tuple[str, ...]:
+    if spec.id in _SINGLE_PASS_WRITE_AND_VERIFY:
+        return tuple(
+            "--write-and-verify" if item == "--write" else item for item in command
+        )
+    return command
+
+
+def _copy_available_outputs(
+    outputs: Iterable[str], stage: Path, *, required: bool = True
+) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for relative in outputs:
+        source = ROOT / relative
+        if not source.is_file():
+            if required:
+                raise CloudGeneratedArtifactError(
+                    f"Generated output is missing: {relative}"
+                )
+            continue
+        destination = stage / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        result[relative] = _sha256(destination)
+    return result
+
+
 def run_owner(
     owner: str,
     stage_dir: str,
@@ -308,13 +357,20 @@ def run_owner(
                     raise CloudGeneratedArtifactError(
                         "Affected-owner plan must be a JSON string list"
                     )
-                inherited = owner not in affected
+                inherited = owner not in affected and (
+                    selected.storage == "tracked"
+                    or all((ROOT / relative).is_file() for relative in selected.outputs)
+                )
             if force_reason is not None:
                 inherited = False
             if not inherited:
                 if force_reason is not None or not _install_shared_frontier(owner, selected.outputs):
-                    _run(owner, command)
-                _run(f"check:{owner}", check_command(selected))
+                    verify_cmd = _write_and_verify_command(selected, command)
+                    _run(owner, verify_cmd)
+                    if verify_cmd == command:
+                        _run(f"check:{owner}", check_command(selected))
+                else:
+                    _run(f"check:{owner}", check_command(selected))
             else:
                 try:
                     _run(f"check:{owner}", check_command(selected))
@@ -325,8 +381,10 @@ def run_owner(
                         flush=True,
                     )
                     inherited = False
-                    _run(owner, command)
-                    _run(f"check:{owner}", check_command(selected))
+                    verify_cmd = _write_and_verify_command(selected, command)
+                    _run(owner, verify_cmd)
+                    if verify_cmd == command:
+                        _run(f"check:{owner}", check_command(selected))
             if artifact_dir.exists():
                 cached = read_owner_receipt(artifact_dir / "_owner_receipt.json")
                 regenerated = build_owner_receipt(selected, identity, root=ROOT)
@@ -347,7 +405,7 @@ def run_owner(
         _run(f"check:{owner}", check_command(selected))
 
     if cache_hit:
-        _run(f"check:{owner}", check_command(selected))
+        _run(f"check:{owner}", _fast_check_command(selected))
 
     stage = _safe_stage_directory(stage_dir)
     _reset_stage_directory(stage)
@@ -356,6 +414,7 @@ def run_owner(
         "schema_version": SCHEMA_VERSION,
         "kind": "generated_owner",
         "owner": owner,
+        "storage": selected.storage,
         "cache_hit": cache_hit,
         "execution": (
             "forced"
@@ -375,7 +434,7 @@ def run_owner(
         ),
         **_snapshot_metadata(),
     }
-    _write_json(stage / "_cloud" / "owners" / f"{owner}.json", receipt)
+    _write_json(stage / _RECEIPT_RELATIVE_ROOT / "owners" / f"{owner}.json", receipt)
     return receipt
 
 
@@ -420,7 +479,7 @@ def _owner_receipt_inventory(
     required: bool,
 ) -> dict[str, str]:
     inventory: dict[str, str] = {}
-    receipt_root = ROOT / "_cloud" / "owners"
+    receipt_root = ROOT / _RECEIPT_RELATIVE_ROOT / "owners"
     source_commit = _source_commit()
     for spec in specs:
         if spec.reuse_policy != "safe":
@@ -487,6 +546,8 @@ def stage_bundle(
     stage = _safe_stage_directory(stage_dir)
     _reset_stage_directory(stage)
     hashes = _copy_outputs(all_outputs(specs), stage)
+    tracked_list = sorted(tracked_outputs(specs))
+    artifact_list = sorted(artifact_outputs(specs))
     receipt = {
         "schema_version": SCHEMA_VERSION,
         "kind": "generated_bundle",
@@ -494,11 +555,13 @@ def stage_bundle(
         "source_tree_fingerprint": tracked_worktree_source_fingerprint(ROOT),
         "generator_count": len(specs),
         "output_count": len(hashes),
+        "tracked_outputs": tracked_list,
+        "artifact_outputs": artifact_list,
         "owner_input_fingerprints": owner_fingerprints,
         "outputs": hashes,
         **_snapshot_metadata(),
     }
-    _write_json(stage / "_cloud" / "bundle.json", receipt)
+    _write_json(stage / _RECEIPT_RELATIVE_ROOT / "bundle.json", receipt)
     return receipt
 
 
@@ -509,7 +572,9 @@ def install_bundle(
     write_receipt: bool = True,
 ) -> dict[str, Any]:
     bundle = Path(bundle_dir).resolve()
-    receipt_path = bundle / "_cloud" / "bundle.json"
+    receipt_path = bundle / _RECEIPT_RELATIVE_ROOT / "bundle.json"
+    if not receipt_path.is_file():
+        receipt_path = bundle / "_cloud" / "bundle.json"
     try:
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:

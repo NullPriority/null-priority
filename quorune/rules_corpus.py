@@ -1474,11 +1474,10 @@ def verify_rules_corpus(
     coverage = rules_coverage(root)
     if coverage["invalid_statuses"]:
         errors.append("Coverage contains invalid status values")
-    scheduler_catalog = root / "platform" / "rules-subsystems.json"
     scheduler_queue = (
         root / "coverage" / "rules-dependency-queue.json"
     )
-    if scheduler_catalog.exists() or scheduler_queue.exists():
+    if scheduler_queue.exists():
         errors.extend(rules_dependency_queue_errors(root))
     return {
         "ok": not errors,

@@ -286,10 +286,15 @@ def check_all(
     runner: CommandRunner = _run_command,
     root: Path = ROOT,
     compact_receipt: OwnerArtifactReceipt | None = None,
+    tracked_only: bool = False,
 ) -> tuple[dict[str, object], ...]:
     failures: list[dict[str, object]] = []
     for spec in topological_order(specs):
+        if tracked_only and spec.storage != "tracked":
+            continue
         command = check_command(spec)
+        if tracked_only and spec.id == "harvest-outcome-history":
+            command = (*command, "--tracked-only")
         if (
             spec.id == _COMPACT_OWNER
             and spec.reuse_policy == "safe"
@@ -309,6 +314,12 @@ def check_all(
                 }
             )
     for check_id, arguments in POST_CHECKS:
+        if (
+            tracked_only
+            and check_id == "architecture-policy"
+            and arguments == ("scripts/validate_architecture.py", "--check")
+        ):
+            arguments = ("scripts/validate_architecture.py", "--source-check")
         command = (
             (str(Path(sys.executable).resolve()), *arguments)
             if arguments[0] != "git"
@@ -439,6 +450,11 @@ def main() -> int:
         "--compact-artifact", type=Path,
         help="With --check, verify an exact compact dependency artifact instead of rescanning.",
     )
+    parser.add_argument(
+        "--tracked-only",
+        action="store_true",
+        help="With --check, verify only tracked generated outputs and policy checks.",
+    )
     parser.add_argument("--include-manual", action="store_true")
     parser.add_argument("--max-passes", type=int, default=3)
     parser.add_argument(
@@ -545,7 +561,11 @@ def main() -> int:
             result["owner_receipts"] = inventory
             failures = check_assembled(specs)
         else:
-            failures = check_all(specs, compact_receipt=compact_receipt)
+            failures = check_all(
+                specs,
+                compact_receipt=compact_receipt,
+                tracked_only=args.tracked_only,
+            )
         if failures:
             result["failures"] = failures
             print(json.dumps(result, indent=2, sort_keys=True))
