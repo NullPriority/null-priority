@@ -99,6 +99,19 @@ def controlled_nonflying_counter_subjects() -> AffectedPermanentSetSpec:
     )
 
 
+def controlled_creature_or_vehicle_subjects() -> AffectedPermanentSetSpec:
+    return AffectedPermanentSetSpec(
+        query=ObjectQuerySpec(
+            zones=("battlefield",),
+            any_of=(
+                ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+                ObjectQuerySpec(zones=("battlefield",), subtypes_all=("vehicle",)),
+            ),
+        ),
+        controller_relation=PermanentControllerRelation.ACTOR,
+    )
+
+
 def controlled_nonflying_counter_payload_dependencies(effect) -> tuple[str, ...]:
     """Validate the represented characteristic exclusion before binding the batch."""
     from .replacement.immutable import FrozenMap

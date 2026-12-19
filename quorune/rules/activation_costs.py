@@ -260,7 +260,7 @@ class FixedTapCostPlan:
     source_zone: str = 'battlefield'
 
     def __post_init__(self) -> None:
-        if self.source_zone not in {'battlefield','hand'}:raise FixedTapActivationCostError('Tap-cost source zone is unrepresented')
+        if self.source_zone not in {'battlefield','hand','graveyard'}:raise FixedTapActivationCostError('Tap-cost source zone is unrepresented')
         if not all(
             type(value) is str and value
             for value in (
@@ -392,7 +392,7 @@ def prepare_fixed_tap_cost(
             "Activation does not carry a fixed tap cost"
         )
     if (
-        source_zone not in {'battlefield','hand'} or source.zone != source_zone
+        source_zone not in {'battlefield','hand','graveyard'} or source.zone != source_zone
         or (source.controller if source_zone == 'battlefield' else source.owner) != seat
         or source.phased_out
     ):

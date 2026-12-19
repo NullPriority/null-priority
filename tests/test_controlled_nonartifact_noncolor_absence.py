@@ -148,8 +148,10 @@ class ControlledNonartifactNoncolorAbsenceTests(InheritedNativeFixture, unittest
         from quorune.dynamic_characteristics import object_matches_query
 
         def ignore_artifact_exclusion(row, query):
-            if query.types_all == ("creature",) and query.excluded_types == ("artifact",) and query.colors_none == ("W",):
-                query = replace(query, excluded_types=())
+            inner = query.query if hasattr(query, "query") else query
+            if inner.types_all == ("creature",) and inner.excluded_types == ("artifact",) and inner.colors_none == ("W",):
+                inner = replace(inner, excluded_types=())
+                query = replace(query, query=inner) if hasattr(query, "query") else inner
             return object_matches_query(row, query)
 
         with patch("quorune.dynamic_characteristics.object_matches_query", side_effect=ignore_artifact_exclusion):

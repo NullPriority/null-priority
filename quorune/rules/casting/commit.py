@@ -211,6 +211,7 @@ class _AdditionalCostCommit:
     paid_refs: list[str]
     paid_contexts: list[dict[str, Any]]
     paid_creature_stats: PaidCreatureStatSnapshot | None = None
+    paid_exile_creature_stats: PaidCreatureStatSnapshot | None = None
     pre_recorded_zone_history_ids: set[str] = field(default_factory=set)
     paid_sacrifice_mana_value: PaidSacrificeManaValueSnapshot | None = None
     paid_sacrifice_characteristics: PaidSacrificeCharacteristics | None = None
@@ -271,6 +272,14 @@ def _pay_life_additional_cost(
     selected_option: Mapping[str, Any],
 ) -> None:
     amount = int(response.get("x", 0))
+    from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+    if amount and cast_activate_life_payment_prohibited(host, proposal.seat):
+        raise CastProposalError(
+            "Players can't pay life to cast spells",
+            status="unpayable",
+            reason="life_payment_prohibited",
+        )
     try:
         pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
@@ -300,6 +309,14 @@ def _pay_fixed_life_additional_cost(
     selected_option: Mapping[str, Any],
     amount: int,
 ) -> None:
+    from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+    if amount and cast_activate_life_payment_prohibited(host, proposal.seat):
+        raise CastProposalError(
+            "Players can't pay life to cast spells",
+            status="unpayable",
+            reason="life_payment_prohibited",
+        )
     try:
         pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
@@ -571,6 +588,11 @@ def _commit_additional_costs(
     result = _AdditionalCostCommit([], [], {}, {}, [], [])
     capabilities = program.capability_dependencies if program is not None else ()
     required_paid_facts = PAID_SACRIFICE_FACT_FIELDS.keys() & set(capabilities)
+    if program is not None:
+        from ..paid_exile_creature_power import PAID_EXILE_POWER_FIELD, is_paid_exile_power_damage
+
+        if any(is_paid_exile_power_damage(row) for row in program.effects):
+            required_paid_facts = required_paid_facts | {PAID_EXILE_POWER_FIELD}
     if commit_whole_zone_costs(host, proposal, response, card, selected_option, program, result, required_paid_facts):
         return result
     selected_exile = selected_option.get("selected_exile_card")

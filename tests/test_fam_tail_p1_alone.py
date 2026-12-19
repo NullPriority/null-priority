@@ -71,11 +71,11 @@ class FamTailP1AloneTests(InheritedNativeFixture, unittest.TestCase):
         demoted = self._demoted_registry("combat.declaration.typed_components")
         self.assertNotEqual("exact", compile_oracle_card(err, capability_registry=demoted, capability_profile="commander_review").status)
 
-        # Master of Cruelties: static line exact (res reduced from 2 to 1; unblocked-life-1 trigger stays residual).
+        # Master of Cruelties: static line exact (full card now compiles exact with unblocked trigger).
         moc = self.db.lookup("Master of Cruelties", fuzzy=False)
         moc_ir = compile_oracle_card(moc, capability_registry=self.registry, capability_profile="commander_review")
-        self.assertEqual(1, len(moc_ir.material_residuals))
-        self.assertEqual("trigger", moc_ir.material_residuals[0].kind)
+        self.assertEqual("exact", moc_ir.status, moc_ir.material_residuals)
+        self.assertEqual((), moc_ir.material_residuals)
         matched = [n for f in moc_ir.faces for n in f.nodes if n.template_id == "intrinsic-attack-only-alone-v1"]
         self.assertEqual(1, len(matched))
         self.assertTrue(matched[0].exact)

@@ -406,10 +406,16 @@ def effect_node_capabilities(
     from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_node_capabilities
     from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_node_capabilities
     from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_node_capabilities
+    from ..semantic_runtime.goad_draw_mana import goad_draw_add_red_node_capabilities
+    from ..semantic_runtime.roll_d4_treasure_pass_right import roll_d4_treasures_pass_right_node_capabilities
+    from ..semantic_runtime.target_become_prepared import target_become_prepared_node_capabilities
     dependencies.update(random_hand_look_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(announced_unblockable_power2_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(damage_and_draw_x_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(turn_graveyard_loss_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(goad_draw_add_red_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(roll_d4_treasures_pass_right_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(target_become_prepared_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     if dependencies:
         from .finality_counters import finality_counter_dependencies
         dependencies.update(finality_counter_dependencies(effects))

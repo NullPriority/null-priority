@@ -109,6 +109,8 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.landfall_resolution_ordinal import program_dependencies as landfall_ordinal_dependencies
     from ..rules.tap_enchanted_unattach_equipment import program_dependencies as tap_enchanted_unattach_dependencies
     from ..rules.self_death_exile_reflexive import program_dependencies as self_death_exile_reflexive_dependencies
+    from ..rules.end_step_total_toughness import program_dependencies as end_step_total_toughness_dependencies
+    from ..rules.sacrifice_reveal_creature_demon import program_dependencies as sacrifice_reveal_creature_demon_dependencies
     from ..rules.keep_three_sacrifice import keep_three_sacrifice_runtime_dependencies
     from ..rules.counter_marked_keep import keep_counter_runtime_dependencies
     from ..rules.colored_permanent_sacrifice import all_colored_sacrifice_program_dependencies
@@ -175,6 +177,8 @@ def _affected_player_choice_runtime_requirements(program):
         (landfall_ordinal_dependencies, "landfall_resolution_ordinal"),
         (tap_enchanted_unattach_dependencies, "tap_enchanted_unattach_equipment"),
         (self_death_exile_reflexive_dependencies, "self_death_exile_reflexive"),
+        (end_step_total_toughness_dependencies, "end_step_total_toughness"),
+        (sacrifice_reveal_creature_demon_dependencies, "sacrifice_reveal_creature_demon"),
         (keep_three_sacrifice_runtime_dependencies, "keep_three_sacrifice"),
         (keep_counter_runtime_dependencies, "counter_marked_keep"),
         (ordered_type_sacrifice_program_dependencies, "ordered_type_sacrifice"),
@@ -1293,6 +1297,9 @@ def _battlefield_runtime_requirements(program, required, blockers):
     from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_runtime_dependencies
     from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_runtime_dependencies
     from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_runtime_dependencies
+    from ..semantic_runtime.goad_draw_mana import goad_draw_add_red_runtime_dependencies
+    from ..semantic_runtime.roll_d4_treasure_pass_right import roll_d4_treasures_pass_right_runtime_dependencies
+    from ..semantic_runtime.target_become_prepared import target_become_prepared_runtime_dependencies
     from ..rules.qualified_destruction import combat_damaged_controller_destruction_runtime_dependencies
     from ..rules.live_modifier_quantities import controller_turn_life_loss_modifier_runtime_dependencies
     from ..rules.temporary_ability_grant import (
@@ -1353,6 +1360,9 @@ def _battlefield_runtime_requirements(program, required, blockers):
         (announced_unblockable_power2_runtime_dependencies, "announced_unblockable_power2"),
         (damage_and_draw_x_runtime_dependencies, "damage_and_draw_x"),
         (turn_graveyard_loss_runtime_dependencies, "turn_graveyard_loss"),
+        (goad_draw_add_red_runtime_dependencies, "goad_draw_add_red"),
+        (roll_d4_treasures_pass_right_runtime_dependencies, "roll_d4_treasures_pass_right"),
+        (target_become_prepared_runtime_dependencies, "target_become_prepared"),
         (combat_damaged_controller_destruction_runtime_dependencies, "combat_damaged_controller_destruction"),
         (die_draw_hand_size_runtime_dependencies, "single_d20_draw_hand_size"),
         (die_token_count_runtime_dependencies, "die_token_count"),

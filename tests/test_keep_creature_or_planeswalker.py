@@ -112,6 +112,7 @@ class KeepCreatureOrPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase)
         add = self.add
         source = add(game.engine, CARD, zone="hand")
         keeper = add(game.engine, "Jace Beleren")
+        keeper.counters["loyalty"] = 3
         bear = add(game.engine, "Grizzly Bears")
         myr = add(game.engine, "Darksteel Myr", seat="B")
         lion = add(game.engine, "Savannah Lions", seat="B")

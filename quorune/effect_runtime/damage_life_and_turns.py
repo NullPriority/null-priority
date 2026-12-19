@@ -1026,6 +1026,30 @@ def _apply_time_travel(host, effect, *, actor, operation, reason):
         raise GameRuleError(str(exc)) from exc
 
 
+def _apply_suppress_source_combat_damage(
+    host: Any, effect: Mapping[str, Any], *, actor: str, operation: str, reason: str,
+) -> None:
+    del actor, reason
+    raw_source = effect.get("_runtime_source")
+    clean = {k: v for k, v in effect.items() if k != "_runtime_source"}
+    if operation != "suppress_source_combat_damage" or clean != {
+        "op": "suppress_source_combat_damage", "schema_version": 1,
+    }:
+        raise GameRuleError("Expected closed suppress_source_combat_damage instruction")
+    if not isinstance(raw_source, Mapping):
+        raise GameRuleError("suppress_source_combat_damage requires authoritative source context")
+    object_id = raw_source.get("object_id")
+    logical_id = raw_source.get("logical_object_id")
+    if type(object_id) is not str or type(logical_id) is not str or not logical_id:
+        raise GameRuleError("suppress_source_combat_damage has malformed source identity")
+    card = host.state.cards.get(object_id)
+    if card is None or card.zone != "battlefield" or card.logical_object_id != logical_id:
+        return
+    combat = host.state.combat
+    if logical_id not in combat.no_combat_damage_attackers:
+        combat.no_combat_damage_attackers = sorted({*combat.no_combat_damage_attackers, logical_id})
+
+
 def _apply_end_combat(host: Any, effect: Mapping[str, Any], *, actor: str,
                       operation: str, reason: str) -> None:
     effect = {k: v for k, v in effect.items() if k != "_runtime_source"}
@@ -1327,6 +1351,7 @@ HANDLERS = {
     'heal': _apply_heal,
     'time_travel': _apply_time_travel,
     'end_combat': _apply_end_combat,
+    'suppress_source_combat_damage': _apply_suppress_source_combat_damage,
     'energy': _apply_energy,
     'extra_turn': _apply_extra_turn,
     'grant_ability_marker': _apply_grant_ability_marker,

@@ -997,6 +997,7 @@ class CombatState:
     ordinary_second_damage_combatants: list[str] = field(
         default_factory=list
     )
+    no_combat_damage_attackers: list[str] = field(default_factory=list)
     blocking_requirements:tuple[ResolvedBlockingRequirement,...]=()
     attack_bands: tuple = ()
     attack_requirements: tuple[ContinuousObjectIdentity, ...] = ()
@@ -1031,6 +1032,13 @@ class CombatState:
             or detached != sorted(set(detached))
         ):
             raise ValueError("Detached blockers require distinct object identities in canonical order")
+        suppressed = self.no_combat_damage_attackers
+        if (
+            type(suppressed) is not list
+            or any(type(object_id) is not str or not object_id for object_id in suppressed)
+            or suppressed != sorted(set(suppressed))
+        ):
+            raise ValueError("No-combat-damage attackers require distinct logical identities in canonical order")
 
     def blocker_object_ids(self) -> Iterator[str]:
         """Read all blocking roles, including those without a current pair."""
@@ -1069,6 +1077,8 @@ class CombatState:
             payload.pop("attack_requirements")
         if self.attack_bands:payload['attack_bands']=[value.to_dict() for value in self.attack_bands]
         else:payload.pop('attack_bands')
+        if not self.no_combat_damage_attackers:
+            payload.pop("no_combat_damage_attackers")
         return payload
 
     @classmethod

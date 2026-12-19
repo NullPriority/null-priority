@@ -165,6 +165,9 @@ def apply_move_if_in_zone(
 
     if MILL_MOVE_FIELD in effect:
         return move_committed_mill_cards_to_hand(host, effect, actor=actor, reason=reason)
+    from ..rules.laezels_acrobatics import RETURN_FIELD as ACROBATICS_RETURN, apply_laezels_acrobatics_return
+    if ACROBATICS_RETURN in effect:
+        return apply_laezels_acrobatics_return(host, effect, actor=actor, reason=reason)
     if uses_town_mill_hand_move(effect):
         prepare_town_mill_hand_move(host, effect, actor=actor)
         moved = _apply_move_if_in_zone(host, effect, actor=actor, operation=operation, reason=reason, required_owner=actor)

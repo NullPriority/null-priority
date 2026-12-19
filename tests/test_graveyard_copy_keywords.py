@@ -63,7 +63,7 @@ class GraveyardCopyCompilerTests(unittest.TestCase):
         for changes in ({'schema_version':True},{'requires_complete_card_program':False},{'keyword':[]},{'event':'continuous'},{'source':'forged'}):
             with self.assertRaises(SemanticNodeError):handler.validate({**value,**changes})
         from types import SimpleNamespace
-        host=SimpleNamespace(_require_seat=lambda *args,**kwargs:None)
+        host=SimpleNamespace(_require_seat=lambda *args,**kwargs:None,state=SimpleNamespace(players={}))
         with self.assertRaisesRegex(TokenCreationError,'pinned snapshot'):create_tokens(host,'A',name='',copy_of='missing',copy_source_zone='graveyard')
 
     def test_omitting_no_mana_cost_exception_mutant_is_killed(self):

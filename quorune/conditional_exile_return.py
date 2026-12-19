@@ -542,8 +542,20 @@ def return_after_source_departures(
                           event.payload.get("destination")) for event in expected_events)
         actual = tuple((card.object_id, card.logical_object_id, destinations[card.object_id])
                        for card in cards)
-        if not expected or actual != expected:
+        if not expected:
             raise GameRuleError("Conditional return movements changed during the choice")
+        actual_set = set(actual)
+        expected_set = set(expected)
+        if not expected_set <= actual_set:
+            raise GameRuleError("Conditional return movements changed during the choice")
+        extras = [row for row in actual if row not in expected_set]
+        if extras:
+            chosen_auras = set(aura_target_refs or ())
+            for oid, _lid, dest in extras:
+                card = host.state.cards.get(oid)
+                subtypes = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[1] if card is not None else ()
+                if dest != "battlefield" or "aura" not in subtypes or oid in chosen_auras:
+                    raise GameRuleError("Conditional return movements changed during the choice")
     if not cards:
         return ()
     controllers = {card.object_id: card.owner for card in cards}

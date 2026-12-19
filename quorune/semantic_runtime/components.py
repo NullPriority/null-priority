@@ -182,6 +182,13 @@ def validate_runtime_handler_descriptors(
                 from .bestow import VariableManaBestowHandler
                 VariableManaBestowHandler().validate(descriptor)
                 continue
+            from ..rules.cast_activation_life_prohibition import (
+                CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER,
+                CastActivateLifeProhibitionHandler,
+            )
+            if handler_id == CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER:
+                CastActivateLifeProhibitionHandler().validate(descriptor)
+                continue
             raise SemanticNodeError(
                 f"Unknown runtime handler ID {handler_id!r}"
             )

@@ -620,6 +620,12 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
     from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_template
     gy_loss = turn_graveyard_loss_template(text)
     if gy_loss is not None:return gy_loss
+    from ..semantic_runtime.goad_draw_mana import goad_draw_add_red_template
+    goad_red = goad_draw_add_red_template(text)
+    if goad_red is not None:return goad_red
+    from ..semantic_runtime.target_become_prepared import target_become_prepared_template
+    prep = target_become_prepared_template(text)
+    if prep is not None:return prep
     allocation = search_allocation_template(text)
     if allocation is not None:return allocation
     conditional_search=conditional_search_effect_template(text,source_name='This source')
@@ -852,11 +858,14 @@ def _source_reference_resolution_template(text, *, card_name, source_is_permanen
         from .secret_number_templates import secret_number_extremes_template
         _LAZY_IMPORTS__SOURCE_REFERENCE_RESOLUTION_TEMPLATE = (controller_damage_redirection_template, combat_prevention_draw_grant_template, attachment_fixed_damage_template, optional_source_damage_template, collective_source_damage_spell_template, source_directed_redirect_template, keep_counter_effect, secret_number_extremes_template)
     (controller_damage_redirection_template, combat_prevention_draw_grant_template, attachment_fixed_damage_template, optional_source_damage_template, collective_source_damage_spell_template, source_directed_redirect_template, keep_counter_effect, secret_number_extremes_template) = _LAZY_IMPORTS__SOURCE_REFERENCE_RESOLUTION_TEMPLATE
+    from ..semantic_runtime.roll_d4_treasure_pass_right import roll_d4_treasures_pass_right_template
 
     if redirection := controller_damage_redirection_template(
         text, source_is_permanent=source_is_permanent, source_attachment_relation=attachment,
     ):
         return redirection
+    if card_name and (purse := roll_d4_treasures_pass_right_template(text, source_name=card_name)) is not None:
+        return purse
 
     combat_draw = combat_prevention_draw_grant_template(text)
     if combat_draw is not None:
@@ -965,6 +974,20 @@ def typed_resolution_effect_template(
     if result is not None:
         return ("simultaneous-result-v1", ({"op": "simultaneous_result", "result": result},),
                 None, ("cr-104-ending-the-game",))
+    if source_is_permanent is False and card_name:
+        from . import regex_working_set as re
+        from ..rules.source_references import SourceReferenceSpec
+
+        source_pattern = SourceReferenceSpec(card_name).regex_pattern
+        if re.fullmatch(
+            rf"{source_pattern} deals damage equal to the exiled card['’]s power "
+            r"to each creature and each planeswalker\.?",
+            text,
+            re.IGNORECASE,
+        ):
+            from ..rules.paid_exile_creature_power import PAID_EXILE_POWER_TEMPLATE, corpse_explosion_effect
+
+            return (PAID_EXILE_POWER_TEMPLATE, (corpse_explosion_effect(),), None, ("cr-120-damage",))
     if source_is_permanent is False and text.casefold() in {
         "draw a card for each spell you've cast this turn from anywhere other than your hand.",
         "draw a card for each spell you’ve cast this turn from anywhere other than your hand.",

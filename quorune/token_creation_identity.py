@@ -277,6 +277,15 @@ def _preview_token_object(
     controller: str,
     token_spec: Mapping[str, Any],
 ) -> CardInstance:
+    preview, _ = _preview_token_for_preflight(host, controller, token_spec)
+    return preview
+
+
+def _preview_token_for_preflight(
+    host: TokenIdentityHost,
+    controller: str,
+    token_spec: Mapping[str, Any],
+) -> tuple[CardInstance, str | None]:
     """Build a nonauthoritative token object for entry preflight.
 
     No runtime IDs or refs are allocated here.  In particular, an Aura token
@@ -297,23 +306,28 @@ def _preview_token_object(
             host,controller,copy_of=copy_of,name=name,characteristics=characteristics,
             ref='aura-entry-preview',copy_source_zone=str(spec.get('copy_source_zone') or 'battlefield'),
             copy_snapshot=snapshot)
+        sealed_oracle_id = oracle_id
     else:
         if not name and predefined_token_name_mode(host) is None:
             name = "Token"
         oracle_id, printed_name, annotations = _new_token_definition(host, name, characteristics)
+        sealed_oracle_id = oracle_id
         if oracle_id is None:
             oracle_id = "custom-token:aura-entry-preview"
-    return CardInstance(
-        object_id="aura-entry-preview",
-        ref="aura-entry-preview",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=controller,
-        controller=controller,
-        zone="outside",
-        is_token=True,
-        active_face=(annotations.get('copy_overrides') or {}).get(DEFINED_TOKEN_ACTIVE_FACE_FIELD),
-        annotations=annotations,
-        known_to=list(host.seats),
-        revealed_to=list(host.seats),
+    return (
+        CardInstance(
+            object_id="aura-entry-preview",
+            ref="aura-entry-preview",
+            oracle_id=oracle_id,
+            printed_name=printed_name,
+            owner=controller,
+            controller=controller,
+            zone="outside",
+            is_token=True,
+            active_face=(annotations.get('copy_overrides') or {}).get(DEFINED_TOKEN_ACTIVE_FACE_FIELD),
+            annotations=annotations,
+            known_to=list(host.seats),
+            revealed_to=list(host.seats),
+        ),
+        sealed_oracle_id,
     )

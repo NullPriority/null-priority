@@ -120,6 +120,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "destroy_selected_and_reward_source",
                 "end_turn",
                 "end_combat",
+                "suppress_source_combat_damage",
                 "heal",
                 "time_travel",
                 "energy",

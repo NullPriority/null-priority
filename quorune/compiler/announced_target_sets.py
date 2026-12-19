@@ -15,7 +15,7 @@ from .fixed_homogeneous_target_sets import (
 
 ANNOUNCED_TARGET_SET_MECHANIC = "mana-announced-target-set"
 _PATTERN = re.compile(
-    r"(?P<verb>destroy|exile|tap|untap|return) (?P<up_to>up to )?X "
+    r"(?P<verb>destroy|exile|tap|untap|return) (?P<up_to>up to )?(?P<twice>twice )?X "
     r"(?P<other>other )?target (?P<subject>[^.]+)\.?", re.IGNORECASE,
 )
 
@@ -85,17 +85,26 @@ def announced_target_set_effect_template(text: str) -> Any:
         or effect.get("op") not in _OPERATION_LIFT
     ):
         return None
+    twice = bool(match["twice"])
+    if twice and (effect["op"] != "exile_public_graveyard_card" or not match["up_to"]):
+        return None
     schema = deepcopy(dict(compiled[2]))
     if schema.pop("count", None) != 1:
         return None
-    count = AnnouncedTargetCardinality(selection="up_to" if match["up_to"] else "exact")
+    coefficient = 2 if twice else 1
+    count = AnnouncedTargetCardinality(
+        selection="up_to" if match["up_to"] else "exact",
+        schema_version=4 if twice else 1,
+        coefficient=coefficient,
+    )
     schema["count_parameter"] = count.to_dict()
     if "from a single graveyard" in subject.casefold():
         if effect["op"] != "exile_public_graveyard_card":
             return None
         schema["same_owner"] = True
+    maximum = CastXAmountSpec(coefficient=coefficient, schema_version=2 if twice else 1)
     lifted = {"op": _OPERATION_LIFT[effect["op"]], "cards": "$targets",
-        "maximum_targets": CastXAmountSpec().to_dict(), "announced_target_count": True}
+        "maximum_targets": maximum.to_dict(), "announced_target_count": True}
     mechanics = (*compiled[3], ANNOUNCED_TARGET_SET_MECHANIC, "cr-115-targets")
     if reanimation:
         from .reanimation_templates import FIXED_TARGET_REANIMATION_SET_MECHANIC

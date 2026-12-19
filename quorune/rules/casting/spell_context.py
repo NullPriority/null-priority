@@ -105,9 +105,13 @@ def capture_paid_sacrifice_facts(host, paid, logical_id, data, costs, required):
 
 
 def require_paid_sacrifice_facts(costs, required):
+    from ..paid_exile_creature_power import PAID_EXILE_POWER_FIELD
+
     for capability, (field, message) in PAID_SACRIFICE_FACT_FIELDS.items():
         if capability in required and getattr(costs, field) is None:
             raise CastProposalError(message, reason="paid_sacrifice_missing")
+    if PAID_EXILE_POWER_FIELD in required and costs.paid_exile_creature_stats is None:
+        raise CastProposalError("The exiled creature stats are missing", reason="paid_exile_missing")
 
 
 def declared_spell_context(proposal,details,selected_option,costs,*,provenance,lifecycle_context,
@@ -156,6 +160,8 @@ def declared_spell_context(proposal,details,selected_option,costs,*,provenance,l
         **lifecycle_context,
         **_fixed_cast_lifecycle_cost_context(costs),
         **({PAID_SACRIFICE_STAT_CONTEXT: costs.paid_creature_stats.to_dict()} if costs.paid_creature_stats is not None else {}),
+        **({"paid_exile_creature_stats": costs.paid_exile_creature_stats.to_dict()}
+           if costs.paid_exile_creature_stats is not None else {}),
         **({PAID_SACRIFICE_MANA_VALUE_CONTEXT: costs.paid_sacrifice_mana_value.to_dict()}
            if costs.paid_sacrifice_mana_value is not None else {}),
         **({PAID_SACRIFICE_CHARACTERISTICS_CONTEXT: costs.paid_sacrifice_characteristics.to_dict()}
