@@ -33,9 +33,9 @@ from ..rules.p2_sa_57 import (
     STAR_ATHLETE_DEPS,
     STAR_ATHLETE_NAME,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, rewrite_residual_nodes
 
 _KIANNE_LINE_1 = (
     "As long as Kianne's power is even, you may cast noncreature spells as though they had flash."
@@ -80,62 +80,6 @@ class _NodeSpec:
     event_condition: dict[str, Any] | None = None
 
 
-def _norm(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def _wire_node(
-    node: OracleNode,
-    *,
-    face: OracleFaceIR,
-    spec: _NodeSpec,
-    residuals: list[Any],
-    capability_registry: Any,
-    capability_profile: str,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        spec.dependencies,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start : span.end]
-    blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=spec.reason,
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
-    return OracleNode(
-        node_id=node.node_id,
-        kind=spec.kind,
-        text=text,
-        span=span,
-        active_zone=spec.active_zone,
-        event=spec.event,
-        event_condition=spec.event_condition,
-        lowerable=False,
-        exact=not blocked,
-        template_id=spec.template_id,
-        effects=(spec.effect,),
-        mechanics=spec.mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
-    )
-
-
 def _rewrite_single_node_face(
     faces: Sequence[OracleFaceIR],
     *,
@@ -147,38 +91,29 @@ def _rewrite_single_node_face(
     capability_registry: Any,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != face_name or len(nodes) != expected_node_count:
-            updated.append(face)
-            continue
-        if any(n.residual_ids or not n.exact for i, n in enumerate(nodes) if i != target_index):
-            updated.append(face)
-            continue
-        target = nodes[target_index]
-        if _norm(material_line_for(target.text)) != _norm(spec.expected_text):
-            updated.append(face)
-            continue
-        residuals: list[Any] = []
-        nodes[target_index] = _wire_node(
-            target,
-            face=face,
-            spec=spec,
-            residuals=residuals,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+    wire_spec = NodeWireSpec(
+        node_index=target_index,
+        exact_material=spec.expected_text,
+        kind=spec.kind,
+        active_zone=spec.active_zone,
+        event=spec.event,
+        event_condition=spec.event_condition,
+        template_id=spec.template_id,
+        effects=(spec.effect,),
+        mechanics=spec.mechanics,
+        capability_deps=spec.dependencies,
+        reason=spec.reason,
+    )
+    return rewrite_residual_nodes(
+        faces,
+        face_name=face_name,
+        node_specs=(wire_spec,),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        expected_node_count=expected_node_count,
+        require_siblings_exact=True,
+    )
 
 
 _KIANNE_SPEC_1 = _NodeSpec(
@@ -278,48 +213,32 @@ def compile_kianne_corrupted_memory_faces(
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
     """Lower Kianne's two conditional flash static abilities while keeping her draw trigger exact."""
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != KIANNE_NAME or len(nodes) != 3:
-            updated.append(face)
-            continue
-        if nodes[2].residual_ids or not nodes[2].exact:
-            updated.append(face)
-            continue
-        if (
-            _norm(material_line_for(nodes[0].text)) != _norm(_KIANNE_SPEC_1.expected_text)
-            or _norm(material_line_for(nodes[1].text)) != _norm(_KIANNE_SPEC_2.expected_text)
-        ):
-            updated.append(face)
-            continue
-        residuals: list[Any] = []
-        new_n0 = _wire_node(
-            nodes[0],
-            face=face,
-            spec=_KIANNE_SPEC_1,
-            residuals=residuals,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
+    specs = tuple(
+        NodeWireSpec(
+            node_index=idx,
+            exact_material=spec.expected_text,
+            kind=spec.kind,
+            active_zone=spec.active_zone,
+            event=spec.event,
+            event_condition=spec.event_condition,
+            template_id=spec.template_id,
+            effects=(spec.effect,),
+            mechanics=spec.mechanics,
+            capability_deps=spec.dependencies,
+            reason=spec.reason,
         )
-        new_n1 = _wire_node(
-            nodes[1],
-            face=face,
-            spec=_KIANNE_SPEC_2,
-            residuals=residuals,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(new_n0, new_n1, nodes[2]),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+        for idx, spec in ((0, _KIANNE_SPEC_1), (1, _KIANNE_SPEC_2))
+    )
+    return rewrite_residual_nodes(
+        faces,
+        face_name=KIANNE_NAME,
+        node_specs=specs,
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        expected_node_count=3,
+        require_siblings_exact=True,
+    )
 
 
 def compile_polluted_cistern_faces(

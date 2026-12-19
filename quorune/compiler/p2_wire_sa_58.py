@@ -23,9 +23,9 @@ from ..rules.p2_sa_58 import (
     CAPABILITY_WRENN_SEVEN_ULTIMATE,
     CAPABILITY_ZIMONE_LANDFALL,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 _MARKER_FIELD = "p2_sa_58_version"
 
@@ -121,13 +121,13 @@ _BELLO_STATIC_TEXT = (
 
 
 def _norm_text(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return normalize_line(text)
 
 
 def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
+    expected = normalize_line(expected_text)
     line = material_line_for(node.text)
-    target = _norm_text(expected_text)
-    return _norm_text(line) == target or _norm_text(node.text) == target
+    return normalize_line(line) == expected or normalize_line(node.text) == expected
 
 
 def _wire_node(
@@ -146,43 +146,36 @@ def _wire_node(
     capability_registry: Any,
     capability_profile: str,
 ) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start:span.end]
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=text,
-            span=span,
-            reason=reason,
-            blockers=gate.blockers,
-        ),
-    ) if gate.blockers else ()
-    return OracleNode(
+    spec = NodeWireSpec(
         node_id=node.node_id,
         kind=kind,
-        text=text,
-        span=span,
         active_zone=active_zone,
         event=event,
-        event_condition=None,
-        lowerable=False,
-        exact=not blocked,
         template_id=template_id,
         effects=({"op": operation, _MARKER_FIELD: 1},),
         mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        capability_deps=required_capabilities,
+        reason=reason,
     )
+    rewritten = rewrite_residual_nodes(
+        (face,),
+        face_name=face.face_name,
+        node_specs=(spec,),
+        material_line_for=lambda text: text,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        require_all_specs_matched=True,
+    )
+    new_face = rewritten[0]
+    for cand in new_face.nodes:
+        if cand.node_id == node.node_id:
+            if cand.residual_ids:
+                existing_ids = {r.residual_id for r in residuals}
+                for res in new_face.residuals:
+                    if res.residual_id in cand.residual_ids and res.residual_id not in existing_ids:
+                        residuals.append(res)
+            return cand
+    return node
 
 
 def compile_ursine_monstrosity_faces(

@@ -14,9 +14,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, build_face_handler, rewrite_residual_nodes
 
 CREAM_OF_THE_CROP_CAPABILITY = (
     "trigger.creature_enter.look_top_power_one_top_rest_bottom"
@@ -46,7 +46,6 @@ CREAM_OF_THE_CROP_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 EVENTIDES_SHADOW_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -56,7 +55,6 @@ EVENTIDES_SHADOW_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 FERRAFOR_ETB_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -67,7 +65,6 @@ FERRAFOR_ETB_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 HAUNTING_VOYAGE_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -76,7 +73,6 @@ HAUNTING_VOYAGE_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 HOARDERS_GREED_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -86,7 +82,6 @@ HOARDERS_GREED_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 INCREMENTAL_BLIGHT_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -97,348 +92,165 @@ INCREMENTAL_BLIGHT_CAPS: tuple[str, ...] = tuple(
 )
 
 _MARKER_FIELD = "p2_sa_41_version"
+_PRESERVE_EVENT_COND = frozenset({"event_condition"})
 
-_CREAM_OF_THE_CROP_TEXT = (
-    "Whenever a creature you control enters, you may look at the top X cards of your "
-    "library, where X is that creature's power. If you do, put one of those cards on "
-    "top of your library and the rest on the bottom of your library in any order."
-)
-_EVENTIDES_SHADOW_TEXT = (
-    "Remove any number of counters from among permanents on the battlefield. "
-    "You draw cards and lose life equal to the number of counters removed this way."
-)
-_FERRAFOR_ETB_TEXT = (
-    "When Ferrafor enters, create a number of 1/1 green Saproling creature tokens "
-    "equal to the number of counters among creatures target player controls."
-)
-_HAUNTING_VOYAGE_TEXT = (
-    "Choose a creature type. Return up to two creature cards of that type from your "
-    "graveyard to the battlefield. If this spell was foretold, return all creature "
-    "cards of that type from your graveyard to the battlefield instead."
-)
-_HOARDERS_GREED_TEXT = (
-    "You lose 2 life and draw two cards, then clash with an opponent. If you win, "
-    "repeat this process. (Each clashing player reveals the top card of their library, "
-    "then puts that card on their choice of the top or bottom. A player wins if their "
-    "card had a greater mana value.)"
-)
-_INCREMENTAL_BLIGHT_TEXT = (
-    "Put a -1/-1 counter on target creature, two -1/-1 counters on another target "
-    "creature, and three -1/-1 counters on a third target creature."
+_CREAM_OF_THE_CROP_SPEC = NodeWireSpec(
+    node_id="front:n1",
+    exact_text=(
+        "Whenever a creature you control enters, you may look at the top X cards of your "
+        "library, where X is that creature's power. If you do, put one of those cards on "
+        "top of your library and the rest on the bottom of your library in any order."
+    ),
+    kind="triggered_ability",
+    active_zone="battlefield",
+    event="creature.enter",
+    template_id="p2-sa-41-cream-of-the-crop-v1",
+    effects=({"op": "p2_sa_41_cream_of_the_crop", _MARKER_FIELD: 1},),
+    mechanics=("creature-enter-trigger", "look-top-power-lki", "top-one-rest-bottom"),
+    capability_deps=CREAM_OF_THE_CROP_CAPS,
+    reason=(
+        "Cream of the Crop requires a creature-enter trigger that looks at the top X cards "
+        "using resolution/LKI power and puts one on top and the rest on the bottom."
+    ),
+    preserve_fields=_PRESERVE_EVENT_COND,
 )
 
+_EVENTIDES_SHADOW_SPEC = NodeWireSpec(
+    node_id="front:n1",
+    exact_text=(
+        "Remove any number of counters from among permanents on the battlefield. "
+        "You draw cards and lose life equal to the number of counters removed this way."
+    ),
+    kind="spell_ability",
+    active_zone="stack",
+    event="resolve",
+    template_id="p2-sa-41-eventides-shadow-v1",
+    effects=({"op": "p2_sa_41_eventides_shadow", _MARKER_FIELD: 1},),
+    mechanics=("remove-any-counters-battlefield", "draw-cards", "lose-life"),
+    capability_deps=EVENTIDES_SHADOW_CAPS,
+    reason=(
+        "Eventide's Shadow requires removing any number of counters from permanents "
+        "controlled by any player and drawing cards / losing life equal to the count removed."
+    ),
+    preserve_fields=_PRESERVE_EVENT_COND,
+)
 
-def _normalize(text: str) -> str:
-    return " ".join(text.split()).casefold()
+_FERRAFOR_SPEC = NodeWireSpec(
+    node_id="front:n1",
+    exact_text=(
+        "When Ferrafor enters, create a number of 1/1 green Saproling creature tokens "
+        "equal to the number of counters among creatures target player controls."
+    ),
+    kind="triggered_ability",
+    active_zone="battlefield",
+    event="permanent.enter.self",
+    template_id="p2-sa-41-ferrafor-etb-saprolings-v1",
+    effects=({"op": "p2_sa_41_ferrafor_etb_saprolings", _MARKER_FIELD: 1},),
+    mechanics=("etb-self-trigger", "count-counters-on-resolution", "saproling-tokens"),
+    capability_deps=FERRAFOR_ETB_CAPS,
+    reason=(
+        "Ferrafor, Young Yew requires an ETB trigger creating 1/1 green Saproling tokens "
+        "equal to the counters among creatures target player controls on resolution."
+    ),
+    preserve_fields=_PRESERVE_EVENT_COND,
+)
+
+_HAUNTING_VOYAGE_SPEC = NodeWireSpec(
+    node_id="front:n1",
+    exact_text=(
+        "Choose a creature type. Return up to two creature cards of that type from your "
+        "graveyard to the battlefield. If this spell was foretold, return all creature "
+        "cards of that type from your graveyard to the battlefield instead."
+    ),
+    kind="spell_ability",
+    active_zone="stack",
+    event="resolve",
+    template_id="p2-sa-41-haunting-voyage-v1",
+    effects=({"op": "p2_sa_41_haunting_voyage", _MARKER_FIELD: 1},),
+    mechanics=("choose-creature-type", "graveyard-reanimate-nontargeted", "foretell-upgrade"),
+    capability_deps=HAUNTING_VOYAGE_CAPS,
+    reason=(
+        "Haunting Voyage requires choosing an existing creature type on resolution and "
+        "returning up to two matching creature cards, or all of them if foretold."
+    ),
+    preserve_fields=_PRESERVE_EVENT_COND,
+)
+
+_HOARDERS_GREED_SPEC = NodeWireSpec(
+    node_id="front:n1",
+    exact_text=(
+        "You lose 2 life and draw two cards, then clash with an opponent. If you win, "
+        "repeat this process. (Each clashing player reveals the top card of their library, "
+        "then puts that card on their choice of the top or bottom. A player wins if their "
+        "card had a greater mana value.)"
+    ),
+    kind="spell_ability",
+    active_zone="stack",
+    event="resolve",
+    template_id="p2-sa-41-hoarders-greed-v1",
+    effects=({"op": "p2_sa_41_hoarders_greed", _MARKER_FIELD: 1},),
+    mechanics=("lose-life", "draw-cards", "clash", "mandatory-repeat-on-win"),
+    capability_deps=HOARDERS_GREED_CAPS,
+    reason=(
+        "Hoarder's Greed requires losing 2 life, drawing 2 cards, clashing with an opponent, "
+        "and automatically repeating until the controller does not win the clash."
+    ),
+    preserve_fields=_PRESERVE_EVENT_COND,
+)
+
+_INCREMENTAL_BLIGHT_SPEC = NodeWireSpec(
+    node_id="front:n1",
+    exact_text=(
+        "Put a -1/-1 counter on target creature, two -1/-1 counters on another target "
+        "creature, and three -1/-1 counters on a third target creature."
+    ),
+    kind="spell_ability",
+    active_zone="stack",
+    event="resolve",
+    template_id="p2-sa-41-incremental-blight-v1",
+    effects=({"op": "p2_sa_41_incremental_blight", _MARKER_FIELD: 1},),
+    mechanics=("three-distinct-targets", "minus-one-minus-one-counters"),
+    capability_deps=INCREMENTAL_BLIGHT_CAPS,
+    reason=(
+        "Incremental Blight requires three distinct target creatures receiving 1, 2, and 3 "
+        "-1/-1 counters respectively."
+    ),
+    preserve_fields=_PRESERVE_EVENT_COND,
+)
 
 
-def _replace_single_node(
-    faces: Sequence[OracleFaceIR],
-    *,
-    face_name: str,
-    node_id: str,
-    expected_text: str,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-    capabilities: tuple[str, ...],
-    kind: str,
-    active_zone: str,
-    event: str | None,
-    template_id: str,
-    op_name: str,
-    mechanics: tuple[str, ...],
-    reason: str,
-) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != face_name:
-            updated.append(face)
-            continue
-        target_idx = next(
-            (idx for idx, node in enumerate(face.nodes) if node.node_id == node_id),
-            None,
-        )
-        if target_idx is None:
-            updated.append(face)
-            continue
-        target = face.nodes[target_idx]
-        line_text = material_line_for(target.text)
-        if (
-            _normalize(line_text) != _normalize(expected_text)
-            and _normalize(target.text) != _normalize(expected_text)
-        ):
-            updated.append(face)
-            continue
-
-        target_residuals = set(target.residual_ids)
-        kept_residuals = [
-            res for res in face.residuals if res.residual_id not in target_residuals
-        ]
-        gate = explicit_capabilities_gate(
-            capabilities,
+def _make_compiler(face_name: str, spec: NodeWireSpec):
+    def _compile(
+        faces: Sequence[OracleFaceIR],
+        *,
+        material_line_for: Any,
+        capability_registry: Any,
+        capability_profile: str,
+    ) -> tuple[OracleFaceIR, ...]:
+        return rewrite_residual_nodes(
+            faces,
+            face_name=face_name,
+            node_specs=(spec,),
+            material_line_for=material_line_for,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        closure = gate.closure
-        span = SourceSpan(target.span.start, target.span.end, target.span.line)
-        text = face.oracle_text[span.start:span.end]
-        blocked = (
-            (
-                append_residual(
-                    kept_residuals,
-                    kind="dependency_contract",
-                    text=text,
-                    span=span,
-                    reason=reason,
-                    blockers=gate.blockers,
-                ),
-            )
-            if gate.blockers
-            else ()
-        )
-        new_node = OracleNode(
-            node_id=target.node_id,
-            kind=kind,
-            text=text,
-            span=span,
-            active_zone=active_zone,
-            event=event,
-            event_condition=target.event_condition,
-            lowerable=False,
-            exact=not blocked,
-            template_id=template_id,
-            effects=({"op": op_name, _MARKER_FIELD: 1},),
-            mechanics=mechanics,
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        new_nodes = list(face.nodes)
-        new_nodes[target_idx] = new_node
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(kept_residuals),
-            )
-        )
-    return tuple(updated)
+
+    return _compile
 
 
-def compile_cream_of_the_crop_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Cream of the Crop",
-        node_id="front:n1",
-        expected_text=_CREAM_OF_THE_CROP_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=CREAM_OF_THE_CROP_CAPS,
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="creature.enter",
-        template_id="p2-sa-41-cream-of-the-crop-v1",
-        op_name="p2_sa_41_cream_of_the_crop",
-        mechanics=("creature-enter-trigger", "look-top-power-lki", "top-one-rest-bottom"),
-        reason=(
-            "Cream of the Crop requires a creature-enter trigger that looks at the top X cards "
-            "using resolution/LKI power and puts one on top and the rest on the bottom."
-        ),
-    )
-
-
-def compile_eventides_shadow_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Eventide's Shadow",
-        node_id="front:n1",
-        expected_text=_EVENTIDES_SHADOW_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=EVENTIDES_SHADOW_CAPS,
-        kind="spell_ability",
-        active_zone="stack",
-        event="resolve",
-        template_id="p2-sa-41-eventides-shadow-v1",
-        op_name="p2_sa_41_eventides_shadow",
-        mechanics=("remove-any-counters-battlefield", "draw-cards", "lose-life"),
-        reason=(
-            "Eventide's Shadow requires removing any number of counters from permanents "
-            "controlled by any player and drawing cards / losing life equal to the count removed."
-        ),
-    )
-
-
-def compile_ferrafor_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Ferrafor, Young Yew",
-        node_id="front:n1",
-        expected_text=_FERRAFOR_ETB_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=FERRAFOR_ETB_CAPS,
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="permanent.enter.self",
-        template_id="p2-sa-41-ferrafor-etb-saprolings-v1",
-        op_name="p2_sa_41_ferrafor_etb_saprolings",
-        mechanics=("etb-self-trigger", "count-counters-on-resolution", "saproling-tokens"),
-        reason=(
-            "Ferrafor, Young Yew requires an ETB trigger creating 1/1 green Saproling tokens "
-            "equal to the counters among creatures target player controls on resolution."
-        ),
-    )
-
-
-def compile_haunting_voyage_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Haunting Voyage",
-        node_id="front:n1",
-        expected_text=_HAUNTING_VOYAGE_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=HAUNTING_VOYAGE_CAPS,
-        kind="spell_ability",
-        active_zone="stack",
-        event="resolve",
-        template_id="p2-sa-41-haunting-voyage-v1",
-        op_name="p2_sa_41_haunting_voyage",
-        mechanics=("choose-creature-type", "graveyard-reanimate-nontargeted", "foretell-upgrade"),
-        reason=(
-            "Haunting Voyage requires choosing an existing creature type on resolution and "
-            "returning up to two matching creature cards, or all of them if foretold."
-        ),
-    )
-
-
-def compile_hoarders_greed_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Hoarder's Greed",
-        node_id="front:n1",
-        expected_text=_HOARDERS_GREED_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=HOARDERS_GREED_CAPS,
-        kind="spell_ability",
-        active_zone="stack",
-        event="resolve",
-        template_id="p2-sa-41-hoarders-greed-v1",
-        op_name="p2_sa_41_hoarders_greed",
-        mechanics=("lose-life", "draw-cards", "clash", "mandatory-repeat-on-win"),
-        reason=(
-            "Hoarder's Greed requires losing 2 life, drawing 2 cards, clashing with an opponent, "
-            "and automatically repeating until the controller does not win the clash."
-        ),
-    )
-
-
-def compile_incremental_blight_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Incremental Blight",
-        node_id="front:n1",
-        expected_text=_INCREMENTAL_BLIGHT_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=INCREMENTAL_BLIGHT_CAPS,
-        kind="spell_ability",
-        active_zone="stack",
-        event="resolve",
-        template_id="p2-sa-41-incremental-blight-v1",
-        op_name="p2_sa_41_incremental_blight",
-        mechanics=("three-distinct-targets", "minus-one-minus-one-counters"),
-        reason=(
-            "Incremental Blight requires three distinct target creatures receiving 1, 2, and 3 "
-            "-1/-1 counters respectively."
-        ),
-    )
-
+compile_cream_of_the_crop_faces = _make_compiler("Cream of the Crop", _CREAM_OF_THE_CROP_SPEC)
+compile_eventides_shadow_faces = _make_compiler("Eventide's Shadow", _EVENTIDES_SHADOW_SPEC)
+compile_ferrafor_faces = _make_compiler("Ferrafor, Young Yew", _FERRAFOR_SPEC)
+compile_haunting_voyage_faces = _make_compiler("Haunting Voyage", _HAUNTING_VOYAGE_SPEC)
+compile_hoarders_greed_faces = _make_compiler("Hoarder's Greed", _HOARDERS_GREED_SPEC)
+compile_incremental_blight_faces = _make_compiler("Incremental Blight", _INCREMENTAL_BLIGHT_SPEC)
 
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        face_names=frozenset({"Cream of the Crop"}),
-        compile_fn=compile_cream_of_the_crop_faces,
-        source="p2_wire_sa_41",
-        required_capabilities=CREAM_OF_THE_CROP_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Eventide's Shadow"}),
-        compile_fn=compile_eventides_shadow_faces,
-        source="p2_wire_sa_41",
-        required_capabilities=EVENTIDES_SHADOW_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Ferrafor, Young Yew"}),
-        compile_fn=compile_ferrafor_faces,
-        source="p2_wire_sa_41",
-        required_capabilities=FERRAFOR_ETB_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Haunting Voyage"}),
-        compile_fn=compile_haunting_voyage_faces,
-        source="p2_wire_sa_41",
-        required_capabilities=HAUNTING_VOYAGE_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Hoarder's Greed"}),
-        compile_fn=compile_hoarders_greed_faces,
-        source="p2_wire_sa_41",
-        required_capabilities=HOARDERS_GREED_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Incremental Blight"}),
-        compile_fn=compile_incremental_blight_faces,
-        source="p2_wire_sa_41",
-        required_capabilities=INCREMENTAL_BLIGHT_CAPS,
-    ),
+    build_face_handler("Cream of the Crop", (_CREAM_OF_THE_CROP_SPEC,), source="p2_wire_sa_41"),
+    build_face_handler("Eventide's Shadow", (_EVENTIDES_SHADOW_SPEC,), source="p2_wire_sa_41"),
+    build_face_handler("Ferrafor, Young Yew", (_FERRAFOR_SPEC,), source="p2_wire_sa_41"),
+    build_face_handler("Haunting Voyage", (_HAUNTING_VOYAGE_SPEC,), source="p2_wire_sa_41"),
+    build_face_handler("Hoarder's Greed", (_HOARDERS_GREED_SPEC,), source="p2_wire_sa_41"),
+    build_face_handler("Incremental Blight", (_INCREMENTAL_BLIGHT_SPEC,), source="p2_wire_sa_41"),
 )
