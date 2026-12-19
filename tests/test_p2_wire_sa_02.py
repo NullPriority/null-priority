@@ -164,7 +164,7 @@ class TestP2WireSa02(unittest.TestCase):
     def test_p2_wire_sa_02_all_cards_exact_with_caps(self) -> None:
         for name in FAMILY_CARDS:
             card = self.db.lookup(name)
-            ir = compile_oracle_card(card, capability_registry=self.reg_with_caps)
+            ir = compile_oracle_card(card, capability_registry=self.reg_with_caps, capability_profile="commander_review")
             self.assertEqual(ir.status, "exact", f"{name} expected exact, got {ir.status}")
             for face in ir.faces:
                 self.assertTrue(face.exact, f"{name} face {face.face_name} not exact")
@@ -176,12 +176,12 @@ class TestP2WireSa02(unittest.TestCase):
 
     def test_p2_wire_sa_02_preserves_exact_nodes_untouched(self) -> None:
         kirk = self.db.lookup("Captain Kirk, Boldly Going")
-        kirk_ir = compile_oracle_card(kirk, capability_registry=self.reg_with_caps)
+        kirk_ir = compile_oracle_card(kirk, capability_registry=self.reg_with_caps, capability_profile="commander_review")
         self.assertEqual(kirk_ir.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
         self.assertTrue(kirk_ir.faces[0].nodes[0].lowerable)
 
         escape = self.db.lookup("Chronomantic Escape")
-        escape_ir = compile_oracle_card(escape, capability_registry=self.reg_with_caps)
+        escape_ir = compile_oracle_card(escape, capability_registry=self.reg_with_caps, capability_profile="commander_review")
         self.assertEqual(escape_ir.faces[0].nodes[1].template_id, "fixed-public-cast-lifecycle-v1")
         self.assertTrue(escape_ir.faces[0].nodes[1].lowerable)
 
@@ -194,7 +194,7 @@ class TestP2WireSa02(unittest.TestCase):
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             card = self.db.lookup(card_name)
             reg_missing = _registry_without_cap(cap_id)
-            ir_missing = compile_oracle_card(card, capability_registry=reg_missing)
+            ir_missing = compile_oracle_card(card, capability_registry=reg_missing, capability_profile="commander_review")
             blockers_missing = {
                 b
                 for f in ir_missing.faces
@@ -203,7 +203,7 @@ class TestP2WireSa02(unittest.TestCase):
             }
             self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
 
-            ir_none = compile_oracle_card(card, capability_registry=None)
+            ir_none = compile_oracle_card(card, capability_registry=None, capability_profile="commander_review")
             blockers_none = {
                 b
                 for f in ir_none.faces

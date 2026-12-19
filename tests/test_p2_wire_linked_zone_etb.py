@@ -318,8 +318,8 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
         ref: str | None = None,
     ) -> CardInstance:
         record = self.db.lookup(name, fuzzy=False)
-        oid = engine._next_ref("OBJ")
         card_ref = ref or engine._next_ref("REF")
+        oid = card_ref
         ctrl = controller or owner
         card = CardInstance(
             object_id=oid,
