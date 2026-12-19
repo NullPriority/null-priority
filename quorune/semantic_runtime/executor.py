@@ -73,6 +73,7 @@ from .announced_unblockable_power import AnnouncedUnblockablePower2Intent
 from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXIntent
 from .turn_graveyard_loss import ScheduleTurnGraveyardLossIntent
 from .goad_draw_mana import GoadDrawAddRedIntent
+from .permanent_goad_control import PermanentGoadControlIntent
 from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightIntent
 from .target_become_prepared import TargetBecomePreparedIntent
 from .multi_zone_artifact_copy import MultiZoneArtifactCopyIntent
@@ -936,7 +937,7 @@ PlayerIntent = (
     | DiscardWholeHandsResultIntent | HandLibraryRedrawIntent | RandomDiscardIntent | RandomGraveyardReturnIntent
     | GraveyardRecyclingIntent | LookRandomHandCardIntent | AnnouncedUnblockablePower2Intent
     | DamageTargetAndControllerDrawXIntent | ScheduleTurnGraveyardLossIntent
-    | GoadDrawAddRedIntent | RollD4TreasuresPassRightIntent | TargetBecomePreparedIntent
+    | GoadDrawAddRedIntent | PermanentGoadControlIntent | RollD4TreasuresPassRightIntent | TargetBecomePreparedIntent
     | MultiZoneArtifactCopyIntent | ExileGraveyardCardForGhostVacuumIntent | ReturnGhostVacuumCreaturesIntent
     | MassSacrificeReanimatePriorIntent | GrantGraveyardAdventureIntent | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | ProhibitLibrarySearchIntent | ScheduleTurnSkipIntent | ScheduleExtraCombatIntent
@@ -951,7 +952,7 @@ PLAYER_INTENT_TYPES = (
     DiscardWholeHandsResultIntent, HandLibraryRedrawIntent, RandomDiscardIntent, RandomGraveyardReturnIntent,
     GraveyardRecyclingIntent, LookRandomHandCardIntent, AnnouncedUnblockablePower2Intent,
     DamageTargetAndControllerDrawXIntent, ScheduleTurnGraveyardLossIntent,
-    GoadDrawAddRedIntent, RollD4TreasuresPassRightIntent, TargetBecomePreparedIntent,
+    GoadDrawAddRedIntent, PermanentGoadControlIntent, RollD4TreasuresPassRightIntent, TargetBecomePreparedIntent,
     MultiZoneArtifactCopyIntent, ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent,
     MassSacrificeReanimatePriorIntent,
     GrantGraveyardAdventureIntent,
@@ -1010,6 +1011,9 @@ def _execute_player_intent(
     if isinstance(intent, GoadDrawAddRedIntent):
         from .goad_draw_mana import execute_goad_draw_add_red
         return intent.actor, execute_goad_draw_add_red(sink, intent)
+    if isinstance(intent, PermanentGoadControlIntent):
+        from .permanent_goad_control import execute_permanent_goad_control
+        return intent.actor, execute_permanent_goad_control(sink, intent)
     if isinstance(intent, RollD4TreasuresPassRightIntent):
         from .roll_d4_treasure_pass_right import execute_roll_d4_treasures_pass_right
         return intent.actor, execute_roll_d4_treasures_pass_right(sink, intent)

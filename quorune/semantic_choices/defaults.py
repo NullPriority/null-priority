@@ -73,6 +73,8 @@ from .optional_hand_plot import OptionalHandPlotChoice
 from .saga_treasure_sacrifice import SagaTreasureSacrificeChoice
 from .sacrificed_source_inheritance import HANDLERS as SACRIFICED_SOURCE_INHERITANCE_HANDLERS
 from .shrine_reveal_entry import ShrineRevealEntryChoice
+from .dack_fayden_helping_hand import DackFaydenHelpingHandChoice
+from .aurora_awakener_vivid import AuroraAwakenerVividChoice
 from .mixed_target_ordered_results import MixedTargetOrderedResultsChoice
 from .player_graveyard_selected_shuffle import PlayerGraveyardSelectedShuffleChoice
 from .mana_contribution_draw import ManaContributionDrawHandler
@@ -264,6 +266,8 @@ _SOURCE_RESULT_HANDLERS = (
     OptionalHandPlotChoice,
     SagaTreasureSacrificeChoice,
     ShrineRevealEntryChoice,
+    DackFaydenHelpingHandChoice,
+    AuroraAwakenerVividChoice,
     MixedTargetOrderedResultsChoice,
     PlayerGraveyardSelectedShuffleChoice,
 )

@@ -85,6 +85,8 @@ _FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC = (
 CLOSED_CARD_MECHANIC_DEPENDENCIES = {
     "saga-treasure-threshold-sacrifice-dragon": ("saga.result.treasure_threshold_sacrifice_dragon",),
     "reveal-until-shrine-optional-entry-shuffle": ("library.reveal_until.optional_shrine_entry_shuffle",),
+    "reveal-until-opponent-creatures-goad-control": ("library.reveal_until.opponent_count_creature_goad_control",),
+    "vivid-reveal-until-permanents-entry-bottom": ("library.reveal_until.vivid_permanent_entry_bottom",),
     "target-or-controller-turn-life-repeat": ("life.result.target_or_controller_actual_turn_change",),
     "optional-hand-nonland-plot-three": ("casting.lifecycle.optional_hand_plot_mana_value_three",),
     "target-controller-three-distinct-pirate-damage": ("target.controller.distinct_pirate_combat_damage_three",),

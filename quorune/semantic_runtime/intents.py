@@ -40,6 +40,7 @@ from .announced_unblockable_power import AnnouncedUnblockablePower2Intent
 from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXIntent
 from .turn_graveyard_loss import ScheduleTurnGraveyardLossIntent
 from .goad_draw_mana import GoadDrawAddRedIntent
+from .permanent_goad_control import PermanentGoadControlIntent
 from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightIntent
 from .target_become_prepared import TargetBecomePreparedIntent
 from .multi_zone_artifact_copy import MultiZoneArtifactCopyIntent
@@ -1633,6 +1634,7 @@ SemanticIntent: TypeAlias = (
     | DamageTargetAndControllerDrawXIntent
     | ScheduleTurnGraveyardLossIntent
     | GoadDrawAddRedIntent
+    | PermanentGoadControlIntent
     | RollD4TreasuresPassRightIntent
     | TargetBecomePreparedIntent
     | MultiZoneArtifactCopyIntent
