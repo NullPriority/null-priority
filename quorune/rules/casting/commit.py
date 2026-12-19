@@ -35,8 +35,10 @@ from ..behold_additional_cost import BEHOLD_ADDITIONAL_COST_KIND, BEHOLD_COST_IN
 from .reveal_costs import commit_reveal_additional_costs
 from ...trigger_discovery import _ordered_event_sources
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -80,12 +82,21 @@ from ...evoke import EVOKE_PAYMENT_FIELD, validate_evoke_payment_marker
 from ...kicker import KICKER_ANNOTATION, KICKER_MECHANIC_ID
 from ...life_state import LifeStateError, pay_life_cost
 from ...model import StackItem, YieldPolicy
+from ...drawing.coordinator import (
+    PendingProcessDrawHold,
+    can_pay_characteristic_cost_with_held_draw,
+    characteristics_for_held_draw,
+    hold_draw_during_process,
+    project_held_draw_for_viewer,
+    resolve_held_draws_for_process,
+)
 from ...morph import (
     FACE_DOWN_CAST_METHODS,
     FixedManaMorphSpec,
     MORPH_FACE_DOWN_LABEL,
     MORPH_CAST_METHOD,
     MorphError,
+    VariableXFaceDownMethodSpec,
 )
 from ...cast_event_type_model import (
     CAST_EVENT_TYPE_SNAPSHOT_VERSION_FIELD,
@@ -719,9 +730,179 @@ def _commit_additional_costs(
     return result
 
 
+PROCESS_DRAW_HOLD_ANNOTATION = "process_draw_hold"
+
+
+@dataclass(slots=True)
+class _ProcessDrawHoldFrame:
+    process_kind: str
+    process_id: str
+    holds: list[PendingProcessDrawHold] = field(default_factory=list)
+    resolved_holds: tuple[PendingProcessDrawHold, ...] = ()
+    newly_revealed: tuple[PendingProcessDrawHold, ...] = ()
+
+
+_ACTIVE_PROCESS_DRAW_HOLDS: ContextVar[tuple[_ProcessDrawHoldFrame, ...]] = ContextVar(
+    "active_process_draw_holds",
+    default=(),
+)
+
+
+def active_process_draw_hold() -> _ProcessDrawHoldFrame | None:
+    """Return the innermost active CR 121.8 cast/activation draw-hold frame, if any."""
+    frames = _ACTIVE_PROCESS_DRAW_HOLDS.get()
+    return frames[-1] if frames else None
+
+
+def hold_drawn_card_for_active_process(
+    host: Any,
+    player: str,
+    card: Any,
+    *,
+    reveal_requested: bool = False,
+) -> PendingProcessDrawHold | None:
+    """Keep a card drawn during an active cast/activation face down per CR 121.8."""
+    frame = active_process_draw_hold()
+    if frame is None:
+        return None
+    hold = hold_draw_during_process(
+        player,
+        process_kind=frame.process_kind,
+        process_id=frame.process_id,
+        object_id=card.object_id,
+        logical_object_id=card.logical_object_id,
+        ref=card.ref,
+        reveal_requested=reveal_requested,
+    )
+    frame.holds.append(hold)
+    card.face_down = True
+    card.revealed_to = []
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, dict):
+        annotations[PROCESS_DRAW_HOLD_ANNOTATION] = hold.to_dict()
+    return hold
+
+
+def _card_process_draw_hold(card: Any) -> PendingProcessDrawHold | None:
+    annotations = getattr(card, "annotations", None)
+    if not isinstance(annotations, Mapping):
+        return None
+    raw = annotations.get(PROCESS_DRAW_HOLD_ANNOTATION)
+    if not isinstance(raw, Mapping):
+        return None
+    return PendingProcessDrawHold.from_dict(raw)
+
+
+def is_card_held_face_down_by_process(card: Any) -> bool:
+    hold = _card_process_draw_hold(card)
+    return hold is not None and not hold.resolved
+
+
+def held_draw_characteristics(card: Any, underlying: Mapping[str, Any]) -> Mapping[str, Any]:
+    hold = _card_process_draw_hold(card)
+    if hold is None:
+        return underlying
+    return characteristics_for_held_draw(hold, underlying)
+
+
+def can_pay_cost_with_process_draw(card: Any, *, requires_characteristics: bool) -> bool:
+    hold = _card_process_draw_hold(card)
+    if hold is None:
+        return True
+    return can_pay_characteristic_cost_with_held_draw(
+        hold,
+        requires_characteristics=requires_characteristics,
+    )
+
+
+def project_process_draw_for_viewer(
+    card: Any,
+    *,
+    viewer: str,
+    underlying: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    hold = _card_process_draw_hold(card)
+    if hold is None:
+        return None
+    return project_held_draw_for_viewer(hold, viewer=viewer, underlying=underlying)
+
+
+def _release_process_draw_holds(
+    host: Any,
+    frame: _ProcessDrawHoldFrame,
+    *,
+    outcome: str,
+) -> None:
+    if not frame.holds:
+        return
+    updated, newly_revealed = resolve_held_draws_for_process(
+        tuple(frame.holds),
+        process_kind=frame.process_kind,
+        process_id=frame.process_id,
+        outcome=outcome,
+    )
+    frame.resolved_holds = updated
+    frame.newly_revealed = newly_revealed
+    revealed_keys = {(hold.object_id, hold.logical_object_id) for hold in newly_revealed}
+    state = getattr(host, "state", None)
+    cards = getattr(state, "cards", None)
+    players = getattr(state, "players", None)
+    all_seats = sorted(players) if isinstance(players, Mapping) else []
+    log = getattr(host, "_log", None)
+    for hold in updated:
+        card = cards.get(hold.object_id) if isinstance(cards, Mapping) else None
+        if card is None or getattr(card, "logical_object_id", None) != hold.logical_object_id:
+            continue
+        card.face_down = False
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, dict):
+            annotations.pop(PROCESS_DRAW_HOLD_ANNOTATION, None)
+        if (hold.object_id, hold.logical_object_id) in revealed_keys:
+            card.revealed_to = sorted({*(getattr(card, "revealed_to", None) or ()), *all_seats})
+            if callable(log):
+                log(
+                    hold.player,
+                    "card.draw.reveal",
+                    f"{hold.player} revealed {card.printed_name}.",
+                    {
+                        "object": card.ref,
+                        "card": card.printed_name,
+                        "source": frame.process_id,
+                        "reason": f"deferred_reveal:{frame.process_kind}",
+                    },
+                    **(({"visibility": all_seats} if all_seats else {})),
+                    importance=2,
+                    changed_objects=[card.object_id],
+                    changed_players=[hold.player],
+                )
+        elif outcome == "reversed":
+            card.revealed_to = []
+
+
+@contextmanager
+def process_draw_hold_scope(
+    host: Any,
+    *,
+    process_kind: str,
+    process_id: str,
+) -> Iterator[_ProcessDrawHoldFrame]:
+    """Track and release CR 121.8 face-down draw holds across cast/activation."""
+    frame = _ProcessDrawHoldFrame(process_kind=process_kind, process_id=process_id)
+    token = _ACTIVE_PROCESS_DRAW_HOLDS.set((*_ACTIVE_PROCESS_DRAW_HOLDS.get(), frame))
+    outcome = "completed"
+    try:
+        yield frame
+    except BaseException:
+        outcome = "reversed"
+        raise
+    finally:
+        _ACTIVE_PROCESS_DRAW_HOLDS.reset(token)
+        _release_process_draw_holds(host, frame, outcome=outcome)
+
+
 def _face_down_method_spec_from_details(
     details: Mapping[str, Any],
-) -> FixedManaMorphSpec | None:
+) -> FixedManaMorphSpec | VariableXFaceDownMethodSpec | None:
     cast_method = details.get("cast_method")
     if cast_method not in FACE_DOWN_CAST_METHODS:
         return None
@@ -733,10 +914,12 @@ def _face_down_method_spec_from_details(
         if cast_method == MORPH_CAST_METHOD
         else "face_down_method_contract_malformed"
     )
+    raw = details.get(descriptor_field) or {}
     try:
-        method_spec = FixedManaMorphSpec.from_dict(
-            details.get(descriptor_field) or {}
-        )
+        if isinstance(raw, Mapping) and type(raw.get("schema_version")) is int and raw.get("schema_version") == 4:
+            method_spec = VariableXFaceDownMethodSpec.from_dict(raw)
+        else:
+            method_spec = FixedManaMorphSpec.from_dict(raw)
     except MorphError as exc:
         raise CastProposalError(str(exc), reason=reason) from exc
     if method_spec.method != cast_method:
@@ -1830,6 +2013,16 @@ def _commit_cast_costs_and_stack(
     response: Mapping[str, Any],
 ) -> bool:
     """Commit one revalidated cast proposal through authoritative owners."""
+    with process_draw_hold_scope(host, process_kind="cast", process_id=f"cast:{proposal.fingerprint}"):
+        return _commit_cast_costs_and_stack_body(host, proposal, response)
+
+
+def _commit_cast_costs_and_stack_body(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    response: Mapping[str, Any],
+) -> bool:
+    """Execute cast payment, cost, stack placement, and completion under CR 121.8."""
 
     prior_payments = _StackPayment.history(host.state.stack)
     card, record, program, details, selected_option = _revalidate_cast_announcement(host, proposal, response)
@@ -2033,4 +2226,15 @@ def _commit_cast_costs_and_stack(
     return bool(details.get('during_resolution'))
 
 
-__all__ = ["CastCommitHost", "commit_cast"]
+__all__ = [
+    "active_process_draw_hold",
+    "can_pay_cost_with_process_draw",
+    "CastCommitHost",
+    "commit_cast",
+    "held_draw_characteristics",
+    "hold_drawn_card_for_active_process",
+    "is_card_held_face_down_by_process",
+    "PROCESS_DRAW_HOLD_ANNOTATION",
+    "process_draw_hold_scope",
+    "project_process_draw_for_viewer",
+]
