@@ -407,7 +407,7 @@ class ZoneTransitionOwner:
                 arrival if target == origin else target for target in effect.locked_objects
             ))
             for effect in effects
-            if "battlefield" in effect.applies.zones
+            if not effect.applies.zones or "battlefield" in effect.applies.zones
         }
         if transfers:
             journal = self.state.continuous_effects
