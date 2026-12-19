@@ -666,6 +666,14 @@ def _resolve_effect_mapping(host, value, item):
                                          resolve_source=lambda operand: resolve_semantic_value(host, operand, item))
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.hand_size_power_exile import FIELD as HAND_SIZE_POWER_EXILE, bind as bind_hand_size_power_exile
+
+    if HAND_SIZE_POWER_EXILE in value:
+        try:
+            return bind_hand_size_power_exile(host, value, item,
+                                              resolve_source=lambda operand: resolve_semantic_value(host, operand, item))
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     result_operations = (GRAVEYARD_EXILE_TOKEN_OPERATION, GRAVEYARD_EXILE_TYPE_OUTCOME_OPERATION)
     deferred_field = 'result' if value.get('op') in result_operations else 'followup'
     if deferred_field in value and value.get('op') in (
