@@ -722,13 +722,6 @@ def _continuous_static_runtime_template(
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,))
     """Select one closed continuous-characteristic production."""
 
-    if not source_is_class and " — " in text:
-        from .oracle_source_text import without_ability_word_label
-
-        body = without_ability_word_label(text)
-        if body is not None:
-            text = body
-
     declaration_grant = _static_declaration_runtime_template(
         text,
         source_name=source_name,

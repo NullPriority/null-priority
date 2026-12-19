@@ -347,7 +347,8 @@ class PublicHistoryQueryNativeTests(unittest.TestCase):
         game = self.session(1647001)
         engine = game.engine
         source = self.add(engine, "Smuggler's Share")
-        self.add(engine, "Narset, Parter of Veils", seat="B")
+        narset = self.add(engine, "Narset, Parter of Veils", seat="B")
+        narset.counters["loyalty"] = 5
         main_draw = self.add(engine, "Quick Study", seat="C", zone="hand")
         late_draw = self.add(engine, "Reach Through Mists", seat="B", zone="hand")
         borrowed = self.add(engine, "Azorius Guildgate", seat="D", zone="hand")

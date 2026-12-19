@@ -198,14 +198,14 @@ def attack_declaration_targets(host, attacker, planeswalkers, battles) -> list[s
             return []
         directed_opponent, = nearest
     recipients = [
-        *((seat, seat) for seat in defenders),
-        *((walker["id"], walker["controller"]) for walker in planeswalkers),
-        *((battle["id"], battle["protector"]) for battle in battles if battle["id"] not in walker_ids),
+        *((seat, seat, seat) for seat in defenders),
+        *((walker["id"], walker["controller"], walker["controller"]) for walker in planeswalkers),
+        *((battle["id"], battle["protector"], battle["controller"]) for battle in battles if battle["id"] not in walker_ids),
     ]
     return [
-        reference for reference, controller in recipients
-        if controller in defenders and (directed_opponent is None
-            or controller == directed_opponent and (reference in seats or reference in walker_ids))
-        and controller not in (protected if reference in seats or reference in walker_ids else legacy_protected)
+        reference for reference, defender, controller in recipients
+        if defender in defenders and (directed_opponent is None
+            or defender == directed_opponent and (reference in seats or reference in walker_ids))
+        and (defender not in protected if reference in seats or reference in walker_ids else controller not in legacy_protected)
         and (reference in seats or not equipped_planeswalker_cannot_be_attacked(host, reference))
     ]

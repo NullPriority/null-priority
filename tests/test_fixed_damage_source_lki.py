@@ -110,7 +110,8 @@ class FixedDamageSourceLkiValueTests(unittest.TestCase):
         batch = create_pending_trigger_batch(batch_id='batch-id',ref='batch-ref',items=[item.to_dict()],apnap_order=['A','B','C','D'],turn_sequence=1,priority_epoch=1)
         host = SimpleNamespace(state=SimpleNamespace(stack=[],pending_trigger_batches=[batch],delayed_triggers=[],
             cards={source.object_id:source}),
-            semantics=SimpleNamespace(get=lambda key:None))
+            semantics=SimpleNamespace(get=lambda key:None),
+            _effective_card_data=lambda card, **_: {"keywords": ()})
         with patch('quorune.rules.stack_damage_sources.source_snapshot',return_value=self.snapshot()):
             pin_stack_damage_departures(host,[source])
         current = host.state.pending_trigger_batches[0]
