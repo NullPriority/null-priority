@@ -5080,3 +5080,146 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w7_anje_falkenrath_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+        from quorune.zone_transition_model import ZoneTransitionKind
+
+        anje_record = {
+            "oracle_id": "2385f993-1c4f-4689-a26e-f78f3c6a0076",
+            "name": "Anje Falkenrath",
+            "mana_cost": "{1}{B}{R}",
+            "cmc": 3.0,
+            "type_line": "Legendary Creature \u2014 Vampire",
+            "oracle_text": (
+                "Haste\n"
+                "{T}, Discard a card: Draw a card.\n"
+                "Whenever you discard a card, if it has madness, untap Anje Falkenrath."
+            ),
+            "power": "1", "toughness": "3", "loyalty": None, "defense": None,
+            "colors": ["B", "R"], "color_identity": ["B", "R"], "keywords": ["Haste"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2019-08-23",
+        }
+        madness_record = {
+            "oracle_id": "44444444-5555-6666-7777-888888880076",
+            "name": "Fixture Madness Spell",
+            "mana_cost": "{1}{R}",
+            "cmc": 2.0,
+            "type_line": "Sorcery",
+            "oracle_text": "Madness {R}",
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Madness"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2019-08-23",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w7.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [anje_record, madness_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w7.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                anje_orig = local_db.lookup("Anje Falkenrath")
+                ir = compile_oracle_card(anje_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, anje_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                # Fail-closed negative checks.
+                for bad in (
+                    "Whenever you discard a card, if it has cycling, untap Anje Falkenrath.",
+                    "Whenever an opponent discards a card, if it has madness, untap Anje Falkenrath.",
+                ):
+                    malformed = replace(
+                        anje_orig,
+                        oracle_text=anje_orig.oracle_text.replace(
+                            "Whenever you discard a card, if it has madness, untap Anje Falkenrath.", bad,
+                        ),
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(malformed, capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def discard_card(session, card_obj):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        eng.move_card(
+                            card_obj.object_id, "graveyard",
+                            semantic_events=True, transition_kind=ZoneTransitionKind.DISCARD,
+                        )
+                        eng.pump()
+
+                    s = self.session(367001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (anje_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    anje = self.add(eng, "Anje Falkenrath", seat="A", ref="anje")
+                    anje.tapped = True
+                    plain = self.add(eng, "Generic Bound Body", seat="A", zone="hand", ref="plain-card")
+                    mad_a = self.add(eng, "Fixture Madness Spell", seat="A", zone="hand", ref="mad-a")
+                    mad_b = self.add(eng, "Fixture Madness Spell", seat="B", zone="hand", ref="mad-b")
+
+                    def anje_triggers():
+                        return [item for item in eng.state.stack if item.source_object_id == anje.object_id]
+
+                    # Non-madness discard by A does NOT trigger Anje.
+                    discard_card(s, plain)
+                    self.assertEqual([], anje_triggers())
+                    self.assertTrue(anje.tapped)
+
+                    # Madness discard by opponent B triggers B's Madness, NOT Anje.
+                    discard_card(s, mad_b)
+                    self.assertEqual([], anje_triggers())
+                    self.assertTrue(anje.tapped)
+
+                    # Madness discard by controller A queues BOTH A's Madness and Anje's trigger (CR 603.3b).
+                    discard_card(s, mad_a)
+                    self.assertEqual("exile", mad_a.zone)
+                    self.checkpoint(s)
+                    if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "trigger.order":
+                        order_payload = eng.state.pending_decision.payload_by_actor["A"]
+                        items = order_payload["triggers"]
+                        # Order bottom-to-top: Anje trigger last so it sits on top and resolves first.
+                        ordered = sorted(items, key=lambda it: "Anje" in it["label"])
+                        res = s.act("pilot:A", {"action_id": "order", "order": [it["id"] for it in ordered]})
+                        self.assertTrue(res.ok, (res.summary, order_payload))
+                    self.assertEqual(1, len(anje_triggers()), eng.state.stack)
+                    # Resolve top-of-stack triggers until Anje is untapped (decline Madness if prompted).
+                    for _ in range(10):
+                        if not anje.tapped:
+                            break
+                        dec = eng.state.pending_decision
+                        if dec is not None and dec.kind != "priority":
+                            res = s.act("pilot:A", {"action_id": "choose", "choice": False})
+                            if not res.ok:
+                                res = s.act("pilot:A", {"action_id": "pass"})
+                            self.assertTrue(res.ok, (res.summary, dec.kind, dec.payload_by_actor))
+                        else:
+                            self.resolve(s)
+                    self.assertFalse(anje.tapped)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()

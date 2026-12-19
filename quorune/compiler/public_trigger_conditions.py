@@ -690,6 +690,30 @@ def _main_phase_landfall_combat_binding(match, *, card_name, compile_binding):
     )
 
 
+def _madness_discard_binding(match):
+    if (match["prefix"].casefold() != "whenever you discard a card"
+            or match["condition"].casefold() != "it has madness"):
+        return None
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+    from .fixed_public_event_trigger_bindings import _spec, _all_conditions
+    from .qualified_zone_event_bindings import public_binding_from_spec
+
+    spec = _spec(
+        "card.discarded",
+        "controller_discards_madness_card",
+        match["body"],
+        "fixed-counter-public-zone-trigger-v1",
+        "trigger-event-normalized-zone-change",
+        condition=_all_conditions(
+            {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+            {"field": "keywords", "op": "contains_any", "value": ["madness"]},
+        ),
+    )
+    return public_binding_from_spec(
+        spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+    )
+
+
 def _no_colored_mana_cast_binding(match, *, card_name, compile_binding):
     if (match["prefix"].casefold() != "whenever a player casts a spell"
             or match["condition"].casefold() != "no colored mana was spent to cast it"):
@@ -939,6 +963,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return entry_combat
     if land_combat := _main_phase_landfall_combat_binding(match, card_name=card_name, compile_binding=compile_binding):
         return land_combat
+    if madness := _madness_discard_binding(match):
+        return madness
     if no_colored := _no_colored_mana_cast_binding(match, card_name=card_name, compile_binding=compile_binding):
         return no_colored
     if death := _attachment_death_subtype_binding(match, card_name=card_name, compile_binding=compile_binding):
