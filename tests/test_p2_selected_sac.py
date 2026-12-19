@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -304,13 +305,22 @@ class TestP2SelectedSac(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._tmpdir = tempfile.TemporaryDirectory()
-        db_path = Path(cls._tmpdir.name) / "p2_sel_sac.sqlite3"
-        build_fixture_database(db_path, cards=_FIXTURE_CARDS)
+        root = Path(cls._tmpdir.name)
+        fixture_path = root / "p2-sel-sac-cards.json"
+        fixture_path.write_text(
+            json.dumps({"schema_version": 1, "cards": _FIXTURE_CARDS}),
+            encoding="utf-8",
+        )
+        db_path = root / "p2_sel_sac.sqlite3"
+        build_fixture_database([fixture_path], db_path)
         cls.db = CardDatabase(db_path)
         cls.deck = DeckDefinition(
-            name="P2SelSac",
-            commanders=(DeckEntry("Isamaru, Hound of Konda", 1),),
-            mainboard=(DeckEntry("Plains", 99),),
+            "P2SelSac",
+            [
+                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+                DeckEntry("Plains", 99),
+            ],
+            ["Isamaru, Hound of Konda"],
         )
 
     @classmethod
