@@ -1551,8 +1551,10 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
         optional = _source_bound_optional_trigger_result(binding, body, card_name=card_name) or binding_aware_optional_result(
             body,
             allow_source_it_deal=(
-                binding.event.value == "damage.dealt.self"
-                and binding.variant == "source_combat_damage_player"
+                (binding.event.value, binding.variant) in {
+                    ("damage.dealt.self", "source_combat_damage_player"),
+                    ("creature.becomes_blocked", "this_creature_becomes_blocked"),
+                }
             ),
             compile_child=lambda text: binding_effect_template(binding,text,card_name=card_name,effect_template=effect_template,_allow_payment=_allow_payment,source_counter_variants=source_counter_variants,_allow_optional=False),
         )
