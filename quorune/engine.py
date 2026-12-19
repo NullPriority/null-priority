@@ -6340,23 +6340,38 @@ class CommanderEngine(
     def _repair_battle_protectors(self) -> str | None:
         """Apply or request the represented CR 704.5x-y protector repair."""
 
-        live = self.active_seats
-        battlefield = (
+        live = self.apnap_order()
+        seat_rank = {seat: index for index, seat in enumerate(live)}
+        battlefield = [
             self.state.cards[object_id]
             for seat in live
             for object_id in self.state.players[seat].zones["battlefield"]
-        )
+        ]
+        automatic: list[CardInstance] = []
+        graveyard: list[CardInstance] = []
+        choices: list[tuple[CardInstance, tuple[str, ...]]] = []
         with characteristic_read_frame(self):
             for battle in battlefield:
                 if battle.zone != "battlefield" or battle.phased_out:
                     continue
                 plan = self._battle_protector_plan(battle, entry=False)
-                if plan.action != "skip":
-                    break
-            else:
-                return None
+                if plan.action == "skip":
+                    continue
+                if plan.action == "automatic":
+                    automatic.append(battle)
+                elif plan.action == "graveyard":
+                    graveyard.append(battle)
+                else:
+                    choices.append((battle, plan.candidates))
+        if not automatic and not graveyard and not choices:
+            return None
 
-        if plan.action == "automatic":
+        automatic.sort(key=lambda card: seat_rank.get(card.controller, len(live)))
+        graveyard.sort(key=lambda card: seat_rank.get(card.controller, len(live)))
+        choices.sort(key=lambda item: seat_rank.get(item[0].controller, len(live)))
+
+        changed = False
+        for battle in automatic:
             battle.battle_protector = battle.controller
             self._log(
                 battle.controller,
@@ -6371,21 +6386,27 @@ class CommanderEngine(
                 changed_objects=[battle.object_id],
                 changed_players=[battle.controller],
             )
-            return "changed"
-        if plan.action == "graveyard":
+            changed = True
+        if graveyard:
             self._move_cards_simultaneously(
-                [(battle.object_id, "graveyard")], reason="no legal Battle protector", log=False,
+                [(battle.object_id, "graveyard") for battle in graveyard],
+                reason="no legal Battle protector",
+                log=False,
             )
-            self._log(
-                battle.controller,
-                "state.battle_protector",
-                f"{battle.ref} had no legal protector and went to its owner's graveyard.",
-                {"battle": battle.ref, "protector": None, "reason": "no_legal_protector"},
-                importance=2,
-                changed_objects=[battle.object_id],
-            )
+            for battle in graveyard:
+                self._log(
+                    battle.controller,
+                    "state.battle_protector",
+                    f"{battle.ref} had no legal protector and went to its owner's graveyard.",
+                    {"battle": battle.ref, "protector": None, "reason": "no_legal_protector"},
+                    importance=2,
+                    changed_objects=[battle.object_id],
+                )
+            changed = True
+        if changed:
             return "changed"
-        self._begin_battle_protector_repair_choice(battle, plan.candidates)
+        battle, candidates = choices[0]
+        self._begin_battle_protector_repair_choice(battle, candidates)
         return "waiting"
 
     @state_based_object_read_scope
