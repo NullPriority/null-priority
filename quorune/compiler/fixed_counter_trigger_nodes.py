@@ -255,7 +255,7 @@ _CONTROLLED_LAND_ENTRY_TRIGGER = re.compile(
     re.IGNORECASE,
 )
 _SOURCE_ATTACK_TRIGGER = re.compile(
-    r"^Whenever this creature attacks, (?P<body>.+)$",
+    r"^When(?:ever)? this creature attacks, (?P<body>.+)$",
     re.IGNORECASE,
 )
 _CONTROLLER_LIFE_GAIN_TRIGGER = re.compile(
