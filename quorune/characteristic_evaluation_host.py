@@ -58,6 +58,7 @@ from .dynamic_characteristics import (
 )
 from .errors import GameRuleError
 from .model import CardInstance
+from .rules.object_continuation import STATIC_ABILITY_CONTINUATION_FIELD
 from .rules.source_speed_designations import current_source_designations
 from .object_query import ObjectQueryResult, object_query_result
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
@@ -1206,6 +1207,102 @@ class CharacteristicEvaluationHostMixin:
             return read(card, public_zone_front_faces=default_front, _retain_activated_models=True)
         return read(card, public_zone_front_faces=default_front)
 
+    def _carried_static_ability_effects(
+        self,
+        card: CardInstance,
+        *,
+        maximum_layer: Layer | None,
+    ) -> tuple[ContinuousEffect, ...]:
+        """Collect CR 400.7b static-ability continuations active on this permanent."""
+        if card.zone != "battlefield" or (maximum_layer is not None and maximum_layer < Layer.ABILITY):
+            return ()
+        journal = self.state.continuous_effects
+        annotations = card.annotations
+        has_annotation = STATIC_ABILITY_CONTINUATION_FIELD in annotations
+        if not journal and not has_annotation:
+            return ()
+
+        identity = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+        cards = self.state.cards
+        carried: list[ContinuousEffect] = []
+        seen_effect_ids: set[str] = set()
+
+        def source_is_live(source_id_or_ref: str, *, allow_ref: bool) -> CardInstance | None:
+            source = cards.get(source_id_or_ref)
+            if source is None and allow_ref:
+                source = next(
+                    (candidate for candidate in cards.values() if candidate.ref == source_id_or_ref),
+                    None,
+                )
+            if source is None:
+                return None
+            if source.object_id == card.object_id:
+                return source
+            if source.zone != "battlefield" or source.phased_out:
+                return None
+            return source
+
+        if journal:
+            for effect in journal:
+                if (
+                    isinstance(effect, ContinuousEffect)
+                    and effect.origin is ContinuousEffectOrigin.STATIC_ABILITY
+                    and effect.relation is ContinuousEffectRelation.SOURCE_OBJECT
+                    and effect.layer is Layer.ABILITY
+                    and effect.related_object == identity
+                ):
+                    seen_effect_ids.add(effect.effect_id)
+                    if effect.applies.zones and "battlefield" not in effect.applies.zones:
+                        continue
+                    if effect.duration is ContinuousEffectDuration.WHILE_SOURCE_PRESENT:
+                        if not effect.source_present or source_is_live(effect.source_id, allow_ref=False) is None:
+                            continue
+                    carried.append(effect)
+
+        if has_annotation:
+            from .object_predicate import ObjectQuerySpec
+            from .rules.object_continuation import (
+                ObjectContinuationError,
+                StaticAbilityContinuation,
+            )
+
+            raw = annotations[STATIC_ABILITY_CONTINUATION_FIELD]
+            try:
+                continuation = StaticAbilityContinuation.from_dict(raw)
+            except ObjectContinuationError as exc:
+                raise GameRuleError(str(exc)) from exc
+            if continuation.binding.matches_current(
+                object_id=card.object_id,
+                zone=card.zone,
+                logical_object_id=card.logical_object_id,
+            ):
+                base_timestamp = max(0, int(card.zone_timestamp))
+                for ability in continuation.abilities:
+                    if ability.effect_id in seen_effect_ids or not ability.functions_on_battlefield():
+                        continue
+                    source = source_is_live(ability.source_ref, allow_ref=True)
+                    if source is None:
+                        continue
+                    zones = ability.applies_zones or ("battlefield",)
+                    carried.append(
+                        ContinuousEffect(
+                            effect_id=f"{card.object_id}:static-continuation:{ability.effect_id}",
+                            source_id=source.object_id,
+                            layer=Layer.ABILITY,
+                            sublayer="6",
+                            timestamp=base_timestamp,
+                            operations=(ContinuousOperation("add_ability", ability.ability_key),),
+                            origin=ContinuousEffectOrigin.STATIC_ABILITY,
+                            duration=ContinuousEffectDuration.WHILE_SOURCE_PRESENT,
+                            applies=ObjectQuerySpec(zones=zones),
+                            relation=ContinuousEffectRelation.SOURCE_OBJECT,
+                            related_object=identity,
+                        )
+                    )
+                    seen_effect_ids.add(ability.effect_id)
+
+        return tuple(carried) if carried else ()
+
     def _read_effective_card_data(
         self, value: str | CardInstance, *, printed_entry_characteristics: bool = False,
         ignore_face_down: bool = False, maximum_layer: Layer | None = None,
@@ -1225,6 +1322,11 @@ class CharacteristicEvaluationHostMixin:
             else None
         )
         resolution_effects = active_resolution_effects(self.state, card) if card.zone == "battlefield" else ()
+        carried_static_effects = (
+            self._carried_static_ability_effects(card, maximum_layer=maximum_layer)
+            if card.zone == "battlefield"
+            else ()
+        )
         temporary_pt = (
             {} if maximum_layer is None and not (card.face_down or card.phased_out)
             and has_expiring_stat_effect(resolution_effects)
@@ -1233,6 +1335,7 @@ class CharacteristicEvaluationHostMixin:
         runtime_effects = (
             (
                 *resolution_effects,
+                *carried_static_effects,
                 *_ring_characteristic_effects(self, maximum_layer),
                 *(
                     self._static_component_applicability_effects(
