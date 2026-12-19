@@ -279,8 +279,9 @@ def _zone_move_runtime_requirements(program, required, blockers):
 
     from ..stack_counter import (
         announced_x_counter_runtime_dependencies, controller_poisoned_counter_runtime_dependencies,
-        creature_count_counter_runtime_dependencies, no_mana_spent_counter_runtime_dependencies,
-        other_controller_ability_counter_runtime_dependencies,
+        creature_count_counter_runtime_dependencies, greatest_permanent_mv_counter_runtime_dependencies,
+        no_mana_spent_counter_runtime_dependencies, other_controller_ability_counter_runtime_dependencies,
+        shared_creature_color_counter_runtime_dependencies,
     )
     from ..public_zone_moves import stack_spell_exile_runtime_dependencies
     from ..rules.opponent_spell_or_permanent_return import opponent_spell_or_permanent_return_runtime_dependencies
@@ -359,6 +360,8 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (announced_x_counter_runtime_dependencies, 'announced_x_counter'),
         (creature_count_counter_runtime_dependencies, 'creature_count_counter'),
         (controller_poisoned_counter_runtime_dependencies, 'controller_poisoned_counter'),
+        (greatest_permanent_mv_counter_runtime_dependencies, 'greatest_permanent_mv_counter'),
+        (shared_creature_color_counter_runtime_dependencies, 'shared_creature_color_counter'),
         (stack_spell_target_counter_runtime_dependencies, 'stack_spell_target_counter'),
         (paradigm_runtime_dependencies, 'paradigm'),
         (target_copy_recipient_runtime_dependencies, 'target_copy_recipient'),

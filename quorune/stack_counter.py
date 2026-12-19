@@ -28,6 +28,8 @@ NO_MANA_SPENT_COUNTER_FIELD = "counter_if_no_mana_spent_version"
 ANNOUNCED_X_COUNTER_FIELD = "counter_if_mana_value_equals_announced_x"
 CREATURE_COUNT_COUNTER_FIELD = "counter_if_controller_creature_count_greater_version"
 CONTROLLER_POISONED_COUNTER_FIELD = "counter_if_controller_poisoned_version"
+GREATEST_PERMANENT_MV_COUNTER_FIELD = "counter_if_mana_value_le_greatest_permanent_version"
+SHARED_CREATURE_COLOR_COUNTER_FIELD = "counter_if_shares_color_with_controlled_creature_version"
 COUNTERED_ABILITY_SOURCE_LOSS_FIELD = "countered_ability_source_loss_version"
 COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD = "countered_ability_activation_lock_v1"
 PRINTED_X_SPELL_TARGET = "spell_with_printed_mana_cost_x"
@@ -59,6 +61,12 @@ _CREATURE_COUNT_COUNTER = {
 }
 _CONTROLLER_POISONED_COUNTER = {
     "op": "counter_stack_target", "stack": "$target.0", CONTROLLER_POISONED_COUNTER_FIELD: 1,
+}
+_GREATEST_PERMANENT_MV_COUNTER = {
+    "op": "counter_stack_target", "stack": "$target.0", GREATEST_PERMANENT_MV_COUNTER_FIELD: 1,
+}
+_SHARED_CREATURE_COLOR_COUNTER = {
+    "op": "counter_stack_target", "stack": "$target.0", SHARED_CREATURE_COLOR_COUNTER_FIELD: 1,
 }
 _NO_MANA_SPENT_COUNTER = {
     "op": "counter_stack_target", "stack": "$target.0", NO_MANA_SPENT_COUNTER_FIELD: 1,
@@ -319,6 +327,125 @@ def bind_controller_poisoned_counter(host, item, raw_effect, effect):
     return {field: value for field, value in effect.items() if field != CONTROLLER_POISONED_COUNTER_FIELD}
 
 
+def resolve_greatest_permanent_mv_counter_capabilities(effect, target_schema):
+    _validate_greatest_permanent_mv_counter(effect)
+    if (not isinstance(target_schema, Mapping) or thaw_value(target_schema) != _ORDINARY_SPELL_TARGET
+            or type(target_schema.get("count")) is not int or target_schema.get("source_exclusion") is not True):
+        raise ValueError("Greatest permanent mana-value counter requires the ordinary any-spell target")
+    return "stack.counter.effect", "target.revalidate_resolution"
+
+
+def _validate_greatest_permanent_mv_counter(effect):
+    if (not isinstance(effect, Mapping) or effect != _GREATEST_PERMANENT_MV_COUNTER
+            or type(effect.get(GREATEST_PERMANENT_MV_COUNTER_FIELD)) is not int):
+        raise ValueError("Greatest permanent mana-value counter requires one exact original spell target and version")
+
+
+def greatest_permanent_mv_counter_runtime_dependencies(program):
+    from .rules.effect_shape_walkers import nested_effects
+
+    effects = (*program.effects, *getattr(program, "handlers", ()))
+    if not any(GREATEST_PERMANENT_MV_COUNTER_FIELD in effect for effect in nested_effects(effects)):
+        return ()
+    if ((program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or len(program.effects) != 1
+            or program.handlers or program.cost_schema is not None):
+        raise ValueError("Greatest permanent mana-value counter requires its complete spell resolution")
+    return resolve_greatest_permanent_mv_counter_capabilities(program.effects[0], program.target_schema)
+
+
+def bind_greatest_permanent_mv_counter(host, item, raw_effect, effect):
+    if GREATEST_PERMANENT_MV_COUNTER_FIELD not in raw_effect:
+        return effect
+    try:
+        _validate_greatest_permanent_mv_counter(raw_effect)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    target = next((candidate for candidate in host.state.stack if candidate.ref == effect.get("stack")), None)
+    if target is None or target.kind not in {"spell", "spell_copy"}:
+        return None
+    player = host.state.players.get(item.controller)
+    if player is None:
+        return None
+    permanents = [
+        card
+        for oid in player.zones.get("battlefield", ())
+        for card in (host.state.cards.get(oid),)
+        if card is not None and card.zone == "battlefield" and not card.phased_out and card.controller == item.controller
+    ]
+    if not permanents:
+        return None
+    from .rules.stack_controller_payment_cost import _ReferencedManaCost, _target_spell_mana_value
+
+    try:
+        target_mv = _target_spell_mana_value(host, target)
+        greatest_mv = max(_ReferencedManaCost.read(host, card).mana_value() for card in permanents)
+    except ValueError:
+        return None
+    if target_mv > greatest_mv:
+        return None
+    return {field: value for field, value in effect.items() if field != GREATEST_PERMANENT_MV_COUNTER_FIELD}
+
+
+def resolve_shared_creature_color_counter_capabilities(effect, target_schema):
+    _validate_shared_creature_color_counter(effect)
+    if (not isinstance(target_schema, Mapping) or thaw_value(target_schema) != _ORDINARY_SPELL_TARGET
+            or type(target_schema.get("count")) is not int or target_schema.get("source_exclusion") is not True):
+        raise ValueError("Shared creature color counter requires the ordinary any-spell target")
+    return "stack.counter.effect", "target.revalidate_resolution"
+
+
+def _validate_shared_creature_color_counter(effect):
+    if (not isinstance(effect, Mapping) or effect != _SHARED_CREATURE_COLOR_COUNTER
+            or type(effect.get(SHARED_CREATURE_COLOR_COUNTER_FIELD)) is not int):
+        raise ValueError("Shared creature color counter requires one exact original spell target and version")
+
+
+def shared_creature_color_counter_runtime_dependencies(program):
+    from .rules.effect_shape_walkers import nested_effects
+
+    effects = (*program.effects, *getattr(program, "handlers", ()))
+    if not any(SHARED_CREATURE_COLOR_COUNTER_FIELD in effect for effect in nested_effects(effects)):
+        return ()
+    if ((program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or len(program.effects) != 1
+            or program.handlers or program.cost_schema is not None):
+        raise ValueError("Shared creature color counter requires its complete spell resolution")
+    return resolve_shared_creature_color_counter_capabilities(program.effects[0], program.target_schema)
+
+
+def bind_shared_creature_color_counter(host, item, raw_effect, effect):
+    if SHARED_CREATURE_COLOR_COUNTER_FIELD not in raw_effect:
+        return effect
+    try:
+        _validate_shared_creature_color_counter(raw_effect)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    target = next((candidate for candidate in host.state.stack if candidate.ref == effect.get("stack")), None)
+    if target is None or target.kind not in {"spell", "spell_copy"}:
+        return None
+    target_card = host.state.cards.get(target.card_object_id or "")
+    player = host.state.players.get(item.controller)
+    if target_card is None or target_card.zone != "stack" or player is None:
+        return None
+    from .native_rules import native
+
+    target_colors = set(native.canonical_cast_spell_colors(host._effective_card_data(target_card).get("colors", ())))
+    if not target_colors:
+        return None
+    for oid in player.zones.get("battlefield", ()):
+        card = host.state.cards.get(oid)
+        if card is None or card.zone != "battlefield" or card.phased_out or card.controller != item.controller:
+            continue
+        data = host._effective_card_data(card)
+        types = host._type_parts(str(data.get("type_line") or ""))[0]
+        if "creature" not in types:
+            continue
+        if target_colors & set(native.canonical_cast_spell_colors(data.get("colors", ()))):
+            return {field: value for field, value in effect.items() if field != SHARED_CREATURE_COLOR_COUNTER_FIELD}
+    return None
+
+
 def bind_conditional_stack_counter(host, item, raw_effect, effect):
     if COUNTERED_ABILITY_SOURCE_LOSS_FIELD in raw_effect and effect.get("stack") is None:
         return None
@@ -327,7 +454,11 @@ def bind_conditional_stack_counter(host, item, raw_effect, effect):
         effect = bind_announced_x_counter(host, item, raw_effect, effect)
     if effect is not None:
         effect = bind_creature_count_counter(host, item, raw_effect, effect)
-    return bind_controller_poisoned_counter(host, item, raw_effect, effect) if effect is not None else None
+    if effect is not None:
+        effect = bind_controller_poisoned_counter(host, item, raw_effect, effect)
+    if effect is not None:
+        effect = bind_greatest_permanent_mv_counter(host, item, raw_effect, effect)
+    return bind_shared_creature_color_counter(host, item, raw_effect, effect) if effect is not None else None
 
 
 class StackCounterHost(Protocol):

@@ -580,35 +580,46 @@ fn native_validate_direct_counter<'py>(
     let exact_x = spec.getattr("only_if_mana_value_equals_x")?;
     let more_creatures = spec.getattr("only_if_controller_has_more_creatures")?;
     let controller_poisoned = spec.getattr("only_if_controller_is_poisoned")?;
+    let greatest_mv = spec.getattr("only_if_mana_value_le_greatest_permanent")?;
+    let shares_color = spec.getattr("only_if_shares_color_with_controlled_creature")?;
     let ordinary = value.eq("spell")? && numeric.is_none() && destination.is_none();
-    if !strict_bool(&no_mana) || no_mana.is_truthy()? && !ordinary {
-        return Err(bad(
+    let conditional_flags = [
+        (
+            &no_mana,
             "Zero mana spent is a resolution condition on the ordinary spell counter",
-        ));
-    }
-    if !strict_bool(&exact_x) || exact_x.is_truthy()? && (!ordinary || no_mana.is_truthy()?) {
-        return Err(bad(
+        ),
+        (
+            &exact_x,
             "Announced X equality is a resolution condition on an ordinary spell counter",
-        ));
-    }
-    if !strict_bool(&more_creatures)
-        || more_creatures.is_truthy()?
-            && (!ordinary || no_mana.is_truthy()? || exact_x.is_truthy()?)
-    {
-        return Err(bad(
+        ),
+        (
+            &more_creatures,
             "Creature-count comparison is a resolution condition on the ordinary spell counter",
-        ));
-    }
-    if !strict_bool(&controller_poisoned)
-        || controller_poisoned.is_truthy()?
-            && (!ordinary
-                || no_mana.is_truthy()?
-                || exact_x.is_truthy()?
-                || more_creatures.is_truthy()?)
-    {
-        return Err(bad(
+        ),
+        (
+            &controller_poisoned,
             "Controller poisoned check is a resolution condition on the ordinary spell counter",
-        ));
+        ),
+        (
+            &greatest_mv,
+            "Greatest permanent mana-value check is a resolution condition on the ordinary spell counter",
+        ),
+        (
+            &shares_color,
+            "Shared creature color check is a resolution condition on the ordinary spell counter",
+        ),
+    ];
+    let mut active_count = 0usize;
+    for (flag, message) in conditional_flags {
+        if !strict_bool(flag) {
+            return Err(bad(message));
+        }
+        if flag.is_truthy()? {
+            if !ordinary || active_count > 0 {
+                return Err(bad(message));
+            }
+            active_count += 1;
+        }
     }
     if !destination.is_none() {
         destination_fields.call1((&destination,))?;
@@ -665,6 +676,14 @@ fn native_counter_template_id<'py>(
         (
             "only_if_controller_is_poisoned",
             "counter-target-spell-if-controller-is-poisoned-v1",
+        ),
+        (
+            "only_if_mana_value_le_greatest_permanent",
+            "counter-target-spell-if-mana-value-le-greatest-permanent-v1",
+        ),
+        (
+            "only_if_shares_color_with_controlled_creature",
+            "counter-target-spell-if-shares-color-with-controlled-creature-v1",
         ),
     ] {
         if spec.getattr(field)?.is_truthy()? {
@@ -732,6 +751,24 @@ fn native_counter_effects<'py>(
         .is_truthy()?
     {
         result.set_item(host.get("_controller_poisoned_counter_field")?.call0()?, 1)?;
+    }
+    if spec
+        .getattr("only_if_mana_value_le_greatest_permanent")?
+        .is_truthy()?
+    {
+        result.set_item(
+            host.get("_greatest_permanent_mv_counter_field")?.call0()?,
+            1,
+        )?;
+    }
+    if spec
+        .getattr("only_if_shares_color_with_controlled_creature")?
+        .is_truthy()?
+    {
+        result.set_item(
+            host.get("_shared_creature_color_counter_field")?.call0()?,
+            1,
+        )?;
     }
     let destination = spec.getattr("counter_destination")?;
     if !destination.is_none() {
@@ -816,6 +853,14 @@ fn native_direct_counter_template<'py>(
         (
             r"Counter target spell if its controller is poisoned[.]?",
             "only_if_controller_is_poisoned",
+        ),
+        (
+            r"Counter target spell if its mana value is less than or equal to the greatest mana value among permanents you control[.]?",
+            "only_if_mana_value_le_greatest_permanent",
+        ),
+        (
+            r"Counter target spell if it shares a color with a creature you control[.]?",
+            "only_if_shares_color_with_controlled_creature",
         ),
     ] {
         if host
