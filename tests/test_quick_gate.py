@@ -27,12 +27,10 @@ class QuickGatePlanTests(unittest.TestCase):
                 self.assertLess(names.index(ownership.name), names.index('generated-owner-plan'))
         root = Path(__file__).resolve().parents[1]
         hook = (root / '.githooks' / 'pre-push').read_text(encoding='utf-8')
-        guard = hook.index('scripts/validate_repository.py" --tracked-only')
+        guard = hook.index('scripts/validate_repository.py" --fast-push')
         self.assertLess(hook.index('scripts/validate_push_refs.py'), guard)
-        self.assertLess(guard, hook.index('source validation and generation will run in CI'))
-        self.assertLess(guard, hook.index('--verify-receipt'))
-        self.assertIn('elif ! verify_generated_receipt; then', hook)
-        self.assertIn('--check-source-readiness', hook)
+        self.assertNotIn('--verify-receipt', hook)
+        self.assertNotIn('--check-source-readiness', hook)
         self.assertNotIn('scripts/quick_gate.py', hook)
         cloud = (root / '.github/workflows/generated-artifacts.yml').read_text(encoding='utf-8')
         plan = cloud.split('\n  database:', 1)[0]

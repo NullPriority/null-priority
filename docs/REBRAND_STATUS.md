@@ -42,7 +42,7 @@ The Windows ZIP updater accepts the current and legacy archive root names
 for the requested commit. See [local application operations](operations/local-app.md)
 for its use with an existing installation.
 
-The [generated protocol inventory](reference/protocol-inventory.md) reads the
+The [generated protocol inventory](development/ci-pipeline.md#generated-reports) reads the
 API title from the application. The published message schema documents and
 generated browser types retain their existing titles, `$id` values, and
 versioned shapes. Generated inventory and status outputs use their registered

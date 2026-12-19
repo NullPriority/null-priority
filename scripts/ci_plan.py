@@ -36,7 +36,6 @@ EXPECTED_PR_JOB_IDS = frozenset(
     {
         "plan",
         "python",
-        "generated",
         "package",
         "windows_compatibility",
         "windows_package",
@@ -119,6 +118,7 @@ def selected_test_plan(impact: ImpactPlan) -> dict[str, object]:
                         else f"impact-{shard}"
                     ),
                     "modules": " ".join(modules),
+                    "backend": "pytest-xdist",
                 }
             )
     generated_modules = tuple(
@@ -126,6 +126,20 @@ def selected_test_plan(impact: ImpactPlan) -> dict[str, object]:
         for module in primary[GENERATED_VALIDATION_SHARD]
         if module in selected
     )
+    if generated_modules:
+        functional.insert(
+            0,
+            {
+                "shard": GENERATED_VALIDATION_SHARD,
+                "suite": (
+                    GENERATED_VALIDATION_SHARD
+                    if impact.risk_class == "high_risk_source"
+                    else f"impact-{GENERATED_VALIDATION_SHARD}"
+                ),
+                "modules": " ".join(generated_modules),
+                "backend": "unittest",
+            },
+        )
     return {
         "python_matrix": {"include": functional},
         "generated_test_modules": generated_modules,
@@ -215,9 +229,10 @@ def ci_concurrency_budget(
         if browser_required
         else 0
     )
-    # The reusable PR workflow waits for both package jobs and then
-    # occupies at most their two slots, even when one was skipped.
-    fixed_jobs = 1 + max(2, int(package_required) + int(windows_package_required))
+    # Artifact verification (generated-artifacts.yml) starts immediately after
+    # Plan with a peak of 2 concurrent jobs; package jobs run independently.
+    generation_peak = 2
+    fixed_jobs = generation_peak + int(package_required) + int(windows_package_required)
     available_shard_jobs = (
         PUBLIC_JOB_CONCURRENCY_LIMIT
         - PUBLIC_JOB_RECOVERY_HEADROOM
@@ -225,7 +240,7 @@ def ci_concurrency_budget(
         - browser_jobs
     )
     if python_job_count is None:
-        python_job_count = len(functional_shards(manifest))
+        python_job_count = len(manifest["execution_order"])
     windows_jobs = 1 if windows_required else 0
     python_jobs = min(python_job_count, available_shard_jobs - windows_jobs)
     if python_jobs <= 0 and python_job_count:

@@ -467,7 +467,7 @@ def build_plan(
             )
         )
     check_commands = {
-        "architecture": (python, "scripts/validate_architecture.py", "--check"),
+        "architecture": (python, "scripts/validate_architecture.py", "--source-check"),
         "continuous-effect-performance": (
             python,
             "scripts/benchmark_continuous_effects.py",
@@ -477,6 +477,7 @@ def build_plan(
             python,
             "scripts/finalize_generated.py",
             "--check",
+            "--tracked-only",
         ),
         "capability-evidence": (
             python,

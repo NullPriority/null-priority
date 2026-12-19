@@ -18,9 +18,9 @@ The project is public and experimental. Its primary supported profile is
 four-player Free-for-All Commander, with bounded support for other documented
 profiles. It is not a complete implementation of the Comprehensive Rules, has
 not received an independent security audit, and is not ready for unreviewed
-public deployment. Check the generated [platform](docs/PLATFORM_IMPLEMENTATION_STATUS.md),
+public deployment. Check the generated [platform](docs/development/ci-pipeline.md#generated-reports),
 [rules](docs/RULES_COMPLETENESS_STATUS.md), and
-[compiler](docs/COMPILER_COVERAGE_STATUS.md) status before relying on a
+[compiler](docs/development/ci-pipeline.md#generated-reports) status before relying on a
 capability or selecting work.
 
 ## Sources of authority

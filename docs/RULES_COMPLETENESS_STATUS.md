@@ -15,10 +15,10 @@ interaction. Unsupported material behavior fails trusted preflight or stops the
 game before mutation.
 
 This page defines the claim boundary. Exact current counts and fingerprints are
-generated in [compiler coverage](COMPILER_COVERAGE_STATUS.md),
+generated in [compiler coverage](development/ci-pipeline.md#generated-reports),
 [rules coverage](../coverage/rules-coverage.md),
 [mechanics coverage](../coverage/mechanics-coverage.md), and the
-[reusable-piece matrix](../coverage/reusable-piece-matrix.md).
+[reusable-piece matrix](development/ci-pipeline.md#generated-reports).
 
 ## Implemented foundation
 

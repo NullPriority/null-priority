@@ -36,11 +36,12 @@ jobs:
       ci_job_headroom: ${{ steps.impact.outputs.ci_job_headroom }}
       native_artifact_id: ${{ steps.native_upload.outputs.artifact-id }}
       native_manifest_sha256: ${{ steps.native_publish.outputs.manifest_sha256 }}
-      compact_dependency_artifact_id: ${{ steps.compact_artifact.outputs.artifact-id }}
+      compact_db_artifact_id: ${{ steps.compact_db_artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -51,10 +52,6 @@ jobs:
       - name: Validate pull request description and status provenance
         if: github.event_name == 'pull_request'
         run: python scripts/validate_pr_body.py
-      - name: Require current compiler corpus before expensive certification
-        run: python scripts/update_compiler_corpus_coverage.py --check
-      - name: Require current generated source before expensive certification
-        run: python scripts/update_architecture_audit.py --check-source-readiness
       - id: main_state
         name: Classify completed main regression state
         if: github.event_name == 'pull_request'
@@ -120,24 +117,24 @@ jobs:
           --base "${{ github.event.pull_request.base.sha }}"
           --head "${{ github.event.pull_request.head.sha }}"
           --format markdown >> "${GITHUB_STEP_SUMMARY}"
-      - name: Validate compact card and deck dependency closure
-        run: >-
-          python scripts/build_test_database.py validate-ci-dependencies
-          --emit-artifact local/pr-compact-dependencies
-      - id: compact_artifact
-        name: Publish the exact compact dependency report
+      - name: Validate and build shared compact card database once
+        run: |
+          mkdir -p local/pr-compact-db
+          python scripts/build_test_database.py validate-ci
+          python scripts/build_test_database.py build-ci --output local/pr-compact-db/test-ci.sqlite3
+      - id: compact_db_artifact
+        name: Share pre-built compact card database with all test jobs
         uses: actions/upload-artifact@v4
         with:
-          name: pr-compact-dependencies-${{ github.run_id }}-${{ github.run_attempt }}
-          path: local/pr-compact-dependencies
+          name: pr-compact-db-${{ github.run_id }}-${{ github.run_attempt }}
+          path: local/pr-compact-db/test-ci.sqlite3
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
   python:
     name: PR / Python / ${{ matrix.suite }}
     needs: plan
-    if: >-
-      needs.plan.outputs.python_required == 'true'
+    if: needs.plan.outputs.python_required == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -165,20 +162,31 @@ jobs:
         env:
           NATIVE_MANIFEST_SHA256: ${{ steps.native_download.outcome == 'success' && needs.plan.outputs.native_manifest_sha256 || '' }}
         run: python scripts/ci_native.py install "$RUNNER_TEMP/plan-native"
-      - name: Build compact offline card database
-        run: >-
-          python scripts/build_test_database.py build-ci
-          --output data/test-ci.sqlite3
+      - name: Download shared compact card database
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.compact_db_artifact_id }}
+          path: data
+          merge-multiple: true
       - uses: actions/setup-node@v4
         if: contains(matrix.modules, 'test_public_quantity_mana')
         with:
           node-version: "24"
       - name: Run functional shard
+        if: matrix.backend != 'unittest'
         run: >-
           python scripts/test_shards.py run-modules ${{ matrix.modules }}
           --suite-name "${{ matrix.suite }}"
           --backend pytest-xdist
           --workers 4
+          --platform ubuntu
+          --result-json "local/python-results/${{ matrix.shard }}.json"
+      - name: Run governance shard sequentially
+        if: matrix.backend == 'unittest'
+        run: >-
+          python scripts/test_shards.py run-modules ${{ matrix.modules }}
+          --suite-name "${{ matrix.suite }}"
+          --backend unittest
           --platform ubuntu
           --result-json "local/python-results/${{ matrix.shard }}.json"
       - name: Upload Linux shard result
@@ -191,107 +199,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  generated:
-    name: PR / Generated and architecture
-    needs: plan
-    runs-on: ubuntu-latest
-    env:
-      MTG_CARD_DB: data/test-ci.sqlite3
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          architecture: x64
-          cache: pip
-      - name: Install package and validation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
-      - id: fingerprint-database-key
-        name: Resolve governed card snapshot identity
-        run: python scripts/cloud_generated_artifacts.py database-key
-      - id: fingerprint-database-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            data/cloud-pinned.sqlite3
-            local/cloud-generated/bulk
-          key: pinned-card-database-v1-${{ steps.fingerprint-database-key.outputs.database_fingerprint }}
-      - id: fingerprint-database-artifact
-        if: steps.fingerprint-database-cache.outputs.cache-hit != 'true'
-        name: Find an existing verified-card database artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: pinned-card-database-v1-${{ steps.fingerprint-database-key.outputs.database_fingerprint }}
-        run: |
-          run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-      - if: steps.fingerprint-database-artifact.outputs.run_id != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: pinned-card-database-v1-${{ steps.fingerprint-database-key.outputs.database_fingerprint }}
-          path: data
-          github-token: ${{ github.token }}
-          run-id: ${{ steps.fingerprint-database-artifact.outputs.run_id }}
-      - name: Rebuild the exact card snapshot on a cache miss
-        if: steps.fingerprint-database-cache.outputs.cache-hit != 'true' && steps.fingerprint-database-artifact.outputs.run_id == ''
-        run: >-
-          python scripts/bootstrap_data.py --from-rules-manifest
-          --rules-manifest rules/manifest.json
-          --output data/cloud-pinned.sqlite3 --download-dir local/cloud-generated/bulk
-      - id: card-fingerprint-audit
-        name: Require current card-program fingerprints
-        run: |
-          python scripts/cloud_generated_artifacts.py validate-database --db data/cloud-pinned.sqlite3
-          python scripts/audit_card_program_fingerprints.py --db data/cloud-pinned.sqlite3 --output local/card-program-fingerprints.json
-      - name: Publish complete card-program fingerprint audit
-        if: always() && hashFiles('local/card-program-fingerprints.json') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: card-program-fingerprints-${{ github.run_id }}-${{ github.run_attempt }}
-          path: local/card-program-fingerprints.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: Build compact offline card database
-        run: >-
-          python scripts/build_test_database.py build-ci
-          --output data/test-ci.sqlite3
-      - name: Validate canonical compact fixture ownership
-        run: python scripts/build_test_database.py validate-ci
-      - name: Validate Python runtime and compile
-        run: |
-          python scripts/validate_python_runtime.py
-          python -m compileall -q quorune server tests scripts simctl.py
-      - name: Download the Plan dependency report
-        if: needs.plan.outputs.compact_dependency_artifact_id != ''
-        uses: actions/download-artifact@v4
-        with:
-          artifact-ids: ${{ needs.plan.outputs.compact_dependency_artifact_id }}
-          merge-multiple: true
-          path: local/pr-compact-dependencies
-      - name: Verify generated outputs
-        run: >-
-          python scripts/finalize_generated.py --check
-          --compact-artifact local/pr-compact-dependencies
-      - name: Run generated conformance and governance tests
-        if: needs.plan.outputs.risk_class == 'high_risk_source'
-        run: python scripts/test_shards.py run generated-validation
-      - name: Run impact-selected governance and invariant tests
-        if: >-
-          needs.plan.outputs.risk_class != 'high_risk_source' &&
-          needs.plan.outputs.generated_test_modules != ''
-        run: >-
-          python scripts/test_shards.py run-modules
-          ${{ needs.plan.outputs.generated_test_modules }}
-      - name: Verify schemas, public replay fixture, and repository safety
-        run: python scripts/validate_repository.py --source-contracts
-
   package:
     name: PR / Package
     needs: plan
-    if: >-
-      needs.plan.outputs.package_required == 'true'
+    if: needs.plan.outputs.package_required == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -328,20 +239,17 @@ jobs:
           cache: pip
       - name: Install package and test dependencies
         run: python -m pip install -e . -r requirements-dev.txt
-      - name: Download the Plan dependency report
-        if: needs.plan.outputs.compact_dependency_artifact_id != ''
+      - name: Download shared compact card database
         uses: actions/download-artifact@v4
         with:
-          artifact-ids: ${{ needs.plan.outputs.compact_dependency_artifact_id }}
+          artifact-ids: ${{ needs.plan.outputs.compact_db_artifact_id }}
+          path: data
           merge-multiple: true
-          path: local/pr-compact-dependencies
-      - name: Validate runtime and build compact card database
+      - name: Validate runtime and stage isolated compact database copy
         shell: pwsh
         run: |
           python scripts/validate_python_runtime.py
-          python scripts/build_test_database.py validate-ci-dependencies --verify-artifact local/pr-compact-dependencies
-          python scripts/build_test_database.py build-ci `
-            --output data/test-ci-windows-compat.sqlite3
+          Copy-Item data/test-ci.sqlite3 data/test-ci-windows-compat.sqlite3 -Force
       - name: Run focused Windows compatibility suite
         run: >-
           python scripts/test_shards.py run windows-compat
@@ -361,8 +269,7 @@ jobs:
   windows_package:
     name: PR / Windows / package
     needs: plan
-    if: >-
-      needs.plan.outputs.package_full == 'true'
+    if: needs.plan.outputs.package_full == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -413,8 +320,7 @@ jobs:
   browser:
     name: PR / Browser / ${{ matrix.group }}
     needs: plan
-    if: >-
-      needs.plan.outputs.browser_required == 'true'
+    if: needs.plan.outputs.browser_required == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -446,10 +352,14 @@ jobs:
         run: |
           python -m pip install -e . -r requirements-dev.txt
           npm ci --prefix web
-      - name: Build compact offline card database
-        run: >-
-          python scripts/build_test_database.py build-ci
-          --output data/test-ci-${{ matrix.group }}.sqlite3
+      - name: Download shared compact card database
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.compact_db_artifact_id }}
+          path: data
+          merge-multiple: true
+      - name: Stage isolated database copy for browser group
+        run: cp data/test-ci.sqlite3 "data/test-ci-${{ matrix.group }}.sqlite3"
       - name: Verify generated protocol types and production build
         run: |
           npm run generate:types --prefix web
@@ -493,19 +403,17 @@ jobs:
           retention-days: 14
 
   artifact_verification:
-    name: PR / Artifact verification
-    # Reuse the two runner slots vacated by package verification.
-    needs: [plan, package, windows_package]
-    if: >-
-      always() && !cancelled() && github.event_name == 'pull_request' &&
-      needs.plan.result == 'success' &&
-      needs.package.result != 'failure' && needs.windows_package.result != 'failure'
+    name: PR / Generated and architecture
+    needs: plan
     uses: ./.github/workflows/generated-artifacts.yml
+    with:
+      source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      base_sha: ${{ github.event.pull_request.base.sha || '' }}
 
   certification:
     name: PR / Certification
     if: always()
-    needs: [plan, python, generated, package, windows_certification, browser, artifact_verification]
+    needs: [plan, python, package, windows_certification, browser, artifact_verification]
     runs-on: ubuntu-latest
     steps:
       - name: Stop certification on an invalid plan
@@ -513,10 +421,10 @@ jobs:
         run: |
           echo "::error::PR / Plan did not succeed. No downstream certification is valid."
           exit 1
-      - name: Require the exact PR artifact verification
-        if: github.event_name == 'pull_request' && needs.artifact_verification.result != 'success'
+      - name: Require exact generated artifacts and architecture verification
+        if: needs.artifact_verification.result != 'success'
         run: |
-          echo "::error::PR artifact verification did not succeed."
+          echo "::error::PR generated artifacts and architecture verification did not succeed."
           exit 1
       - uses: actions/checkout@v4
         with:
@@ -527,7 +435,7 @@ jobs:
           CI_NEEDS_JSON: >-
             {"plan":{"result":"${{ needs.plan.result }}"},
             "python":{"result":"${{ needs.python.result }}"},
-            "generated":{"result":"${{ needs.generated.result }}"},
+            "generated":{"result":"${{ needs.artifact_verification.result }}"},
             "package":{"result":"${{ needs.package.result }}"},
             "windows_certification":{"result":"${{ needs.windows_certification.result }}"},
             "browser":{"result":"${{ needs.browser.result }}"}}
@@ -537,7 +445,13 @@ jobs:
         run: python scripts/verify_ci_needs.py
       - name: Create exact-head certification receipt
         env:
-          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+          CI_NEEDS_JSON: >-
+            {"plan":{"result":"${{ needs.plan.result }}"},
+            "python":{"result":"${{ needs.python.result }}"},
+            "generated":{"result":"${{ needs.artifact_verification.result }}"},
+            "package":{"result":"${{ needs.package.result }}"},
+            "windows_certification":{"result":"${{ needs.windows_certification.result }}"},
+            "browser":{"result":"${{ needs.browser.result }}"}}
           MTG_EXACT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MTG_PR_NUMBER: ${{ github.event.pull_request.number }}
         run: >-

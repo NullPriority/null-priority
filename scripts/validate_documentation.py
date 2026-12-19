@@ -322,12 +322,29 @@ def historical_placement_failures(
     return failures
 
 
+def _artifact_output_paths(root: Path) -> frozenset[str]:
+    manifest_path = root / "platform" / "generated-artifacts.json"
+    if not manifest_path.is_file():
+        return frozenset()
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    return frozenset(
+        output
+        for row in data.get("generators", ())
+        if isinstance(row, dict) and row.get("storage") == "artifact"
+        for output in row.get("outputs", ())
+        if isinstance(output, str)
+    )
+
+
 def generated_source_failures(root: Path, policy: dict) -> list[str]:
     failures: list[str] = []
+    artifact_outputs = _artifact_output_paths(root)
     for relative, rule in sorted(policy.get("generated_dashboards", {}).items()):
         path = root / relative
         source = root / rule["source"]
         if not path.is_file():
+            if relative in artifact_outputs:
+                continue
             failures.append(f"{relative}: generated dashboard is missing")
             continue
         if not source.is_file():

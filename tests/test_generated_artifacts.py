@@ -39,11 +39,13 @@ from scripts.generated_artifacts import (
     GeneratorSpec,
     ROOT,
     all_outputs,
+    artifact_outputs,
     discover_tracked_generated_artifacts,
     load_manifest,
     parse_discovery,
     parse_manifest,
     topological_order,
+    tracked_outputs,
     validate_manifest_completeness,
 )
 from scripts.demo_four_player_protocol import validate_protocol_output
@@ -356,45 +358,73 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
         self.assertEqual("selected-owner", receipt["owner"])
 
     def test_cloud_bundle_round_trip_is_hash_and_commit_bound(self):
-        local = ROOT / "local"
-        local.mkdir(exist_ok=True)
-        with TemporaryDirectory(dir=local) as raw:
-            stage = Path(raw) / "bundle"
-            receipt = stage_bundle(str(stage))
-            installed = install_bundle(
-                str(stage),
-                str(receipt["source_commit"]),
-                write_receipt=False,
+        from scripts import cloud_generated_artifacts as cloud
+
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "config", "user.email", "bundle@example.invalid"], check=True)
+            subprocess.run(["git", "-C", str(root), "config", "user.name", "Bundle Test"], check=True)
+            (root / "rules").mkdir()
+            (root / "coverage").mkdir()
+            (root / "local").mkdir()
+            (root / "rules" / "manifest.json").write_text(
+                json.dumps({"effective_date": "2026-11-06", "source_sha256": "a" * 64}),
+                encoding="utf-8",
             )
-
-            self.assertEqual(len(all_outputs(load_manifest())), receipt["output_count"])
-            self.assertEqual([], installed["changed_outputs"])
-
-            receipt_path = ROOT / "local" / "imported-receipt.json"
-            with mock.patch(
-                "scripts.cloud_generated_artifacts.write_finalization_receipt",
-                return_value=(receipt_path, object()),
-            ) as writer:
-                imported = install_bundle(
-                    str(stage),
-                    str(receipt["source_commit"]),
-                )
-            writer.assert_called_once()
-            self.assertEqual(
-                str(receipt_path), imported["finalization_receipt"]
+            (root / "coverage" / "tracked.json").write_text('{"ok": true}\n', encoding="utf-8")
+            (root / "coverage" / "artifact.json").write_text('{"report": true}\n', encoding="utf-8")
+            subprocess.run(["git", "-C", str(root), "add", "rules/manifest.json", "coverage/tracked.json"], check=True)
+            subprocess.run(["git", "-C", str(root), "commit", "-qm", "init"], check=True)
+            specs = (
+                GeneratorSpec(
+                    id="tracked-owner", depends_on=(), outputs=("coverage/tracked.json",),
+                    check=("unused.py", "--check"), write=("unused.py", "--write"),
+                    write_with_database=None, write_policy="automatic", storage="tracked",
+                ),
+                GeneratorSpec(
+                    id="artifact-owner", depends_on=(), outputs=("coverage/artifact.json",),
+                    check=("unused.py", "--check"), write=("unused.py", "--write"),
+                    write_with_database=None, write_policy="automatic", storage="artifact",
+                ),
             )
-
-            relative = sorted(receipt["outputs"])[0]
-            (stage / relative).write_bytes(b"corrupt")
-            with self.assertRaisesRegex(
-                CloudGeneratedArtifactError,
-                "missing or corrupt",
+            stage = root / "local" / "bundle"
+            with (
+                mock.patch.object(cloud, "ROOT", root),
+                mock.patch.object(cloud, "_LOCAL_ROOT", (root / "local").resolve()),
+                mock.patch.object(cloud, "load_manifest", return_value=specs),
+                mock.patch.object(cloud, "tracked_worktree_source_fingerprint", return_value="f" * 64),
             ):
-                install_bundle(
+                receipt = cloud.stage_bundle(str(stage))
+                self.assertEqual(["coverage/tracked.json"], receipt["tracked_outputs"])
+                self.assertEqual(["coverage/artifact.json"], receipt["artifact_outputs"])
+                self.assertTrue((stage / "local" / "cloud-receipts" / "bundle.json").is_file())
+                installed = cloud.install_bundle(
                     str(stage),
                     str(receipt["source_commit"]),
                     write_receipt=False,
                 )
+                self.assertEqual(2, receipt["output_count"])
+                self.assertEqual([], installed["changed_outputs"])
+
+                # Legacy _cloud/bundle.json fallback stays readable.
+                legacy_path = stage / "_cloud" / "bundle.json"
+                legacy_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(stage / "local" / "cloud-receipts" / "bundle.json"), str(legacy_path))
+                legacy = cloud.install_bundle(str(stage), str(receipt["source_commit"]), write_receipt=False)
+                self.assertTrue(legacy["ok"])
+
+                receipt_path = root / "local" / "imported-receipt.json"
+                with mock.patch.object(
+                    cloud, "write_finalization_receipt", return_value=(receipt_path, object()),
+                ) as writer:
+                    imported = cloud.install_bundle(str(stage), str(receipt["source_commit"]))
+                writer.assert_called_once()
+                self.assertEqual(str(receipt_path), imported["finalization_receipt"])
+
+                (stage / "coverage" / "artifact.json").write_bytes(b"corrupt")
+                with self.assertRaisesRegex(CloudGeneratedArtifactError, "missing or corrupt"):
+                    cloud.install_bundle(str(stage), str(receipt["source_commit"]), write_receipt=False)
 
     def test_cloud_bundle_staging_refuses_paths_outside_local(self):
         with TemporaryDirectory() as outside:
@@ -478,11 +508,12 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             validate_reports(stale_assurance)
 
     def test_tracked_target_effect_assurance_is_corpus_derived_and_nonempty(self):
-        report = json.loads(
-            (ROOT / "coverage" / "oracle-coverage-commander.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        report_path = ROOT / "coverage" / "oracle-coverage-commander.json"
+        if not report_path.is_file():
+            specs = {spec.id: spec for spec in load_manifest()}
+            self.assertEqual("artifact", specs["compiler-corpus-coverage"].storage)
+            self.skipTest("Artifact-delivered oracle-coverage-commander.json is produced by generated-artifacts.yml")
+        report = json.loads(report_path.read_text(encoding="utf-8"))
         assurance = report["target_effect_corpus_assurance"]
         dimensions = assurance["dimensions"]
 
@@ -605,8 +636,13 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             report.discovered,
             discover_tracked_generated_artifacts(ROOT, discovery),
         )
-        self.assertEqual(set(report.discovered), set(owners))
+        self.assertEqual(set(report.discovered), set(tracked_outputs(specs)))
         self.assertEqual(len(owners), len(all_outputs(specs)))
+        self.assertEqual(
+            set(all_outputs(specs)),
+            set(tracked_outputs(specs)) | set(artifact_outputs(specs)),
+        )
+        self.assertFalse(set(tracked_outputs(specs)) & set(artifact_outputs(specs)))
         self.assertIn("coverage/rules-delta.json", report.discovered)
         self.assertIn("demo/pilot-a-bootstrap.json", report.discovered)
         self.assertIn("rules/rule-index.json", report.discovered)
@@ -702,13 +738,89 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
 
             with self.assertRaisesRegex(
                 GeneratedArtifactManifestError,
-                "registered generated outputs do not exist",
+                "registered tracked generated outputs do not exist",
             ):
                 validate_manifest_completeness(
                     (spec,),
                     discovery,
                     root=root,
                 )
+
+    def test_generated_completeness_rejects_tracked_artifact_output(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            coverage = root / "coverage"
+            coverage.mkdir()
+            (coverage / "derived.json").write_text("{}\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            spec = GeneratorSpec(
+                id="derived",
+                depends_on=(),
+                outputs=("coverage/derived.json",),
+                check=("unused.py", "--check"),
+                write=("unused.py", "--write"),
+                write_with_database=None,
+                write_policy="automatic",
+                storage="artifact",
+            )
+            discovery = GeneratedArtifactDiscoverySpec(
+                path_prefixes=("coverage/",),
+                path_globs=(),
+                explicit_paths=(),
+                markdown_statuses=("generated",),
+                content_markers=("automatically generated",),
+            )
+            with self.assertRaisesRegex(
+                GeneratedArtifactManifestError,
+                "artifact-delivered generated outputs must not be tracked",
+            ):
+                validate_manifest_completeness((spec,), discovery, root=root)
+
+    def test_validate_repository_fast_push_skips_history_scan_but_enforces_tracked_safety(self):
+        from scripts import validate_repository as repo_check
+
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / "ok.txt").write_text("clean\n", encoding="utf-8")
+            subprocess.run(["git", "add", "ok.txt"], cwd=root, check=True)
+            with mock.patch.object(repo_check, "ROOT", root):
+                count, _bytes = repo_check.validate_tracked_files(scan_history=False)
+                self.assertEqual(1, count)
+                (root / "bad.pem").write_text("secret\n", encoding="utf-8")
+                subprocess.run(["git", "add", "bad.pem"], cwd=root, check=True)
+                with self.assertRaisesRegex(ValueError, "forbidden tracked artifact: bad.pem"):
+                    repo_check.validate_tracked_files(scan_history=False)
+
+    def test_rules_scheduler_check_history_tracked_only_and_owner_split(self):
+        specs = {spec.id: spec for spec in load_manifest()}
+        self.assertEqual("manual", specs["harvest-outcome-history"].write_policy)
+        self.assertEqual("tracked", specs["harvest-outcome-history"].storage)
+        self.assertEqual("artifact", specs["rules-scheduler"].storage)
+        self.assertNotIn(
+            "coverage/harvest-outcome-history.json",
+            specs["rules-scheduler"].outputs,
+        )
+        self.assertIn(
+            "harvest-outcome-history",
+            specs["rules-scheduler"].depends_on,
+        )
+        import sys
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "scripts/update_rules_scheduler.py",
+                "--check-history",
+                "--tracked-only",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
 
     def test_generated_completeness_rejects_untracked_registered_output(self):
         with TemporaryDirectory() as raw:
@@ -1191,7 +1303,7 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             ):
                 self.assertEqual(1, finalizer.main())
                 self.assertEqual(frozenset(selected), write.call_args.kwargs["initial_selected_ids"])
-                check.assert_called_once_with(specs, compact_receipt=None)
+                check.assert_called_once_with(specs, compact_receipt=None, tracked_only=False)
                 receipt = json.loads(printed.call_args.args[0])
                 self.assertEqual(expected, receipt["resume_from"])
                 self.assertEqual(["unrelated"], receipt["failures"])
@@ -1202,11 +1314,19 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             path.name: path.read_text(encoding="utf-8")
             for path in workflow_dir.glob("*.yml")
         }
-        for name in ("ci.yml", "main-broad.yml", "nightly.yml"):
+        for name in ("main-broad.yml", "nightly.yml"):
             self.assertIn(
-                "python scripts/finalize_generated.py --check",
+                "python scripts/finalize_generated.py --check --tracked-only",
                 workflows[name],
             )
+        self.assertIn(
+            "uses: ./.github/workflows/generated-artifacts.yml",
+            workflows["ci.yml"],
+        )
+        self.assertIn(
+            "python scripts/finalize_generated.py --assemble",
+            workflows["generated-artifacts.yml"],
+        )
         self.assertNotIn(
             "python scripts/finalize_generated.py --check",
             workflows["main-smoke.yml"],
@@ -1215,25 +1335,10 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             "python scripts/certification_receipt.py verify-main",
             workflows["main-smoke.yml"],
         )
-        readiness = (
-            "      - name: Require current compiler corpus before expensive certification\n"
-            "        run: python scripts/update_compiler_corpus_coverage.py --check\n"
-        )
-        source_readiness = (
-            "      - name: Require current generated source before expensive certification\n"
-            "        run: python scripts/update_architecture_audit.py --check-source-readiness\n"
-        )
         plan = workflows["ci.yml"].split("\n  plan:\n", 1)[1].split("\n  python:\n", 1)[0]
-        for block in (readiness, source_readiness):
-            self.assertIn(block, plan)
-            self.assertEqual(1, workflows["ci.yml"].count(block))
-        # Only the declared read-only pre-matrix checks are early boundaries.
-        # Every other owner check still belongs to the canonical coordinator.
-        combined = "\n".join(
-            text.replace(readiness, "").replace(source_readiness, "")
-            if name == "ci.yml" else text
-            for name, text in workflows.items()
-        )
+        self.assertNotIn("update_compiler_corpus_coverage.py --check", plan)
+        self.assertNotIn("update_architecture_audit.py --check-source-readiness", plan)
+        combined = "\n".join(workflows.values())
         for spec in load_manifest():
             command = "python " + " ".join(spec.check)
             self.assertNotIn(command, combined)
@@ -1270,19 +1375,18 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
         )
         self.assertIn(".venv/bin/python", hook)
         self.assertIn(".venv/Scripts/python.exe", hook)
-        self.assertIn("--source-checkpoint", hook)
         self.assertIn("validate_push_refs.py", hook)
-        self.assertIn("git diff --quiet --ignore-submodules --", hook)
-        self.assertIn("git diff --cached --quiet --ignore-submodules --", hook)
         self.assertIn("validate_repository.py", hook)
-        self.assertIn("--verify-receipt", hook)
+        self.assertIn("--fast-push", hook)
+        self.assertNotIn("--source-checkpoint", hook)
+        self.assertNotIn("--verify-receipt", hook)
+        self.assertNotIn("--check-source-readiness", hook)
         self.assertNotIn("--write", hook)
         workflow = (ROOT / ".github/workflows/generated-artifacts.yml").read_text(encoding="utf-8")
         self.assertLess(workflow.index("--phase pre-corpus"), workflow.index("  corpus:"))
         self.assertIn("--owner compact-ci-card-dependencies", workflow)
 
-    def _run_pre_push_fixture(self, *, safety=0, receipt=0,
-                              checkpoint=False, pinned_database=None):
+    def _run_pre_push_fixture(self, *, safety=0):
         shell=shutil.which('sh')
         if shell is None and (git:=shutil.which('git')) is not None:
             bundled=Path(git).resolve().parent.parent/'usr/bin/sh.exe'
@@ -1304,41 +1408,29 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
                 "#!/bin/sh\n"
                 "printf '%s\\n' \"$*\" >> hook-calls.txt\n"
                 "case \"$*\" in\n"
-                f"  *\"--tracked-only\"*) exit {safety} ;;\n"
-                f"  *\"--verify-receipt\"*) exit {receipt} ;;\n"
+                f"  *\"--fast-push\"*) exit {safety} ;;\n"
                 "esac\n",
                 encoding="utf-8",
                 newline="\n",
             )
             python.chmod(0o755)
-            environment=dict(os.environ)
-            environment.pop('QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON',None)
-            environment.pop('MTG_CARD_DB',None)
-            if checkpoint:
-                environment["QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON"] = "fixture"
-            if pinned_database:
-                environment["MTG_CARD_DB"] = pinned_database
             result=subprocess.run([shell,(ROOT/'.githooks/pre-push').as_posix()],cwd=root,
-                input=update, env=environment, capture_output=True, text=True, encoding='utf-8')
+                input=update, env=dict(os.environ), capture_output=True, text=True, encoding='utf-8')
             calls=(root/'hook-calls.txt').read_text(encoding='utf-8').splitlines()
         return result, calls
 
     def test_pre_push_never_bypasses_repository_safety(self):
-        for checkpoint in (False, True):
-            result, calls = self._run_pre_push_fixture(safety=79, checkpoint=checkpoint)
-            self.assertEqual(result.returncode, 79, result.stderr)
-            self.assertFalse(any("finalize_generated.py" in call for call in calls))
+        result, calls = self._run_pre_push_fixture(safety=79)
+        self.assertEqual(result.returncode, 79, result.stderr)
+        self.assertTrue(any("--fast-push" in call for call in calls))
+        self.assertFalse(any("finalize_generated.py" in call for call in calls))
 
     def test_pre_push_checks_receipts_without_writing_or_starting_tests(self):
-        for checkpoint, receipt in ((True, 1), (False, 0), (False, 1)):
-            result, calls = self._run_pre_push_fixture(
-                checkpoint=checkpoint, receipt=receipt, pinned_database="card snapshot.sqlite3")
-            self.assertEqual(result.returncode, 0 if checkpoint else receipt, result.stderr)
-            self.assertFalse(any("--write" in call or "quick_gate.py" in call for call in calls))
-            self.assertEqual(not checkpoint, any(
-                "--verify-receipt --db card snapshot.sqlite3" in call for call in calls))
-            self.assertEqual(not checkpoint and not receipt, any(
-                "--check-source-readiness" in call for call in calls))
+        result, calls = self._run_pre_push_fixture(safety=0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(any("validate_push_refs.py" in call for call in calls))
+        self.assertTrue(any("--fast-push" in call for call in calls))
+        self.assertFalse(any("--write" in call or "quick_gate.py" in call or "--verify-receipt" in call or "--check-source-readiness" in call for call in calls))
 
     def test_finalizer_checks_the_architecture_policy_before_publication(self):
         self.assertIn(

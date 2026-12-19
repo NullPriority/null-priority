@@ -740,6 +740,73 @@ class GeneratedOwnerCacheTests(unittest.TestCase):
             ),
         )
 
+    def test_reusable_artifact_lookup_accepts_ci_caller_referencing_generator(self):
+        from scripts.find_reusable_workflow_artifact import find_reusable_run
+
+        responses = {
+            "repos/acme/quorune/actions/artifacts?name=owner-key&per_page=100": {
+                "artifacts": [
+                    {"created_at": "2026-08-21T05:00:00Z", "expired": False, "workflow_run": {"id": 50}},
+                    {"created_at": "2026-08-21T04:00:00Z", "expired": False, "workflow_run": {"id": 40}},
+                    {"created_at": "2026-08-21T03:00:00Z", "expired": False, "workflow_run": {"id": 30}},
+                    {"created_at": "2026-08-21T02:00:00Z", "expired": False, "workflow_run": {"id": 20}},
+                ]
+            },
+            "repos/acme/quorune/actions/runs/50": {
+                "status": "completed", "conclusion": "success",
+                "path": ".github/workflows/other.yml",
+                "referenced_workflows": [{"path": ".github/workflows/generated-artifacts.yml"}],
+                "head_repository": {"full_name": "acme/quorune"},
+            },
+            "repos/acme/quorune/actions/runs/40": {
+                "status": "completed", "conclusion": "success",
+                "path": ".github/workflows/ci.yml",
+                "referenced_workflows": [],
+                "head_repository": {"full_name": "acme/quorune"},
+            },
+            "repos/acme/quorune/actions/runs/30": {
+                "status": "completed", "conclusion": "success",
+                "path": ".github/workflows/ci.yml",
+                "referenced_workflows": [{"path": "acme/quorune/.github/workflows/generated-artifacts.yml@refs/heads/main"}],
+                "head_repository": {"full_name": "fork/quorune"},
+            },
+            "repos/acme/quorune/actions/runs/20": {
+                "status": "completed", "conclusion": "success",
+                "path": ".github/workflows/ci.yml",
+                "referenced_workflows": [{"path": "acme/quorune/.github/workflows/generated-artifacts.yml@refs/heads/main"}],
+                "head_repository": {"full_name": "acme/quorune"},
+            },
+        }
+        self.assertEqual(
+            20,
+            find_reusable_run(
+                artifact_name="owner-key",
+                repository="acme/quorune",
+                fetch_json=responses.__getitem__,
+            ),
+        )
+
+    def test_owner_input_identity_excludes_local_receipts_and_native_binaries(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            self._repository(root)
+            spec, _groups = self._fixture(root)
+            broad_spec = replace(spec, input_groups=(), input_paths=("*", "**/*"))
+            empty_groups = GeneratedArtifactInputGroups(groups=(("empty", ("nonexistent/*.py",)),))
+            baseline = owner_input_identity(
+                broad_spec, specs=(broad_spec,), input_groups=empty_groups, root=root, database=None,
+            )
+            (root / "local" / "cloud-receipts" / "owners").mkdir(parents=True)
+            (root / "local" / "cloud-receipts" / "owners" / "fixture-owner.json").write_text("{}\n", encoding="utf-8")
+            (root / "_cloud" / "owners").mkdir(parents=True)
+            (root / "_cloud" / "owners" / "old.json").write_text("{}\n", encoding="utf-8")
+            (root / "_quorune_rules_native.cp312-win_amd64.pyd").write_bytes(b"binary")
+            (root / "_quorune_rules_native.cpython-312-x86_64-linux-gnu.so").write_bytes(b"so")
+            after = owner_input_identity(
+                broad_spec, specs=(broad_spec,), input_groups=empty_groups, root=root, database=None,
+            )
+            self.assertEqual(baseline.fingerprint, after.fingerprint)
+
 
 if __name__ == "__main__":
     unittest.main()
