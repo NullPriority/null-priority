@@ -622,27 +622,34 @@
       "rule_id": "103.5b",
       "rule_text_sha256": "9c1e5cc64f4cdaea14044500885760efa2bacf0e642c140bcac38f300ad11786",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.session.CommanderSession",
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.mulligan_redraw",
+        "quorune.compiler.action_permission_templates.mulligan_redraw_permission_handler",
+        "quorune.semantic_runtime.action_permissions.MulliganRedrawPermissionHandler",
+        "quorune.session.CommanderSession"
       ],
       "executable_test_ids": [
-        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven"
+        "tests.test_mulligan_and_turns.SerumPowderTests.test_serum_redraw_private_choice_keeps_interleaved_declarations_and_replays",
+        "tests.test_mulligan_and_turns.SerumPowderTests.test_serum_redraw_retains_counted_london_penalty",
+        "tests.test_mulligan_and_turns.SerumPowderTests.test_serum_redraw_repeats_and_records_finite_library",
+        "tests.test_mulligan_and_turns.SerumPowderTests.test_serum_powder_compiler_requires_exact_complete_hand_permission"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_103_5b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 103.5b (starting-game procedure) remains unverified; representative section witness linked."
+        "Verified CR 103.5b mulligan-time special action (Serum Powder): available before declaring keep/mulligan across later mulligan rounds even after other players have declared, privately offered and replayed, rejected for wrong seats/stale offers/bottoming/empty hands, and requires the player to still declare keep/mulligan afterward."
       ]
     },
     {
