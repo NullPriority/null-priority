@@ -189,6 +189,11 @@ def validate_runtime_handler_descriptors(
             if handler_id == CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER:
                 CastActivateLifeProhibitionHandler().validate(descriptor)
                 continue
+            from ..morph import VARIABLE_X_FACE_DOWN_METHOD_HANDLER_IDS
+            if handler_id in VARIABLE_X_FACE_DOWN_METHOD_HANDLER_IDS.values():
+                from .morph import default_variable_x_morph_registry
+                default_variable_x_morph_registry().validate(descriptor)
+                continue
             raise SemanticNodeError(
                 f"Unknown runtime handler ID {handler_id!r}"
             )

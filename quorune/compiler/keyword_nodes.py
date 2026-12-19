@@ -38,10 +38,12 @@ from ..renown import RENOWN_MECHANIC_ID, RenownSpec
 from ..modular import MODULAR_MECHANIC_ID, ModularSpec
 from ..morph import (
     compile_fixed_mana_face_down_method,
+    compile_variable_x_face_down_method,
     FACE_DOWN_CAST_METHODS,
     FACE_DOWN_METHOD_CAPABILITY_IDS,
     FACE_DOWN_METHOD_RUNTIME_EVENTS,
     face_down_method_handler_descriptor,
+    VARIABLE_X_FACE_DOWN_METHOD_CAPABILITY_IDS,
 )
 from .cumulative_effect_cost_upkeep import cumulative_effect_cost_upkeep_node
 from .cumulative_graveyard_upkeep import cumulative_graveyard_upkeep_node
@@ -529,20 +531,35 @@ def fixed_mana_morph_keyword_node(
     capability_profile: str,
     residuals: list[OracleResidual],
 ) -> OracleNode | None:
-    """Lower one ordinary fixed-mana face-down method or retain its blocker."""
+    """Lower one ordinary fixed-mana or variable-{X} face-down method or retain its blocker."""
 
     if len(mechanics) != 1 or mechanics[0] not in _FACE_DOWN_METHOD_MECHANICS:
         return None
     method = mechanics[0]
     spec = compile_fixed_mana_face_down_method(material_line)
+    is_variable_x = False
+    if spec is None:
+        variable_spec = compile_variable_x_face_down_method(material_line)
+        if variable_spec is not None and variable_spec.method == method:
+            spec = variable_spec
+            is_variable_x = True
     ordinary = spec is not None and spec.method == method
+    capability_id = (
+        VARIABLE_X_FACE_DOWN_METHOD_CAPABILITY_IDS[method]
+        if is_variable_x
+        else FACE_DOWN_METHOD_CAPABILITY_IDS[method]
+    )
     gate = explicit_capability_gate(
-        FACE_DOWN_METHOD_CAPABILITY_IDS[method],
+        capability_id,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
     if ordinary:
-        reason = f"{method.title()} depends on a blocked typed fixed-mana contract"
+        reason = (
+            f"{method.title()} with variable {{X}} depends on a blocked typed variable-X contract (CR 702.37f)"
+            if is_variable_x
+            else f"{method.title()} depends on a blocked typed fixed-mana contract"
+        )
         blockers = gate.blockers
     else:
         reason, blockers = _unsupported_face_down_cost_residual(method, material_line)
@@ -570,7 +587,11 @@ def fixed_mana_morph_keyword_node(
         lowerable=ordinary,
         exact=ordinary and not residual_ids,
         template_id=(
-            f"{method}-fixed-mana-face-down-special-action-v1"
+            (
+                f"{method}-variable-x-face-down-special-action-v1"
+                if is_variable_x
+                else f"{method}-fixed-mana-face-down-special-action-v1"
+            )
             if ordinary
             else None
         ),

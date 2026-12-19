@@ -380,11 +380,28 @@ class FixedManaMorphCompilerTests(unittest.TestCase):
         )
 
     def test_nonordinary_morph_costs_remain_residual(self):
+        from quorune.morph import (
+            VARIABLE_X_MORPH_CAPABILITY_ID,
+            VARIABLE_X_MORPH_HANDLER_ID,
+        )
+
         variable_ir, variable = self.morph_node("Warbreak Trumpeter")
+        self.assertTrue(variable.lowerable)
         self.assertFalse(variable.exact)
         self.assertTrue(variable.residual_ids)
         self.assertTrue(variable_ir.material_residuals)
-        self.assertIsNone(variable.template_id)
+        self.assertEqual(
+            "morph-variable-x-face-down-special-action-v1",
+            variable.template_id,
+        )
+        self.assertEqual(
+            (VARIABLE_X_MORPH_CAPABILITY_ID,),
+            variable.capability_dependencies,
+        )
+        self.assertEqual(
+            VARIABLE_X_MORPH_HANDLER_ID,
+            variable.handlers[0]["handler_id"],
+        )
 
         nonmana = self.compile("Gift of Doom")
         self.assertTrue(nonmana.material_residuals)

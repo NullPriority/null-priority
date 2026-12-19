@@ -173,7 +173,9 @@ class RulesB4w3TbaMorphTests(unittest.TestCase):
         self._assert_replay_ok(session, "b4w3-703-4q-replay", min_commands=4)
 
     def test_b4w3_702_37f_variable_x_morph_classified_residual_and_non_x_preserved(self):
-        """CR 702.37f — Variable {X} face-down costs stay residual with explicit variable-X blocker."""
+        """CR 702.37f — Ordinary variable {X} face-down costs lower gated on Wave 10 caps."""
+        from quorune.morph import VARIABLE_X_FACE_DOWN_METHOD_CAPABILITY_IDS
+
         for line, method in (
             ("Morph {X}.", "morph"),
             ("Morph {X}{X}{R}.", "morph"),
@@ -193,12 +195,38 @@ class RulesB4w3TbaMorphTests(unittest.TestCase):
                     residuals=residuals,
                 )
                 self.assertIsNotNone(node)
-                self.assertFalse(node.lowerable)
+                self.assertTrue(node.lowerable)
                 self.assertFalse(node.exact)
-                self.assertIsNone(node.template_id)
+                self.assertEqual(
+                    f"{method}-variable-x-face-down-special-action-v1",
+                    node.template_id,
+                )
                 self.assertEqual(1, len(residuals))
-                self.assertEqual(("mechanic:morph-variable-x-cost",), residuals[0].blockers)
+                self.assertEqual("dependency_contract", residuals[0].kind)
+                self.assertEqual(
+                    (f"capability:{VARIABLE_X_FACE_DOWN_METHOD_CAPABILITY_IDS[method]}",),
+                    residuals[0].blockers,
+                )
                 self.assertIn("702.37f", residuals[0].reason)
+
+        # Unsupported variable-{X} symbols keep the explicit variable-X blocker.
+        residuals = []
+        node = fixed_mana_morph_keyword_node(
+            node_id="front:n1",
+            line="Morph {X}{W/P}.",
+            material_line="Morph {X}{W/P}.",
+            span=SourceSpan(start=0, end=15, line=1),
+            mechanics=("morph",),
+            capability_registry=None,
+            capability_profile="commander_review",
+            residuals=residuals,
+        )
+        self.assertIsNotNone(node)
+        self.assertFalse(node.lowerable)
+        self.assertFalse(node.exact)
+        self.assertIsNone(node.template_id)
+        self.assertEqual(("mechanic:morph-variable-x-cost",), residuals[0].blockers)
+        self.assertIn("702.37f", residuals[0].reason)
 
         # Non-variable unsupported costs keep the generic unsupported-cost blocker.
         for line, method in (
