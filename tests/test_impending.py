@@ -96,8 +96,8 @@ class FixedManaImpendingTests(unittest.TestCase):
                 card.controller = "B"
                 self.assertEqual({}, card.annotations)
                 mark_resolving_cast_facts(card, item)
-                card.zone = "battlefield"
                 reset_card_after_zone_change(card, destination="battlefield", stack_to_battlefield=True)
+                card.zone = "battlefield"
                 self.assertEqual(spec.to_dict(), card.annotations[PAID_IMPENDING_FIELD])
                 card.zone = "graveyard"
                 reset_card_after_zone_change(card, destination="graveyard", stack_to_battlefield=False)

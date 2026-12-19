@@ -252,7 +252,7 @@ def _visible_observers(host, candidates, source_zones, *, include_static, skip_p
     from .phasing_model import PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION, PREPARED_PHASE_IN_VERSION
 
     zones = source_zones or {}
-    check_phasing = getattr(host.state, "phasing_lifecycle_version", None) in (
+    check_phasing = getattr(getattr(host, "state", None), "phasing_lifecycle_version", None) in (
         PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION, PREPARED_PHASE_IN_VERSION,
     )
     unique = {}
@@ -352,7 +352,7 @@ def capture_zone_trigger_snapshot(
 
     # Only pre-event capture consults live identity. Later discovery must
     # still see a detached observer that has since left or changed control.
-    cards = getattr(host.state, "cards", None)
+    cards = getattr(getattr(host, "state", None), "cards", None)
     if isinstance(cards, Mapping):
         candidates = tuple(candidates)
         for source in candidates:

@@ -1316,7 +1316,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         engine.apply_effect(effect,actor='A')
         current=engine._effective_card_data(source)
         self.assertEqual({'artifact','creature'},engine._type_parts(current['type_line'])[0])
-        self.assertEqual({'bird'},engine._type_parts(current['type_line'])[1])
+        self.assertEqual({'bird','clue'},engine._type_parts(current['type_line'])[1])
         self.assertEqual(('2','2'),(current['power'],current['toughness']))
         self.assertEqual(['W','U'],current['colors'])
 
@@ -1432,7 +1432,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
             effective["type_line"]
         )
         self.assertEqual({"artifact", "creature"}, card_types)
-        self.assertEqual({"bird"}, subtypes)
+        self.assertEqual({"bird", "clue"}, subtypes)
         self.assertEqual(["W", "U"], effective["colors"])
         self.assertEqual("2", effective["power"])
         self.assertEqual("2", effective["toughness"])

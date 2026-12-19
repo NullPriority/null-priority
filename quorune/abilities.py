@@ -1033,7 +1033,7 @@ def _ability_zones(
     # this inference. Paying life or sacrificing/exiling another object from
     # your graveyard is harmless.
     if not re.search(
-        r"\b(?:sacrifice(?! another\b)"
+        r"\b(?:sacrifice(?! (?:another|a|an)\b)"
         r"|exile(?! (?:another|(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other) [a-z][a-z -]* cards? from your graveyard\b)"
         r"|put|return|discard|destroy)\b",
         lower_cost,
