@@ -16,8 +16,30 @@ from .linked_loyalty_exile_model import LOYALTY_X_CAPABILITY
 LOYALTY_X_DAMAGE_FIELD = "loyalty_x_target_set_version"
 LOYALTY_X_DAMAGE_CAPABILITY = "damage.batch.loyalty_x_each_target"
 LOYALTY_X_DAMAGE_MECHANIC = "loyalty-x-damage-each-of-up-to-three-targets"
+LOYALTY_X_DEATH_EXILE_FIELD = "loyalty_x_death_exile_version"
+LOYALTY_X_DEATH_EXILE_CAPABILITY = "damage.target.loyalty_x_death_exile"
+LOYALTY_X_DEATH_EXILE_MECHANIC = "loyalty-x-damage-death-exile"
 
 _CREATURE = {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1}
+_CREATURE_OR_PLANESWALKER = {
+    "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature", "planeswalker"], "count": 1,
+}
+
+
+def loyalty_x_death_exile_target_schema():
+    return dict(_CREATURE_OR_PLANESWALKER)
+
+
+def loyalty_x_death_exile_instruction():
+    from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_FIELD, DamageDeathExileScope
+
+    return {
+        "op": "damage",
+        "source": "$source",
+        "target": "$target.0",
+        LOYALTY_X_DEATH_EXILE_FIELD: 1,
+        DAMAGE_DEATH_EXILE_FIELD: DamageDeathExileScope.DEALT_PERMANENTS.value,
+    }
 
 
 def loyalty_damage_target_schema(*, variable):
@@ -47,6 +69,23 @@ def loyalty_damage_capabilities(*, effects, target_schema, mechanics, active_zon
             and isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
             and FrozenMap(target_schema) == FrozenMap(loyalty_damage_target_schema(variable=False))):
         return (MULTIPLIER_CAPABILITY, "target.revalidate_resolution")
+    if (effect == loyalty_x_death_exile_instruction()
+            and type(effect[LOYALTY_X_DEATH_EXILE_FIELD]) is int
+            and LOYALTY_X_DEATH_EXILE_MECHANIC in mechanics
+            and _linked_loyalty_cost_is_closed(cost_schema, "choose")
+            and isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
+            and FrozenMap(target_schema) == FrozenMap(loyalty_x_death_exile_target_schema())):
+        from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_CAPABILITY
+
+        return (
+            LOYALTY_X_DEATH_EXILE_CAPABILITY,
+            LOYALTY_X_CAPABILITY,
+            DAMAGE_DEATH_EXILE_CAPABILITY,
+            "damage.amount.positive",
+            "damage.result.creature_mark",
+            "damage.result.planeswalker_loyalty",
+            "target.revalidate_resolution",
+        )
     if not (
         effect == loyalty_x_damage_instruction() and type(effect[LOYALTY_X_DAMAGE_FIELD]) is int
         and LOYALTY_X_DAMAGE_MECHANIC in mechanics
@@ -106,9 +145,12 @@ def loyalty_damage_runtime_dependencies(program):
             raise ValueError("Combat damage multiplication requires the admitted complete turn rule")
         return required
     if not (
-        set(program.capability_dependencies).intersection((MULTIPLIER_CAPABILITY, LOYALTY_X_DAMAGE_CAPABILITY))
+        set(program.capability_dependencies).intersection(
+            (MULTIPLIER_CAPABILITY, LOYALTY_X_DAMAGE_CAPABILITY, LOYALTY_X_DEATH_EXILE_CAPABILITY)
+        )
         or MULTIPLIER_OPERATION in nested_effect_operations(values)
         or contains_nested_key(values, LOYALTY_X_DAMAGE_FIELD)
+        or contains_nested_key(values, LOYALTY_X_DEATH_EXILE_FIELD)
     ):
         return ()
     from .linked_loyalty_exile_shapes import has_plain_loyalty_catalog
@@ -128,6 +170,27 @@ def is_closed_loyalty_damage_program(program):
     except (TypeError, ValueError, KeyError):
         return False
     return bool(required) and set(required).issubset(program.capability_dependencies)
+
+
+def bind_loyalty_x_death_exile_damage(host, effect, item):
+    from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_FIELD, DamageDeathExileScope
+
+    amount = item.x_value
+    if (effect != loyalty_x_death_exile_instruction()
+            or type(effect[LOYALTY_X_DEATH_EXILE_FIELD]) is not int
+            or item.kind not in {"activated_ability", "activated_ability_copy"}
+            or type(amount) is not int or amount < 0
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True
+            or len(item.targets) != 1 or not isinstance(item.targets[0], str) or not item.targets[0]):
+        raise ValueError("Loyalty X death-exile damage needs its exact announced X and single revalidated target")
+    return {
+        "op": "damage",
+        "source": "$source",
+        "target": item.targets[0],
+        "amount": amount,
+        DAMAGE_DEATH_EXILE_FIELD: DamageDeathExileScope.DEALT_PERMANENTS.value,
+    }
 
 
 def bind_loyalty_x_target_damage(host, effect, item):

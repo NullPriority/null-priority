@@ -24,6 +24,25 @@ def _bind_opponent_draw_result(host, item, raw_effect):
 
 
 def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
+    from ..emblem_program_model import (
+        EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD,
+        each_opponent_upkeep_damage_emblem_spec,
+        uses_each_opponent_upkeep_damage_emblem,
+    )
+
+    if uses_each_opponent_upkeep_damage_emblem(raw_effect):
+        try:
+            each_opponent_upkeep_damage_emblem_spec(raw_effect, materialized=False)
+            from ..team import TeamLedger
+
+            ledger = TeamLedger.read(host.state)
+            recipients = [
+                seat for seat in host.active_seats
+                if seat != item.controller and ledger.are_opponents(item.controller, seat)
+            ]
+            return True, {**raw_effect, "recipients": recipients}
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules.event_player_result_shapes import DEATHTOUCH_COMBAT_POISON_FIELD, bind_deathtouch_combat_poison
 
     if DEATHTOUCH_COMBAT_POISON_FIELD in raw_effect:
@@ -531,6 +550,12 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
         from ..rules.zoyowas_justice import MARKER_FIELD as ZJ_MARKER, execute_zoyowas_justice
         if ZJ_MARKER in raw_effect:
             return True, execute_zoyowas_justice(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.balor import MARKER_FIELD as BALOR_MARKER, execute_balor_mode
+        if BALOR_MARKER in raw_effect:
+            return True, execute_balor_mode(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.wand_of_wonder import MARKER_FIELD as WOW_MARKER, execute_wand_of_wonder
+        if WOW_MARKER in raw_effect:
+            return True, execute_wand_of_wonder(host, item, raw_effect, instruction_pointer=instruction_pointer)
         from ..rules.murmurs_from_beyond import OPERATION as MFB_OP, reveal_top_cards
         if raw_effect.get("op") == MFB_OP and raw_effect.get("stage") == "start" and "revealed" not in raw_effect:
             revealed = reveal_top_cards(

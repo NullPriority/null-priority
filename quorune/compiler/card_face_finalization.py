@@ -50,6 +50,16 @@ def finalize_card_faces(record,faces,*,material_line_for,capability_registry,cap
         capability_profile=capability_profile,
     )
     from .linked_exile_return_templates import scope_repeated_blink_slots
+    from .balor import compile_balor_faces
+    from .wand_of_wonder import compile_wand_of_wonder_faces
 
+    faces = compile_balor_faces(
+        faces, material_line_for=material_line_for,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    faces = compile_wand_of_wonder_faces(
+        faces, material_line_for=material_line_for,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
     faces = scope_declared_card_faces(scope_entry_designation_faces(faces))
     return tuple(scope_repeated_blink_slots(face) for face in faces)

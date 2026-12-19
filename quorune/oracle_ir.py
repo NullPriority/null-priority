@@ -1087,6 +1087,7 @@ def _typed_whole_spell_face(
     from .compiler.chefs_kiss import compile_chefs_kiss_face
     from .compiler.murmurs_from_beyond import compile_murmurs_from_beyond_face
     from .compiler.zoyowas_justice import compile_zoyowas_justice_face
+    from .compiler.plunge_into_darkness import compile_plunge_into_darkness_face
 
     for _compile_w12 in (
         compile_slaughter_the_strong_face,
@@ -1095,6 +1096,7 @@ def _typed_whole_spell_face(
         compile_chefs_kiss_face,
         compile_murmurs_from_beyond_face,
         compile_zoyowas_justice_face,
+        compile_plunge_into_darkness_face,
     ):
         _w12_face = _compile_w12(
             face_id=face_id, face_name=face_name or record.name, oracle_text=oracle_text, material_rows=material_rows,
