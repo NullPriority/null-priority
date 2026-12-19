@@ -202,8 +202,33 @@ def committed_mill_card_template(text):
     return None
 
 
+SELECTED_GRAVEYARD_MILL_TEMPLATE = "mill-selected-player-graveyard-count-v1"
+SELECTED_GRAVEYARD_MILL_MECHANIC = "selected-player-graveyard-mill"
+
+
+def selected_player_graveyard_mill_template(text: str) -> FixedMillEffectTemplate | None:
+    """Lower one mandatory target-player mill equal to that player's graveyard size."""
+    normalized = " ".join(text.strip().split())
+    if re.fullmatch(
+        r"Target player mills X cards, where X is the number of cards in that player['’]s graveyard\.?",
+        normalized,
+        re.IGNORECASE,
+    ) is None:
+        return None
+    from ..selected_graveyard_mill_count import SelectedGraveyardMillCount
+
+    return FixedMillEffectTemplate(
+        template_id=SELECTED_GRAVEYARD_MILL_TEMPLATE,
+        effect={"op": "mill", "player": "$target.0", "count": SelectedGraveyardMillCount().to_dict()},
+        target_schema=_target_schema("any"),
+        mechanic_ids=(MILL_MECHANIC_ID, SELECTED_GRAVEYARD_MILL_MECHANIC, "cr-115-targets"),
+    )
+
+
 def fixed_mill_effect_template(text: str) -> FixedMillEffectTemplate | None:
     """Lower one mandatory Mill through a closed count and recipient shape."""
+    if selected_graveyard := selected_player_graveyard_mill_template(text):
+        return selected_graveyard
     if re.fullmatch(r"Each opponent mills cards equal to the number of cards in their hand\.?$",
                     text.strip(), re.IGNORECASE):
         return _mill_template(

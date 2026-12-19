@@ -171,6 +171,11 @@ class DynamicEntryCounterAmountSpec:
             raise EntryCounterError(
                 "Only public-query entry counter amounts accept a quantity"
             )
+        if self.value_source is DynamicEntryCounterValueSource.MANA_WAS_SPENT and (
+            self.calculation is DynamicEntryCounterCalculation.MULTIPLY
+            and (self.coefficient != 1 or self.offset != 0)
+        ):
+            raise EntryCounterError("Mana-spent entry counters require the unmodified total mana spent")
         if self.value_source is DynamicEntryCounterValueSource.ESCAPED and (
             self.calculation is not DynamicEntryCounterCalculation.FIXED_IF_AT_LEAST
             or self.minimum != 1

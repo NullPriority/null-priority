@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..entry_counter_model import (
     DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID, PAID_COLOR_ENTRY_CAPABILITY, PAID_GREEN_PAIRS_ENTRY_CAPABILITY,
-    DynamicEntryCounterCalculation,
+    DynamicEntryCounterCalculation, DynamicEntryCounterValueSource,
 )
 from ..spell_mana_counts import MANA_SPENT_COUNTS_CAPABILITY
 
@@ -19,6 +19,9 @@ def paid_color_entry_runtime_dependencies(program):
         node = handler.validate(descriptor)
         if node.amount_spec.mana_color is not None:
             required.update((PAID_COLOR_ENTRY_CAPABILITY, MANA_SPENT_COUNTS_CAPABILITY))
+        if (node.amount_spec.value_source is DynamicEntryCounterValueSource.MANA_WAS_SPENT
+                and node.amount_spec.calculation is DynamicEntryCounterCalculation.MULTIPLY):
+            required.add(MANA_SPENT_COUNTS_CAPABILITY)
         if node.amount_spec.calculation is DynamicEntryCounterCalculation.PAID_GREEN_PAIRS:
             if node.counter_name != "+1/+1" or node.rule_id != "614.1c":
                 raise ValueError("Paid green pairs place only +1/+1 entry counters")
