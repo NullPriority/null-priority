@@ -1131,17 +1131,39 @@
       "rule_id": "613.11",
       "rule_text_sha256": "dd3cc6f2aa13a9c4d950901eaf522804fde1ee44950e199b108495fc8492f019",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.player_maximum",
-        "quorune.static_player_restriction_model"
+        "quorune.maximum_hand_size.GameRuleEffectEntry",
+        "quorune.maximum_hand_size.collect_game_rule_effects",
+        "quorune.maximum_hand_size.order_game_rule_effects",
+        "quorune.maximum_hand_size.apply_hand_size_queue",
+        "quorune.maximum_hand_size.game_rule_entry_from_effect",
+        "quorune.semantic_runtime.life_prohibitions",
+        "quorune.semantic_runtime.player_target_protection",
+        "quorune.semantic_runtime.activation_restrictions",
+        "quorune.rules.protected_attack_payments",
+        "quorune.rules.defender_declaration",
+        "quorune.continuous_effect_state.active_resolution_declaration_rule_effects"
       ],
       "executable_test_ids": [
         "tests.test_hand_size_adjustments.HandSizeAdjustmentTests.test_current_adjustments_add_clamp_at_zero_and_preserve_no_maximum",
         "tests.test_hand_size_adjustments.HandSizeAdjustmentTests.test_actual_gnat_miser_changes_only_opponents_and_forces_exact_private_cleanup",
-        "tests.test_static_player_restrictions.StaticPlayerRestrictionRuntimeTests.test_actual_dosan_cast_restricts_each_actor_turn_but_keeps_mana_abilities"
+        "tests.test_static_player_restrictions.StaticPlayerRestrictionRuntimeTests.test_actual_dosan_cast_restricts_each_actor_turn_but_keeps_mana_abilities",
+        "tests.test_rules_b3w7_613_11_readers.TestB3w7Cr61311Readers.test_b3w7_613_11_reader_life_prohibitions_uses_queue",
+        "tests.test_rules_b3w7_613_11_readers.TestB3w7Cr61311Readers.test_b3w7_613_11_reader_untap_restraint_uses_queue_in_timestamp_order",
+        "tests.test_rules_b3w7_613_11_readers.TestB3w7Cr61311Readers.test_b3w7_613_11_reader_source_block_pairs_uses_queue_in_timestamp_order",
+        "tests.test_rules_b3w8_613_11_final.TestB3w8Cr61311FinalReaders.test_b3w8_613_11_reader_all_player_turn_rule_uses_queue",
+        "tests.test_rules_b3w8_613_11_final.TestB3w8Cr61311FinalReaders.test_b3w8_613_11_reader_maximum_hand_size_uses_queue_in_timestamp_order",
+        "tests.test_rules_b3w8_613_11_final.TestB3w8Cr61311FinalReaders.test_b3w8_613_11_reader_activation_restrictions_uses_queue",
+        "tests.test_rules_b3w8_613_11_final.TestB3w8Cr61311FinalReaders.test_b3w8_613_11_reader_defender_declaration_uses_queue",
+        "tests.test_rules_b3w9_613_close.TestB3w9Cr61311Closure.test_b3w9_life_prohibitions_single_pass_queue_and_no_life_loss",
+        "tests.test_rules_b3w9_613_close.TestB3w9Cr61311Closure.test_b3w9_player_target_protection_routes_journal_through_queue",
+        "tests.test_rules_b3w9_613_close.TestB3w9Cr61311Closure.test_b3w9_protected_attack_payments_uses_queue_in_timestamp_order",
+        "tests.test_rules_b3w9_613_close.TestB3w9Cr61311Closure.test_b3w9_active_resolution_declaration_rule_effects_uses_queue",
+        "tests.test_rules_b3w9_613_close.TestB3w9Cr61311Closure.test_b3w9_613_11_queue_negative_cost_mod_and_validation_fail_closed",
+        "tests.test_rules_b3w9_613_close.TestB3w9Cr61311Closure.test_b3w9_613_11_hand_size_queue_timestamp_precedence"
       ],
       "required_scenarios": [
         "positive",
@@ -1151,14 +1173,14 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
-        "multiplayer"
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "general timestamp-ordered evaluation across all game-rule-modifying continuous effects is not unified in one CR 613.11 owner"
-      ],
+      "blockers": [],
       "notes": [
-        "Hand-size adjustments and represented player/cost restrictions apply through dedicated owners rather than a single rule-effect queue."
+        "Promoted in B3 Wave 9: all 20 journaled CR 613.11 game-rule continuous effect models plus ResolvedNoMaximumHandSize are registered in quorune.maximum_hand_size.collect_game_rule_effects and ordered deterministically by (timestamp, order_key). Every journaled reader now routes through the shared queue with single-pass collection in life_prohibitions, player_target_protection, protected_attack_payments, defender_declaration, activation_restrictions, and active_resolution_declaration_rule_effects. Cost modifications (ResolvedNextSpellCostReduction) fail closed and are skipped by the timestamp queue because CR 613.11 routes them through CR 601.2f. Static hand-size components are folded through order_game_rule_effects / apply_hand_size_queue; static boolean prohibitions (static_player_restriction_model) remain order-independent under CR 101.2."
       ]
     }
   ]
