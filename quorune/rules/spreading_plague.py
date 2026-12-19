@@ -30,6 +30,37 @@ def effect_spec() -> dict[str, object]:
     }
 
 
+def _live_entrant_colors(host, *, card_ref: str, identity: str):
+    """Return current Layer-5 colors of the exact entering incarnation, or None if unavailable."""
+    state = getattr(host, "state", None)
+    cards = getattr(state, "cards", None) if state is not None else None
+    if not isinstance(cards, Mapping):
+        return None
+    live = None
+    for candidate in cards.values():
+        if (
+            getattr(candidate, "ref", None) == card_ref
+            and getattr(candidate, "logical_object_id", None) == identity
+            and getattr(candidate, "zone", None) == "battlefield"
+            and not getattr(candidate, "phased_out", False)
+        ):
+            live = candidate
+            break
+    if live is None:
+        return None
+    query = getattr(host, "_public_object_query_result", None)
+    if callable(query):
+        colors = query(live).colors
+        if isinstance(colors, (list, tuple, set, frozenset)):
+            return colors
+    effective = getattr(host, "_effective_card_data", None)
+    if callable(effective):
+        colors = effective(live).get("colors")
+        if isinstance(colors, (list, tuple, set, frozenset)):
+            return colors
+    return None
+
+
 def bind(host, item, raw_effect: Mapping[str, object]) -> dict[str, object]:
     if raw_effect.get("op") != OPERATION:
         return dict(raw_effect)
@@ -50,7 +81,11 @@ def bind(host, item, raw_effect: Mapping[str, object]) -> dict[str, object]:
         or not isinstance(colors, (list, tuple))
     ):
         raise ValueError("Spreading Plague trigger lost its sealed entering creature snapshot")
-    normalized_colors = sorted({str(c).upper() for c in colors if str(c).strip()})
+    # 10/4/2004 oracle ruling: check the live entrant's current colors at resolution;
+    # fall back to the sealed snapshot (LKI) if it left, phased out, or changed incarnation.
+    live_colors = _live_entrant_colors(host, card_ref=card_ref, identity=identity)
+    effective_colors = colors if live_colors is None else live_colors
+    normalized_colors = sorted({str(c).upper() for c in effective_colors if str(c).strip()})
     return {
         "op": OPERATION,
         "schema_version": 1,

@@ -196,6 +196,70 @@ class FamTriggerEffectWave7TamiyosCompleationTests(InheritedNativeFixture, unitt
             engine.card_db = orig_db
             self.db = orig_test_db
 
+    def test_p1_28_tamiyo_blink_does_not_tap_new_incarnations_enchanted_permanent(self):
+        record = self.pinned_db.lookup("Tamiyo's Compleation", fuzzy=False)
+        game = self.session(20261728)
+        engine = game.engine
+        orig_db = engine.card_db
+        orig_test_db = self.db
+
+        class _CombinedDb:
+            def __getattr__(self, name):
+                return getattr(self_pinned, name)
+
+            def lookup(self, name, *args, **kwargs):
+                try:
+                    return self_pinned.lookup(name, *args, **kwargs)
+                except KeyError:
+                    return orig_db.lookup(name, *args, **kwargs)
+
+            def by_oracle_id(self, oracle_id):
+                try:
+                    return self_pinned.by_oracle_id(oracle_id)
+                except KeyError:
+                    return orig_db.by_oracle_id(oracle_id)
+
+        self_pinned = self.pinned_db
+        combined = _CombinedDb()
+        engine.card_db = combined
+        self.db = combined
+        try:
+            register_generated_programs(
+                self.pinned_db, engine.semantics, (record,),
+                capability_registry=self.registry, capability_profile="commander_review",
+                promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+                promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+            )
+            bear = self.add(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="BEAR-NEW")
+            aura = self.add(engine, "Tamiyo's Compleation", seat="A", zone="battlefield", ref="TAMIYO-BLINK")
+            aura.attached_to = bear.object_id
+            bear.attachments.append(aura.object_id)
+
+            prog = next(
+                p for p in engine.semantics.programs_for_oracle(record.oracle_id)
+                if p.event == rules.EVENT
+            )
+            # Trigger sealed an older logical_object_id before the Aura blinked onto BEAR-NEW.
+            stale_item = StackItem(
+                stack_id="stack-tamiyo-stale", ref="STACK-TAMIYO-STALE", kind="triggered_ability", controller="A",
+                label="Tamiyo's Compleation", source_object_id=aura.object_id, semantic_key=prog.key,
+                context={"event": "permanent.enter", "source_logical_object_id": f"{aura.logical_object_id}-stale"},
+            )
+            self.assertEqual([], bind_ability_resolution_ordinals(engine, stale_item, list(prog.effects)))
+            self.assertFalse(bear.tapped)
+
+            # Missing source_logical_object_id must not fall through to self-compare on live.
+            missing_id_item = StackItem(
+                stack_id="stack-tamiyo-noid", ref="STACK-TAMIYO-NOID", kind="triggered_ability", controller="A",
+                label="Tamiyo's Compleation", source_object_id=aura.object_id, semantic_key=prog.key,
+                context={"event": "permanent.enter"},
+            )
+            self.assertEqual([], bind_ability_resolution_ordinals(engine, missing_id_item, list(prog.effects)))
+            self.assertFalse(bear.tapped)
+        finally:
+            engine.card_db = orig_db
+            self.db = orig_test_db
+
 
 if __name__ == "__main__":
     unittest.main()
