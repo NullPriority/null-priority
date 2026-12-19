@@ -11,6 +11,7 @@ Exact locked-file hook required to activate live commits:
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+import copy
 from dataclasses import dataclass
 from typing import Any
 
@@ -213,6 +214,7 @@ def collect_kellan_nonhand_cast_triggers(host: Any, cast_event: Any) -> tuple[di
             card.zone != "battlefield"
             or card.controller != controller
             or getattr(card, "phased_out", False)
+            or getattr(card, "face_down", False)
             or _card_name(host, card) != SOURCE_NAME
         ):
             continue
@@ -230,6 +232,65 @@ def collect_kellan_nonhand_cast_triggers(host: Any, cast_event: Any) -> tuple[di
             "binding": binding.to_dict(),
         })
     return tuple(sorted(triggers, key=lambda item: item["source_ref"]))
+
+
+def kellan_nonhand_cast_trigger_items(
+    host: Any,
+    cast_event: Any,
+    *,
+    spell_item: Any | None = None,
+) -> list[Any]:
+    """Build triggered-ability StackItems for active Kellan, the Kid sources."""
+    from ..model import StackItem
+
+    descriptors = collect_kellan_nonhand_cast_triggers(host, cast_event)
+    if not descriptors:
+        return []
+    cards_by_ref = {
+        str(getattr(src, "ref", "")): src
+        for src in getattr(getattr(host, "state", None), "cards", {}).values()
+    }
+    seats = list(getattr(host, "seats", ()))
+    items: list[StackItem] = []
+    for desc in descriptors:
+        binding = desc["binding"]
+        src_card = cards_by_ref.get(binding["source_ref"])
+        if src_card is None:
+            continue
+        ref = host._next_ref("S")
+        spell_label = getattr(spell_item, "label", None) if spell_item is not None else None
+        label = (
+            f"{SOURCE_NAME} — {spell_label}"
+            if spell_label
+            else f"{SOURCE_NAME} — cast permanent or put land"
+        )
+        stack_ref = (
+            getattr(spell_item, "ref", None)
+            if spell_item is not None
+            else getattr(cast_event, "stack_ref", None)
+        )
+        context: dict[str, Any] = {
+            "op": OPERATION,
+            "source_ref": binding["source_ref"],
+            "source_logical_object_id": src_card.logical_object_id,
+            "kellan_binding": copy.deepcopy(binding),
+        }
+        if stack_ref:
+            context["stack"] = stack_ref
+        items.append(
+            StackItem(
+                stack_id=host._stable_runtime_id("stack", ref),
+                ref=ref,
+                kind="triggered_ability",
+                controller=desc["controller"],
+                label=label,
+                source_object_id=src_card.object_id,
+                semantic_key=f"{OPERATION}:nonhand_cast",
+                visibility=seats,
+                context=context,
+            )
+        )
+    return items
 
 
 def eligible_kellan_permanent_cards(host: Any, controller: str, max_mana_value: int) -> tuple[Any, ...]:
