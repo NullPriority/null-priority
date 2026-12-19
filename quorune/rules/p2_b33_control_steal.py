@@ -543,6 +543,15 @@ def resolve_espers_to_magicite_reflexive(
             "fizzled": True,
         }
 
+    # CR 205.3d: a permanent that becomes an artifact and loses all other card types
+    # loses subtypes not associated with the Artifact type (e.g. creature subtypes).
+    artifact_subtypes = tuple(
+        chosen.get("artifact_subtypes", ())
+        if "artifact_subtypes" in chosen
+        else ()
+    )
+    supertypes = tuple(chosen.get("supertypes", ()))
+    type_line = " ".join((*supertypes, "Token", "Artifact"))
     token = {
         "name": chosen.get("name"),
         "controller": caster,
@@ -550,9 +559,9 @@ def resolve_espers_to_magicite_reflexive(
         "mana_cost": chosen.get("mana_cost", ""),
         "mana_value": max(0, int(chosen.get("mana_value", 0))),
         "types": ("Artifact",),
-        "subtypes": tuple(chosen.get("subtypes", ())),
-        "supertypes": tuple(chosen.get("supertypes", ())),
-        "type_line": "Token Artifact",
+        "subtypes": artifact_subtypes,
+        "supertypes": supertypes,
+        "type_line": type_line,
         "colors": list(chosen.get("colors", ())),
         "abilities": list(chosen.get("abilities", ())),
         "keywords": list(chosen.get("keywords", ())),
