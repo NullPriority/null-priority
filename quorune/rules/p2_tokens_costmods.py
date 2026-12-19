@@ -418,7 +418,7 @@ def kitt_kanto_combat_trigger(
         "granted_keywords": ("trample",),
         "duration": "until_end_of_turn",
         "goaded_by": controller,
-        "goad_until": f"{active_player}_next_turn",
+        "goad_until": f"{controller}_next_turn",
     }
 
 
