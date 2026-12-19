@@ -14,6 +14,34 @@ CREATURE_OR_LAND_QUERY_KIND = "hand_entry_creature_or_land"
 DAMAGE_PERMANENT_HAND_KIND = "combat_damage_bounded_hand_permanent"
 LAND_COUNT_PERMANENT_HAND_KIND = "controlled_land_count_bounded_hand_permanent"
 LAND_COUNT_PERMANENT_HAND_CAPABILITY = "zone.move.departure_draw_land_bounded_permanent"
+CAST_X_PERMANENT_HAND_KIND = "cast_x_bounded_hand_permanent"
+
+
+def cast_x_permanent_hand_query():
+    return {"kind": CAST_X_PERMANENT_HAND_KIND, "schema_version": 1, "limit": "$context.announced_x"}
+
+
+def _cast_x_bounded_hand_query(value, *, resolved):
+    limit = value.get("limit")
+    valid_limit = type(limit) is int and limit >= 0
+    if not resolved and limit == "$context.announced_x":
+        valid_limit = True
+    if (set(value) != {"kind", "schema_version", "limit"} or type(value["schema_version"]) is not int
+            or value["schema_version"] != 1 or not valid_limit):
+        raise ValueError("Announced-X hand entry requires its closed announced X bound")
+    return ObjectQuerySpec(zones=("hand",), types_any=PERMANENT_TYPES)
+
+
+def bind_cast_x_permanent_hand_query(item, raw_effect):
+    query = raw_effect.get("query") if isinstance(raw_effect, Mapping) else None
+    if not isinstance(query, Mapping) or query.get("kind") != CAST_X_PERMANENT_HAND_KIND:
+        return raw_effect
+    if raw_effect.get("op") != "put_card_from_hand" or dict(query) != cast_x_permanent_hand_query():
+        raise ValueError("Announced-X hand entry requires its exact unbound query")
+    announced = getattr(item, "x_value", None)
+    if type(announced) is not int or announced < 0:
+        raise ValueError("Announced-X hand entry requires a nonnegative integer X")
+    return {**raw_effect, "query": {**query, "limit": announced}}
 
 
 def land_count_permanent_hand_query():
@@ -118,6 +146,8 @@ def decode_hand_entry_queries(value: Mapping[str, Any], *, resolved=False) -> tu
         return (decode_hand_query(value),)
     if value.get("kind") == LAND_COUNT_PERMANENT_HAND_KIND:
         return (_land_count_permanent_hand_query(value, resolved=resolved),)
+    if value.get("kind") == CAST_X_PERMANENT_HAND_KIND:
+        return (_cast_x_bounded_hand_query(value, resolved=resolved),)
     if value.get("kind") == DAMAGE_PERMANENT_HAND_KIND:
         return (_damage_bounded_hand_query(value, resolved=resolved),)
     from .rules.permanent_subtype_hand_queries import PERMANENT_SUBTYPE_HAND_KIND, decode_permanent_subtype_hand_query
@@ -152,8 +182,8 @@ def decode_hand_entry_queries(value: Mapping[str, Any], *, resolved=False) -> tu
 
 def hand_entry_matches(row, queries: tuple[ObjectQuerySpec, ...], *, descriptor=None) -> bool:
     kind = descriptor.get("kind") if descriptor is not None else None
-    if kind in {LAND_COUNT_PERMANENT_HAND_KIND, DAMAGE_PERMANENT_HAND_KIND}:
-        bound = descriptor["limit" if kind == LAND_COUNT_PERMANENT_HAND_KIND else "amount"]
+    if kind in {LAND_COUNT_PERMANENT_HAND_KIND, CAST_X_PERMANENT_HAND_KIND, DAMAGE_PERMANENT_HAND_KIND}:
+        bound = descriptor["amount" if kind == DAMAGE_PERMANENT_HAND_KIND else "limit"]
         if not ManaValueFilter(ManaValueComparison.AT_MOST, bound).matches(row.mana_value):
             return False
     return any(object_matches_query(row, query) for query in queries)
@@ -179,6 +209,11 @@ def hand_entry_query_capabilities(value):
 
         return (LAND_COUNT_PERMANENT_HAND_CAPABILITY, MANA_VALUE_FILTER_CAPABILITY,
                 *object_query_capabilities(LAND_COUNT_METRIC.predicate()))
+    if isinstance(value, Mapping) and value.get("kind") == CAST_X_PERMANENT_HAND_KIND:
+        _cast_x_bounded_hand_query(value, resolved=False)
+        from .mana_value_filter import MANA_VALUE_FILTER_CAPABILITY
+        from .query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
+        return (DECLARED_AMOUNT_CAPABILITY, MANA_VALUE_FILTER_CAPABILITY)
     if isinstance(value, Mapping) and value.get("kind") == DAMAGE_PERMANENT_HAND_KIND:
         _damage_bounded_hand_query(value, resolved=False)
         from .rules.controlled_subtype_damage_batch import COMBAT_CAPABILITY

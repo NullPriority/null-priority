@@ -259,6 +259,36 @@ def fixed_draw_then_hand_entry_template(text: str):
     return ("fixed-draw-then-private-hand-entry-v1", (*draw[1], *entry.effects), None, mechanics)
 
 
+def cast_x_draw_then_hand_entry_spell_compiler(fallback):
+    from ..hand_entry_queries import cast_x_permanent_hand_query
+    from ..query_effect_amount_model import CastXAmountSpec
+
+    pattern = re.compile(
+        r"Draw X cards\. Then you may put a permanent card with mana value X or less "
+        r"from your hand onto the battlefield tapped\.",
+        re.IGNORECASE,
+    )
+
+    def compile_spell(text, **context):
+        if pattern.fullmatch(" ".join(text.split())) is not None:
+            effects = (
+                {"op": "draw", "player": "$controller", "count": CastXAmountSpec().to_dict(), "private": True},
+                {"op": "put_card_from_hand", "player": "$controller",
+                 "query": cast_x_permanent_hand_query(), "tapped": True},
+            )
+            mechanics = (
+                "closed-effect-program",
+                "declared-effect-amount",
+                "cr-121-drawing-a-card",
+                FIXED_PRIVATE_HAND_ENTRY_MECHANIC,
+                "fixed-public-zone-move",
+            )
+            return ("cast-x-draw-then-bounded-hand-entry-v1", effects, None, mechanics)
+        return fallback(text, **context)
+
+    return compile_spell
+
+
 def source_departure_land_bounded_hand_node(*, node_id, line, material_line, span, card_name,
                                             capability_registry, capability_profile, residuals):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
