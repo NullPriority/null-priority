@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/handling-triggered-abilities.json"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
+      "implementation_components": [
+        "mechanics/contracts/handling-triggered-abilities.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; every numbered CR 603 record is pinned by the Handling Triggered Abilities contract."]
+      "notes": [
+        "Section heading; every numbered CR 603 record is pinned by the Handling Triggered Abilities contract."
+      ]
     },
     {
       "rule_id": "603.1",
@@ -25,12 +31,19 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.oracle_ir.compile_oracle_card", "mechanics/contracts/handling-triggered-abilities.json"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
+      "implementation_components": [
+        "quorune.oracle_ir.compile_oracle_card",
+        "mechanics/contracts/handling-triggered-abilities.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Defines the when, whenever, and at syntax; behavioral recognition is reviewed by the following clauses."]
+      "notes": [
+        "Defines the when, whenever, and at syntax; behavioral recognition is reviewed by the following clauses."
+      ]
     },
     {
       "rule_id": "603.1a",
@@ -39,12 +52,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.oracle_ir.compile_oracle_card", "StackItem.context"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "quorune.oracle_ir.compile_oracle_card",
+        "StackItem.context"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["post-effect targeting restrictions and uncounterability instructions are not generically separated from trigger effects", "trigger stack characteristics do not carry a universal typed instruction model"],
-      "notes": ["Selected target schemas and uncounterability facts exist, but do not establish this complete instruction grammar."]
+      "blockers": [
+        "post-effect targeting restrictions and uncounterability instructions are not generically separated from trigger effects",
+        "trigger stack characteristics do not carry a universal typed instruction model"
+      ],
+      "notes": [
+        "Selected target schemas and uncounterability facts exist, but do not establish this complete instruction grammar."
+      ]
     },
     {
       "rule_id": "603.1b",
@@ -53,12 +80,25 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.oracle_ir.compile_oracle_card"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "quorune.oracle_ir.compile_oracle_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["the engine has no period-scoped history accumulator for multi-condition all instructions", "the Oracle compiler leaves this sentence family residual"],
-      "notes": ["Ordinary event journals are not a substitute for the rule's typed historical condition."]
+      "blockers": [
+        "the engine has no period-scoped history accumulator for multi-condition all instructions",
+        "the Oracle compiler leaves this sentence family residual"
+      ],
+      "notes": [
+        "Ordinary event journals are not a substitute for the rule's typed historical condition."
+      ]
     },
     {
       "rule_id": "603.2",
@@ -67,12 +107,35 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.zone_trigger_events.normalized_zone_trigger_events", "quorune.trigger_discovery.dispatch_semantic_event", "quorune.oracle_ir.compile_oracle_card"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_waits_for_stabilization_then_becomes_top_stack_object", "tests.test_zone_trigger_events.ZoneTriggerEventModelTests.test_derives_exact_enter_and_death_events", "tests.test_oracle_ir.OracleIRTests.test_fixed_life_self_enter_trigger_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["authoritative normalized events and compiled trigger programs still cover selected event and wording families rather than the universal trigger grammar", "targeted, modal, intervening-if, reflexive, state, and visibility-dependent trigger families remain residual"],
-      "notes": ["Represented immutable zone occurrences now create exactly one pending trigger per matching event without executing its effect, and fixed targetless life triggers replay without arbitration; universal event matching remains incomplete."]
+      "implementation_components": [
+        "quorune.zone_trigger_events.normalized_zone_trigger_events",
+        "quorune.trigger_discovery.dispatch_semantic_event",
+        "quorune.oracle_ir.compile_oracle_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_waits_for_stabilization_then_becomes_top_stack_object",
+        "tests.test_zone_trigger_events.ZoneTriggerEventModelTests.test_derives_exact_enter_and_death_events",
+        "tests.test_oracle_ir.OracleIRTests.test_fixed_life_self_enter_trigger_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "authoritative normalized events and compiled trigger programs still cover selected event and wording families rather than the universal trigger grammar",
+        "targeted, modal, intervening-if, reflexive, state, and visibility-dependent trigger families remain residual"
+      ],
+      "notes": [
+        "Represented immutable zone occurrences now create exactly one pending trigger per matching event without executing its effect, and fixed targetless life triggers replay without arbitration; universal event matching remains incomplete."
+      ]
     },
     {
       "rule_id": "603.2a",
@@ -81,12 +144,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._dispatch_semantic_event", "CommanderEngine._grant_priority"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_waits_for_stabilization_then_becomes_top_stack_object"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["activation prohibitions and cast timing restrictions do not share a generic negative-interaction test with every trigger source", "trigger compiler coverage remains partial"],
-      "notes": ["Represented triggers are dispatched independently of the cast and activation action generator."]
+      "implementation_components": [
+        "CommanderEngine._dispatch_semantic_event",
+        "CommanderEngine._grant_priority"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_waits_for_stabilization_then_becomes_top_stack_object"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "activation prohibitions and cast timing restrictions do not share a generic negative-interaction test with every trigger source",
+        "trigger compiler coverage remains partial"
+      ],
+      "notes": [
+        "Represented triggers are dispatched independently of the cast and activation action generator."
+      ]
     },
     {
       "rule_id": "603.2b",
@@ -95,12 +174,31 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._enter_step", "CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_preflight_v080.NormalizedZoneEventTests.test_declarative_event_condition_matches_normalized_context", "tests.test_multiplayer_rules.MultiplayerRuleTests.test_delayed_trigger_queues_at_matching_step"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["not every beginning-of-phase or beginning-of-step Oracle trigger compiles to the normalized step event", "no complete command-replay matrix covers all phases, steps, skipped steps, and extra phases"],
-      "notes": ["The turn engine emits represented step-begin events and delayed triggers match them exactly."]
+      "implementation_components": [
+        "CommanderEngine._enter_step",
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_preflight_v080.NormalizedZoneEventTests.test_declarative_event_condition_matches_normalized_context",
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_delayed_trigger_queues_at_matching_step"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "not every beginning-of-phase or beginning-of-step Oracle trigger compiles to the normalized step event",
+        "no complete command-replay matrix covers all phases, steps, skipped steps, and extra phases"
+      ],
+      "notes": [
+        "The turn engine emits represented step-begin events and delayed triggers match them exactly."
+      ]
     },
     {
       "rule_id": "603.2c",
@@ -109,12 +207,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._dispatch_semantic_event", "quorune.trigger_processing.enqueue_trigger_batch"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._dispatch_semantic_event",
+        "quorune.trigger_processing.enqueue_trigger_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["normalized events do not carry a generic occurrence list that can create one trigger per occurrence", "selected batch suppression handles one-or-more wording but not the general multiple-occurrence rule"],
-      "notes": ["One dispatch normally creates one trigger per matching program; the exception requires a typed occurrence model."]
+      "blockers": [
+        "normalized events do not carry a generic occurrence list that can create one trigger per occurrence",
+        "selected batch suppression handles one-or-more wording but not the general multiple-occurrence rule"
+      ],
+      "notes": [
+        "One dispatch normally creates one trigger per matching program; the exception requires a typed occurrence model."
+      ]
     },
     {
       "rule_id": "603.2d",
@@ -123,12 +235,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_panharmonicon_adds_one_matching_enter_trigger"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["additional-trigger evaluation uses selected Panharmonicon and Roaming Throne wording rather than a generic nonrecursive count pipeline", "delayed and reflexive exclusions and multiple modifier interactions are not universally represented"],
-      "notes": ["Exact represented cards add trigger copies, but the broad rule remains blocked."]
+      "implementation_components": [
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_panharmonicon_adds_one_matching_enter_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "additional-trigger evaluation uses selected Panharmonicon and Roaming Throne wording rather than a generic nonrecursive count pipeline",
+        "delayed and reflexive exclusions and multiple modifier interactions are not universally represented"
+      ],
+      "notes": [
+        "Exact represented cards add trigger copies, but the broad rule remains blocked."
+      ]
     },
     {
       "rule_id": "603.2e",
@@ -137,12 +266,25 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["becomes-attached, becomes-blocked, tapped, and untapped transitions do not use one edge-sensitive trigger detector", "entry-state versus battlefield-transition distinction is not generic"],
-      "notes": ["Status mutation exists, but no universal becomes-event boundary is claimed."]
+      "blockers": [
+        "becomes-attached, becomes-blocked, tapped, and untapped transitions do not use one edge-sensitive trigger detector",
+        "entry-state versus battlefield-transition distinction is not generic"
+      ],
+      "notes": [
+        "Status mutation exists, but no universal becomes-event boundary is claimed."
+      ]
     },
     {
       "rule_id": "603.2f",
@@ -151,12 +293,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["StateProjector", "CommanderEngine._semantic_event_sources"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "hidden_information"],
+      "implementation_components": [
+        "StateProjector",
+        "CommanderEngine._semantic_event_sources"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
       "covered_scenarios": [],
-      "blockers": ["trigger detection does not carry a universal all-players-visibility predicate", "private-zone sources use selected active-zone programs rather than a complete visibility rule"],
-      "notes": ["Projection secrecy is enforced separately and is not evidence that hidden sources cannot trigger."]
+      "blockers": [
+        "trigger detection does not carry a universal all-players-visibility predicate",
+        "private-zone sources use selected active-zone programs rather than a complete visibility rule"
+      ],
+      "notes": [
+        "Projection secrecy is enforced separately and is not evidence that hidden sources cannot trigger."
+      ]
     },
     {
       "rule_id": "603.2g",
@@ -165,12 +321,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.apply_replacement", "CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "replacement_effects.apply_replacement",
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["not every event producer dispatches only after the complete replacement and prevention pipeline", "stateful prevention and nested replacement events remain incomplete"],
-      "notes": ["Selected producers dispatch their final event, but a universal prevented-or-replaced event invariant is not yet proved."]
+      "blockers": [
+        "not every event producer dispatches only after the complete replacement and prevention pipeline",
+        "stateful prevention and nested replacement events remain incomplete"
+      ],
+      "notes": [
+        "Selected producers dispatch their final event, but a universal prevented-or-replaced event invariant is not yet proved."
+      ]
     },
     {
       "rule_id": "603.2h",
@@ -179,12 +350,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.oracle_ir.compile_oracle_card"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "quorune.oracle_ir.compile_oracle_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["the source controller's indicated-action history is not represented as a typed per-turn trigger fact", "the complete do-this-only-once-each-turn grammar remains residual"],
-      "notes": ["Per-turn activation limits elsewhere do not implement this trigger instruction."]
+      "blockers": [
+        "the source controller's indicated-action history is not represented as a typed per-turn trigger fact",
+        "the complete do-this-only-once-each-turn grammar remains residual"
+      ],
+      "notes": [
+        "Per-turn activation limits elsewhere do not implement this trigger instruction."
+      ]
     },
     {
       "rule_id": "603.3",
@@ -193,12 +378,26 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.trigger_processing.enqueue_trigger_batch", "CommanderEngine._stabilize", "quorune.trigger_processing.place_trigger_items"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_waits_for_stabilization_then_becomes_top_stack_object"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
+      "implementation_components": [
+        "quorune.trigger_processing.enqueue_trigger_batch",
+        "CommanderEngine._stabilize",
+        "quorune.trigger_processing.place_trigger_items"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_waits_for_stabilization_then_becomes_top_stack_object"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["A represented trigger remains pending during its event, is placed as a noncard triggered-ability object above the existing stack during stabilization, and priority is granted afterward."]
+      "notes": [
+        "A represented trigger remains pending during its event, is placed as a noncard triggered-ability object above the existing stack during stabilization, and priority is granted afterward."
+      ]
     },
     {
       "rule_id": "603.3a",
@@ -207,12 +406,26 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._dispatch_semantic_event", "StackItem.controller"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_controller_is_frozen_at_trigger_time", "tests.test_oracle_ir.OracleIRTests.test_self_dies_trigger_uses_last_known_controller"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._dispatch_semantic_event",
+        "StackItem.controller"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_controller_is_frozen_at_trigger_time",
+        "tests.test_oracle_ir.OracleIRTests.test_self_dies_trigger_uses_last_known_controller"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["Ordinary and self-departure triggers capture the source controller at trigger time; later control changes do not rewrite the stack object's controller. Delayed-trigger provenance is reviewed separately."]
+      "notes": [
+        "Ordinary and self-departure triggers capture the source controller at trigger time; later control changes do not rewrite the stack object's controller. Delayed-trigger provenance is reviewed separately."
+      ]
     },
     {
       "rule_id": "603.3b",
@@ -221,16 +434,36 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.trigger_processing.enqueue_trigger_batch", "quorune.trigger_processing.begin_pending_trigger_batch", "CommanderEngine._stabilize"],
+      "implementation_components": [
+        "quorune.trigger_processing.enqueue_trigger_batch",
+        "quorune.trigger_processing.begin_pending_trigger_batch",
+        "CommanderEngine._stabilize"
+      ],
       "executable_test_ids": [
         "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_simultaneous_transform_apnap_state_and_replay",
         "tests.test_preflight_v080.NormalizedZoneEventTests.test_simultaneous_semantic_triggers_use_apnap_and_owner_order",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "interaction", "multiplayer", "replay"],
-      "blockers": ["trigger batches do not separate ordinary triggers from abilities triggered by another ability triggering", "the complete repeat-SBA-then-new-trigger two-part loop lacks exact replay coverage"],
-      "notes": ["Represented triggers discovered across one pre-priority stabilization window merge until placement starts, including damage and resulting state-action triggers, then use APNAP controller groups and controller-selected order. The distinct second part for abilities triggered by another ability triggering remains unimplemented."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "trigger batches do not separate ordinary triggers from abilities triggered by another ability triggering",
+        "the complete repeat-SBA-then-new-trigger two-part loop lacks exact replay coverage"
+      ],
+      "notes": [
+        "Represented triggers discovered across one pre-priority stabilization window merge until placement starts, including damage and resulting state-action triggers, then use APNAP controller groups and controller-selected order. The distinct second part for abilities triggered by another ability triggering remains unimplemented."
+      ]
     },
     {
       "rule_id": "603.3c",
@@ -239,12 +472,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._begin_pending_trigger_target_selection", "quorune.oracle_ir.compile_oracle_card"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._begin_pending_trigger_target_selection",
+        "quorune.oracle_ir.compile_oracle_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["generic modal triggered abilities and per-mode target legality are not compiled", "no-mode removal is not represented for every modal trigger"],
-      "notes": ["Modal spell infrastructure cannot be inferred to cover triggered abilities."]
+      "blockers": [
+        "generic modal triggered abilities and per-mode target legality are not compiled",
+        "no-mode removal is not represented for every modal trigger"
+      ],
+      "notes": [
+        "Modal spell infrastructure cannot be inferred to cover triggered abilities."
+      ]
     },
     {
       "rule_id": "603.3d",
@@ -253,12 +500,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._begin_pending_trigger_target_selection", "quorune.targets.target_plan"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information"],
+      "implementation_components": [
+        "CommanderEngine._begin_pending_trigger_target_selection",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
       "covered_scenarios": [],
-      "blockers": ["complete CR 601.2c-d choices, division, targets, and legality are not shared by all triggered abilities", "illegal ability removal is only represented for selected target schemas"],
-      "notes": ["Unsupported mandatory target grammar stops for arbitration instead of advertising an executable trigger choice."]
+      "blockers": [
+        "complete CR 601.2c-d choices, division, targets, and legality are not shared by all triggered abilities",
+        "illegal ability removal is only represented for selected target schemas"
+      ],
+      "notes": [
+        "Unsupported mandatory target grammar stops for arbitration instead of advertising an executable trigger choice."
+      ]
     },
     {
       "rule_id": "603.4",
@@ -267,12 +529,32 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._semantic_event_condition_matches", "CommanderEngine._prepare_stack_resolution", "quorune.spell_history_transform.spell_history_transform_condition_holds", "quorune.rules.event_subscriptions.intervening_recheck_condition"],
-      "executable_test_ids": ["tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_padeem_hexproof_and_intervening_upkeep_condition", "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_legacy_transform_intervening_identity_and_transform_count", "tests.test_conditioned_multi_event_triggers.ConditionedMultiEventTriggerTests.test_naomi_own_entry_and_attack_resolve_even_after_source_leaves", "tests.test_conditioned_multi_event_triggers.ConditionedMultiEventTriggerTests.test_naomi_skips_false_entry_and_rechecks_the_attack_condition"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._semantic_event_condition_matches",
+        "CommanderEngine._prepare_stack_resolution",
+        "quorune.spell_history_transform.spell_history_transform_condition_holds",
+        "quorune.rules.event_subscriptions.intervening_recheck_condition"
+      ],
+      "executable_test_ids": [
+        "tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_padeem_hexproof_and_intervening_upkeep_condition",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_legacy_transform_intervening_identity_and_transform_count",
+        "tests.test_conditioned_multi_event_triggers.ConditionedMultiEventTriggerTests.test_naomi_own_entry_and_attack_resolve_even_after_source_leaves",
+        "tests.test_conditioned_multi_event_triggers.ConditionedMultiEventTriggerTests.test_naomi_skips_false_entry_and_rechecks_the_attack_condition"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["Represented intervening conditions are checked before trigger creation and again immediately before resolution; a false second check removes the trigger without its effect."]
+      "notes": [
+        "Represented intervening conditions are checked before trigger creation and again immediately before resolution; a false second check removes the trigger without its effect."
+      ]
     },
     {
       "rule_id": "603.5",
@@ -281,12 +563,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._prepare_stack_resolution", "quorune.oracle_ir.compile_oracle_card"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._prepare_stack_resolution",
+        "quorune.oracle_ir.compile_oracle_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["may and unless trigger effects do not share one generic resolution-time choice grammar", "selected optional effects cannot establish that intention never suppresses trigger creation"],
-      "notes": ["The rule remains blocked until optional choice timing is generic across triggers."]
+      "blockers": [
+        "may and unless trigger effects do not share one generic resolution-time choice grammar",
+        "selected optional effects cannot establish that intention never suppresses trigger creation"
+      ],
+      "notes": [
+        "The rule remains blocked until optional choice timing is generic across triggers."
+      ]
     },
     {
       "rule_id": "603.6",
@@ -295,12 +591,32 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CardInstance.logical_object_id", "CommanderEngine._dispatch_semantic_event", "CommanderEngine.move_card"],
-      "executable_test_ids": ["tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_daretti_ruling_does_not_follow_a_reentered_card"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "covered_scenarios": ["negative", "interaction"],
-      "blockers": ["zone-change trigger effects do not use one typed destination-object handle across all visible and hidden zones", "generic unable-to-find behavior and first-destination lookup are incomplete"],
-      "notes": ["Exact-incarnation delayed movement rejects a card that left and returned, providing a partial object-finding witness."]
+      "implementation_components": [
+        "CardInstance.logical_object_id",
+        "CommanderEngine._dispatch_semantic_event",
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_daretti_ruling_does_not_follow_a_reentered_card"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "zone-change trigger effects do not use one typed destination-object handle across all visible and hidden zones",
+        "generic unable-to-find behavior and first-destination lookup are incomplete"
+      ],
+      "notes": [
+        "Exact-incarnation delayed movement rejects a card that left and returned, providing a partial object-finding witness."
+      ]
     },
     {
       "rule_id": "603.6a",
@@ -309,12 +625,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.move_card", "CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_oracle_ir.OracleIRTests.test_generated_enters_draw_trigger_resolves_without_arbiter"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["not every entering permanent and existing permanent is evaluated through complete effective characteristics and trigger text", "simultaneous multi-entry and ability-loss interactions remain incomplete"],
-      "notes": ["A generated self-entry trigger is detected and then fails closed at untrusted resolution."]
+      "implementation_components": [
+        "CommanderEngine.move_card",
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_oracle_ir.OracleIRTests.test_generated_enters_draw_trigger_resolves_without_arbiter"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "not every entering permanent and existing permanent is evaluated through complete effective characteristics and trigger text",
+        "simultaneous multi-entry and ability-loss interactions remain incomplete"
+      ],
+      "notes": [
+        "A generated self-entry trigger is detected and then fails closed at untrusted resolution."
+      ]
     },
     {
       "rule_id": "603.6b",
@@ -323,12 +656,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._effective_card_data", "continuous_effects.evaluate_continuous_effects", "CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._effective_card_data",
+        "continuous_effects.evaluate_continuous_effects",
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["complete continuous-effect layers and dependencies are not applied to every entering object before trigger discovery", "generic ability-adding and ability-removing entry interactions are absent"],
-      "notes": ["Selected effective characteristics are available, but they do not establish the complete entry snapshot."]
+      "blockers": [
+        "complete continuous-effect layers and dependencies are not applied to every entering object before trigger discovery",
+        "generic ability-adding and ability-removing entry interactions are absent"
+      ],
+      "notes": [
+        "Selected effective characteristics are available, but they do not establish the complete entry snapshot."
+      ]
     },
     {
       "rule_id": "603.6c",
@@ -337,12 +685,30 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._move_cards_simultaneously", "CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_oracle_ir.OracleIRTests.test_self_dies_trigger_uses_last_known_controller"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["phased-in permanents leaving with an owner and all from-anywhere distinctions are not generically compiled", "first-destination-only object finding is not universal"],
-      "notes": ["Represented dies and self-leaves events capture pre-move controller and zone."]
+      "implementation_components": [
+        "CommanderEngine._move_cards_simultaneously",
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_oracle_ir.OracleIRTests.test_self_dies_trigger_uses_last_known_controller"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "phased-in permanents leaving with an owner and all from-anywhere distinctions are not generically compiled",
+        "first-destination-only object finding is not universal"
+      ],
+      "notes": [
+        "Represented dies and self-leaves events capture pre-move controller and zone."
+      ]
     },
     {
       "rule_id": "603.6d",
@@ -351,12 +717,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.oracle_ir.compile_oracle_card", "quorune.zone_trigger_processing._prepare_entry_notification"],
-      "executable_test_ids": ["tests.test_oracle_ir.OracleIRTests.test_unconditional_entry_tapped_is_engine_derived"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["enters-with, as-enters, and enters-as replacement/static families are not completely compiled", "entry replacement ordering with other effects remains partial"],
-      "notes": ["Unconditional enters-tapped text is derived during entry rather than queued as a trigger, but the complete wording family is broader."]
+      "implementation_components": [
+        "quorune.oracle_ir.compile_oracle_card",
+        "quorune.zone_trigger_processing._prepare_entry_notification"
+      ],
+      "executable_test_ids": [
+        "tests.test_oracle_ir.OracleIRTests.test_unconditional_entry_tapped_is_engine_derived"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "enters-with, as-enters, and enters-as replacement/static families are not completely compiled",
+        "entry replacement ordering with other effects remains partial"
+      ],
+      "notes": [
+        "Unconditional enters-tapped text is derived during entry rather than queued as a trigger, but the complete wording family is broader."
+      ]
     },
     {
       "rule_id": "603.6e",
@@ -365,12 +748,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CardInstance.attached_to", "CommanderEngine._dispatch_semantic_event", "CommanderEngine._stabilize"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information"],
+      "implementation_components": [
+        "CardInstance.attached_to",
+        "CommanderEngine._dispatch_semantic_event",
+        "CommanderEngine._stabilize"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
       "covered_scenarios": [],
-      "blockers": ["Aura and enchanted-permanent paired LKI handles are not universally captured before state-based actions", "generic lookup of both resulting objects after the move is absent"],
-      "notes": ["Attachment state alone is insufficient for this paired-object exception."]
+      "blockers": [
+        "Aura and enchanted-permanent paired LKI handles are not universally captured before state-based actions",
+        "generic lookup of both resulting objects after the move is absent"
+      ],
+      "notes": [
+        "Attachment state alone is insufficient for this paired-object exception."
+      ]
     },
     {
       "rule_id": "603.7",
@@ -379,12 +778,20 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["DelayedTrigger", "CommanderEngine.schedule_delayed_trigger", "mechanics/contracts/handling-triggered-abilities.json"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
+      "implementation_components": [
+        "DelayedTrigger",
+        "CommanderEngine.schedule_delayed_trigger",
+        "mechanics/contracts/handling-triggered-abilities.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Defines delayed triggered abilities; creation, matching, duration, object identity, and provenance are reviewed below."]
+      "notes": [
+        "Defines delayed triggered abilities; creation, matching, duration, object identity, and provenance are reviewed below."
+      ]
     },
     {
       "rule_id": "603.7a",
@@ -393,12 +800,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.schedule_delayed_trigger", "CommanderEngine._matching_delayed_triggers"],
-      "executable_test_ids": ["tests.test_multiplayer_rules.MultiplayerRuleTests.test_delayed_trigger_queues_at_matching_step"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["delayed triggers created by replacement effects and action-permitting static abilities do not share one typed creation boundary", "no generic negative test proves a pre-creation event is ignored for every event kind"],
-      "notes": ["Scheduled triggers match only later calls, but creation provenance is incomplete."]
+      "implementation_components": [
+        "CommanderEngine.schedule_delayed_trigger",
+        "CommanderEngine._matching_delayed_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_delayed_trigger_queues_at_matching_step"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "delayed triggers created by replacement effects and action-permitting static abilities do not share one typed creation boundary",
+        "no generic negative test proves a pre-creation event is ignored for every event kind"
+      ],
+      "notes": [
+        "Scheduled triggers match only later calls, but creation provenance is incomplete."
+      ]
     },
     {
       "rule_id": "603.7b",
@@ -407,12 +831,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["DelayedTrigger.once", "DelayedTrigger.expires_turn_sequence", "CommanderEngine._matching_delayed_triggers"],
-      "executable_test_ids": ["tests.test_multiplayer_rules.MultiplayerRuleTests.test_delayed_trigger_queues_at_matching_step"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["stated durations are represented only by selected explicit expiry data", "simultaneous multiple matching events do not ask the controller which event causes a nonduration trigger"],
-      "notes": ["The default once flag consumes a represented delayed trigger after matching."]
+      "implementation_components": [
+        "DelayedTrigger.once",
+        "DelayedTrigger.expires_turn_sequence",
+        "CommanderEngine._matching_delayed_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_delayed_trigger_queues_at_matching_step"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "stated durations are represented only by selected explicit expiry data",
+        "simultaneous multiple matching events do not ask the controller which event causes a nonduration trigger"
+      ],
+      "notes": [
+        "The default once flag consumes a represented delayed trigger after matching."
+      ]
     },
     {
       "rule_id": "603.7c",
@@ -421,12 +862,27 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CardInstance.logical_object_id", "CardInstance.zone_change_counter", "CommanderEngine.schedule_delayed_trigger", "CommanderEngine.apply_effect"],
-      "executable_test_ids": ["tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_daretti_ruling_does_not_follow_a_reentered_card"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative", "interaction"],
+      "implementation_components": [
+        "CardInstance.logical_object_id",
+        "CardInstance.zone_change_counter",
+        "CommanderEngine.schedule_delayed_trigger",
+        "CommanderEngine.apply_effect"
+      ],
+      "executable_test_ids": [
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_daretti_ruling_does_not_follow_a_reentered_card"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["The delayed effect records the graveyard incarnation and refuses to affect the physical card after it leaves and returns, even though its printed characteristics and reference remain recognizable."]
+      "notes": [
+        "The delayed effect records the graveyard incarnation and refuses to affect the physical card after it leaves and returns, even though its printed characteristics and reference remain recognizable."
+      ]
     },
     {
       "rule_id": "603.7d",
@@ -435,12 +891,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.schedule_delayed_trigger", "DelayedTrigger.source_object_id"],
-      "executable_test_ids": ["tests.test_interactions_v070.InteractionKernelTests.test_mana_drain_schedules_exact_next_main_phase_mana"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["spell-source provenance is supplied by exact handlers rather than derived universally at resolution", "controller-at-resolution is not a required typed input to every spell-created delayed trigger"],
-      "notes": ["Mana Drain supplies its controller explicitly, providing only a card-family witness."]
+      "implementation_components": [
+        "CommanderEngine.schedule_delayed_trigger",
+        "DelayedTrigger.source_object_id"
+      ],
+      "executable_test_ids": [
+        "tests.test_interactions_v070.InteractionKernelTests.test_mana_drain_schedules_exact_next_main_phase_mana"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "spell-source provenance is supplied by exact handlers rather than derived universally at resolution",
+        "controller-at-resolution is not a required typed input to every spell-created delayed trigger"
+      ],
+      "notes": [
+        "Mana Drain supplies its controller explicitly, providing only a card-family witness."
+      ]
     },
     {
       "rule_id": "603.7e",
@@ -449,12 +921,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.schedule_delayed_trigger", "DelayedTrigger.source_object_id"],
-      "executable_test_ids": ["tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_daretti_ruling_does_not_follow_a_reentered_card"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["activated and triggered ability source provenance is not universally copied into delayed triggers", "controller-at-resolution is supplied by selected handlers"],
-      "notes": ["Daretti's represented emblem trigger retains enough source context for its exact effect, not the complete provenance rule."]
+      "implementation_components": [
+        "CommanderEngine.schedule_delayed_trigger",
+        "DelayedTrigger.source_object_id"
+      ],
+      "executable_test_ids": [
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_daretti_ruling_does_not_follow_a_reentered_card"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "activated and triggered ability source provenance is not universally copied into delayed triggers",
+        "controller-at-resolution is supplied by selected handlers"
+      ],
+      "notes": [
+        "Daretti's represented emblem trigger retains enough source context for its exact effect, not the complete provenance rule."
+      ]
     },
     {
       "rule_id": "603.7f",
@@ -463,12 +951,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.apply_replacement", "CommanderEngine.schedule_delayed_trigger"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "replacement_effects.apply_replacement",
+        "CommanderEngine.schedule_delayed_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["replacement-effect results cannot generically create delayed triggers with static-source provenance", "source controller at application time is not universally captured"],
-      "notes": ["No broad claim is made from exact card handlers."]
+      "blockers": [
+        "replacement-effect results cannot generically create delayed triggers with static-source provenance",
+        "source controller at application time is not universally captured"
+      ],
+      "notes": [
+        "No broad claim is made from exact card handlers."
+      ]
     },
     {
       "rule_id": "603.7g",
@@ -477,12 +979,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.schedule_delayed_trigger", "quorune.oracle_ir.compile_oracle_card"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine.schedule_delayed_trigger",
+        "quorune.oracle_ir.compile_oracle_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["static action permissions and their conditional delayed-trigger creation are not represented generically", "source and controller provenance at action time are absent"],
-      "notes": ["This remains an explicit compiler and runtime gap."]
+      "blockers": [
+        "static action permissions and their conditional delayed-trigger creation are not represented generically",
+        "source and controller provenance at action time are absent"
+      ],
+      "notes": [
+        "This remains an explicit compiler and runtime gap."
+      ]
     },
     {
       "rule_id": "603.7h",
@@ -491,12 +1007,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.schedule_delayed_trigger"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine.schedule_delayed_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["per-turn ability-resolution counts are not exposed to a generic delayed-trigger creation predicate", "create-exactly-once behavior has no typed representation"],
-      "notes": ["Invocation counters elsewhere are provider telemetry, not Magic ability-resolution counts."]
+      "blockers": [
+        "per-turn ability-resolution counts are not exposed to a generic delayed-trigger creation predicate",
+        "create-exactly-once behavior has no typed representation"
+      ],
+      "notes": [
+        "Invocation counters elsewhere are provider telemetry, not Magic ability-resolution counts."
+      ]
     },
     {
       "rule_id": "603.8",
@@ -505,12 +1035,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._stabilize", "quorune.oracle_ir.compile_oracle_card"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine._stabilize",
+        "quorune.oracle_ir.compile_oracle_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["state-trigger predicates and source-zone identities are not represented generically", "the suppression latch while the same state trigger remains on the stack is absent"],
-      "notes": ["State-based actions do not imply state-trigger support."]
+      "blockers": [
+        "state-trigger predicates and source-zone identities are not represented generically",
+        "the suppression latch while the same state trigger remains on the stack is absent"
+      ],
+      "notes": [
+        "State-based actions do not imply state-trigger support."
+      ]
     },
     {
       "rule_id": "603.9",
@@ -519,12 +1064,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._eliminate_players", "CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "implementation_components": [
+        "CommanderEngine._eliminate_players",
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["player elimination does not dispatch a generic player-loses event to compiled triggers", "draw-result exclusion and multi-player departure ordering are not represented"],
-      "notes": ["Commander game continuation after elimination is separate from loss-trigger semantics."]
+      "blockers": [
+        "player elimination does not dispatch a generic player-loses event to compiled triggers",
+        "draw-result exclusion and multi-player departure ordering are not represented"
+      ],
+      "notes": [
+        "Commander game continuation after elimination is separate from loss-trigger semantics."
+      ]
     },
     {
       "rule_id": "603.10",
@@ -533,12 +1094,19 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._dispatch_semantic_event", "mechanics/contracts/handling-triggered-abilities.json"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
+      "implementation_components": [
+        "CommanderEngine._dispatch_semantic_event",
+        "mechanics/contracts/handling-triggered-abilities.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Introduces the default post-event trigger snapshot and the enumerated look-back exceptions; each exception is reviewed below."]
+      "notes": [
+        "Introduces the default post-event trigger snapshot and the enumerated look-back exceptions; each exception is reviewed below."
+      ]
     },
     {
       "rule_id": "603.10a",
@@ -547,12 +1115,34 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._move_cards_simultaneously", "quorune.zone_trigger_events.ZoneChangeOccurrence", "quorune.zone_trigger_processing.dispatch_zone_change_occurrence"],
-      "executable_test_ids": ["tests.test_preflight_v080.NormalizedZoneEventTests.test_self_dies_trigger_uses_last_known_battlefield_zone", "tests.test_oracle_ir.OracleIRTests.test_self_dies_trigger_uses_last_known_controller", "tests.test_zone_trigger_events.ZoneTriggerIntegrationTests.test_source_that_leaves_still_observes_simultaneous_death"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["look-back scanning is not generic for every sacrifice, card-leaves-graveyard, and visible-object-to-hand-or-library wording family", "the complete continuous-effect and LKI exception matrix remains incomplete"],
-      "notes": ["Self-departure and simultaneous creature-death triggers use one pre-event source and effective-characteristic snapshot, including the source leaving in the same event."]
+      "implementation_components": [
+        "CommanderEngine._move_cards_simultaneously",
+        "quorune.zone_trigger_events.ZoneChangeOccurrence",
+        "quorune.zone_trigger_processing.dispatch_zone_change_occurrence"
+      ],
+      "executable_test_ids": [
+        "tests.test_preflight_v080.NormalizedZoneEventTests.test_self_dies_trigger_uses_last_known_battlefield_zone",
+        "tests.test_oracle_ir.OracleIRTests.test_self_dies_trigger_uses_last_known_controller",
+        "tests.test_zone_trigger_events.ZoneTriggerIntegrationTests.test_source_that_leaves_still_observes_simultaneous_death"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "look-back scanning is not generic for every sacrifice, card-leaves-graveyard, and visible-object-to-hand-or-library wording family",
+        "the complete continuous-effect and LKI exception matrix remains incomplete"
+      ],
+      "notes": [
+        "Self-departure and simultaneous creature-death triggers use one pre-event source and effective-characteristic snapshot, including the source leaving in the same event."
+      ]
     },
     {
       "rule_id": "603.10b",
@@ -561,26 +1151,57 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CardInstance.phased_out", "CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CardInstance.phased_out",
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["phasing transitions do not dispatch a generic pre-transition trigger event", "pre-phase-out effective abilities are not snapshotted for trigger discovery"],
-      "notes": ["Phased-out filtering elsewhere is not look-back trigger handling."]
+      "blockers": [
+        "phasing transitions do not dispatch a generic pre-transition trigger event",
+        "pre-phase-out effective abilities are not snapshotted for trigger discovery"
+      ],
+      "notes": [
+        "Phased-out filtering elsewhere is not look-back trigger handling."
+      ]
     },
     {
       "rule_id": "603.10c",
       "rule_text_sha256": "17489b2fbe3443fb51730975060c3bb1134010673ab3658ea9358b6be5c40f01",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CardInstance.attached_to", "CommanderEngine._stabilize"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["becomes-unattached events do not carry a pre-event attachment snapshot into generic trigger discovery", "state-action and effect-driven unattaching are not unified as trigger events"],
-      "notes": ["Attachment repair behavior is not evidence for this trigger exception."]
+      "implementation_components": [
+        "CardInstance.attached_to",
+        "CommanderEngine._stabilize"
+      ],
+      "executable_test_ids": [
+        "tests.test_source_unattachment_sacrifice.SourceUnattachmentSacrificeTests.test_actual_destroyed_equipment_uses_its_old_ability_and_controller",
+        "tests.test_source_unattachment_sacrifice.SourceUnattachmentSacrificeTests.test_actual_free_reequip_sacrifices_the_former_permanent_once",
+        "tests.test_source_unattachment_sacrifice.SourceUnattachmentSacrificeTests.test_actual_simultaneous_departure_records_the_link_once"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5: unattachment triggers look back in time to use the departed Equipment's prior ability, controller, and former attached permanent (verified GREEN)."
+      ]
     },
     {
       "rule_id": "603.10d",
@@ -589,12 +1210,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.change_control", "CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_controller_is_frozen_at_trigger_time"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
+      "implementation_components": [
+        "CommanderEngine.change_control",
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_controller_is_frozen_at_trigger_time"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "covered_scenarios": [],
-      "blockers": ["control changes do not dispatch generic loses-control or opponent-gains-control trigger events", "pre-change opponent relationships are not captured for trigger matching"],
-      "notes": ["Freezing an already-created trigger's controller is distinct from discovering a loses-control trigger."]
+      "blockers": [
+        "control changes do not dispatch generic loses-control or opponent-gains-control trigger events",
+        "pre-change opponent relationships are not captured for trigger matching"
+      ],
+      "notes": [
+        "Freezing an already-created trigger's controller is distinct from discovering a loses-control trigger."
+      ]
     },
     {
       "rule_id": "603.10e",
@@ -615,8 +1251,16 @@
         "tests.test_zone_trigger_events.ZoneTriggerEventModelTests.test_countered_physical_spell_derives_exact_normalized_events",
         "tests.test_zone_trigger_events.ZoneTriggerEventModelTests.test_countered_spell_replaced_to_exile_has_no_graveyard_event"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [
         "countered abilities and spell copies without physical card movement do not yet dispatch the generic counter occurrence",
         "generic spell-or-ability counter trigger compilation and the full look-back interaction matrix remain incomplete"
@@ -632,12 +1276,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._eliminate_players", "CommanderEngine._dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
+      "implementation_components": [
+        "CommanderEngine._eliminate_players",
+        "CommanderEngine._dispatch_semantic_event"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "covered_scenarios": [],
-      "blockers": ["loss-trigger sources and opponent relations are not snapshotted before player objects leave the game", "loss events are not generically dispatched"],
-      "notes": ["This remains blocked with CR 603.9."]
+      "blockers": [
+        "loss-trigger sources and opponent relations are not snapshotted before player objects leave the game",
+        "loss events are not generically dispatched"
+      ],
+      "notes": [
+        "This remains blocked with CR 603.9."
+      ]
     },
     {
       "rule_id": "603.10g",
@@ -646,12 +1305,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.oracle_ir.compile_oracle_card"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
+      "implementation_components": [
+        "quorune.oracle_ir.compile_oracle_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "covered_scenarios": [],
-      "blockers": ["Plane cards, planar decks, and planeswalk-away events are outside the implemented game model", "no pre-event plane snapshot exists"],
-      "notes": ["Commander profile support does not imply Planechase support."]
+      "blockers": [
+        "Plane cards, planar decks, and planeswalk-away events are outside the implemented game model",
+        "no pre-event plane snapshot exists"
+      ],
+      "notes": [
+        "Commander profile support does not imply Planechase support."
+      ]
     },
     {
       "rule_id": "603.11",
@@ -660,12 +1333,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.oracle_ir.compile_oracle_card", "mechanics/contracts/linked-abilities.json"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information"],
+      "implementation_components": [
+        "quorune.oracle_ir.compile_oracle_card",
+        "mechanics/contracts/linked-abilities.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
       "covered_scenarios": [],
-      "blockers": ["paragraph-level static-to-trigger links and middle-sentence trigger conditions are not generically parsed", "linked facts do not use stable generic ability-pair IDs"],
-      "notes": ["CR 607 remains partial and untrusted, so this syntax cannot be promoted."]
+      "blockers": [
+        "paragraph-level static-to-trigger links and middle-sentence trigger conditions are not generically parsed",
+        "linked facts do not use stable generic ability-pair IDs"
+      ],
+      "notes": [
+        "CR 607 remains partial and untrusted, so this syntax cannot be promoted."
+      ]
     },
     {
       "rule_id": "603.12",
@@ -674,12 +1362,31 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._prepare_stack_resolution", "quorune.oracle_ir.compile_oracle_card", "quorune.rules.reflexive_payment_shapes.reflexive_payment_parts", "quorune.rules.reflexive_triggers.enqueue_reflexive_trigger"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule", "tests.test_reflexive_payments.ReflexivePaymentRuntimeTests.test_reflexive_spell_requires_completed_payment_with_legal_targets", "tests.test_reflexive_payments.ReflexivePaymentRuntimeTests.test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine._prepare_stack_resolution",
+        "quorune.oracle_ir.compile_oracle_card",
+        "quorune.rules.reflexive_payment_shapes.reflexive_payment_parts",
+        "quorune.rules.reflexive_triggers.enqueue_reflexive_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule",
+        "tests.test_reflexive_payments.ReflexivePaymentRuntimeTests.test_reflexive_spell_requires_completed_payment_with_legal_targets",
+        "tests.test_reflexive_payments.ReflexivePaymentRuntimeTests.test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["generic resolution-local event matching is missing beyond supported payment forms", "negative predicates and repeated payment forms remain residual"],
-      "notes": ["Fixed payments defer child targeting until the spell finishes and retain source identity. This does not establish arbitrary earlier event matching."]
+      "blockers": [
+        "generic resolution-local event matching is missing beyond supported payment forms",
+        "negative predicates and repeated payment forms remain residual"
+      ],
+      "notes": [
+        "Fixed payments defer child targeting until the spell finishes and retain source identity. This does not establish arbitrary earlier event matching."
+      ]
     },
     {
       "rule_id": "603.12a",
@@ -688,12 +1395,31 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._prepare_stack_resolution", "quorune.oracle_ir.compile_oracle_card", "quorune.rules.reflexive_payment_shapes.reflexive_payment_parts", "quorune.rules.reflexive_triggers.enqueue_reflexive_trigger"],
-      "executable_test_ids": ["tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule", "tests.test_reflexive_payments.ReflexivePaymentRuntimeTests.test_reflexive_spell_requires_completed_payment_with_legal_targets", "tests.test_reflexive_payments.ReflexivePaymentRuntimeTests.test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine._prepare_stack_resolution",
+        "quorune.oracle_ir.compile_oracle_card",
+        "quorune.rules.reflexive_payment_shapes.reflexive_payment_parts",
+        "quorune.rules.reflexive_triggers.enqueue_reflexive_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule",
+        "tests.test_reflexive_payments.ReflexivePaymentRuntimeTests.test_reflexive_spell_requires_completed_payment_with_legal_targets",
+        "tests.test_reflexive_payments.ReflexivePaymentRuntimeTests.test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["reflexive event occurrence counts are not recorded in a resolution frame", "the repeated-cost exception that collapses one-or-more payments to one trigger is absent"],
-      "notes": ["The paid and declined controls witness one fixed cost only. Multiple qualifying actions and repeated payments remain distinct unverified cases."]
+      "blockers": [
+        "reflexive event occurrence counts are not recorded in a resolution frame",
+        "the repeated-cost exception that collapses one-or-more payments to one trigger is absent"
+      ],
+      "notes": [
+        "The paid and declined controls witness one fixed cost only. Multiple qualifying actions and repeated payments remain distinct unverified cases."
+      ]
     }
   ]
 }
