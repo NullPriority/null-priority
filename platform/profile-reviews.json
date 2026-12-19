@@ -3538,6 +3538,33 @@
       "capabilities": [],
       "rationale": "The Conspiracy Draft starting configuration is unavailable. Standalone starting values require independent verification.",
       "review": "23989accfc9985c45d69e273edcd129b7cabf4a0d0ea044c4331c32a5581c5a6"
+    },
+    {
+      "rule_id": "714.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Physical tabletop substitute-card deck-proxy substitution rule; digital hidden-zone projection represents double-faced and meld cards directly without physical paper checklist proxy cards.",
+      "review": "8fbf14e8d576a4ccc83017b1ad52bbd5a482c39b49e945ad3e6855fa03fcfefb"
+    },
+    {
+      "rule_id": "714.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Physical tabletop substitute-card identity indirection rule; digital engine tracks the represented double-faced or meld card identity directly across hidden and public zones without proxy cards.",
+      "review": "7feb14d50fab1b647d3a269f0e6e1df479e921656727e5559433a073e3c52ad4"
+    },
+    {
+      "rule_id": "714.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Physical tabletop swap from a face-up substitute card to the real card in public zones; digital hidden-zone projection renders double-faced and meld cards directly without physical card swaps.",
+      "review": "9d9bfaf68dead58ea9b5d3ca5a0db690e3762d8506e01e6067df167930e940cd"
     }
   ]
 }
