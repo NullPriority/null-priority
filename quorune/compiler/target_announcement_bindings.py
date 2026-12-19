@@ -10,6 +10,7 @@ from _quorune_rules_native import (
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..rules.stack_controller_payment_shapes import (
     controlled_sliver_opponent_target_announcement_condition,
+    source_opponent_target_announcement_condition_is_closed,
     target_announcement_payment_condition_is_closed,
 )
 from ..rules.target_announcements import (
@@ -83,6 +84,25 @@ def target_announcement_bound_result(binding, body: str, *, card_name: str):
             None,
             ('counter', STACK_CONTROLLER_PAYMENT_MECHANIC),
         )
+    if (
+        binding.variant == 'source_target_announcement'
+        and binding.active_zone == 'battlefield'
+        and source_opponent_target_announcement_condition_is_closed(binding.public_condition)
+    ):
+        loss = re.fullmatch(r'that player loses ([1-9]\d*) life\.?', body.strip(), re.I)
+        if loss is not None:
+            amount = int(loss[1])
+            if 1 <= amount <= 10:
+                from ..rules.stack_controller_life_loss import (
+                    TEMPLATE as LOSS_TEMPLATE,
+                    stack_controller_life_loss_effect,
+                )
+                return (
+                    LOSS_TEMPLATE,
+                    (stack_controller_life_loss_effect(amount),),
+                    None,
+                    ('cr-119-life',),
+                )
     return target_announcement_source_sacrifice(binding, body, card_name=card_name)
 
 

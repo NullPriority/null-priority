@@ -9,6 +9,7 @@ from ..continuous_effect_state import (
 from ..errors import GameRuleError
 from ..rules.captured_counter_keyword_grant import (
     CAPTURED_COUNTER_FLYING_VERSION, CAPTURED_COUNTER_KEYWORD_GRANT_FIELD,
+    CAPTURED_COUNTER_TRAMPLE_VERSION,
     CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION, resolving_legendary_counter_keyword,
 )
 from ..rules.captured_draw_keyword_grant import CAPTURED_DRAW_KEYWORD_GRANT_FIELD, decode_retained_keyword_grant
@@ -23,6 +24,11 @@ def apply_captured_draw_keyword_grant(host, effect, *, actor, reason):
         kinds = {"activated_ability", "activated_ability_copy"}
         next_turn = actor
         expiry = "until their controller's next turn"
+    elif counter and isinstance(payload, Mapping) and payload.get("schema_version") == CAPTURED_COUNTER_TRAMPLE_VERSION:
+        keyword, version = "Trample", CAPTURED_COUNTER_TRAMPLE_VERSION
+        kinds = {"activated_ability", "activated_ability_copy"}
+        next_turn = None
+        expiry = "until end of turn"
     else:
         keyword, version = ("Vigilance" if counter else "Indestructible"), 1
         if counter and isinstance(payload, Mapping) and payload.get("schema_version") == CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION:

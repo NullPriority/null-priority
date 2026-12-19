@@ -14,6 +14,7 @@ from ..fixed_damage_set_model import (
     PermanentDamageGroup,
     PlayerDamageGroup,
     PlayerDamageRelation,
+    TargetPlayerDamageGroup,
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..rules.source_references import SourceReferenceSpec
@@ -787,6 +788,38 @@ def _fixed_mass_damage_spec(
     compound = _compound_public_mass_damage_spec(normalized)
     if compound is not None:
         return compound
+    target_and_controlled = re.fullmatch(
+        r"target (?P<who>player|opponent) and each (?P<body>.+?) (?:they control|that player controls)",
+        normalized,
+    )
+    if target_and_controlled is not None:
+        is_opponent = target_and_controlled.group("who") == "opponent"
+        body = target_and_controlled.group("body")
+        player_group = TargetPlayerDamageGroup(
+            target="$target.0",
+            allow_controller=not is_opponent,
+        )
+        if body in {"creature and planeswalker", "creature and each planeswalker"}:
+            perm_groups = (
+                _permanent_group(
+                    types_any=("creature", "planeswalker"),
+                    controller_relation=PermanentControllerRelation.TARGET_PLAYER,
+                    target_controller="$target.0",
+                ),
+            )
+        else:
+            spec = direct_permanent_target_spec(f"target {body}")
+            perm_groups = (
+                _damage_groups_from_target_spec(
+                    spec,
+                    controller_relation=PermanentControllerRelation.TARGET_PLAYER,
+                    target_controller="$target.0",
+                )
+                if spec is not None
+                else None
+            )
+        if perm_groups is not None:
+            return FixedDamageSetSpec((player_group, *perm_groups)), is_opponent, not is_opponent
     if normalized == "each creature target opponent controls":
         return (
             FixedDamageSetSpec(

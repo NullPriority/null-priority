@@ -30,6 +30,7 @@ from .affected_player_discard_templates import (
 )
 
 SCHEDULED_PLAYER_VARIANTS = frozenset({'each_player_upkeep','each_opponent_upkeep','enchanted_object_controller_upkeep',
+                                     'enchanted_player_upkeep',
                                      'each_player_draw','each_opponent_draw','each_other_player_draw',
                                      'each_player_end_step', 'each_player_first_main'})
 
@@ -183,6 +184,17 @@ def scheduled_player_binding_spec(text, *, card_name=None):
             body=linked["body"], template_id=LINKED_OPPONENT_UPKEEP_TEMPLATE,
             mechanic="cr-603-handling-triggered-abilities", condition=linked_opponent_upkeep_condition(),
             capabilities=(SCHEDULED_PLAYER_CAPABILITY, ENTRY_DESIGNATION_CAPABILITY),
+        )
+    enchanted_player = re.fullmatch(r"At the beginning of enchanted player['’]s upkeep, (?P<body>.+)", text, re.I)
+    if enchanted_player is not None:
+        return FixedPublicEventBindingSpec(
+            event='step.begin', variant='enchanted_player_upkeep', body=enchanted_player['body'],
+            template_id='fixed-counter-step-trigger-v1', mechanic='cr-603-handling-triggered-abilities',
+            condition={'all': [
+                {'field': 'step', 'op': 'eq', 'value': 'upkeep'},
+                {'field': 'source_attached_player', 'op': 'eq', 'value': '$context.player'},
+            ]},
+            capabilities=(SCHEDULED_PLAYER_CAPABILITY, 'attachment.reference.current_or_lki'),
         )
     match=re.fullmatch(r"At the beginning of each (?P<who>player|opponent|other player)['’]s (?P<step>upkeep|draw step|end step|first main phase|precombat main phase), (?P<body>.+)",text,re.I)
     attached=re.fullmatch(r"At the beginning of the upkeep of enchanted (?P<type>creature|permanent|artifact|enchantment|land)['’]s controller, (?P<body>.+)",text,re.I)

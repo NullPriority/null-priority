@@ -539,6 +539,9 @@ def _destroy_permanent_with_result(sink, intent):
     from ..object_query import exact_numeric_characteristic
     from ..rules.destroyed_creature_copy import DestroyedCreatureCopy, commit_destroyed_creature_copy
     from ..rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
+    from ..rules.destroy_nonbasic_land_damage import DestroyNonbasicLandDamage
+    from ..rules.destroy_other_died_draw import DestroyOtherDiedDraw, any_creature_died_before_destruction
+    from ..rules.destroy_subtype_toughness_life import DestroySubtypeToughnessLife
 
     if isinstance(intent.followup, DestroyedCreatureCopy):
         return commit_destroyed_creature_copy(sink, intent)
@@ -546,9 +549,15 @@ def _destroy_permanent_with_result(sink, intent):
     original = None
     if isinstance(intent.followup, TargetControllerLibraryReveal):
         original = (target.object_id, target.logical_object_id, target_controller_library_facts(sink, target))
+    land_controller = target.controller
+    other_creature_died = (
+        any_creature_died_before_destruction(sink, actor=intent.actor)
+        if isinstance(intent.followup, DestroyOtherDiedDraw)
+        else False
+    )
     effective = sink._effective_card_data(target)
-    types, _, supertypes = sink._type_parts(str(effective.get("type_line") or ""))
-    if isinstance(intent.followup, DestroyedCreatureToughnessLife):
+    types, subtypes, supertypes = sink._type_parts(str(effective.get("type_line") or ""))
+    if isinstance(intent.followup, (DestroyedCreatureToughnessLife, DestroySubtypeToughnessLife)):
         toughness = exact_numeric_characteristic(target, effective, "toughness") or 0
     result = destruction.destroy_permanent_refs(
         sink, (intent.object_ref,), actor=intent.actor, reason=intent.reason,
@@ -560,6 +569,18 @@ def _destroy_permanent_with_result(sink, intent):
             target_object_id=object_id, target_identity=identity, caster=intent.actor, before=facts)
     if isinstance(intent.followup, NonbasicLandSourceUntap):
         return intent.followup.committed_result(target_was_basic="basic" in supertypes)
+    if isinstance(intent.followup, DestroyNonbasicLandDamage):
+        return intent.followup.committed_result(
+            nonbasic="basic" not in supertypes,
+            controller=land_controller,
+        )
+    if isinstance(intent.followup, DestroyOtherDiedDraw):
+        return intent.followup.committed_result(other_creature_died=other_creature_died)
+    if isinstance(intent.followup, DestroySubtypeToughnessLife):
+        return intent.followup.committed_result(
+            matched=intent.followup.matches_subtypes(subtypes),
+            toughness=toughness,
+        )
     destroyed = target.object_id in result.destroyed_object_ids
     if isinstance(intent.followup, DestroyedCreatureToughnessLife):
         return intent.followup.committed_result(destroyed=destroyed, toughness=toughness)

@@ -410,6 +410,9 @@ def _closed_direct_characteristic_fields(
             "types_any": ("creature", "enchantment"),
             "color_count_min": 2,
         }
+    non_basic_land = re.fullmatch(r"non-(plains|island|swamp|mountain|forest) land", phrase)
+    if non_basic_land is not None:
+        return {"types_any": ("land",), "subtypes_none": (non_basic_land[1],)}
     if phrase in {"outlaw", "outlaw creature", "non-outlaw creature"}:
         outlaw = outlaw_permanent_query(creature_only=phrase != "outlaw")
         if phrase == "non-outlaw creature":
@@ -634,6 +637,15 @@ def _validate_direct_subtype_predicates(
                     f"Direct permanent target subtype {subtype!r} is unsupported"
                 )
     if spec.subtypes_none:
+        if (
+            len(spec.subtypes_none) == 1
+            and spec.subtypes_none[0] in {"plains", "island", "swamp", "mountain", "forest"}
+            and spec.to_target_schema() == {
+                "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                "types_any": ["land"], "subtypes_none": list(spec.subtypes_none),
+            }
+        ):
+            return
         if spec.subtypes_none == ("saga",) and spec.to_target_schema() == {
             "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
             "controller_relation": "you", "token": True, "subtypes_none": ["saga"],

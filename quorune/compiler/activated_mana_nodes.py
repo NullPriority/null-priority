@@ -1178,6 +1178,7 @@ def _compiled_activated_effect(
     *,
     card_name: str,
     effect_template: Callable[..., tuple[Any, ...]],
+    source_is_creature: bool = False,
 ) -> tuple[Any, ...]:
     if re.fullmatch(r"Target creature['’]s owner shuffles it into their library[.]", " ".join(text.split()), re.I):
         from .fixed_owner_zone_move_templates import (
@@ -1226,7 +1227,10 @@ def _compiled_activated_effect(
         return harness
     if rotation := directional_control_template(text, source_name=card_name):
         return rotation
-    return _activated_search_and_sequence_effect(text, card_name=card_name, effect_template=effect_template)
+    return _activated_search_and_sequence_effect(
+        text, card_name=card_name, effect_template=effect_template,
+        source_is_creature=source_is_creature,
+    )
 
 
 def _activated_search_and_sequence_effect(
@@ -1234,6 +1238,7 @@ def _activated_search_and_sequence_effect(
     *,
     card_name: str,
     effect_template: Callable[..., tuple[Any, ...]],
+    source_is_creature: bool = False,
 ) -> tuple[Any, ...]:
     from .token_mill_repeat_templates import fixed_token_mill_repeat_template
     from .library_bottom_result_templates import library_bottom_creature_result_template
@@ -1346,6 +1351,13 @@ def _activated_search_and_sequence_effect(
         return effect_template(f"{shared_subject[1]}. This creature {shared_subject[2]}", card_name=card_name)
     damage = activated_source_damage_effect_template(text)
     compiled = declaration or creature_power or damage
+    if source_is_creature:
+        text = re.sub(
+            r"^(?:He|She) gains (?=(?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance|ward|defender|shroud)\b)",
+            "This creature gains ",
+            text,
+            flags=re.I,
+        )
     return (
         compiled.compiled()
         if compiled is not None
@@ -1399,15 +1411,28 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
     ):
         template, effects, targets, mechanics = destroy_skip
         return ability, template, effects, targets, mechanics, ()
+    if " ".join(material.casefold().split()) == (
+        "you draw a card and lose 1 life. then if your library has no cards in it, you win the game."
+    ) and ability.zones == ("battlefield",) and not ability.mana_ability and not ability.sorcery_speed and not ability.activation_conditions and public_timing is None:
+        from ..rules.activated_draw_loss_empty_library_win import (
+            MECHANICS as EMPTY_WIN_MECHANICS,
+            TEMPLATE as EMPTY_WIN_TEMPLATE,
+            draw_loss_empty_library_win_effects,
+        )
+        return ability, EMPTY_WIN_TEMPLATE, draw_loss_empty_library_win_effects(draw_count=1, life_loss=1), None, EMPTY_WIN_MECHANICS, ()
     guarded = guarded_loyalty_token_damage(
         material, ability, source_name=card_name,
         compile_effect=lambda body: effect_template(body, card_name=card_name),
     )
+    source_is_creature = "creature" in type_line.casefold().partition("—")[0].split()
     template, effects, target_schema, mechanics = guarded or hand_or_top_reveal_activation(
         ability, material, public_timing=public_timing,
     ) or compile_activation_result(
         ability, source_name=card_name, text=material, public_timing=public_timing,
-        compile_fixed=lambda text: _compiled_activated_effect(text, card_name=card_name, effect_template=effect_template),
+        compile_fixed=lambda text: _compiled_activated_effect(
+            text, card_name=card_name, effect_template=effect_template,
+            source_is_creature=source_is_creature,
+        ),
     )
     return ability, template, effects, target_schema, mechanics, ()
 

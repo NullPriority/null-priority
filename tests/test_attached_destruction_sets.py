@@ -22,7 +22,7 @@ def row(ref, *, types=('creature',), subtypes=(), attached=None, seat='A', phase
 class AttachmentDestructionModelTests(unittest.TestCase):
     def test_explicit_new_codec_is_immutable_and_preserves_all_four_scopes(self):
         for scope in Scope:
-            spec=Spec(scope,'anchor' if scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND) else None)
+            spec=Spec(scope,'anchor' if scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND) else None)
             self.assertEqual(spec,Spec.from_dict(json.loads(json.dumps(spec.to_dict()))))
             self.assertEqual(spec,AffectedPermanentSetSpec.from_dict(spec.to_dict()))
             self.assertIsInstance(spec,AffectedPermanentSetSpec)
@@ -35,7 +35,7 @@ class AttachmentDestructionModelTests(unittest.TestCase):
         for changed in ({'schema_version':True},{'schema_version':2},{'scope':'unknown'},
                 {'target_ref':'unrequested'},{'selection_kind':'unknown'},{'owner':'B'}):
             with self.assertRaises(ValueError):Spec.from_dict({**raw,**changed})
-        for scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND):
+        for scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND):
             with self.assertRaises(ValueError):Spec(scope)
         with self.assertRaises(ValueError):Spec.from_dict({k:v for k,v in raw.items() if k!='target_ref'})
     def test_simultaneous_union_uses_all_creatures_and_all_direct_attachments_once(self):

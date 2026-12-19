@@ -64,6 +64,15 @@ def _chosen_creature_type_result_template(text: str):
     from _quorune_rules_native import native_chosen_creature_type_result
 
     normalized = " ".join(text.casefold().replace("’", "'").split())
+    signed = re.fullmatch(
+        r"creatures of the creature type of your choice get (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) until end of turn\.?",
+        normalized,
+    )
+    if signed is not None:
+        power, toughness = int(signed["power"]), int(signed["toughness"])
+        if (power or toughness) and -99 <= power <= 99 and -99 <= toughness <= 99 and (power != toughness or power < 0):
+            result = ChosenCreatureTypeModifier(power, False, toughness=toughness)
+            return "chosen-type-temporary-modifier-v2", (result.choice_effect(),), None, ("cr-611-continuous-effects",)
     parsed = native_chosen_creature_type_result(normalized)
     if parsed is None:
         return None

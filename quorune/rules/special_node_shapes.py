@@ -609,6 +609,61 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
 
 
 def _source_and_public_object_result_capabilities(*, effects, target_schema, mechanics, cost_schema):
+    from .stack_controller_life_loss import (
+        node_capabilities as stack_controller_life_loss_capabilities,
+        uses_stack_controller_life_loss,
+    )
+    if len(effects) == 1 and uses_stack_controller_life_loss(effects[0]):
+        return stack_controller_life_loss_capabilities(effects, target_schema, mechanics)
+    from .destroy_nonbasic_land_damage import (
+        destroy_nonbasic_land_damage_dependencies, uses_destroy_nonbasic_land_damage,
+    )
+    if len(effects) == 1 and uses_destroy_nonbasic_land_damage(effects[0]):
+        try:
+            return destroy_nonbasic_land_damage_dependencies(effects[0], target_schema)
+        except (TypeError, ValueError):
+            return ()
+    from .destroy_other_died_draw import (
+        destroy_other_died_draw_dependencies, uses_destroy_other_died_draw,
+    )
+    if len(effects) == 1 and uses_destroy_other_died_draw(effects[0]):
+        try:
+            return destroy_other_died_draw_dependencies(effects[0], target_schema)
+        except (TypeError, ValueError):
+            return ()
+    from .destroy_subtype_toughness_life import (
+        destroy_subtype_toughness_dependencies, uses_destroy_subtype_toughness_life,
+    )
+    if len(effects) == 1 and uses_destroy_subtype_toughness_life(effects[0]):
+        try:
+            return destroy_subtype_toughness_dependencies(effects[0], target_schema)
+        except (TypeError, ValueError):
+            return ()
+    from ..attachment_destruction_model import (
+        ATTACHED_DESTRUCTION_CAPABILITY, AttachedDestructionScope, AttachmentDestructionSetSpec,
+    )
+    if (len(effects) == 2 and target_schema is not None
+            and effects[0].get("op") == "damage"
+            and effects[0].get("source") == "$source"
+            and effects[0].get("target") == "$target.0"
+            and type(effects[0].get("amount")) is int and effects[0]["amount"] >= 1
+            and effects[1].get("op") == "destroy_all"
+            and effects[1].get("source") == "$source"
+            and isinstance(effects[1].get("set"), MappingABC)
+            and effects[1]["set"].get("selection_kind") == "attached_permanent_destruction"):
+        try:
+            spec = AttachmentDestructionSetSpec.from_dict(effects[1]["set"])
+        except (TypeError, ValueError):
+            return ()
+        if spec.scope is AttachedDestructionScope.EQUIPMENT_ON_CREATURE and spec.target_ref == "$target.0":
+            return (
+                "damage.amount.positive",
+                "damage.result.multitype_permanent",
+                "damage.source.stack_current_or_lki",
+                "target.revalidate_resolution",
+                ATTACHED_DESTRUCTION_CAPABILITY,
+                "permanent.destroy.fixed_set",
+            )
     from .destruction_result_model import (
         NEXT_END_STEP_DESTRUCTION_DEPENDENCIES, NEXT_END_STEP_DESTRUCTION_FIELD,
         validate_next_end_step_destruction,
@@ -628,10 +683,12 @@ def _source_and_public_object_result_capabilities(*, effects, target_schema, mec
     if DEATH_LAND_EXILE_MECHANIC in mechanics:
         return death_land_exile_node_capabilities(effects, target_schema)
     if effects and has_death_source_exile(effects[0]):
+        from ..event_card_return import standalone_death_source_exile_node_capabilities
         from .opponent_death_exile_counters import node_capabilities as opponent_death_exile_counters
 
         return (opponent_death_exile_counters(effects, target_schema)
-                or death_exile_then_return_node_capabilities(effects, target_schema))
+                or death_exile_then_return_node_capabilities(effects, target_schema)
+                or standalone_death_source_exile_node_capabilities(effects, target_schema))
     if any(e.get("op") == "look_top_shared_type_reveal" for e in effects):
         from .shared_type_library import shared_type_library_node_capabilities
         return shared_type_library_node_capabilities(

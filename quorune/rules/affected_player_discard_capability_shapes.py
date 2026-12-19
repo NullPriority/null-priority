@@ -360,14 +360,20 @@ def fixed_context_player_discard_node_capabilities(*, effects, target_schema, me
     if FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC not in mechanics or len(effects) != 1 or target_schema is not None:
         return ()
     effect = effects[0]
-    if effect.get("players") not in (["$context.player"], ["$context.target"],["$context.defending_player"]) or type(effect.get("count")) is not int or effect.get("count") not in {1, 2, 3}:
+    context_amount = effect.get("count") == "$context.amount"
+    if (effect.get("players") not in (["$context.player"], ["$context.target"], ["$context.defending_player"])
+            or (context_amount and effect.get("players") != ["$context.target"])
+            or (not context_amount and (type(effect.get("count")) is not int or effect.get("count") not in {1, 2, 3}))):
         return ()
-    restored = {**effect, "players": ["$controller"]}
+    restored = {**effect, "players": ["$controller"], **({"count": 1} if context_amount else {})}
     required = fixed_affected_player_discard_node_capabilities(
         effects=(restored,), target_schema=None,
         mechanic_ids=mechanics, allow_controller=True,
     )
-    return tuple(sorted({*required, FIXED_CONTEXT_PLAYER_DISCARD_CAPABILITY})) if required else ()
+    if not required:
+        return ()
+    extra = ("damage.amount.positive",) if context_amount else ()
+    return tuple(sorted({*required, FIXED_CONTEXT_PLAYER_DISCARD_CAPABILITY, *extra}))
 
 
 def is_closed_fixed_bound_discard_program(program):
@@ -422,6 +428,9 @@ def is_closed_fixed_bound_discard_program(program):
         return _event_player_reference_is_closed(program,'$context.defending_player')
     if players == ["$context.target"]:
         from ..native_rules import native
+        if program.effects[-1].get("count") == "$context.amount":
+            from .event_player_targets import is_source_combat_damage_player_binding
+            return is_source_combat_damage_player_binding(program.event, program.event_condition)
         return native.DamageEventBindings.player_recipient(program.event, program.event_condition) == players[0]
     return program.event == "step.begin" and guarantees(program.event_condition, "step", "upkeep")
 

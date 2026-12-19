@@ -694,6 +694,10 @@ def bound_resolution_condition_runtime_dependencies(program):
             raise ValueError("A removal threshold requires its exact spell and original target")
         return required
 
+    from .activated_draw_loss_empty_library_win import program_dependencies as draw_loss_empty_win_dependencies
+
+    if empty_win := draw_loss_empty_win_dependencies(program):
+        return empty_win
     from .announced_x_token_threshold import announced_x_token_threshold_program_dependencies
 
     if announced_tokens := announced_x_token_threshold_program_dependencies(program):

@@ -12,6 +12,7 @@ from ..fixed_damage_set_model import (
     FixedDamageSetSpec,
     PermanentControllerRelation,
     PermanentDamageGroup,
+    TargetPlayerDamageGroup,
 )
 from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_FIELD, damage_death_exile_scope
 from .context import ReadOnlyHandlerContext, SemanticNodeError
@@ -143,7 +144,19 @@ class FixedDamageSetHandler:
                 spec = FixedDamageSetSpec.from_dict({"groups": effect.get("groups")})
             except FixedDamageSetError as exc:
                 raise SemanticNodeError(str(exc)) from exc
+        target_player_groups = tuple(
+            group for group in (spec.groups if spec is not None else ())
+            if isinstance(group, TargetPlayerDamageGroup)
+        )
+        allow_controller_target = any(group.allow_controller for group in target_player_groups)
         for group in spec.groups if spec is not None else ():
+            if isinstance(group, TargetPlayerDamageGroup):
+                context.query.require_active_seat(group.target)
+                if not group.allow_controller and group.target == context.actor:
+                    raise SemanticNodeError(
+                        "Target-opponent damage cannot select the effect controller"
+                    )
+                continue
             if isinstance(group, CombatPlayerCreatureDamageGroup):
                 context.query.require_known_seat(group.player)
                 continue
@@ -155,7 +168,7 @@ class FixedDamageSetHandler:
                 context.query.require_active_seat(
                     str(group.target_controller or "")
                 )
-                if group.target_controller == context.actor:
+                if not allow_controller_target and group.target_controller == context.actor:
                     raise SemanticNodeError(
                         "Target-opponent damage cannot select the effect controller"
                     )
