@@ -1,3 +1,12 @@
+---
+title: "Declarative P2 wire spec schema (v1)"
+status: "current"
+authoritative_source: "quorune/compiler/p2_wire_specs/__init__.py"
+verified: "2026-12-19"
+audience: "contributors and coding agents"
+maintenance: "hand-maintained"
+---
+
 # Declarative P2 Wire Spec Schema (v1)
 
 Files matching `quorune/compiler/p2_wire_specs/*.json` are auto-discovered in
