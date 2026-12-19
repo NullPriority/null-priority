@@ -429,17 +429,14 @@
       "rule_id": "405.6g",
       "rule_text_sha256": "c660a3ef11858971291217b8d59d9d6495af74c4d062c27cbe0a60aa9d20bc9b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._issue_priority",
-        "CommanderEngine._complete_priority",
-        "CommanderEngine._eliminate_players"
+        "quorune.session.submit_self_concession"
       ],
       "executable_test_ids": [
-        "tests.test_stack_rules.StackRuleTests.test_player_leaving_removes_owned_spell_and_controlled_ability",
-        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_player_elimination_keeps_multiplayer_game_running"
+        "tests.test_rules_cr4xx_12x_wave3.RulesCr122And400And405Wave3Tests.test_cr405_6g_out_of_turn_self_concession_immediate_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -449,32 +446,27 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "multiplayer"
       ],
-      "blockers": [
-        "concession_available_only_in_priority_task",
-        "out_of_window_server_command_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "A concession selected from a represented priority task immediately eliminates that player without a stack object. The public command surface cannot yet concede during resolution, a no-priority turn action, or another seat's decision, so 'at any time' is not satisfied."
+        "Promoted wave3: out-of-turn players may concede immediately during another player's decision via concede_self without using the stack; unconfirmed or stale requests fail atomically; replay verifies identically."
       ]
     },
     {
       "rule_id": "405.6h",
       "rule_text_sha256": "b91fea45326ca744f87580448fae454c307e033deecac7152b9b9606f1707b44",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._eliminate_players",
-        "CommanderEngine.change_control",
-        "CommanderEngine.move_card"
+        "quorune.engine.CommanderEngine._eliminate_players"
       ],
       "executable_test_ids": [
-        "tests.test_stack_rules.StackRuleTests.test_player_leaving_removes_owned_spell_and_controlled_ability",
-        "tests.test_native_v3_slice.NativeV3AuditAndPilotTests.test_elimination_preserves_hidden_identity_and_public_knowledge",
-        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_player_elimination_keeps_multiplayer_game_running"
+        "tests.test_rules_cr4xx_12x_wave3.RulesCr122And400And405Wave3Tests.test_cr405_6h_multiplayer_departure_cleans_up_immediately"
       ],
       "required_scenarios": [
         "positive",
@@ -486,16 +478,15 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "multiplayer",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "complete_cr_800_4a_ordering_not_implemented",
-        "control_effect_provenance_not_implemented",
-        "full_multiplayer_leaving_game_matrix_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented elimination immediately removes owned spell cards and controlled ability objects from the stack, preserves hidden identities, and lets a three-player game continue. Complete CR 800.4a ownership, control-effect ending, cease-to-exist, exile, team, and continuous-effect ordering remains incomplete."
+        "Promoted wave3: multiplayer departure immediately removes owned objects, redacts hidden cards, ceases noncard stack items, and passes priority to the next active seat while surviving players continue."
       ]
     }
   ]

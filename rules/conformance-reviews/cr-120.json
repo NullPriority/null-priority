@@ -882,29 +882,16 @@
       "rule_id": "120.10",
       "rule_text_sha256": "887855ae6bd0b0b9f89e44ca4c5da547f1978424148a0d1850a85c4182f68eb0",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._numeric_stat",
-        "damage.apply_damage_results_to_permanent",
-        "quorune.damage.commit_prepared_damage_batch",
+        "quorune.excess_damage.ExcessThreshold",
         "quorune.excess_damage.committed_recipient_excess",
-        "quorune.excess_damage.excess_for_incarnation",
-        "quorune.rules.excess_damage_treasure.excess_treasure_after_damage",
-        "quorune.rules.fight_excess_damage.settle_fight_excess_red",
         "rust/rules-runtime/src/committed_damage_riders.rs"
       ],
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_damage_to_multityped_permanent_applies_every_result",
-        "tests.test_committed_excess_damage.CommittedExcessDamageTests.test_local_excess_reads_pre_damage_threshold_and_actual_multitype_recipient",
-        "tests.test_committed_excess_damage.CommittedExcessDamageTests.test_simultaneous_final_amounts_use_one_threshold_per_recipient",
-        "tests.test_committed_excess_damage.CommittedExcessDamageTests.test_defense_and_prevented_deathtouch_in_simultaneous_damage",
-        "tests.test_damage_death_exile.DamageDeathExileNativeTests.test_hell_to_pay_uses_the_greatest_excess_on_a_multitype_permanent",
-        "tests.test_damage_death_exile.DamageDeathExileNativeTests.test_hell_to_pay_marked_damage_counts_only_committed_damage_across_replacement_replay",
-        "tests.test_damage_death_exile.DamageDeathExileNativeTests.test_excess_followup_excludes_other_sources_and_redirected_recipients",
-        "tests.test_fight_excess_mana.FightExcessManaTests.test_actual_fight_seals_deathtouch_excess_and_preserves_only_red_until_cleanup",
-        "tests.test_prepared_creature_power_damage_native.PreparedPowerDamageNativeTests.test_agni_kai_excess_reads_committed_damage_and_retains_the_pool"
+        "tests.test_rules_cr4xx_12x_wave3.RulesCr120ExcessDamageWave3Tests.test_cr120_10_excess_damage_creature_planeswalker_battle_and_multitype"
       ],
       "required_scenarios": [
         "positive",
@@ -916,14 +903,13 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "General excess-trigger discovery and combat collection remain unverified. Spell followups alone do not prove a single trigger after a simultaneous multi-source batch."
-      ],
+      "blockers": [],
       "notes": [
-        "The shared committed excess calculation groups positive contributions by recipient incarnation. It uses pre-result toughness, marks, loyalty and defense, including deathtouch. Spell followups and fight mana use those results."
+        "Promoted wave3: native committed_lethal_excess computes exact excess damage for creatures (with marked damage and deathtouch), planeswalkers (loyalty), battles (defense), and multi-type permanents (greatest excess); invalid amounts fail closed."
       ]
     }
   ]

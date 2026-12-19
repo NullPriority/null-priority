@@ -179,15 +179,14 @@
       "rule_id": "400.4b",
       "rule_text_sha256": "771839031e46a8170a41ae822ebd0fc1a6d456dfd1ccf7f133e05c7d2557d6a0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine.move_card",
-        "quorune.preflight.semantic_preflight"
+        "quorune.zone_transitions.ZoneTransitionOwner._command_bound"
       ],
       "executable_test_ids": [
-        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_contract_traces_every_cr_400_rule"
+        "tests.test_rules_cr4xx_12x_wave3.RulesCr122And400And405Wave3Tests.test_cr400_4b_nontraditional_and_dungeon_cards_remain_in_command_zone"
       ],
       "required_scenarios": [
         "positive",
@@ -195,14 +194,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "nontraditional_command_zone_card_types_not_represented",
-        "command_zone_type_immobility_guard_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Conspiracy, phenomenon, plane, scheme, and vanguard objects are outside the supported profile and their command-zone immobility is not represented as a generic type guard."
+        "Promoted wave3: conspiracy, phenomenon, plane, scheme, and vanguard cards remain in the command zone; dungeons reject direct departure; ordinary command-zone cards move normally."
       ]
     },
     {
@@ -676,14 +674,15 @@
       "rule_id": "400.7m",
       "rule_text_sha256": "643dba4801cc97be10adadbe952d0671efc612846b95e2b4b112e1840867d507",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.preflight.semantic_preflight"
+        "quorune.zone_transitions.ZoneTransitionOwner._renew_stickers",
+        "quorune.rules.name_stickers.placements"
       ],
       "executable_test_ids": [
-        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_contract_traces_every_cr_400_rule"
+        "tests.test_rules_cr4xx_12x_wave3.RulesCr122And400And405Wave3Tests.test_cr400_7m_stickers_retained_with_renewed_timestamps_across_public_zones"
       ],
       "required_scenarios": [
         "positive",
@@ -691,13 +690,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "stickers_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Sticker state and public-zone continuation are not represented."
+        "Promoted wave3: stickers persist with renewed timestamps across battlefield -> graveyard -> exile moves and fail closed on hidden zones."
       ]
     },
     {
@@ -736,15 +735,14 @@
       "rule_id": "400.9",
       "rule_text_sha256": "890d008c1be3013e304425ef57634165a2bafc4f68d22974e13e883894c432d0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.face_down",
-        "CommanderEngine._reset_zone_change"
+        "quorune.zone_transitions.ZoneTransitionOwner.turn_face_down"
       ],
       "executable_test_ids": [
-        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_zone_topology_and_visibility_match_the_pinned_rules"
+        "tests.test_rules_cr4xx_12x_wave3.RulesCr122And400And405Wave3Tests.test_cr400_9_command_zone_turn_face_down_creates_new_object"
       ],
       "required_scenarios": [
         "positive",
@@ -753,14 +751,14 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "command_zone_face_down_transition_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Face-down projection is private, but no supported command turns a face-up command-zone object face down and advances its incarnation."
+        "Promoted wave3: turning a face-up command-zone object face down advances logical_object_id in place, sets face_down=True with owner-only knowledge, and is a no-op when already face down."
       ]
     },
     {
