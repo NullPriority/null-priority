@@ -7,7 +7,11 @@ from collections.abc import Sequence
 from ...commander import owned_commander_characteristics
 from ...creature_subtypes import CREATURE_SUBTYPES
 from ...mana_spend_rules import (
-    CommanderScryMana, CommanderSpendScryMana, DragonLifeGainMana, decode_source_bound_cast_mana,
+    BarracksGnomeTriggerMana,
+    CommanderScryMana,
+    CommanderSpendScryMana,
+    DragonLifeGainMana,
+    decode_source_bound_cast_mana,
 )
 from ...model import StackItem
 from ..mana_pool_payment import ManaPoolAllocation
@@ -65,6 +69,7 @@ def spent_mana_cast_triggers(
     """Read effective commanders and the actual spell once the cast is committed."""
     spell_types = set(event.subtypes) & CREATURE_SUBTYPES if "creature" in event.types else set()
     shared_by_controller = {}
+    triggered_barracks: set[tuple[str, str, str]] = set()
     triggers = []
     for payment in payments:
         for unit, count in payment.units:
@@ -98,4 +103,31 @@ def spent_mana_cast_triggers(
                     host, rider, label="Gain 2 life from mana spent to cast a Dragon",
                     effect={"op": "life", "player": "$controller", "delta": 2},
                 ) for _ in range(count))
+            elif isinstance(rider, BarracksGnomeTriggerMana):
+                if event.controller != rider.controller or not (set(event.types) & {"artifact", "creature"}):
+                    continue
+                from ..thousand_moons_smithy import (
+                    BACK_FACE,
+                    barracks_trigger_effect_spec,
+                    is_barracks_of_the_thousand,
+                )
+
+                source_card = host.state.cards.get(rider.source_object_id)
+                if (
+                    source_card is None
+                    or source_card.logical_object_id != rider.source_logical_object_id
+                    or source_card.controller != rider.controller
+                    or not is_barracks_of_the_thousand(source_card)
+                ):
+                    continue
+                source_key = (rider.controller, rider.source_object_id, rider.source_logical_object_id)
+                if source_key in triggered_barracks:
+                    continue
+                triggered_barracks.add(source_key)
+                triggers.append(_paid_mana_trigger(
+                    host,
+                    rider,
+                    label=f"{BACK_FACE}: create Gnome Soldier token",
+                    effect=barracks_trigger_effect_spec(),
+                ))
     return triggers

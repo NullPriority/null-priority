@@ -53,7 +53,9 @@ class PoolManaUnit:
             traits.append("From Treasure")
         if self.restriction:
             from ..mana_spend_rules import (
-                CREATURE_ENTRY_COUNTER_MANA_RESTRICTION, CommanderEntryCounterMana, CommanderScryMana,
+                CREATURE_ENTRY_COUNTER_MANA_RESTRICTION,
+                BarracksGnomeTriggerMana,
+                CommanderEntryCounterMana, CommanderScryMana,
                 CommanderSpendScryMana,
                 DragonLifeGainMana, decode_source_bound_cast_mana,
             )
@@ -67,6 +69,8 @@ class PoolManaUnit:
                 traits.append("Additional counters on your commander")
             elif isinstance(rider, DragonLifeGainMana):
                 traits.append("Gain 2 life on Dragon creature cast")
+            elif isinstance(rider, BarracksGnomeTriggerMana):
+                traits.append("Gnome Soldier token on artifact or creature cast")
             elif self.restriction == CREATURE_ENTRY_COUNTER_MANA_RESTRICTION:
                 traits.append("Additional counter on a creature cast with this mana")
             else:

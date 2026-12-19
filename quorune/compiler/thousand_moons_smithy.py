@@ -8,6 +8,7 @@ from ..rules.thousand_moons_smithy import (
     FRONT_FACE,
     MECHANIC_ETB,
     MECHANIC_MAIN,
+    compile_barracks_back_face,
     etb_effect_spec,
     main_phase_effect_spec,
     main_phase_event_condition,
@@ -132,11 +133,15 @@ def compile_thousand_moons_smithy_faces(
                     )
                 )
                 continue
-        # Back face (Barracks of the Thousand): leave {T}: Add {W}. as compiled, and
-        # honestly defer the mana-provenance cast trigger because stamping spent mana
-        # source provenance onto spell.cast events requires locked casting/commit.py.
         if face.face_name == BACK_FACE:
-            updated.append(face)
+            updated.append(
+                compile_barracks_back_face(
+                    face,
+                    material_line_for=material_line_for,
+                    capability_registry=capability_registry,
+                    capability_profile=capability_profile,
+                )
+            )
             continue
         updated.append(face)
     return tuple(updated)

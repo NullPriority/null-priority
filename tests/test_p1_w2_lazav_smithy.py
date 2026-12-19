@@ -359,7 +359,9 @@ class P1W2LazavSmithyTests(InheritedNativeFixture, unittest.TestCase):
 
         back = ir.faces[1]
         self.assertEqual(back.face_name, BACK_FACE)
-        self.assertEqual(back.nodes[1].event, "unresolved")
+        self.assertEqual(back.nodes[1].event, "spell.cast")
+        self.assertEqual(back.nodes[1].template_id, "barracks-of-the-thousand-mana-cast-gnome-v1")
+        self.assertTrue(back.nodes[1].lowerable)
         self.assertFalse(back.nodes[1].exact)
 
     def test_p1_13_smithy_etb_creates_gnome_soldier_with_cda(self):

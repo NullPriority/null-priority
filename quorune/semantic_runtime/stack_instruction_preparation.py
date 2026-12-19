@@ -56,8 +56,10 @@ def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
     if LAZAV_MARKER in raw_effect:
         return True, prepare_lazav_copy(host, item, raw_effect, instruction_pointer=instruction_pointer)
     from ..rules.thousand_moons_smithy import (
+        MARKER_BARRACKS as BARRACKS_MARKER,
         MARKER_ETB as SMITHY_ETB_MARKER,
         MARKER_MAIN as SMITHY_MAIN_MARKER,
+        execute_barracks_gnome_trigger,
         execute_smithy_etb,
         execute_smithy_tap_five_transform,
     )
@@ -66,6 +68,9 @@ def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
         return True, execute_smithy_etb(host, item, raw_effect, instruction_pointer=instruction_pointer)
     if SMITHY_MAIN_MARKER in raw_effect:
         return True, execute_smithy_tap_five_transform(host, item, raw_effect, instruction_pointer=instruction_pointer)
+    if BARRACKS_MARKER in raw_effect:
+        execute_barracks_gnome_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        return True, None
     from ..rules.event_player_result_shapes import DEATHTOUCH_COMBAT_POISON_FIELD, bind_deathtouch_combat_poison
 
     if DEATHTOUCH_COMBAT_POISON_FIELD in raw_effect:
