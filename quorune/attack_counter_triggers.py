@@ -718,16 +718,218 @@ def attack_counter_effect(object_ref: str) -> dict[str, Any]:
     }
 
 
+TRAINING_RESOLVED_EVENT = "creature.trains"
+
+
+def _training_resolved_payload(
+    *,
+    transition_id: str,
+    controller: str,
+    source: AttackObjectIdentity,
+    resolved_ability: str,
+    instance_index: int,
+) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "transition_id": transition_id,
+        "controller": controller,
+        "source": source.to_dict(),
+        "resolved_ability": resolved_ability,
+        "instance_index": instance_index,
+    }
+
+
+def _training_resolved_id(payload: Mapping[str, Any]) -> str:
+    return "training-resolved:" + hashlib.sha256(
+        stable_json(payload).encode("utf-8")
+    ).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class TrainingResolvedOccurrence:
+    """CR 702.149c. Typed successful Training resolution occurrence."""
+
+    occurrence_id: str
+    transition_id: str
+    controller: str
+    source: AttackObjectIdentity
+    resolved_ability: str
+    instance_index: int
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        _identity(
+            self.occurrence_id, field="Training resolved occurrence identity"
+        )
+        _identity(
+            self.transition_id, field="Training resolved transition identity"
+        )
+        _identity(self.controller, field="Training resolved controller")
+        _identity(
+            self.resolved_ability, field="Training resolved ability reference"
+        )
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise AttackTransitionError(
+                "Unsupported Training resolved occurrence schema version"
+            )
+        if not isinstance(self.source, AttackObjectIdentity):
+            raise AttackTransitionError(
+                "Training resolved occurrences require a typed source identity"
+            )
+        _integer(
+            self.instance_index,
+            field="Training resolved instance index",
+            minimum=0,
+        )
+        payload = _training_resolved_payload(
+            transition_id=self.transition_id,
+            controller=self.controller,
+            source=self.source,
+            resolved_ability=self.resolved_ability,
+            instance_index=self.instance_index,
+        )
+        if self.occurrence_id != _training_resolved_id(payload):
+            raise AttackTransitionError(
+                "Training resolved occurrence identity does not match its contents"
+            )
+
+    def to_event_payload(self) -> dict[str, Any]:
+        return {
+            "card": self.source.reference,
+            "card_object_identity": self.source.logical_object_id,
+            "controller": self.controller,
+            "resolved_ability": self.resolved_ability,
+            "transition_id": self.transition_id,
+            "instance_index": self.instance_index,
+            "occurrence_id": self.occurrence_id,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            **_training_resolved_payload(
+                transition_id=self.transition_id,
+                controller=self.controller,
+                source=self.source,
+                resolved_ability=self.resolved_ability,
+                instance_index=self.instance_index,
+            ),
+            "occurrence_id": self.occurrence_id,
+        }
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        transition_id: str,
+        controller: str,
+        source: AttackObjectIdentity,
+        resolved_ability: str,
+        instance_index: int,
+    ) -> "TrainingResolvedOccurrence":
+        payload = _training_resolved_payload(
+            transition_id=transition_id,
+            controller=controller,
+            source=source,
+            resolved_ability=resolved_ability,
+            instance_index=instance_index,
+        )
+        return cls(
+            occurrence_id=_training_resolved_id(payload),
+            transition_id=transition_id,
+            controller=controller,
+            source=source,
+            resolved_ability=resolved_ability,
+            instance_index=instance_index,
+        )
+
+    @classmethod
+    def from_dict(
+        cls, value: Mapping[str, Any]
+    ) -> "TrainingResolvedOccurrence":
+        data = _exact_mapping(
+            value,
+            {
+                "schema_version",
+                "occurrence_id",
+                "transition_id",
+                "controller",
+                "source",
+                "resolved_ability",
+                "instance_index",
+            },
+            field="Training resolved occurrence",
+        )
+        raw_source = data["source"]
+        if not isinstance(raw_source, Mapping):
+            raise AttackTransitionError(
+                "Training resolved source identity must be an object"
+            )
+        return cls(
+            schema_version=data["schema_version"],
+            occurrence_id=data["occurrence_id"],
+            transition_id=data["transition_id"],
+            controller=data["controller"],
+            source=AttackObjectIdentity.from_dict(raw_source),
+            resolved_ability=data["resolved_ability"],
+            instance_index=data["instance_index"],
+        )
+
+    @classmethod
+    def from_stack_item(
+        cls, item: StackItem
+    ) -> "TrainingResolvedOccurrence | None":
+        if item.semantic_key != ATTACK_COUNTER_TRIGGER_SEMANTIC_KEY:
+            return None
+        occurrence = AttackCounterTriggerOccurrence.from_dict(
+            item.context.get("attack_counter_trigger")
+        )
+        if occurrence.kind is not CombatKeywordTriggerKind.TRAINING:
+            return None
+        if (
+            item.source_object_id != occurrence.source.object_id
+            or item.controller != occurrence.controller
+        ):
+            raise AttackTransitionError(
+                "Resolved Training lost its source or controller"
+            )
+        return cls.create(
+            transition_id=occurrence.transition_id,
+            controller=occurrence.controller,
+            source=occurrence.source,
+            resolved_ability=item.ref,
+            instance_index=occurrence.instance_index,
+        )
+
+
+def dispatch_resolved_training(
+    host, item: StackItem
+) -> TrainingResolvedOccurrence | None:
+    """CR 702.149c. Called only at successful completion, independent of counters."""
+    resolved = TrainingResolvedOccurrence.from_stack_item(item)
+    if resolved is None:
+        return None
+    if host.semantics.programs_for_event(TRAINING_RESOLVED_EVENT):
+        host._dispatch_semantic_event(
+            TRAINING_RESOLVED_EVENT,
+            resolved.to_event_payload(),
+            sources=host._semantic_event_sources(zones={"battlefield"}),
+        )
+    return resolved
+
+
 __all__ = [
     "ATTACK_COUNTER_TRIGGER_KINDS",
     "ATTACK_COUNTER_TRIGGER_SEMANTIC_KEY",
+    "TRAINING_RESOLVED_EVENT",
     "AttackCounterTriggerOccurrence",
     "AttackPlayerLifeSnapshot",
     "AttackerPowerSnapshot",
     "DethroneQualification",
     "PlayerLifeTotal",
     "TrainingQualification",
+    "TrainingResolvedOccurrence",
     "attack_counter_effect",
     "attack_counter_trigger_stack_item",
     "derive_attack_counter_trigger_occurrences",
+    "dispatch_resolved_training",
 ]
