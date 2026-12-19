@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.123 — Ordinary Fabricate triggers",
+  "family": "CR 702.123 \u2014 Ordinary Fabricate triggers",
   "cases": [
     {
       "rule_id": "702.123",
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_fabricate_compiler.FabricateCompilerTests.test_fabricate_keyword_lowers_to_source_spanned_capability_closed_trigger"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_fabricate_compiler.FabricateCompilerTests.test_fabricate_keyword_lowers_to_source_spanned_capability_closed_trigger"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the bounded ordinary positive-integer family is owned by counter.producer.fabricate."]
+      "notes": [
+        "Keyword heading; the bounded ordinary positive-integer family is owned by counter.producer.fabricate."
+      ]
     },
     {
       "rule_id": "702.123a",
@@ -25,26 +31,74 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.keyword_nodes.fabricate_keyword_node", "quorune.semantic_choices.token_and_copy.FabricateChoiceHandler", "quorune.semantic_choices.counter_coordination.continue_semantic_completion"],
-      "executable_test_ids": ["tests.test_fabricate_compiler.GeneratedFabricateRuntimeTests.test_generated_fabricate_program_drives_counter_choice_without_name_dispatch", "tests.test_semantic_counter_replacement_continuations.SemanticCounterReplacementContinuationTests.test_fabricate_counter_replacement_replays_exactly", "tests.test_fabricate_compiler.FabricateCompilerTests.test_unsupported_fabricate_values_remain_material_residuals"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["zero and variable Fabricate values are outside the closed compiler grammar", "granted or copied Fabricate is not yet propagated through the typed granted-ability boundary"],
-      "notes": ["Ordinary printed positive-integer Fabricate becomes an enters trigger whose source controller chooses the counter or Servo result.", "The counter result suspends before mutation for affected-player replacement ordering and resumes from a replay-pinned typed continuation; aggregate rule support remains blocked by the explicit variants."]
+      "implementation_components": [
+        "quorune.compiler.keyword_nodes.fabricate_keyword_node",
+        "quorune.semantic_choices.token_and_copy.FabricateChoiceHandler",
+        "quorune.semantic_choices.counter_coordination.continue_semantic_completion"
+      ],
+      "executable_test_ids": [
+        "tests.test_fabricate_compiler.GeneratedFabricateRuntimeTests.test_generated_fabricate_program_drives_counter_choice_without_name_dispatch",
+        "tests.test_semantic_counter_replacement_continuations.SemanticCounterReplacementContinuationTests.test_fabricate_counter_replacement_replays_exactly",
+        "tests.test_fabricate_compiler.FabricateCompilerTests.test_unsupported_fabricate_values_remain_material_residuals"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [
+        "zero and variable Fabricate values are outside the closed compiler grammar",
+        "granted or copied Fabricate is not yet propagated through the typed granted-ability boundary"
+      ],
+      "notes": [
+        "Ordinary printed positive-integer Fabricate becomes an enters trigger whose source controller chooses the counter or Servo result.",
+        "The counter result suspends before mutation for affected-player replacement ordering and resumes from a replay-pinned typed continuation; aggregate rule support remains blocked by the explicit variants."
+      ]
     },
     {
       "rule_id": "702.123b",
       "rule_text_sha256": "b37e8d5937a40abaf04ab606599335342c8f56539e6d1dc4c6039d915c579715",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "behavioral_exact",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.keyword_nodes.fabricate_keyword_node"],
-      "executable_test_ids": ["tests.test_fabricate_compiler.FabricateCompilerTests.test_unsupported_fabricate_values_remain_material_residuals"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["multiple Fabricate instances in one printed keyword clause remain a material compiler residual rather than becoming separately ordered triggers"],
-      "notes": ["The compiler fails closed instead of collapsing multiple keyword instances into one trigger."]
+      "implementation_components": [
+        "quorune.compiler.keyword_nodes.keyword_node_plans",
+        "quorune.compiler.keyword_nodes.fabricate_keyword_node",
+        "quorune.compiler.generated_program_identity.generated_ability_id"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w9_fab_sunburst.MultiFabricateCompilerTests.test_multiple_fabricate_instances_compile_independently_with_exact_spans",
+        "tests.test_rules_b5w9_fab_sunburst.MultiFabricateCompilerTests.test_flying_plus_multiple_fabricate_instances_compile_exact",
+        "tests.test_rules_b5w9_fab_sunburst.MultiFabricateCompilerTests.test_mixed_valid_and_invalid_fabricate_fails_closed_on_invalid_instance",
+        "tests.test_rules_b5w9_fab_sunburst.MultiFabricateRuntimeTests.test_multiple_fabricate_triggers_stack_and_resolve_independently"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Multiple positive-integer Fabricate instances in one printed keyword clause split into independent source-spanned triggered_ability nodes with distinct program keys (trigger:<face>:n<line>:fabricate:<k>), queue into one APNAP batch for controller trigger.order, and resolve independently.",
+        "Mixed valid and invalid Fabricate instances still fail closed on the invalid instance with mechanic:fabricate-unsupported-wording."
+      ]
     }
   ]
 }
