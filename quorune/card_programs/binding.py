@@ -314,6 +314,11 @@ def bind_semantic_program_runtime(
     for descriptor in program.handlers:
         handler_id = str(descriptor.get("handler_id") or "")
         registered = component_handlers.get(handler_id)
+        if registered is None and capability_registry is not None:
+            from ..bestow import VARIABLE_BESTOW_CAPABILITY_ID, VARIABLE_BESTOW_HANDLER_ID
+            if handler_id == VARIABLE_BESTOW_HANDLER_ID and capability_registry.capability(VARIABLE_BESTOW_CAPABILITY_ID) is not None:
+                from ..semantic_runtime.bestow import bestow_registry_for_capabilities
+                registered = bestow_registry_for_capabilities(capability_registry).describe(handler_id)
         if registered is None:
             # SemanticProgram construction already rejects this. Retain the
             # fail-closed blocker for callers binding untrusted objects.

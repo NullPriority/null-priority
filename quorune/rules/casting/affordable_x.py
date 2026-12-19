@@ -27,15 +27,17 @@ def quoted_printed_x_price(host, card, option, response):
     kicker_x = option.get(POSITIVE_GENERIC_KICKER_X)
     granted_escape = GRANTED_ESCAPE_USE_FIELD in option
     granted_blitz = option.get(GRANTED_BLITZ_FIELD)
+    variable_bestow = option.get("id") == "bestow" and bool(option.get("x_symbols"))
     if (
         kicker_x is None and not option.get(ANNOUNCED_MANA_VALUE_LIMIT)
         and option.get("id") != "miracle"
+        and not variable_bestow
         and not (spliced_phasing or granted_escape or granted_blitz or HARMONIZE_FINGERPRINT in option
                  or MULTIKICKER_TARGET_FIELD in option)
     ):
         return None
 
-    units = 1
+    units = int(option["x_symbols"]) if variable_bestow else 1
     if spliced_phasing or granted_escape or granted_blitz:
         from ...util import parse_mana_symbols
         from .face_queries import current_printed_cast_mana_cost
@@ -49,7 +51,8 @@ def quoted_printed_x_price(host, card, option, response):
     requirements = dict(option["base_requirements"])
     charged_x = (granted_blitz["priced_x"] if granted_blitz else
                  kicker_x if kicker_x is not None else response.get("x") or 0)
-    requirements["GENERIC"] -= units * charged_x
+    if not variable_bestow or requirements.get("GENERIC", 0) >= units * charged_x:
+        requirements["GENERIC"] -= units * charged_x
     price = {"requirements": requirements}
     if "snow" in option:
         price["snow"] = option["snow"]

@@ -1356,6 +1356,14 @@ def _finalize_option(
         mandatory_costs = [*mandatory_costs, *option_additional_costs]
     from .waterbend_costs import add_waterbend_requirements
     add_waterbend_requirements(option,mandatory_costs)
+    if option.get("id") == "bestow" and option.get("x_symbols"):
+        if not hint:
+            x_val = response.get("x")
+            if type(x_val) is not int or x_val < 0:
+                return None
+            reqs = host._mana_vector(option["requirements"])
+            reqs["GENERIC"] += int(option["x_symbols"]) * x_val
+            option["requirements"] = reqs
     option["base_requirements"] = host._mana_vector(option["requirements"])
     from .targeted_costs import apply_target_cost_increase
     apply_target_cost_increase(option)
@@ -1466,6 +1474,7 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
         from .affordable_x import quoted_printed_x_price
         quoted_price = (quoted_printed_x_price(host, card, option, response)
                         if hint or option.get("id") == "miracle" or kicker_x is not None
+                        or (option.get("id") == "bestow" and option.get("x_symbols"))
                         or HARMONIZE_FINGERPRINT in option or granted_blitz is not None else None)
         maximum = _maximum_affordable_x_with_mechanics(
             host,
