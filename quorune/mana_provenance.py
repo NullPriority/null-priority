@@ -674,18 +674,21 @@ def transfer_unspent_mana(sender: Any, recipient: Any) -> dict[str, int]:
 
 
 
-def lose_all_unspent_mana(player: Any, *, convert_loss: bool = False) -> dict[str, int]:
+def lose_all_unspent_mana(player: Any, *, convert_loss: bool = False, convert_color: str | None = None) -> dict[str, int]:
     """Remove the current pool and its provenance as an explicit effect."""
+    target_color = convert_color if convert_color is not None else ("C" if convert_loss else None)
+    if target_color is not None and target_color not in _COLORS:
+        raise ManaProvenanceError("Invalid unspent mana conversion color")
     pool = normalize_mana_bundle(player.mana_pool)
     original = mana_origin_lots(player)
     if any(pool.values()):
         from .mana_undo import clear_mana_undo_stack
 
         clear_mana_undo_stack(player.stats)
-    if convert_loss:
-        lots = [replace(lot, bundle=(("C", sum(dict(lot.bundle).values())),))
+    if target_color is not None:
+        lots = [replace(lot, bundle=((target_color, sum(dict(lot.bundle).values())),))
                 for lot in original]
-        player.mana_pool = normalize_mana_bundle({"C": sum(pool.values())})
+        player.mana_pool = normalize_mana_bundle({target_color: sum(pool.values())})
         _store_lots(player, lots)
         return {}
     player.mana_pool = normalize_mana_bundle(None)
@@ -703,9 +706,13 @@ def clear_step_mana(
     step: str,
     preserve_colors: Sequence[str] = (),
     convert_loss: bool = False,
+    convert_color: str | None = None,
     turn_sequence: int | None = None,
 ) -> dict[str, int]:
     """Clear the pool except for mana retained by duration or current static rules."""
+    target_color = convert_color if convert_color is not None else ("C" if convert_loss else None)
+    if target_color is not None and target_color not in _COLORS:
+        raise ManaProvenanceError("Invalid unspent mana conversion color")
 
     pool = normalize_mana_bundle(player.mana_pool)
     original = mana_origin_lots(player)
@@ -734,10 +741,10 @@ def clear_step_mana(
             continue
         if bundle := tuple(pair for pair in lot.bundle if pair[0] in preserve_colors):
             kept_lots.append(replace(lot, bundle=bundle, retention=None))
-        if convert_loss:
+        if target_color is not None:
             amount = sum(n for color, n in lot.bundle if color not in preserve_colors)
             if amount:
-                expiring.append(replace(lot, bundle=(("C", amount),), retention=None))
+                expiring.append(replace(lot, bundle=((target_color, amount),), retention=None))
     kept = normalize_mana_bundle(None)
     for lot in kept_lots:
         for color, amount in lot.bundle:
@@ -753,8 +760,8 @@ def clear_step_mana(
         for color in _COLORS
         if pool[color] != kept[color]
     }
-    if convert_loss:
-        kept["C"] += sum(lost.values())
+    if target_color is not None:
+        kept[target_color] += sum(lost.values())
         kept_lots.extend(expiring)
         lost = {}
     player.mana_pool = kept
