@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.21 — Fixed public Ward costs",
+  "family": "CR 702.21 \u2014 Fixed public Ward costs",
   "cases": [
     {
       "rule_id": "702.21",
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_trigger_processing_owner.TriggerParticipationCompilerTests.test_fixed_public_ward_costs_and_keyword_composition_compile"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_trigger_processing_owner.TriggerParticipationCompilerTests.test_fixed_public_ward_costs_and_keyword_composition_compile"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; fixed generic, fixed life, and discard-one costs are owned by the typed Ward capabilities."]
+      "notes": [
+        "Keyword heading; fixed generic, fixed life, and discard-one costs are owned by the typed Ward capabilities."
+      ]
     },
     {
       "rule_id": "702.21a",
@@ -25,26 +31,79 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.trigger_participation.WardSpec", "quorune.compiler.ward_cost_templates.fixed_ward_spec", "quorune.trigger_processing.TriggerProcessingOwner.collect_ward_occurrences", "quorune.semantic_choices.payments.WardPaymentChoiceHandler"],
-      "executable_test_ids": ["tests.test_trigger_processing_owner.TriggerParticipationCompilerTests.test_fixed_public_ward_costs_and_keyword_composition_compile", "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_ward_open_costs_remain_residual_and_removed_ability_does_not_trigger", "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_fixed_life_and_discard_ward_payments_use_typed_intents", "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_is_private_and_replays_exactly", "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_rejects_a_stale_card_incarnation"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["random, qualified, multiple-card, optional, alternative, sacrifice, counter, energy, poison, evidence, blight, waterbend, dynamic, composite, variable, hybrid, Phyrexian, snow, and restricted Ward costs remain unsupported", "granted fixed-life or discard Ward outside the closed typed static-component grammar remains unsupported"],
-      "notes": ["A represented Ward instance freezes its current controller, payer, target stack reference, and typed cost when the targeting event is collected, then resolves through the ordinary APNAP batch and one atomic typed payment or counter choice.", "The discard-one payment exposes eligible hand identities only to the payer and pins each offered card's logical incarnation."]
+      "implementation_components": [
+        "quorune.trigger_participation.WardSpec",
+        "quorune.compiler.ward_cost_templates.fixed_ward_spec",
+        "quorune.trigger_processing.TriggerProcessingOwner.collect_ward_occurrences",
+        "quorune.semantic_choices.payments.WardPaymentChoiceHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_trigger_processing_owner.TriggerParticipationCompilerTests.test_fixed_public_ward_costs_and_keyword_composition_compile",
+        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_ward_open_costs_remain_residual_and_removed_ability_does_not_trigger",
+        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_fixed_life_and_discard_ward_payments_use_typed_intents",
+        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_is_private_and_replays_exactly",
+        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_rejects_a_stale_card_incarnation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [
+        "random, qualified, multiple-card, optional, alternative, sacrifice, counter, energy, poison, evidence, blight, waterbend, dynamic, composite, variable, hybrid, Phyrexian, snow, and restricted Ward costs remain unsupported",
+        "granted fixed-life or discard Ward outside the closed typed static-component grammar remains unsupported"
+      ],
+      "notes": [
+        "A represented Ward instance freezes its current controller, payer, target stack reference, and typed cost when the targeting event is collected, then resolves through the ordinary APNAP batch and one atomic typed payment or counter choice.",
+        "The discard-one payment exposes eligible hand identities only to the payer and pins each offered card's logical incarnation."
+      ]
     },
     {
       "rule_id": "702.21b",
       "rule_text_sha256": "b7d7fa11e44b8d97ccd447f050462e0a32e6b5da3686fb66c81c48ce81221d5d",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.trigger_processing.TriggerProcessingOwner.collect_ward_occurrences", "quorune.trigger_processing.enqueue_trigger_batch"],
-      "executable_test_ids": ["tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_multiple_ward_instances_and_control_change_use_current_state", "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_ward_occurrence_replays_exactly"],
-      "required_scenarios": ["positive", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "interaction", "multiplayer", "replay"],
-      "blockers": ["copied or text-changed Ward instances outside current typed ability-fragment propagation remain unsupported"],
-      "notes": ["Each current effective Ward fragment creates its own ordinary trigger occurrence and resolves independently."]
+      "implementation_components": [
+        "quorune.trigger_processing.TriggerProcessingOwner.collect_ward_occurrences",
+        "quorune.trigger_processing.enqueue_trigger_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_multiple_ward_instances_and_control_change_use_current_state",
+        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_ward_occurrence_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": "Matches 2026-11-06 CR 702.21b (ward {X} determined at resolution, not locked in at trigger time; old cr-702-ward.json note referenced an outdated numbering about multiple Ward instances). Verified via quorune/rules/ward_experience.py: increasing controller experience counters from 1 to 3 after triggering quotes {GENERIC: 3} on resolution; unsupported non-experience X Ward definitions remain fail-closed.",
+      "source_file": "cr-702-ward.json",
+      "evidence": [
+        "tests.test_trigger_processing_owner.ExperienceWardNativeTests.test_experience_ward_uses_current_trigger_controller_and_replays_fixed_payment",
+        "tests.test_trigger_processing_owner.ExperienceWardNativeTests.test_experience_ward_wire_and_payment_mutation_are_closed",
+        "tests.test_rules_cib_storm_station_ward.WardCibTests.test_cib_experience_ward_determines_x_at_resolution_not_trigger"
+      ]
     }
   ]
 }
