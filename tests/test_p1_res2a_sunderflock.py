@@ -37,6 +37,9 @@ def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
     template_cap = next(
         row for row in raw["capabilities"] if row["id"] == PUBLIC_STAT_AGGREGATE_CAPABILITY
     )
+    raw["capabilities"] = [
+        row for row in raw["capabilities"] if row["id"] != CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY
+    ]
     raw["capabilities"].append({
         **template_cap,
         "id": CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY,
@@ -59,8 +62,18 @@ class SunderflockCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Sunderflock", fuzzy=False)
 
     def test_default_registry_fails_closed_on_missing_capability_and_trusts_bounce(self) -> None:
-        ir = compile_oracle_card(
+        default_ir = compile_oracle_card(
             self.record, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw["capabilities"] = [
+            row for row in raw["capabilities"] if row["id"] != CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY
+        ]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            self.record, capability_registry=stripped, capability_profile="commander_review",
         )
         self.assertEqual("partial", ir.status)
         n1, n2, n3 = ir.faces[0].nodes
@@ -73,7 +86,7 @@ class SunderflockCompilerTests(unittest.TestCase):
             [(f"capability:missing:{CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY}",)],
         )
 
-    def test_extended_registry_compiles_and_binds_all_three_abilities(self) -> None:
+    def test_sunderflock_extended_registry_compiles_and_binds_all_three_abilities(self) -> None:
         ir = compile_oracle_card(
             self.record, capability_registry=self.extended, capability_profile="commander_review",
         )
@@ -121,7 +134,7 @@ class SunderflockCompilerTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 PublicCharacteristicAggregateSpec.from_dict({**spec.to_dict(), **bad})
 
-    def test_adjacent_wordings_remain_unsupported(self) -> None:
+    def test_sunderflock_adjacent_wordings_remain_unsupported(self) -> None:
         for old, new in (
             ("greatest mana value among Elementals you control", "total mana value among Elementals you control"),
             ("greatest mana value among Elementals you control", "greatest mana value among Elementals your opponents control"),

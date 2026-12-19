@@ -46,6 +46,7 @@ def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
     tmpl = next(
         row for row in raw["capabilities"] if row["id"] == "quantity_expression.opponents_attacked_this_turn"
     )
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != BEING_ATTACKED_CAPABILITY]
     raw["capabilities"].append({
         **tmpl,
         "id": BEING_ATTACKED_CAPABILITY,
@@ -68,8 +69,16 @@ class DimirStrandcatcherCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Dimir Strandcatcher", fuzzy=False)
 
     def test_default_registry_trusts_line3_and_fails_closed_on_line2_capability(self) -> None:
-        ir = compile_oracle_card(
+        default_ir = compile_oracle_card(
             self.record, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != BEING_ATTACKED_CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        ir = compile_oracle_card(
+            self.record, capability_registry=stripped, capability_profile="commander_review",
         )
         self.assertEqual("partial", ir.status)
         n1, n2, n3 = ir.faces[0].nodes
@@ -85,7 +94,7 @@ class DimirStrandcatcherCompilerTests(unittest.TestCase):
             [(f"capability:missing:{BEING_ATTACKED_CAPABILITY}",)],
         )
 
-    def test_extended_registry_compiles_and_binds_all_three_abilities(self) -> None:
+    def test_strandcatcher_extended_registry_compiles_and_binds_all_three_abilities(self) -> None:
         ir = compile_oracle_card(
             self.record, capability_registry=self.extended, capability_profile="commander_review",
         )
@@ -195,7 +204,7 @@ class DimirStrandcatcherCompilerTests(unittest.TestCase):
         # Missing arrival_history_version fails closed to None (never fabricated 0).
         self.assertIsNone(public_history_query_value(make_state(events, arrival_version=None), "A", spec))
 
-    def test_adjacent_wordings_remain_unsupported(self) -> None:
+    def test_strandcatcher_adjacent_wordings_remain_unsupported(self) -> None:
         for old, new in (
             (
                 "if three or more cards were put into your graveyard",
