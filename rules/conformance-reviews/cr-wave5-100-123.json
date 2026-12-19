@@ -279,7 +279,7 @@
       "rule_id": "101.4d",
       "rule_text_sha256": "e45ce5eed5d773a5769abe80398b811d37e05383fbfe7de5c4e08c815ca0a8e0",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -295,11 +295,14 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_101_4d_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 101.4d (golden rule precedence and APNAP choice ordering) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "ApnapChoiceOwnerMixin._hand_obligation_cursor restarts APNAP order from the earliest seat with an available obligation whenever a nonactive player's choice activates a new obligation for an earlier nonactive seat or the active seat, keeping prior hidden choices private, failing closed on re-picking or malformed dependencies, and replaying deterministically.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6ApnapRestartTests.test_cia_w6_cr101_4d_restarts_for_earlier_nonactive_and_active_seats",
+        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6ApnapRestartTests.test_cia_w6_cr101_4d_rejects_unknown_after_dependency",
+        "tests.test_closure273_join_ordering.OrderingTests.test_restart_hidden_prefix",
+        "tests.test_repair288_order.OrderTests.test_exile_restarts_and_respects_order"
       ]
     },
     {
@@ -2798,7 +2801,7 @@
       "rule_id": "108.3b",
       "rule_text_sha256": "12aa794af213176c43525a199be0b82aa9a08d327d2c0b79f28a1cd9a32cbd09",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -2814,11 +2817,12 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_108_3b_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 108.3b (card ownership, control, and Oracle reference rules) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "CardInstance.outside_owner and MatchBoards.reserve_owner enforce exact CR 108.3b precedence: involved game registration (CR 108.3) > sideboard starter (CR 100.4) > legal owner, failing closed on blank/missing owners and non-card objects.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CardsAndOwnershipTests.test_cia_w6_cr108_3b_outside_owner_precedence_and_fail_closed",
+        "tests.test_repair275_identity.IdentityTests.test_repair275_identity_IdentityTests_outside"
       ]
     },
     {
@@ -2883,7 +2887,7 @@
       "rule_id": "108.5",
       "rule_text_sha256": "c17c65375aad324fe51b4a624128565fe27cb47344c5440a164e1fe67d4bdcc0",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -2899,11 +2903,12 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_108_5_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 108.5 (card ownership, control, and Oracle reference rules) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "quorune.deck._construction_issue prevents nontraditional cards from occupying non-command deck slots, and quorune.zone_object_state.outside_entry_allowed plus quorune.zone_transition_model._validate_outside_entry allow traditional cards (including Conspiracy per CR 108.2a/315) and dungeons while blocking Plane, Phenomenon, Scheme, Vanguard, Attraction, and Contraption entry from outside the game.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CardsAndOwnershipTests.test_cia_w6_cr108_5_nontraditional_start_and_outside_entry_guard",
+        "tests.test_repair279_objects.Objects.test_repair279_objects_Objects_outside"
       ]
     },
     {
@@ -3057,7 +3062,7 @@
       "rule_id": "109.4a",
       "rule_text_sha256": "64836b273e4d206de44b041c9df4dbb179592956cd088bbf10ff7e86897ef309",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -3073,11 +3078,12 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_109_4a_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 109.4a (object, characteristic, and controller rules) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "Triggered mana abilities record and log their controller from the source's controller (separate from the land tapper recipient) without entering the stack or granting intermediate priority, matching CR 113.8 as though the ability were on the stack.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6ManaControllerTests.test_cia_w6_cr109_4a_mana_ability_controller_matches_stack_rules",
+        "tests.test_assurance260_02.ActivationBoundaries.test_no_priority_before_wild_growth_bonus_with_spell_pending"
       ]
     },
     {
@@ -5378,7 +5384,7 @@
       "rule_id": "113.6p",
       "rule_text_sha256": "ae500473246c20a017fe858be101ed0fc2923fe5f45685952b48d2f42f974097",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -5394,11 +5400,11 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6p_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6p (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "All five CR 113.6p command-zone objects (emblems, planes, vanguards, schemes, conspiracies) reside and function under their dedicated command-zone owners (emblems, planar, vanguard, schemes, conspiracies) and fail closed on wrong-owner, missing-planar-state, or non-command queries.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CommandZoneAbilitiesTests.test_cia_w6_cr113_6p_all_five_command_objects_function_in_command_zone"
       ]
     },
     {
@@ -6560,7 +6566,7 @@
       "rule_id": "116.2e",
       "rule_text_sha256": "91c426ca9fb915225991da62b993f4069fef4dc76ca446357f8722a514a36332",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -6576,11 +6582,13 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_116_2e_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.2e (special action authorization and timing rules) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "quorune.rules.action_catalog and quorune.semantic_runtime.action_permissions expose and commit the Circling Vultures discard special action whenever the owner has priority with the card in hand, dispatching a DISCARD zone transition without using the stack and rejecting non-priority, copied, or out-of-hand requests.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CirclingVulturesTests.test_cia_w6_cr116_2e_circling_vultures_discard_requires_priority_and_hand",
+        "tests.test_granted_special_actions.GrantedSpecialTests.test_vultures_private_discard_over_spell",
+        "tests.test_repair277_special.SpecialTests.test_repair277_special_SpecialTests_copy"
       ]
     },
     {
@@ -8568,7 +8576,7 @@
       "rule_id": "122.9",
       "rule_text_sha256": "aa2e42b519ceaea1fa57147e8bb1bc0308c2efeb207c5e09d019f4de903b65ac",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
@@ -8584,11 +8592,17 @@
         "interaction"
       ],
       "covered_scenarios": [],
-      "blockers": [
-        "cr_122_9_full_matrix_unverified"
-      ],
-      "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 122.9 (counter placement, interaction, and trigger rules) remains unverified; representative section witness linked."
+      "blockers": [],
+      "notes": "quorune.rules.sacrificed_source_inheritance (C10Zack) captures all counter kinds/counts on the sacrificed source before it leaves the battlefield (even when a replacement exiles it instead of graveyard), places the same number of each kind onto the target rather than moving counters, rolls back atomically on tampered receipts, skips removed targets, and replays deterministically.",
+      "source_file": "cr-wave5-100-123.json",
+      "evidence": [
+        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6SacrificeCountersTests.test_cia_w6_cr122_9_sacrifice_cost_copies_counters_from_snapshot_and_replays",
+        "tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_original_exact_grammar_and_authority_mutation",
+        "tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_actual_sacrifice_retains_every_counter_and_original_equipment",
+        "tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_native_snapshot_rejects_duplicate_and_invalid_facts",
+        "tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_removed_target_counters_and_equipment_are_not_reassigned",
+        "tests.test_repair283_integrated_debit.PaidSourceTests.test_resumed",
+        "tests.test_repair283_integrated_debit.PaidSourceTests.test_bad_receipt_rolls_back_then_normal"
       ]
     },
     {
