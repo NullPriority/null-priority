@@ -928,13 +928,24 @@ def _linked_exile_cards(host, source_logical_object_id: str) -> list[Any]:
         annotations = getattr(card, "annotations", None)
         if not isinstance(annotations, Mapping):
             continue
-        tag = annotations.get(EXILE_PILE_TAG_ANNOTATION)
-        if not isinstance(tag, Mapping):
+        raw_tags = annotations.get(EXILE_PILE_TAG_ANNOTATION)
+        if not isinstance(raw_tags, list):
             continue
-        if (
-            tag.get("pile_id") == pile_id
-            and tag.get("source_logical_object_id") == source_logical_object_id
-        ):
+        matched = False
+        for entry in raw_tags:
+            if not isinstance(entry, Mapping):
+                continue
+            pile = entry.get("pile")
+            if not isinstance(pile, Mapping):
+                continue
+            if (
+                pile.get("pile_id") == pile_id
+                and pile.get("source_logical_object_id") == source_logical_object_id
+                and entry.get("zone_timestamp") == card.zone_timestamp
+            ):
+                matched = True
+                break
+        if matched:
             found.append(card)
     found.sort(key=lambda c: c.object_id)
     return found

@@ -388,8 +388,7 @@ class TestP2SelectedSac(unittest.TestCase):
         engine = session.engine
         reshapers = self._put_card(session, "Audacious Reshapers", owner="A", zone="battlefield", ref="reshapers")
         sac_art = self._put_card(session, "Sol Ring", owner="A", zone="battlefield", ref="sol-sac")
-        # Clear library and stack bottom->top: [hit_art, miss_2, miss_1]
-        engine.state.players["A"].zones["library"].clear()
+        # Place bottom->top on top of library: [..., hit_art, miss_2, miss_1]
         hit = self._put_card(session, "Ornithopter", owner="A", zone="library", ref="hit-art")
         self._put_card(session, "Forest", owner="A", zone="library", ref="miss-2")
         self._put_card(session, "Grizzly Bears", owner="A", zone="library", ref="miss-1")
