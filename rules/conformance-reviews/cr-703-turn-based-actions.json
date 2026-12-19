@@ -238,8 +238,8 @@
       "rule_id": "703.4c",
       "rule_text_sha256": "63af9b6e631465aabcd2c920ca55cf4741c1a4da02cdff170d6186144c7f4d18",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.day_night.apply_untap_day_night_transition",
@@ -254,7 +254,9 @@
         "tests.test_untap_step_rules.UntapStepRuleTests.test_stun_and_next_untap_restrictions_precede_the_untap_batch",
         "tests.test_untap_step_rules.UntapStepRuleTests.test_global_untap_limit_fails_closed_instead_of_untapping_all",
         "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_intruder_alarm_suppresses_controller_untap_and_untaps_on_entry",
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_seedborn_muse_untaps_all_permanents_on_opponent_untap"
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_seedborn_muse_untaps_all_permanents_on_opponent_untap",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_untap_step_batch_no_priority_and_replay",
+        "tests.test_rules_b4w3_tba_morph.RulesB4w3TbaMorphTests.test_b4w3_703_4c_untap_tba_simultaneous_no_stack_no_priority_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -267,14 +269,12 @@
         "positive",
         "negative",
         "interaction",
-        "multiplayer"
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "complete_untap_selection_and_restriction_grammar_not_implemented",
-        "complete_replacement_ordering_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Mirrors CR 502.3 (blocked) in cr-502.json."
+        "Turn-based action mirrors verified passing CR 502.3 (cr-502.json). Mirrored tests.test_untap_step_rules + B15w2 untap batch test (task-36, 20/20 OK) and dedicated 4-player stackless/no-priority/replay CR 703.4c test (task-71, 16/16 OK) passed live."
       ]
     },
     {
@@ -552,15 +552,17 @@
       "rule_id": "703.4q",
       "rule_text_sha256": "2e479013699a3f26eb5dd30b4809815f1f68396fa7b84bf391fd1f7c35fe6a95",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._clear_mana",
         "CommanderEngine._advance_step"
       ],
       "executable_test_ids": [
-        "tests.test_turn_structure_rules.TurnStructureRuleTests.test_unspent_mana_empties_before_the_next_step_begins"
+        "tests.test_turn_structure_rules.TurnStructureRuleTests.test_unspent_mana_empties_before_the_next_step_begins",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_step_boundary_expiry_mana_empty_and_next_upkeep",
+        "tests.test_rules_b4w3_tba_morph.RulesB4w3TbaMorphTests.test_b4w3_703_4q_step_end_mana_empty_tba_no_stack_no_priority_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -571,15 +573,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "multiplayer"
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "generic_until_end_of_step_or_phase_duration_not_implemented",
-        "duration_expiry_before_mana_empty_order_not_implemented",
-        "generic_mana_retention_effects_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Mirrors CR 500.5 (blocked) in cr-500.json."
+        "Turn-based action mirrors verified passing CR 500.5 (cr-500.json). Mirrored test_unspent_mana_empties_before_the_next_step_begins + B15w2 step-boundary test (task-36, 20/20 OK) and dedicated 4-player expiry-before-empty/no-stack/no-priority/replay CR 703.4q test (task-71, 16/16 OK) passed live."
       ]
     },
     {
