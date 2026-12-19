@@ -107,6 +107,9 @@ _GLOBAL_PROHIBITION = re.compile(
 _SELF_NOT_ALONE = re.compile(
     r"this creature can't (?P<kind>attack|block|attack or block) alone\."
 )
+_SELF_ONLY_ALONE = re.compile(
+    r"this creature can only (?P<kind>attack) alone\."
+)
 _GLOBAL_MAXIMUM = re.compile(
     r"no more than (?P<count>one|two|three|\d+) creatures? can "
     r"(?P<kind>attack|block) each combat\."
@@ -1544,6 +1547,24 @@ def parse_declaration_restriction_line(
                 scope="self",
                 mode="minimum_total_selections",
                 count=2,
+            ),
+            declarations=declarations,
+            scope="self",
+        )
+
+    match = _SELF_ONLY_ALONE.fullmatch(line)
+    if match:
+        declarations = _declarations(match.group("kind"))
+        return DeclarationRestrictionParse(
+            True,
+            DeclarationRestrictionTemplate(
+                template_id=(
+                    "intrinsic-" + "-".join(declarations) + "-only-alone-v1"
+                ),
+                declarations=declarations,
+                scope="self",
+                mode="maximum_total_selections",
+                count=1,
             ),
             declarations=declarations,
             scope="self",
