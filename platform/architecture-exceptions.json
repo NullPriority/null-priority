@@ -1617,6 +1617,26 @@
         "tests.test_loop_shortcut.LoopShortcutTests.test_compact_public_recast_preserves_cast_count_and_the_named_response",
         "tests.test_server_app.ServerApplicationTests.test_match_scoped_administration_and_session_revocation"
       ]
+    },
+    {
+      "exception_id": "ARCH-EXC-0069",
+      "adr": "docs/adr/0180-bound-commander-format-readiness-owners.md",
+      "artifact": "platform/architecture-guard-baseline.json",
+      "allowance_fingerprint": "870e2fbb15a467789d4294fa62335a7b24f5292f184c5ce8a5dfe55a354b4af4",
+      "exact_allowance": "Only the exact measured module, method, runtime-text, and literal ceilings for the Commander format readiness integration (PR #616) in the fingerprinted baseline.",
+      "rationale": "Preserve the verified 2,588-capability closure, zero prohibited card-identity dispatches, and reduced direct GameState writes without mixing broad structural refactoring or sticker-data migration into PR #616.",
+      "owner": "rules architecture maintainers",
+      "maximum_scope": "Named module, method, literal, and compatibility-reader ceilings only. prohibited_identity_dispatch_count=0, unowned_direct_game_state_writes=0, and registered_effect_operations=180 remain strictly enforced.",
+      "removal_condition": "Remove each entry as owners drop below threshold, sticker-sheet UUIDs move to declarative data, and compatibility readers migrate onto compiled program fields.",
+      "target_milestone": "Post-PR #616 architecture extraction and declarative sticker-data migration.",
+      "replay_implications": "Authoritative Game Record readers and replay fidelity remain unchanged.",
+      "privacy_implications": "Principal-scoped projections, private choices, and moderator isolation remain unchanged.",
+      "security_implications": "No new capability or cross-layer mutation authority is conferred by baseline ceilings.",
+      "tests": [
+        "tests.test_architecture_governance.ArchitectureGovernanceTests.test_exception_is_bound_to_exact_allowance_fingerprint",
+        "tests.test_card_program_trust",
+        "tests.test_ci_pipeline"
+      ]
     }
   ]
 }

@@ -95,7 +95,14 @@ impl PriorityRound {
         stack_waiting: bool,
         automatic: bool,
     ) -> Result<PriorityTransition, PriorityPassError> {
-        self.pass_with_mana(actor, turn_order, active_seats, stack_waiting, automatic, [0; 6])
+        self.pass_with_mana(
+            actor,
+            turn_order,
+            active_seats,
+            stack_waiting,
+            automatic,
+            [0; 6],
+        )
     }
 
     /// As for pass, with the actor's public pool at the time of commitment.
@@ -228,7 +235,9 @@ pub mod python {
             .getattr(intern!(py, "mana_pool"))?;
         let mut mana = [0_u64; 6];
         for (count, symbol) in mana.iter_mut().zip(crate::mana_search::COLORS) {
-            *count = pool.call_method1(intern!(py, "get"), (symbol, 0))?.extract()?;
+            *count = pool
+                .call_method1(intern!(py, "get"), (symbol, 0))?
+                .extract()?;
         }
         let actor = seat.extract::<String>()?;
         let event = PriorityPassEvent::snapshot(&actor, automatic.is_truthy()?, mana);
@@ -293,12 +302,19 @@ mod tests {
             Err(PriorityPassError::SeatDoesNotHavePriority)
         );
         assert_eq!(before, round);
-        let pass = round.pass_with_mana("A", &order, &active, false, true, pool).unwrap();
+        let pass = round
+            .pass_with_mana("A", &order, &active, false, true, pool)
+            .unwrap();
         assert_eq!(pass.followup, PriorityFollowup::GivePriority("C".into()));
         let event = pass.event.unwrap();
-        assert_eq!(event.summary(), "A passed priority. Unspent mana: 1 U, 2 G.");
+        assert_eq!(
+            event.summary(),
+            "A passed priority. Unspent mana: 1 U, 2 G."
+        );
         assert_eq!(event.importance(), 1);
-        let last = round.pass_with_mana("C", &order, &active, false, true, [0; 6]).unwrap();
+        let last = round
+            .pass_with_mana("C", &order, &active, false, true, [0; 6])
+            .unwrap();
         assert_eq!(last.followup, PriorityFollowup::AdvanceStep);
         assert!(last.event.is_none());
     }

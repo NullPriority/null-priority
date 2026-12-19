@@ -372,8 +372,7 @@ impl ProtectionFragments {
             } else {
                 quoted
             };
-            if !name.eq(name.call_method0("strip")?)?
-                || !truth(&name.call_method0("isprintable")?)?
+            if !name.eq(name.call_method0("strip")?)? || !truth(&name.call_method0("isprintable")?)?
             {
                 return Ok(None);
             }
@@ -403,7 +402,12 @@ impl ProtectionFragments {
             }
             if word == "each color" {
                 for symbol in ["W", "U", "B", "R", "G"] {
-                    specs.push(protection_spec(py, "COLOR", Some(string(py, symbol)), None)?);
+                    specs.push(protection_spec(
+                        py,
+                        "COLOR",
+                        Some(string(py, symbol)),
+                        None,
+                    )?);
                 }
                 continue;
             }

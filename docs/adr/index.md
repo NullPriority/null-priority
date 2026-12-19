@@ -194,3 +194,4 @@ deployment modes, or architecture review thresholds.
 - [ADR 0177 — spell resolution name history](0177-spell-resolution-name-history.md)
 - [ADR 0178: Qualified death history and source casting](0178-qualified-death-history-and-casting.md)
 - [ADR 0179 — playtest integration owner ceilings](0179-bound-playtest-integration-owners.md)
+- [ADR 0180 — Commander format readiness integration owner ceilings](0180-bound-commander-format-readiness-owners.md)

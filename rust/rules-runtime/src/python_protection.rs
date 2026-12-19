@@ -326,7 +326,10 @@ fn evaluate<'py>(
             let name = source.getattr("name")?;
             if name.is_none() {
                 unresolved = true;
-            } else if name.call_method0("casefold")?.eq(term.call_method0("casefold")?)? {
+            } else if name
+                .call_method0("casefold")?
+                .eq(term.call_method0("casefold")?)?
+            {
                 return Ok(blocked);
             }
         } else if let Some((_, domain, known)) = domains.iter().find(|(k, _, _)| kind.is(k)) {

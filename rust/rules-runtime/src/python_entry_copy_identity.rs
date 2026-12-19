@@ -193,7 +193,9 @@ fn begin_face<'py>(card: &Value<'py>, values: &Value<'py>) -> PyResult<()> {
 // The retained composition already contributes a timestamped layer 1a effect.
 // The legacy unscoped representation assigns timestamp zero and would lose to it.
 fn uses_temporary_history(card: &Value<'_>) -> PyResult<bool> {
-    Ok(card.getattr("annotations")?.contains(copy_key(card.py())?)?
+    Ok(card
+        .getattr("annotations")?
+        .contains(copy_key(card.py())?)?
         || !card.getattr("permanent_composition")?.is_none())
 }
 
