@@ -1,0 +1,460 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import unittest
+
+from quorune.carddb import CardDatabase
+from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from quorune.compiler.p2_wire_sa_12 import (
+    GODDRIC_CAPABILITY,
+    GODDRIC_CAPS,
+    KALITAS_CAPABILITY,
+    KALITAS_CAPS,
+    PUGNACIOUS_HAMMERSKULL_CAPABILITY,
+    PUGNACIOUS_HAMMERSKULL_CAPS,
+    SARKHAN_BEHOLD_CAPABILITY,
+    SARKHAN_BEHOLD_CAPS,
+    SARKHAN_DRAGON_ETB_CAPABILITY,
+    SARKHAN_DRAGON_ETB_CAPS,
+)
+from quorune.oracle_ir import compile_oracle_card, generated_programs
+from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.p2_sa_12 import (
+    FAMILY_CARDS,
+    WIRED_CARDS,
+    apply_kalitas_death_replacement,
+    behold_dragon_candidates,
+    evaluate_goddric_characteristics,
+    goddric_celebration_active,
+    kalitas_can_sacrifice_for_ability,
+    resolve_goddric_firebreathing,
+    resolve_pugnacious_hammerskull_attack_trigger,
+    resolve_sarkhan_dragon_etb_trigger,
+    resolve_sarkhan_etb_trigger,
+)
+
+_PINNED_DB = Path(
+    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+)
+_DEFAULT_REGISTRY_PATH = (
+    Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
+)
+_FRAGMENT_PATH = Path(
+    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_12_capabilities.json"
+)
+
+_WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "Goddric, Cloaked Reveler",
+        GODDRIC_CAPABILITY,
+        tuple(c for c in GODDRIC_CAPS if c != GODDRIC_CAPABILITY),
+    ),
+    (
+        "Kalitas, Traitor of Ghet",
+        KALITAS_CAPABILITY,
+        tuple(c for c in KALITAS_CAPS if c != KALITAS_CAPABILITY),
+    ),
+    (
+        "Pugnacious Hammerskull",
+        PUGNACIOUS_HAMMERSKULL_CAPABILITY,
+        tuple(c for c in PUGNACIOUS_HAMMERSKULL_CAPS if c != PUGNACIOUS_HAMMERSKULL_CAPABILITY),
+    ),
+    (
+        "Sarkhan, Dragon Ascendant",
+        SARKHAN_BEHOLD_CAPABILITY,
+        tuple(c for c in SARKHAN_BEHOLD_CAPS if c != SARKHAN_BEHOLD_CAPABILITY),
+    ),
+    (
+        "Sarkhan, Dragon Ascendant",
+        SARKHAN_DRAGON_ETB_CAPABILITY,
+        tuple(c for c in SARKHAN_DRAGON_ETB_CAPS if c != SARKHAN_DRAGON_ETB_CAPABILITY),
+    ),
+)
+
+
+def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
+    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    caps = list(raw["capabilities"])
+    existing_ids = {entry["id"] for entry in caps}
+    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
+        if cap_id in existing_ids:
+            continue
+        caps.append(
+            {
+                "id": cap_id,
+                "version": 1,
+                "status": status,
+                "official_rules": ["603.2", "613.1f", "614.1"],
+                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+                "dependencies": list(deps),
+                "implementation_components": [
+                    "quorune.compiler.p2_wire_sa_12",
+                    "quorune.rules.p2_sa_12",
+                ],
+                "applicability": {
+                    "summary": f"Dedicated sa-12 lowering for {card_name}.",
+                    "inputs": ["oracle text matching canonical sa-12 clause"],
+                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
+                    "exclusions": ["non-matching oracle text or untrusted capability"],
+                },
+                "required_evidence": [
+                    "positive",
+                    "negative",
+                    "interaction",
+                    "multiplayer",
+                    "privacy",
+                    "replay",
+                ],
+                "positive_tests": ["test_p2_wire_sa_12_all_cards_exact_with_caps"],
+                "negative_tests": ["test_p2_wire_sa_12_fail_closed_without_caps_or_none"],
+                "interaction_tests": ["test_p2_wire_sa_12_preserves_exact_nodes_untouched"],
+                "multiplayer_tests": ["test_p2_wire_sa_12_ruling_kalitas_death_replacement"],
+                "privacy_tests": ["test_p2_wire_sa_12_ruling_sarkhan_behold_and_dragon_etb"],
+                "replay_tests": ["test_p2_wire_sa_12_all_cards_exact_with_caps"],
+                "blockers": [],
+                "dependency_fail_closed_status": "passed",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_12.",
+                "implementation_mutation_status": "killed",
+                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
+            }
+        )
+    raw["capabilities"] = caps
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
+    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+class P2WireSA12CompilerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.reg_with_caps = _registry_with_fragment_caps(status="trusted")
+        cls.reg_implemented = _registry_with_fragment_caps(status="implemented")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.db.close()
+
+    def test_p2_wire_sa_12_handlers_discovered(self) -> None:
+        handlers = discover_p2_face_handlers(refresh=True)
+        claimed = {
+            name
+            for handler in handlers
+            if handler.source == "p2_wire_sa_12"
+            for name in handler.face_names
+        }
+        self.assertEqual(claimed, set(WIRED_CARDS))
+        self.assertNotIn("Cemetery Recruitment", claimed)
+        self.assertNotIn("Defy Death", claimed)
+
+    def test_p2_wire_sa_12_all_cards_exact_with_caps(self) -> None:
+        for card_name in FAMILY_CARDS:
+            with self.subTest(card=card_name):
+                record = self.db.lookup(card_name)
+                ir = compile_oracle_card(
+                    record,
+                    capability_registry=self.reg_with_caps,
+                    capability_profile="commander_review",
+                )
+                self.assertEqual(ir.status, "exact")
+                self.assertEqual(ir.material_residuals, ())
+                programs = generated_programs(
+                    self.db,
+                    record,
+                    capability_registry=self.reg_with_caps,
+                    capability_profile="commander_review",
+                )
+                self.assertIsInstance(programs, list)
+                for prog in programs:
+                    self.assertTrue(prog.key)
+                    self.assertTrue(prog.oracle_id)
+                for face in ir.faces:
+                    for node in face.nodes:
+                        self.assertTrue(node.exact)
+                        self.assertEqual(
+                            node.capability_dependencies,
+                            tuple(sorted(node.capability_dependencies)),
+                        )
+
+    def test_p2_wire_sa_12_preserves_exact_nodes_untouched(self) -> None:
+        cemetery_ir = compile_oracle_card(
+            self.db.lookup("Cemetery Recruitment"),
+            capability_registry=self.reg_with_caps,
+            capability_profile="commander_review",
+        )
+        cemetery_nodes = {n.node_id: n for n in cemetery_ir.faces[0].nodes}
+        self.assertEqual(
+            cemetery_nodes["front:n1"].template_id,
+            "fixed-graveyard-return-subtype-draw-v1",
+        )
+        self.assertTrue(cemetery_nodes["front:n1"].lowerable)
+
+        defy_ir = compile_oracle_card(
+            self.db.lookup("Defy Death"),
+            capability_registry=self.reg_with_caps,
+            capability_profile="commander_review",
+        )
+        defy_nodes = {n.node_id: n for n in defy_ir.faces[0].nodes}
+        self.assertEqual(
+            defy_nodes["front:n1"].template_id,
+            "fixed-reanimation-subtype-counters-v1",
+        )
+        self.assertTrue(defy_nodes["front:n1"].lowerable)
+
+        goddric_ir = compile_oracle_card(
+            self.db.lookup("Goddric, Cloaked Reveler"),
+            capability_registry=self.reg_with_caps,
+            capability_profile="commander_review",
+        )
+        goddric_nodes = {n.node_id: n for n in goddric_ir.faces[0].nodes}
+        self.assertEqual(goddric_nodes["front:n1"].template_id, "printed-keyword-list-v1")
+        self.assertTrue(goddric_nodes["front:n1"].lowerable)
+        self.assertEqual(goddric_nodes["front:n2"].template_id, "p2-sa-12-goddric-celebration-v1")
+        self.assertFalse(goddric_nodes["front:n2"].lowerable)
+
+        kalitas_ir = compile_oracle_card(
+            self.db.lookup("Kalitas, Traitor of Ghet"),
+            capability_registry=self.reg_with_caps,
+            capability_profile="commander_review",
+        )
+        kalitas_nodes = {n.node_id: n for n in kalitas_ir.faces[0].nodes}
+        self.assertEqual(kalitas_nodes["front:n1"].template_id, "printed-keyword-list-v1")
+        self.assertTrue(kalitas_nodes["front:n1"].lowerable)
+        self.assertEqual(
+            kalitas_nodes["front:n3"].template_id,
+            "place-fixed-counter-source-permanent-v1",
+        )
+        self.assertTrue(kalitas_nodes["front:n3"].lowerable)
+        self.assertEqual(
+            kalitas_nodes["front:n2"].template_id,
+            "p2-sa-12-kalitas-death-replacement-v1",
+        )
+        self.assertFalse(kalitas_nodes["front:n2"].lowerable)
+
+    def test_p2_wire_sa_12_fail_closed_without_caps_or_none(self) -> None:
+        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
+            with self.subTest(card=card_name, cap=cap_id):
+                record = self.db.lookup(card_name)
+                ir_missing = compile_oracle_card(
+                    record,
+                    capability_registry=_registry_without_cap(cap_id),
+                    capability_profile="commander_review",
+                )
+                self.assertNotEqual(ir_missing.status, "exact")
+                missing_blockers = {
+                    b for r in ir_missing.material_residuals for b in r.blockers
+                }
+                self.assertIn(f"capability:missing:{cap_id}", missing_blockers)
+
+                ir_none = compile_oracle_card(
+                    record,
+                    capability_registry=None,
+                    capability_profile="commander_review",
+                )
+                self.assertNotEqual(ir_none.status, "exact")
+                none_blockers = {
+                    b for r in ir_none.material_residuals for b in r.blockers
+                }
+                self.assertIn(f"capability:{cap_id}", none_blockers)
+
+                ir_impl = compile_oracle_card(
+                    record,
+                    capability_registry=self.reg_implemented,
+                    capability_profile="commander_review",
+                )
+                self.assertNotEqual(ir_impl.status, "exact")
+
+    def test_p2_wire_sa_12_fragment_schema(self) -> None:
+        self.assertTrue(_FRAGMENT_PATH.exists())
+        fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(fragment["wave"], "sa-12")
+        self.assertEqual(fragment["status"], "ready-to-wire")
+        self.assertEqual(len(fragment["capabilities"]), 5)
+        for cap in fragment["capabilities"]:
+            self.assertEqual(cap["status"], "ready-to-wire")
+            self.assertEqual(cap["blockers"], [])
+            self.assertTrue(cap["tests"])
+            self.assertTrue(cap["official_rules"])
+
+
+class P2WireSA12RulesTests(unittest.TestCase):
+    def test_p2_wire_sa_12_ruling_goddric_celebration_and_layers(self) -> None:
+        # Rulings 17104 & 17105: 2+ nonland ETBs activates Celebration, doesn't scale.
+        self.assertFalse(goddric_celebration_active(0))
+        self.assertFalse(goddric_celebration_active(1))
+        self.assertTrue(goddric_celebration_active(2))
+        self.assertTrue(goddric_celebration_active(5))
+
+        inactive = evaluate_goddric_characteristics(
+            nonland_permanents_entered_this_turn=1,
+            abilities_removed=False,
+        )
+        self.assertFalse(inactive.celebration_active)
+        self.assertEqual(inactive.creature_types, ("Human", "Noble"))
+        self.assertEqual((inactive.base_power, inactive.base_toughness), (3, 3))
+        self.assertFalse(inactive.has_flying)
+        self.assertTrue(inactive.has_haste)
+        self.assertFalse(inactive.has_firebreathing)
+
+        active = evaluate_goddric_characteristics(
+            nonland_permanents_entered_this_turn=2,
+            abilities_removed=False,
+        )
+        self.assertTrue(active.celebration_active)
+        self.assertEqual(active.creature_types, ("Dragon",))
+        self.assertEqual((active.base_power, active.base_toughness), (4, 4))
+        self.assertTrue(active.has_flying)
+        self.assertTrue(active.has_haste)
+        self.assertTrue(active.has_firebreathing)
+
+        # Ruling 17102: Losing all abilities keeps Dragon & base 4/4.
+        stripped = evaluate_goddric_characteristics(
+            nonland_permanents_entered_this_turn=2,
+            abilities_removed=True,
+        )
+        self.assertTrue(stripped.celebration_active)
+        self.assertEqual(stripped.creature_types, ("Dragon",))
+        self.assertEqual((stripped.base_power, stripped.base_toughness), (4, 4))
+        self.assertFalse(stripped.has_flying)
+        self.assertFalse(stripped.has_haste)
+        self.assertFalse(stripped.has_firebreathing)
+
+        # Ruling 17107: Firebreathing affects only Dragons you control at resolution.
+        battlefield = [
+            {"object_id": "goddric", "controller": "p1", "type_line": "Legendary Creature — Dragon"},
+            {"object_id": "ally_dragon", "controller": "p1", "type_line": "Creature — Dragon"},
+            {"object_id": "ally_goblin", "controller": "p1", "type_line": "Creature — Goblin"},
+            {"object_id": "opp_dragon", "controller": "p2", "type_line": "Creature — Dragon"},
+        ]
+        self.assertEqual(
+            resolve_goddric_firebreathing(battlefield, controller="p1"),
+            ("goddric", "ally_dragon"),
+        )
+
+    def test_p2_wire_sa_12_ruling_kalitas_death_replacement(self) -> None:
+        # Rulings 71326, 71327, 71329
+        dying_batch = [
+            {"object_id": "opp_bear", "controller": "p2", "type_line": "Creature — Bear", "is_token": False},
+            {"object_id": "opp_token", "controller": "p2", "type_line": "Creature — Soldier", "is_token": True},
+            {"object_id": "own_vamp", "controller": "p1", "type_line": "Creature — Vampire", "is_token": False},
+            {"object_id": "kalitas", "controller": "p1", "type_line": "Legendary Creature — Vampire Warrior", "is_token": False},
+        ]
+        res = apply_kalitas_death_replacement(
+            dying_batch,
+            controller="p1",
+            kalitas_on_battlefield_before_event=True,
+        )
+        self.assertEqual(res.exiled_ids, ("opp_bear",))
+        self.assertEqual(res.graveyard_ids, ("opp_token", "own_vamp", "kalitas"))
+        self.assertEqual(res.dies_triggered_ids, ("opp_token", "own_vamp", "kalitas"))
+        self.assertEqual(res.created_zombie_tokens, 1)
+
+        # Ruling 71328: Kalitas cannot be sacrificed to its own ability even as a Zombie.
+        kalitas_as_zombie = {
+            "object_id": "kalitas",
+            "controller": "p1",
+            "type_line": "Legendary Creature — Vampire Warrior Zombie",
+        }
+        other_zombie = {
+            "object_id": "zombie_1",
+            "controller": "p1",
+            "type_line": "Creature — Zombie",
+        }
+        opp_vampire = {
+            "object_id": "opp_vamp",
+            "controller": "p2",
+            "type_line": "Creature — Vampire",
+        }
+        self.assertFalse(
+            kalitas_can_sacrifice_for_ability("kalitas", kalitas_as_zombie, controller="p1")
+        )
+        self.assertTrue(
+            kalitas_can_sacrifice_for_ability("kalitas", other_zombie, controller="p1")
+        )
+        self.assertFalse(
+            kalitas_can_sacrifice_for_ability("kalitas", opp_vampire, controller="p1")
+        )
+
+    def test_p2_wire_sa_12_ruling_pugnacious_hammerskull(self) -> None:
+        # Ruling 69179: checked only at attack declaration, not resolution.
+        res_no_dino_then_dino = resolve_pugnacious_hammerskull_attack_trigger(
+            declared_with_other_dinosaur=False,
+            controls_other_dinosaur_at_resolution=True,
+        )
+        self.assertTrue(res_no_dino_then_dino.triggered)
+        self.assertEqual(res_no_dino_then_dino.stun_counters_added, 1)
+
+        res_dino_then_none = resolve_pugnacious_hammerskull_attack_trigger(
+            declared_with_other_dinosaur=True,
+            controls_other_dinosaur_at_resolution=False,
+        )
+        self.assertFalse(res_dino_then_none.triggered)
+        self.assertEqual(res_dino_then_none.stun_counters_added, 0)
+
+    def test_p2_wire_sa_12_ruling_sarkhan_behold_and_dragon_etb(self) -> None:
+        # Rulings 35927, 35928, 35929
+        battlefield = [
+            {"object_id": "bf_dragon", "controller": "p1", "type_line": "Creature — Dragon"},
+            {"object_id": "opp_dragon", "controller": "p2", "type_line": "Creature — Dragon"},
+        ]
+        hand = [
+            {"object_id": "revealed_dragon", "owner": "p1", "type_line": "Creature — Dragon", "revealed": True},
+            {"object_id": "dragonstorm", "owner": "p1", "type_line": "Enchantment"},
+        ]
+        candidates = behold_dragon_candidates(battlefield, hand, controller="p1")
+        self.assertEqual(candidates, ("bf_dragon", "revealed_dragon"))
+
+        beheld = resolve_sarkhan_etb_trigger(
+            battlefield,
+            hand,
+            controller="p1",
+            chosen_id="revealed_dragon",
+        )
+        self.assertTrue(beheld.beheld)
+        self.assertEqual(beheld.treasures_created, 1)
+
+        declined = resolve_sarkhan_etb_trigger(
+            battlefield,
+            hand,
+            controller="p1",
+            chosen_id=None,
+        )
+        self.assertFalse(declined.beheld)
+        self.assertEqual(declined.treasures_created, 0)
+
+        with self.assertRaises(ValueError):
+            resolve_sarkhan_etb_trigger(
+                battlefield,
+                hand,
+                controller="p1",
+                chosen_id="dragonstorm",
+            )
+
+        etb_hit = resolve_sarkhan_dragon_etb_trigger(
+            {"object_id": "new_dragon", "controller": "p1", "type_line": "Creature — Dragon"},
+            controller="p1",
+        )
+        self.assertTrue(etb_hit.triggered)
+        self.assertEqual(etb_hit.plus_one_counters_added, 1)
+        self.assertEqual(etb_hit.added_subtypes, ("Dragon",))
+        self.assertEqual(etb_hit.granted_keywords, ("flying",))
+
+        etb_miss = resolve_sarkhan_dragon_etb_trigger(
+            {"object_id": "opp_new_dragon", "controller": "p2", "type_line": "Creature — Dragon"},
+            controller="p1",
+        )
+        self.assertFalse(etb_miss.triggered)
+        self.assertEqual(etb_miss.plus_one_counters_added, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
