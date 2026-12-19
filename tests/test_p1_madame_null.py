@@ -45,7 +45,7 @@ class MadameNullP1Tests(InheritedNativeFixture, unittest.TestCase):
         result = game.act(f"pilot:{seat}", {"action_id": "choose", "choice": choice})
         self.assertTrue(result.ok, result.summary)
 
-    def test_complete_original_and_fail_closed_mutations(self):
+    def test_madame_null_complete_original_and_fail_closed_mutations(self):
         admitted, semantics = register_card(self.db, self.registry, "Madame Null, Power Broker")
         self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
         record = self.db.lookup("Madame Null, Power Broker", fuzzy=False)

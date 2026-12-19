@@ -44,7 +44,7 @@ class EtrataP1Tests(InheritedNativeFixture, unittest.TestCase):
         result = game.act("pilot:A", {"action_id": "attack", "attackers": {attacker.ref: defender}})
         self.assertTrue(result.ok, result.summary)
 
-    def test_complete_original_and_fail_closed_mutations(self):
+    def test_etrata_complete_original_and_fail_closed_mutations(self):
         admitted, semantics = register_card(self.db, self.registry, "Etrata, the Silencer")
         self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
         record = self.db.lookup("Etrata, the Silencer", fuzzy=False)
