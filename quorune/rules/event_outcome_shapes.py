@@ -450,6 +450,9 @@ def event_outcome_runtime_dependencies(program):
         if not required:
             raise ValueError("Yangchen chapter I requires its exact APNAP exile choice")
         return required
+    from .summon_brynhildr import summon_brynhildr_program_dependencies
+    if dependencies := summon_brynhildr_program_dependencies(program):
+        return dependencies
     from .attack_trigger_copy import program_dependencies as attack_copy_dependencies
 
     if dependencies := attack_copy_dependencies(program):

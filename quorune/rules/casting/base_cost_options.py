@@ -60,12 +60,14 @@ def _ordinary_zone_price_allowed(host, seat, card):
     from ...adventure import adventure_cast_permission
     from ...semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
     from ..owner_cast_exile import soul_partition_play_permission
+    from ..summon_brynhildr import brynhildr_lore_play_permission
 
     return (
         preparation_cast_permission(host, seat, card)
         or adventure_cast_permission(host, seat, card)
         or bool(controller_linked_exile_play_permissions(host, seat, card))
         or soul_partition_play_permission(card, seat) is not None
+        or brynhildr_lore_play_permission(host, seat, card) is not None
     )
 
 

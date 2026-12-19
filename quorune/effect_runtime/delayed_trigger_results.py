@@ -33,6 +33,15 @@ def _apply_delayed_trigger(
             return schedule_next_creature_cast_entry(host, effect, actor=actor)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    from ..rules.summon_brynhildr import BRYNHILDR_HASTE_FIELD, schedule_next_creature_cast_haste
+    if BRYNHILDR_HASTE_FIELD in effect:
+        try:
+            origin = DelayedTriggerOrigin.from_effect(host, effect)
+            if origin is None or origin.controller != actor:
+                raise GameRuleError("Creature haste delay requires the resolving controller")
+            return schedule_next_creature_cast_haste(host, effect, actor=actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
 
     if SAME_TURN_CAST_KEYWORD_FIELD in effect:
         from ..rules.event_spell_copy import schedule_same_turn_cast_keyword

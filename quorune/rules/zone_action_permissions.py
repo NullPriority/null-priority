@@ -42,7 +42,8 @@ def compiled_land_play_permission(
     if include_source_grants and _has_linked_exile_play_permission(host, seat, card):
         return True
     from .owner_cast_exile import soul_partition_play_permission
-    if soul_partition_play_permission(card, seat) is not None:
+    from .summon_brynhildr import brynhildr_lore_play_permission
+    if soul_partition_play_permission(card, seat) is not None or brynhildr_lore_play_permission(host, seat, card) is not None:
         return True
     if card.owner != seat:
         return False
@@ -93,7 +94,8 @@ def compiled_zone_cast_permission(host: Any, seat: str, card: Any, *, include_so
     ):
         return True
     from .owner_cast_exile import soul_partition_play_permission
-    if soul_partition_play_permission(card, seat) is not None:
+    from .summon_brynhildr import brynhildr_lore_play_permission
+    if soul_partition_play_permission(card, seat) is not None or brynhildr_lore_play_permission(host, seat, card) is not None:
         return True
     if card.zone == "graveyard" and include_source_grants and granted_flashback_permission(host, seat, card):
         return True

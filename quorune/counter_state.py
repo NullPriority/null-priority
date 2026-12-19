@@ -357,6 +357,12 @@ class _CounterAdapter:
         card = host.state.cards[transition.subject_id]
         if transition.after:
             card.counters[transition.counter_name] = transition.after
+            if (
+                transition.counter_name == "lore"
+                and transition.after > transition.before
+                and card.annotations.get("tracks_lore_turn") is True
+            ):
+                card.annotations["last_lore_turn"] = host.state.turn_sequence
         else:
             card.counters.pop(transition.counter_name, None)
             if transition.before:

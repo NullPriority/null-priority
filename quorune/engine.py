@@ -2538,6 +2538,10 @@ class CommanderEngine(
             if private_permanent_cast_face(self.card_record(card), card):
                 opponent_library_permission = {**opponent_library_permission, "allow_spell": True}
         if opponent_library_permission is None:
+            from .rules.summon_brynhildr import brynhildr_lore_play_permission
+
+            opponent_library_permission = brynhildr_lore_play_permission(self, seat, card)
+        if opponent_library_permission is None:
             from .rules.private_opponent_top_exile import controller_private_top_exile_play_permission
 
             opponent_library_permission = controller_private_top_exile_play_permission(self, seat, card)
@@ -4277,6 +4281,8 @@ class CommanderEngine(
             destination=entry_preparation.destination,
             prepared_replacement=entry_preparation.replacement,
         )
+        from .rules.summon_brynhildr import grant_resolved_creature_haste
+        grant_resolved_creature_haste(self, item, destination=entry_preparation.destination)
         self._log(item.controller, "stack.resolve", f"Resolved {item.ref} {item.label}.", {"stack": item.ref, "effects": effects, "destination": destination, "note": note}, importance=2, changed_players=[item.controller])
         priority_check = StateBasedPriorityCheck()
         if self._stabilize(priority_check=priority_check):

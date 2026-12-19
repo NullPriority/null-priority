@@ -435,6 +435,16 @@ def fixed_optional_mana_payment_node_capabilities(
         return yangchen_ch1_dependencies(effects, target_schema)
     if any(uses_airbend_other_nonland(effect) for effect in effects):
         return airbend_other_nonland_dependencies(effects, target_schema)
+    from .summon_brynhildr import (
+        BRYNHILDR_CH1_OPERATION,
+        BRYNHILDR_HASTE_FIELD,
+        brynhildr_ch1_dependencies,
+        brynhildr_ch23_dependencies,
+    )
+    if any(effect.get("op") == BRYNHILDR_CH1_OPERATION for effect in effects):
+        return brynhildr_ch1_dependencies(effects, target_schema)
+    if any(BRYNHILDR_HASTE_FIELD in effect for effect in effects):
+        return brynhildr_ch23_dependencies(effects, target_schema)
     if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .commander_learn_shapes import commander_learn_node_capabilities
         return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)

@@ -507,6 +507,9 @@ class TriggerProcessingOwner:
                 return turn_creature_cast_draw_matches(trigger, context)
             if NEXT_CREATURE_CAST_ENTRY in trigger.condition:
                 return next_creature_cast_entry_matches(trigger, context)
+            from .rules.summon_brynhildr import BRYNHILDR_HASTE_FIELD, next_creature_cast_haste_matches
+            if BRYNHILDR_HASTE_FIELD in trigger.condition:
+                return next_creature_cast_haste_matches(trigger, context)
             return NEXT_CAST_COPY_FIELD in trigger.condition and next_cast_copy_matches(trigger, context)
         for key, original_expected in trigger.condition.items():
             expected = original_expected
@@ -675,6 +678,8 @@ class TriggerProcessingOwner:
                 binder = bind_next_cast_library_occurrence
             elif NEXT_CREATURE_CAST_ENTRY in trigger.condition:
                 binder = bind_next_creature_cast_entry_occurrence
+            elif __import__("quorune.rules.summon_brynhildr", fromlist=("BRYNHILDR_HASTE_FIELD")).BRYNHILDR_HASTE_FIELD in trigger.condition:
+                binder = __import__("quorune.rules.summon_brynhildr", fromlist=("bind_next_creature_cast_haste_occurrence")).bind_next_creature_cast_haste_occurrence
             else:
                 binder = bind_next_cast_copy_occurrence
             binder(self.host, trigger, item, event_context)
