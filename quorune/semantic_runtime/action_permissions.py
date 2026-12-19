@@ -1323,6 +1323,11 @@ def library_top_visibility(
         for permission in permissions
     ):
         return LibraryTopVisibility.CONTROLLER
+    if viewer == library_owner:
+        from ..rules.fblthp_lost_on_the_range import can_look_at_top_of_library
+
+        if can_look_at_top_of_library(host, library_owner):
+            return LibraryTopVisibility.CONTROLLER
     return None
 
 

@@ -124,33 +124,45 @@ class PlotOrigin:
     authority: str
 
 
-_PLOT_ZONES = ("graveyard", "command")
+_PLOT_ZONES = ("graveyard", "command", "library")
 
 
 def staged_candidates(host, seat):
     zones = host.state.players[seat].zones
     for object_id in zones["hand"]:
         yield host.state.cards[object_id]
-    if callable(getattr(host.turn_priority, "plot_origins", None)):
-        for zone in _PLOT_ZONES:
-            for object_id in zones.get(zone, ()):
-                card = host.state.cards[object_id]
-                if _plot_origin(host, seat, card) is not None:
-                    yield card
+    has_producer = callable(getattr(host.turn_priority, "plot_origins", None))
+    for zone in _PLOT_ZONES:
+        if not has_producer and zone != "library":
+            continue
+        object_ids = zones.get(zone, ())
+        if not has_producer and zone == "library":
+            object_ids = object_ids[-1:]
+        for object_id in object_ids:
+            card = host.state.cards[object_id]
+            if _plot_origin(host, seat, card) is not None:
+                yield card
 
 
 def _plot_origin(host, seat, card):
-    producer = getattr(host.turn_priority, "plot_origins", None)
-    if card.zone not in _PLOT_ZONES or not callable(producer):
+    if card.zone not in _PLOT_ZONES:
         return None
-    matches = [
-        row for row in producer(seat)
-        if type(row) is PlotOrigin and row.actor == seat
-        and row.incarnation == card.logical_object_id and row.zone == card.zone
-        and type(row.turn) is int and row.turn == host.state.turn_sequence
-        and type(row.authority) is str and row.authority.strip()
-    ]
-    return min(matches, key=lambda row: row.authority, default=None)
+    producer = getattr(host.turn_priority, "plot_origins", None)
+    if callable(producer):
+        matches = [
+            row for row in producer(seat)
+            if type(row) is PlotOrigin and row.actor == seat
+            and row.incarnation == card.logical_object_id and row.zone == card.zone
+            and type(row.turn) is int and row.turn == host.state.turn_sequence
+            and type(row.authority) is str and row.authority.strip()
+        ]
+        if matches:
+            return min(matches, key=lambda row: row.authority)
+    if card.zone == "library":
+        from .fblthp_lost_on_the_range import fblthp_top_plot_origin
+
+        return fblthp_top_plot_origin(host, seat, card)
+    return None
 
 
 def _staged_spec(

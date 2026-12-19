@@ -80,6 +80,12 @@ def compiled_fixed_cast_lifecycle_specs(
         granted = granted_hand_warp_specs(host, card)
         if granted:
             result.append(granted[0])
+    if card.zone == "library":
+        from .rules.fblthp_lost_on_the_range import fblthp_top_plot_spec
+
+        fblthp_spec = fblthp_top_plot_spec(host, card.owner, card)
+        if fblthp_spec is not None:
+            result.append(fblthp_spec)
     identities = {(spec.kind, spec.ability_id) for spec in result}
     return tuple(result) if len(identities) == len(result) else ()
 

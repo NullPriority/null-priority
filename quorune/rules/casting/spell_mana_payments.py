@@ -75,6 +75,9 @@ def cast_mana_spend_context(host, seat, card, type_line):
             if permission.get("schema_version") == 3:
                 return granted_spell_mana_spend_context(context, seat, color_only=True)
             return bind_exiled_spell_mana_spending(context, payer=seat)
+        from ..share_the_spoils import share_the_spoils_spend_context
+
+        context = share_the_spoils_spend_context(host, seat, card, context)
     return context
 
 
