@@ -352,6 +352,128 @@
       ]
     },
     {
+      "rule_id": "702.11d",
+      "rule_text_sha256": "0b763cc1783a5274ee616f190c0f754d7c229238b84dd94c6131f4a2231175a8",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.qualified_hexproof"
+      ],
+      "executable_test_ids": [
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_actual_black_opponent_spell_is_rejected_while_blue_spell_still_resolves",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_actual_planeswalker_ability_is_blocked_but_colorless_artifact_ability_is_allowed",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_actual_own_matching_spell_remains_legal_and_layer_six_loss_removes_variants",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_actual_changed_source_uses_departure_lki_and_not_a_returned_red_incarnation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: hexproof from [quality] blocks matching opponent spells and abilities (using LKI on departure) while permitting own/non-matching sources."
+      ]
+    },
+    {
+      "rule_id": "702.11e",
+      "rule_text_sha256": "44a0377101a439da39f1577356028cfa4e3d87e950fa11cd7318e2fd4e1c1a41",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.qualified_hexproof"
+      ],
+      "executable_test_ids": [
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_literal_hexproof_removal_removes_qualified_variants",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_qualified_keyword_is_hexproof_for_both_shared_query_owners",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_keyword_type_queries_removal_and_current_quality_matrix_are_closed",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_actual_own_matching_spell_remains_legal_and_layer_six_loss_removes_variants"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: losing hexproof removes qualified variants and keyword queries match qualified hexproof as hexproof."
+      ]
+    },
+    {
+      "rule_id": "702.11f",
+      "rule_text_sha256": "a7b0113a9b96ae87b65868f349ea9f295a93b5953cfa5d2c2515f1a7787e5775",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.qualified_hexproof"
+      ],
+      "executable_test_ids": [
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_printed_plain_and_qualified_hexproof_coexist_through_normal_registration",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_three_printed_source_types_are_protected_independently",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_actual_clone_copies_the_qualified_keyword_without_gaining_plain_hexproof"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: compound qualified hexproof abilities behave as distinct independent hexproof abilities."
+      ]
+    },
+    {
+      "rule_id": "702.11g",
+      "rule_text_sha256": "6c24865c23eed5fc73d8ac73ce79817e92bf68cfb89b5e40f363a91d29878c65",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.qualified_hexproof"
+      ],
+      "executable_test_ids": [
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_monocolored_hexproof_allows_actual_colorless_ability_and_multicolored_spell",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_six_originals_have_complete_source_spans_and_distinct_qualified_keywords",
+        "tests.test_qualified_hexproof.QualifiedHexproofTests.test_keyword_type_queries_removal_and_current_quality_matrix_are_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: characteristic-qualified hexproof (e.g. monocolored/multicolored) checks exact current source qualities."
+      ]
+    },
+    {
       "rule_id": "702.12b",
       "rule_text_sha256": "590e41803c0fce003af2932579985e2347033454ec9455c76c4ad961e402c13d",
       "classification": "behavioral",
@@ -618,6 +740,1244 @@
       "blockers": [],
       "notes": [
         "Directly verified: duplicate protection grants survive removing one instance and prevent damage once per event."
+      ]
+    },
+    {
+      "rule_id": "702.22b",
+      "rule_text_sha256": "8139c42aaede39c3f29087c946769d0632553482a12f95d9ea79e5a4db75d5cf",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.continuous_effects.keyword_is_removed",
+        "quorune.banding_model.LEGENDARY_BANDING"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_loss_of_banding_includes_qualified_ability_only_in_that_direction"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: losing banding removes 'bands with other' while losing the qualified ability leaves ordinary banding intact."
+      ]
+    },
+    {
+      "rule_id": "702.22c",
+      "rule_text_sha256": "9709f4bb92e35cd31e52d0c09471d643b8fadb910da570cf8b5835f4281b3376",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.banding.banding_offer",
+        "quorune.rules.banding.prepare_attack_bands"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_current_leader_offers_and_both_wire_forms_agree"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: attacking band offers and both wire forms agree on banding / bands-with-other membership limits."
+      ]
+    },
+    {
+      "rule_id": "702.22d",
+      "rule_text_sha256": "7e110b9fcb60e018066ce4a35ad228eb56bfb4adfa6a1812a66bb7d9aa0bd3bb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.banding.prepare_attack_bands"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_same_attack_target_not_just_same_defending_seat"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: all members of an attacking band must attack the exact same player, planeswalker, or battle."
+      ]
+    },
+    {
+      "rule_id": "702.22e",
+      "rule_text_sha256": "139440170d4132842cc9ceff445564f379a3053f5c31af52f9e9dd87062b93af",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.banding_model.projected_attack_bands",
+        "quorune.banding_model.band_member_ids"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_block_expansion_and_projection_use_identical_live_members"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: declared bands persist for combat even after banding or bands-with-other is removed."
+      ]
+    },
+    {
+      "rule_id": "702.22f",
+      "rule_text_sha256": "af3354427e189b853decb3e59459f2b8c0ad0bff5ad05f42d4a7b0ce3aee7d16",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.banding_model.projected_attack_bands",
+        "quorune.banding_model.band_member_ids"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_block_expansion_and_projection_use_identical_live_members"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: an attacker removed from combat or replaced by a new incarnation leaves the band."
+      ]
+    },
+    {
+      "rule_id": "702.22g",
+      "rule_text_sha256": "52e3f262f2d34f39f603b834477d69e58a6e7785c997b6bca3e27e1b3f177ca6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.banding_model.projected_attack_bands"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_block_expansion_and_projection_use_identical_live_members"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: band members keep independent keyword sets and neither share nor lose abilities."
+      ]
+    },
+    {
+      "rule_id": "702.22h",
+      "rule_text_sha256": "1bcf53fa6d125bc75cdfbb87364e0fdb7feed241cc3357171c28a5d348296840",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.banding.expanded_block_pairs",
+        "quorune.block_transition_engine_adapter.commit_engine_block_declaration",
+        "quorune.block_transition_engine_adapter.commit_engine_put_blocking"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_block_expansion_and_projection_use_identical_live_members",
+        "tests.test_cr702_band_transitions_a180.BlockedBandTests.test_entering_and_declared_creatures_create_the_same_pairs",
+        "tests.test_cr702_band_transitions_a180.BlockedBandTests.test_invalid_and_repeated_entry_cannot_partially_expand_a_band"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: declared and entering blockers expand across the entire live band without duplicating pairs or requiring evasion bypass."
+      ]
+    },
+    {
+      "rule_id": "702.22i",
+      "rule_text_sha256": "a85c60d6c95f0129098747cc6bd3c84a68284f99867feb2926b0fa20be10511f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.block_transition_engine_adapter.commit_engine_blocked_status"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_transitions_a180.BlockedBandTests.test_paid_curtain_blocks_both_members_and_keeps_the_draw_private_on_replay",
+        "tests.test_cr702_band_transitions_a180.BlockedBandTests.test_status_batch_is_simultaneous_and_does_not_manufacture_a_blocker",
+        "tests.test_cr702_band_transitions_a180.BlockedBandTests.test_second_status_failure_rolls_back_first_status_and_all_trigger_work",
+        "tests.test_cr702_band_transitions_a180.BlockedBandTests.test_status_only_block_creates_one_rampage_without_a_phantom_blocker"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: status-only block effects mark the entire band blocked simultaneously, roll back atomically on failure, and replay privately."
+      ]
+    },
+    {
+      "rule_id": "702.22j",
+      "rule_text_sha256": "b7407cf0eb5102241b2588327d32a885d0ab984397881678a460e7d5a6f5dd1e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.banding_model.combat_assignment_actor"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_assignment_uses_present_opposing_abilities_in_both_directions"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: defending player assigns an attacker's combat damage when blocked by banding or qualifying bands-with-other blockers."
+      ]
+    },
+    {
+      "rule_id": "702.22k",
+      "rule_text_sha256": "ebbb3c551e3bad3fb3b45351e109aaf18ac6b609308b77040070e57bb71551fb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.banding_model.combat_assignment_actor"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_assignment_uses_present_opposing_abilities_in_both_directions"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: active player assigns a blocker's combat damage when blocking banding or qualifying bands-with-other attackers."
+      ]
+    },
+    {
+      "rule_id": "702.22m",
+      "rule_text_sha256": "b2531b75598b79e378caa1a6475010984ad6566d85f70e4edff932229f98099d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.keyword_abilities.normalized_characteristic_keywords",
+        "quorune.rules.banding.prepare_attack_bands"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_band_eligibility_a180.BandFactsTests.test_current_leader_offers_and_both_wire_forms_agree"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: normalized keyword sets collapse duplicate banding and bands-with-other instances redundantly."
+      ]
+    },
+    {
+      "rule_id": "702.26a",
+      "rule_text_sha256": "10d2b230fb8f46ddc7b735e2321aa678283e2d488a1eddedf4d3698fafa63756",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.plan_untap_phasing",
+        "quorune.phasing.commit_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_planner_rejects_malformed_keywords_and_collapses_duplicate_phasing",
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_dual_direct_and_indirect_roots_return_as_one_group",
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_stale_member_prevents_entire_simultaneous_commit"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: untap-step phasing simultaneously phases out phased-in phasing permanents and phases in phased-out permanents atomically."
+      ]
+    },
+    {
+      "rule_id": "702.26b",
+      "rule_text_sha256": "3272a2f9abadccb19639e18c925fe0a31c30e1f8d4f1b3ac4b560ea7f912f52e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanents"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_dual_direct_and_indirect_roots_return_as_one_group",
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_phased_objects_excluded_from_locked_characteristic_sets"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: phased-out permanents are excluded from normal existence/effects until they phase back in."
+      ]
+    },
+    {
+      "rule_id": "702.26c",
+      "rule_text_sha256": "2edc48e64c061340aaa043cf91f556670684e76e0f733f019b74222e731d233c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.commit_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_dual_direct_and_indirect_roots_return_as_one_group",
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_excluded_control_subject_and_source_continuity_after_phasing"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: phasing in restores phased-in status and normal game participation."
+      ]
+    },
+    {
+      "rule_id": "702.26d",
+      "rule_text_sha256": "f6503cbd765a57e4286a438b2fc63f7d075ef6ca6ad8dce652c20c322209412f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanents",
+        "quorune.phasing.commit_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_dual_direct_and_indirect_roots_return_as_one_group",
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_skip_leaves_both_sides_of_phasing_untouched_until_actual_untap",
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_stale_member_prevents_entire_simultaneous_commit"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: phasing preserves object identity, zone timestamp, controller, counters, and tokens without zone-change transitions."
+      ]
+    },
+    {
+      "rule_id": "702.26e",
+      "rule_text_sha256": "752608b1892e723ec081833fe623c700ed0fa3979d66cc3d72c50d57ed5291c9",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanents"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_phased_objects_excluded_from_locked_characteristic_sets",
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_excluded_control_subject_and_source_continuity_after_phasing"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: continuous effects from resolution exclude phased-out permanents even when specifically referenced."
+      ]
+    },
+    {
+      "rule_id": "702.26f",
+      "rule_text_sha256": "a85dc2e8693106f03d195ab05cf6ec735880b671f1ba6ea6c016be6e23b3c7fd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanents"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_excluded_control_subject_and_source_continuity_after_phasing"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: tracked 'for as long as' durations expire when the tracked permanent phases out and do not resume on phase-in."
+      ]
+    },
+    {
+      "rule_id": "702.26g",
+      "rule_text_sha256": "a86f99c6ab2b28606bb67dc257df5581e319157ba932d6bf1df07203b3d58dae",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanents",
+        "quorune.phasing.commit_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_dual_direct_and_indirect_roots_return_as_one_group"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: attached permanents phase out indirectly and return together with the host rather than on their own untap."
+      ]
+    },
+    {
+      "rule_id": "702.26h",
+      "rule_text_sha256": "8c8ec4fb6a1dde666b28578138abdf92c88f4aa0632495d9f3b1f5515fd9a363",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanents"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_dual_direct_and_indirect_roots_return_as_one_group"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: simultaneous direct and indirect phase-out resolves strictly as indirect."
+      ]
+    },
+    {
+      "rule_id": "702.26i",
+      "rule_text_sha256": "af1521bbb08c3d146f8d849c6a324811b17ee0abee245ef0e1fc00a9e568e1d0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.commit_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_direct_attachment_returns_only_to_original_incarnation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: directly phased-out attachments reattach only to the original incarnation and otherwise phase in unattached."
+      ]
+    },
+    {
+      "rule_id": "702.26j",
+      "rule_text_sha256": "f342e4759ff282dafa422c74f71d98236b355b5ffee33ff777193d3091396522",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanents",
+        "quorune.phasing.commit_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_return_to_unchanged_attachment_does_not_report_a_new_attachment"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: phasing in/out reports no attachment transition change and creates no attach/unattach triggers."
+      ]
+    },
+    {
+      "rule_id": "702.26k",
+      "rule_text_sha256": "3a9165b8502d622e041792a50419fefc58187aa0951af2334018645cc69a6c94",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.plan_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_owner_departure_removes_phased_objects_only_for_that_owner"
+      ],
+      "required_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: phased-out permanents owned by a departing player leave the game without affecting other owners."
+      ]
+    },
+    {
+      "rule_id": "702.26m",
+      "rule_text_sha256": "4b234ae97e3d45233efbd60b78c09986d0cc2b784f7534e97996e5b186ab18e0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.plan_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_skip_leaves_both_sides_of_phasing_untouched_until_actual_untap"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: skipping the untap step leaves both phased-in and phased-out permanents untouched until an actual untap step."
+      ]
+    },
+    {
+      "rule_id": "702.26n",
+      "rule_text_sha256": "7c79f557659b156844b65b54b7ef77e3ebac2df9439155aad67832d71af13ba5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.plan_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_owner_departure_removes_phased_objects_only_for_that_owner"
+      ],
+      "required_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: surviving phased-out permanents phase in on schedule after a departed seat's departure."
+      ]
+    },
+    {
+      "rule_id": "702.26p",
+      "rule_text_sha256": "1fa3c372c2e62e7b47fa4dd7c885544c05b4784fcc644f780905848db8bf7b21",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.plan_untap_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr702_phase_boundaries_a180.PhaseBoundaryTests.test_planner_rejects_malformed_keywords_and_collapses_duplicate_phasing"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: multiple phasing instances collapse redundantly while malformed keyword payloads fail closed."
+      ]
+    },
+    {
+      "rule_id": "702.32a",
+      "rule_text_sha256": "ef3677ec09eb26025e95f4090a55fb26705a0b013b151378c8eaec165bf09127",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_fading_rules.FadingCompilerTests.test_fading_compiles_entry_and_upkeep_as_separate_closed_nodes",
+        "tests.test_fading_rules.FadingRuntimeTests.test_actual_cast_entry_last_counter_and_next_upkeep_sacrifice",
+        "tests.test_fading_rules.FadingRuntimeTests.test_failed_fade_removal_publishes_sacrifice_and_observer_draw",
+        "tests.test_fading_rules.FadingRuntimeTests.test_actual_counter_cost_exhaustion_waits_for_upkeep_and_replays",
+        "tests.test_fading_rules.FadingRuntimeTests.test_trigger_control_change_removes_counter_but_cannot_sacrifice_new_controller_permanent"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: Fading N enters with N fade counters, removes one each upkeep, sacrifices if unable, and replays cleanly."
+      ]
+    },
+    {
+      "rule_id": "702.39a",
+      "rule_text_sha256": "c9913c0e8430eb6470436cd8f2f8ae1a98284f027cf6c4a391d0cc7603d8b896",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.blocking_requirements.attack_block_requirement_result"
+      ],
+      "executable_test_ids": [
+        "tests.test_provoke_rules.ProvokeTests.test_fighter_class_binds_exactly_one_optional_blocker_to_the_declared_attacker",
+        "tests.test_provoke_rules.ProvokeTests.test_declining_does_not_untap_or_require_a_block",
+        "tests.test_provoke_rules.ProvokeTests.test_stun_replaces_the_untap_and_impossible_requirement_does_not_force_a_block",
+        "tests.test_provoke_rules.ProvokeTests.test_flying_restriction_keeps_ground_target_legal_but_unable_to_block",
+        "tests.test_provoke_rules.ProvokeTests.test_native_blink_does_not_substitute_a_returned_source_or_target"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: Provoke optionally targets defending player's creature, untaps it (respecting stun), and enforces block-if-able."
+      ]
+    },
+    {
+      "rule_id": "702.39b",
+      "rule_text_sha256": "20c7f271beeb60c74d098dbf2f866f52184d79bb3a4c07e4c839d0e1a1cc1d07",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.blocking_requirements.attack_block_requirement_result"
+      ],
+      "executable_test_ids": [
+        "tests.test_provoke_rules.ProvokeTests.test_repeated_keyword_instances_are_separate_and_parameter_or_rider_forms_reject",
+        "tests.test_provoke_rules.ProvokeTests.test_two_native_provokes_share_the_maximum_requirement_solver"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: multiple instances of Provoke trigger separately and feed the maximum block-requirement solver."
+      ]
+    },
+    {
+      "rule_id": "702.42a",
+      "rule_text_sha256": "de95ce6f6b76d75274323e04f00526143bf1fc14c4a9b361a2a36d550c8580ee",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.entwine_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_entwine.FixedEntwineCompilerTests.test_entwine_compiler_and_cost_options_bind_all_modes_before_modifiers",
+        "tests.test_fixed_entwine.FixedEntwineRuntimeTests.test_actual_entwine_binds_both_targets_and_requires_the_extra_cost",
+        "tests.test_fixed_entwine.FixedEntwineRuntimeTests.test_actual_entwine_additional_cost_is_reduced_after_adding_and_survives_free_base"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: Entwine selects all modes for the additional cost and applies cost modifiers after addition."
+      ]
+    },
+    {
+      "rule_id": "702.42b",
+      "rule_text_sha256": "c6d3f78be6c8bba9561a9f3df68329d37ff6aec8c4e97360f822538ddba1be9d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.entwine_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_entwine.FixedEntwineRuntimeTests.test_actual_entwine_same_target_uses_printed_order_and_unpaid_cast_chooses_one",
+        "tests.test_fixed_entwine.FixedEntwineRuntimeTests.test_actual_entwine_creates_tokens_before_affecting_current_creatures"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: entwined spells execute all modes strictly in printed card order."
+      ]
+    },
+    {
+      "rule_id": "702.47a",
+      "rule_text_sha256": "9bade51c7c39225c82c9c606cb306aa5c6246dc82278a2506a11f1d2062cdca8",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_splice.SpliceCompilerTests.test_splice_cost_is_source_spanned_and_rejects_open_prices",
+        "tests.test_splice.SpliceRuntimeTests.test_actual_colored_splice_prices_share_tapped_creature_then_return_to_owner",
+        "tests.test_splice.SpliceRuntimeTests.test_actual_assist_reveals_only_the_selected_splice_before_contribution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: Splice reveals matching hand card(s), pays additional splice cost, keeps card in hand, and adds rules text."
+      ]
+    },
+    {
+      "rule_id": "702.47b",
+      "rule_text_sha256": "ff82dfdfcabf17fc780d53477f5ee526ff77c237c02fbfd63a9245c707b0892e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_splice.SpliceRuntimeTests.test_splice_filters_zone_ownership_and_host_quality",
+        "tests.test_splice.SpliceRuntimeTests.test_splice_preflights_the_last_identity_before_revealing_the_first",
+        "tests.test_splice.SpliceRuntimeTests.test_actual_ordered_splice_uses_host_color_and_reveals_only_selected_cards"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: Splice preflights identities/choices before reveal, prevents duplicates, and orders added effects after main spell."
+      ]
+    },
+    {
+      "rule_id": "702.47c",
+      "rule_text_sha256": "22a129903b5aec94cc118d99fe0cb76d166b70fd1831073f684da88438f81d9d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_splice.SpliceRuntimeTests.test_actual_ordered_splice_uses_host_color_and_reveals_only_selected_cards",
+        "tests.test_splice.SpliceRuntimeTests.test_splice_two_rays_use_the_host_incarnation_in_declared_order",
+        "tests.test_splice.SpliceRuntimeTests.test_spliced_storm_copy_keeps_its_text_after_the_original_is_countered"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: spliced spell retains main spell characteristics (e.g. color) while applying added text referencing the host."
+      ]
+    },
+    {
+      "rule_id": "702.47d",
+      "rule_text_sha256": "9b395aba308689dd80f42395f3508450d4231b6515a70ba7a4c51a57524ba5f2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_splice.SpliceRuntimeTests.test_actual_modal_cast_keeps_declared_modes_and_added_targets",
+        "tests.test_splice.SpliceRuntimeTests.test_actual_splice_sacrifices_two_mountains_and_fizzles_as_one_spell",
+        "tests.test_splice.SpliceRuntimeTests.test_splice_lost_host_target_uses_the_whole_spells_target_set"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: added splice targets combine with host targets for target legality and fizzling as a single spell."
+      ]
+    },
+    {
+      "rule_id": "702.47e",
+      "rule_text_sha256": "b568b904357f7a048b24e196045d74190308711d8155de9bcdbab02e561c5352",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_splice.SpliceRuntimeTests.test_splice_stack_exit_by_resolution_counter_or_return_does_not_change_recast"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: splice changes are cleared when the spell leaves the stack by resolution, counter, or bounce."
+      ]
+    },
+    {
+      "rule_id": "702.53a",
+      "rule_text_sha256": "9eac5aa6df5f4f83daf759ead9b8a52d4e704aab301181bde268086b5f727a47",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.transmute"
+      ],
+      "executable_test_ids": [
+        "tests.test_transmute.TransmuteCompilerTests.test_printed_transmute_lowers_complete_hand_activation_and_bound_search",
+        "tests.test_transmute.TransmuteRuntimeTests.test_original_transmute_uses_actual_cost_private_search_reveal_shuffle_and_replay",
+        "tests.test_transmute.TransmuteRuntimeTests.test_transmute_is_unavailable_while_an_actual_spell_is_on_stack",
+        "tests.test_transmute.TransmuteRuntimeTests.test_transmute_can_decline_an_available_match_without_revealing_it",
+        "tests.test_transmute.TransmuteRuntimeTests.test_transmute_timing_zone_and_unpayable_offers_match_rejection_and_rollback"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: Transmute activates only from hand at sorcery speed, discards, privately searches same mana value, reveals, shuffles, and replays."
+      ]
+    },
+    {
+      "rule_id": "702.53b",
+      "rule_text_sha256": "b19841e3e9c977e3fe410bb89366b344666828a6123c5f2b82538a9f815b9d5b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.transmute"
+      ],
+      "executable_test_ids": [
+        "tests.test_transmute.TransmuteRuntimeTests.test_transmute_only_permanent_qualifies_outside_hand_without_activation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: Transmute remains present as an activated ability characteristic outside the hand without being activatable."
+      ]
+    },
+    {
+      "rule_id": "702.64a",
+      "rule_text_sha256": "032233e2e007139a9524f360af610f291a74cbee16099c5fe0cfe2598a2534fb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.damage_prevention"
+      ],
+      "executable_test_ids": [
+        "tests.test_absorb_limits.AbsorbTests.test_combat_effect_and_unpreventable",
+        "tests.test_absorb_limits.AbsorbTests.test_independent_recipients_and_source_incarnations"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: Absorb N prevents up to N preventable damage to the creature while leaving unpreventable damage intact."
+      ]
+    },
+    {
+      "rule_id": "702.64b",
+      "rule_text_sha256": "10825c5a23a286c83059cff55f9f60d29f8e28478036383fb404972d1084b695",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.damage_prevention"
+      ],
+      "executable_test_ids": [
+        "tests.test_absorb_limits.AbsorbTests.test_sources_and_event_reset",
+        "tests.test_absorb_limits.AbsorbTests.test_split_packet_allocation_and_replay",
+        "tests.test_absorb_limits.AbsorbTests.test_rejected_allocation_preserves_budget"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: each Absorb ability caps prevention per source per event and resets across distinct sources or times."
+      ]
+    },
+    {
+      "rule_id": "702.64c",
+      "rule_text_sha256": "ed3dcc03314bee73eb09eae79718ef77a62f04f72bb30ab812f0b2dd27f5e6b4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.damage_prevention"
+      ],
+      "executable_test_ids": [
+        "tests.test_absorb_limits.AbsorbTests.test_separate_instances_and_effective_override",
+        "tests.test_absorb_limits.AbsorbTests.test_invalid_instances"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: multiple Absorb instances apply independently and malformed instances fail closed."
+      ]
+    },
+    {
+      "rule_id": "702.69a",
+      "rule_text_sha256": "a5a897879eadeb6beb8c108032dc81a4cb09e614363fd6a6f7d73df98a93fee2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_gravestorm.GravestormCountTests.test_counts_all_permanent_types_tokens_and_departed_player_history_without_current_zone_lookup",
+        "tests.test_gravestorm.GravestormNativeTests.test_actual_paid_follow_bodies_counts_tokens_and_late_artifact_then_four_uncast_copies_and_printed_clues_privately_replay",
+        "tests.test_gravestorm.GravestormNativeTests.test_actual_paid_ominous_harvest_each_copy_chooses_own_target_and_keeps_draw_life_sequence_private_replay",
+        "tests.test_gravestorm.GravestormNativeTests.test_actual_countered_original_uses_departure_snapshot_and_countered_trigger_leaves_only_original",
+        "tests.test_gravestorm.GravestormChoiceTests.test_count_is_frozen_at_resolution_and_canonical_copies_use_current_controller_and_original"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: Gravestorm counts all permanents (incl. tokens and departed players' permanents) put into graveyards this turn and creates uncast copies with independent targets."
+      ]
+    },
+    {
+      "rule_id": "702.69b",
+      "rule_text_sha256": "b841678eadb123b06e42a6b2b5ecd5787238492f4a4474182edba5c4385d8748",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_gravestorm.GravestormCompilerTests.test_multiple_printed_instances_keep_separate_actual_source_cast_nodes",
+        "tests.test_gravestorm.GravestormNativeTests.test_actual_second_copy_fault_restores_entire_pass_then_loads_and_retries_without_duplicate_copies"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 executed GREEN: multiple Gravestorm instances remain distinct cast-trigger nodes that trigger and resolve separately."
       ]
     },
     {
