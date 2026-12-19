@@ -102,6 +102,15 @@
       "review": "dd37953f50c23e04dc4c02b83de16a4eab4090bd7d1bb2a9e7b346f8ad12c2ba"
     },
     {
+      "rule_id": "103.1c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Power Play is a Conspiracy card (CR 315/905) used only in Conspiracy Draft; excluded from standalone Commander.",
+      "review": "591119b9230415cabcccda8ef4089e13d162294cb76d31989dceb80f6b6071fd"
+    },
+    {
       "rule_id": "103.2e",
       "scope": "outside",
       "predicate": "never",
