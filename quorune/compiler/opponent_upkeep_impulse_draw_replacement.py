@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.opponent_upkeep_impulse_draw_replacement import (
     CONDITION, DEPENDENCIES, EVENT, TEMPLATE, instruction,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 _CLAUSE = re.compile(
@@ -25,24 +23,11 @@ def opponent_upkeep_impulse_draw_replacement_node(
     normalized = " ".join(material_line.replace("’", "'").split())
     if _CLAUSE.fullmatch(normalized) is None:
         return None
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=EVENT, event_condition=CONDITION,
         reason="Opponent upkeep draw replacement requires scheduled draw replacement, impulse exile, and upkeep trigger ownership",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=EVENT, event_condition=CONDITION, effects=(instruction(),),
-        lowerable=True, exact=not blocked, template_id=TEMPLATE,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        template_id=TEMPLATE, effects=(instruction(),),
         mechanics=("cr-603-handling-triggered-abilities", "cr-614-replacement-effects", "cr-121-drawing-a-card"),
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
     )
