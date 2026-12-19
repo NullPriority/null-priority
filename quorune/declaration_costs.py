@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 import re
+from typing import Any
 from .combat_constraints import selected_options
 from .errors import GameRuleError
 from .declaration_fragments import (
@@ -316,6 +317,296 @@ def _parse_source_controller_attack_cost(line: str) -> DeclarationCostParse | No
             scope="source_planeswalkers",
         )
     return None
+
+
+KNOWN_DECLARATION_PAYMENT_KINDS: tuple[str, ...] = ("mana", "life", "enlist", "exert")
+
+
+@dataclass(frozen=True, slots=True)
+class DeclarationPaymentStep:
+    """One typed payable step in a declaration (mana, life, enlist, exert, or custom)."""
+
+    payment_id: str
+    kind: str
+    payer: str
+    optional: bool = False
+    source: str | None = None
+    label: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.payment_id) is not str or not self.payment_id.strip():
+            raise ValueError("Declaration payment step id must be a non-empty string")
+        if type(self.kind) is not str or not self.kind.strip():
+            raise ValueError("Declaration payment step kind must be a non-empty string")
+        if type(self.payer) is not str or not self.payer.strip():
+            raise ValueError("Declaration payment step payer must be a non-empty string")
+        if type(self.optional) is not bool:
+            raise ValueError("Declaration payment step optional flag must be boolean")
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "id": self.payment_id,
+            "kind": self.kind,
+            "payer": self.payer,
+            "optional": self.optional,
+            "source": self.source,
+            "label": self.label,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DeclarationPaymentExecution:
+    """Deterministic record of an atomically executed declaration payment order."""
+
+    order: tuple[str, ...]
+    results: tuple[tuple[str, Any], ...]
+
+    def as_dict(self) -> dict[str, Any]:
+        return dict(self.results)
+
+
+@dataclass(frozen=True, slots=True)
+class LockedDeclarationCostTotal:
+    """Immutable CR 508.1h / 509.1d snapshot of total locked declaration costs."""
+
+    declaration: DeclarationKind
+    payer: str
+    mana: tuple[tuple[str, int], ...]
+    life: int
+    nonmana_steps: tuple[DeclarationPaymentStep, ...]
+    selected_costs: tuple[DeclarationCost, ...]
+    methods: tuple[tuple[str, str], ...]
+
+    def __post_init__(self) -> None:
+        if self.declaration not in {"attack", "block"}:
+            raise ValueError("Locked declaration kind must be 'attack' or 'block'")
+        if type(self.payer) is not str or not self.payer:
+            raise ValueError("Locked declaration total requires a payer")
+        if type(self.life) is not int or self.life < 0:
+            raise ValueError("Locked declaration life must be a non-negative integer")
+        seen_ids: set[str] = set()
+        if any(amount > 0 for _, amount in self.mana):
+            seen_ids.add("mana")
+        if self.life > 0:
+            seen_ids.add("life")
+        for step in self.nonmana_steps:
+            if step.payer != self.payer:
+                raise ValueError("Locked non-mana declaration step named a different payer")
+            if step.payment_id in seen_ids:
+                raise ValueError(f"Duplicate locked declaration payment id {step.payment_id!r}")
+            seen_ids.add(step.payment_id)
+
+    @property
+    def has_mana(self) -> bool:
+        return any(amount > 0 for _, amount in self.mana)
+
+    @property
+    def payment_ids(self) -> tuple[str, ...]:
+        ids: list[str] = []
+        if self.has_mana:
+            ids.append("mana")
+        if self.life > 0:
+            ids.append("life")
+        ids.extend(step.payment_id for step in self.nonmana_steps)
+        return tuple(ids)
+
+    def mana_requirements(self) -> dict[str, int]:
+        requirements = {key: 0 for key in _MANA_KEYS}
+        for key, amount in self.mana:
+            requirements[str(key).upper()] = int(amount)
+        return requirements
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "declaration": self.declaration,
+            "payer": self.payer,
+            "mana": {key: amount for key, amount in self.mana if amount > 0},
+            "life": self.life,
+            "nonmana_steps": [step.to_dict() for step in self.nonmana_steps],
+            "selected_costs": [cost.cost_id for cost in self.selected_costs],
+            "methods": dict(self.methods),
+            "payment_ids": list(self.payment_ids),
+        }
+
+
+def declaration_payment_order(
+    response: Mapping[str, Any] | None,
+    *,
+    required: Sequence[str] = (),
+    mana: bool = False,
+    life: int | bool = False,
+    enlist: bool = False,
+    exert: bool = False,
+    nonmana: Sequence[str] = (),
+) -> tuple[str, ...]:
+    """Validate and return the player-chosen order across mana and non-mana declaration costs.
+
+    Preserves deterministic default ordering when ``declaration_payment_order`` is omitted.
+    Every required cost ID (including ``mana``, ``life``, ``enlist``, ``exert``, and any
+    custom non-mana IDs) must appear exactly once.
+    """
+    if isinstance(required, (str, bytes)) or not isinstance(required, Sequence):
+        raise GameRuleError("Required declaration payments must be a sequence of ids")
+    if isinstance(nonmana, (str, bytes)) or not isinstance(nonmana, Sequence):
+        raise GameRuleError("Non-mana declaration payments must be a sequence of ids")
+
+    due: list[str] = []
+    seen: set[str] = set()
+
+    def _add_due(raw_id: object) -> None:
+        if type(raw_id) is not str or not raw_id.strip():
+            raise GameRuleError("Declaration payment id must be a non-empty string")
+        if raw_id in seen:
+            raise GameRuleError("Duplicate required declaration payment id")
+        seen.add(raw_id)
+        due.append(raw_id)
+
+    for item in required:
+        _add_due(item)
+    for kind, needed in (
+        ("mana", bool(mana)),
+        ("life", bool(life)),
+        ("enlist", bool(enlist)),
+        ("exert", bool(exert)),
+    ):
+        if needed and kind not in seen:
+            _add_due(kind)
+    for item in nonmana:
+        _add_due(item)
+
+    due_tuple = tuple(due)
+    if response is None:
+        return due_tuple
+    if not isinstance(response, Mapping):
+        raise GameRuleError("Declaration payment response must be a mapping")
+    if "declaration_payment_order" not in response:
+        return due_tuple
+    raw = response["declaration_payment_order"]
+    if (
+        not isinstance(raw, (list, tuple))
+        or len(raw) != len(due_tuple)
+        or any(type(kind) is not str or not kind.strip() for kind in raw)
+        or len(set(raw)) != len(raw)
+        or set(raw) != set(due_tuple)
+    ):
+        raise GameRuleError("Order each required declaration payment exactly once")
+    return tuple(raw)
+
+
+def select_optional_attack_costs(
+    offered: Sequence[DeclarationPaymentStep],
+    chosen_ids: Sequence[str] | None = None,
+    *,
+    payer: str | None = None,
+) -> tuple[DeclarationPaymentStep, ...]:
+    """Select an exact subset of offered optional 'as attacks' costs (CR 508.1g)."""
+    if isinstance(offered, (str, bytes)) or not isinstance(offered, Sequence):
+        raise GameRuleError("Offered optional attack costs must be a sequence")
+    by_id: dict[str, DeclarationPaymentStep] = {}
+    for step in offered:
+        if not isinstance(step, DeclarationPaymentStep) or not step.optional:
+            raise GameRuleError("Optional attack cost selection requires optional payment steps")
+        if payer is not None and step.payer != payer:
+            raise GameRuleError("An optional attack cost named a different payer")
+        if step.payment_id in by_id:
+            raise GameRuleError("Duplicate offered optional attack cost id")
+        by_id[step.payment_id] = step
+    if chosen_ids is None:
+        return ()
+    if isinstance(chosen_ids, (str, bytes)) or not isinstance(chosen_ids, (list, tuple)):
+        raise GameRuleError("Chosen optional attack costs must be a list or tuple of ids")
+    selected_ids: set[str] = set()
+    for raw_id in chosen_ids:
+        if type(raw_id) is not str or not raw_id.strip():
+            raise GameRuleError("Optional attack cost id must be a non-empty string")
+        if raw_id not in by_id:
+            raise GameRuleError(f"Optional attack cost {raw_id!r} was not offered")
+        if raw_id in selected_ids:
+            raise GameRuleError(f"Optional attack cost {raw_id!r} cannot be chosen twice")
+        selected_ids.add(raw_id)
+    return tuple(step for step in offered if step.payment_id in selected_ids)
+
+
+def lock_declaration_total(
+    *,
+    declaration: DeclarationKind,
+    payer: str,
+    costs: Sequence[DeclarationCost],
+    assignments: Mapping,
+    response: Mapping | None = None,
+    optional_steps: Sequence[DeclarationPaymentStep] = (),
+    nonmana_steps: Sequence[DeclarationPaymentStep] = (),
+) -> LockedDeclarationCostTotal:
+    """Determine and freeze the total cost to attack or block (CR 508.1h / 509.1d)."""
+    if declaration not in {"attack", "block"}:
+        raise GameRuleError("Declaration kind must be 'attack' or 'block'")
+    if declaration == "block" and optional_steps:
+        raise GameRuleError("Optional 'as attacks' costs cannot be attached to block declarations")
+    methods_input = response.get("phyrexian_payments") if isinstance(response, Mapping) else None
+    requirements, selected, life, methods = lock_declaration_payment(
+        costs, assignments, payer=payer, phyrexian_payments=methods_input,
+    )
+    combined_nonmana = (*optional_steps, *nonmana_steps)
+    mana_vec = tuple(
+        (key, int(requirements.get(key, 0)))
+        for key in _MANA_KEYS
+        if int(requirements.get(key, 0)) > 0
+    )
+    try:
+        return LockedDeclarationCostTotal(
+            declaration=declaration,
+            payer=payer,
+            mana=mana_vec,
+            life=life,
+            nonmana_steps=combined_nonmana,
+            selected_costs=selected,
+            methods=tuple(sorted(methods.items())),
+        )
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
+def execute_declaration_payments(
+    host: Any,
+    steps: Mapping[str, Callable[[], Any]],
+    *,
+    response: Mapping[str, Any] | None = None,
+    order: Sequence[str] | None = None,
+    rollback: Callable[[], None] | None = None,
+) -> DeclarationPaymentExecution:
+    """Execute mana and non-mana declaration payments in player order with atomic rollback.
+
+    Uses ``host.transaction()`` when available so partial payments never commit on error.
+    """
+    if not isinstance(steps, Mapping):
+        raise GameRuleError("Declaration payment steps must be a mapping")
+    for key, fn in steps.items():
+        if type(key) is not str or not key.strip():
+            raise GameRuleError("Declaration payment id must be a non-empty string")
+        if not callable(fn):
+            raise GameRuleError(f"Declaration payment handler for {key!r} is not callable")
+    required = tuple(steps.keys())
+    effective_response = (
+        {"declaration_payment_order": list(order)}
+        if order is not None
+        else response
+    )
+    resolved_order = declaration_payment_order(effective_response, required=required)
+    results: list[tuple[str, Any]] = []
+    transaction = getattr(host, "transaction", None)
+    if callable(transaction):
+        with transaction():
+            for payment_id in resolved_order:
+                results.append((payment_id, steps[payment_id]()))
+    else:
+        try:
+            for payment_id in resolved_order:
+                results.append((payment_id, steps[payment_id]()))
+        except Exception:
+            if rollback is not None:
+                rollback()
+            raise
+    return DeclarationPaymentExecution(order=resolved_order, results=tuple(results))
 
 
 def lock_declaration_payment(
