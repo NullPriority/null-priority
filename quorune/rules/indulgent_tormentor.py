@@ -26,7 +26,7 @@ def target_schema() -> dict[str, object]:
     return {
         "zones": ["player"],
         "categories": ["player"],
-        "predicate": "opponent",
+        "player_relation": "opponent",
         "count": 1,
     }
 

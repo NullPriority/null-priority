@@ -492,6 +492,9 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, bind_die_damage_table(host, item, raw_effect, instruction_pointer=instruction_pointer)
         if SPARED_OUTCOME_FIELD in raw_effect:
             return True, bind_die_damage_spared_outcome(host, item, raw_effect)
+        from ..rules.laezels_acrobatics import MARKER_FIELD as ACROBATICS_MARKER, bind_laezels_acrobatics
+        if ACROBATICS_MARKER in raw_effect:
+            return True, bind_laezels_acrobatics(host, item, raw_effect, instruction_pointer=instruction_pointer)
     except (ValueError, TypeError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     from ..rules.attached_copy_payment import uses_attached_copy_payment
