@@ -289,28 +289,34 @@
       "rule_id": "603.2f",
       "rule_text_sha256": "161ed04ec0bec1126fd7ecea64c554cccb83f24cb05d88ebe22a40aa66213ef8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "StateProjector",
-        "CommanderEngine._semantic_event_sources"
+        "quorune.trigger_discovery._source_is_visible_to_all_players",
+        "quorune.trigger_discovery._event_programs_for_source",
+        "quorune.command_sources.may_observe"
       ],
       "executable_test_ids": [
-        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+        "tests.test_rules_b2w2_603_607.B2w2VisibilityTriggerTests.test_b2w2_603_2f_unrevealed_hand_and_library_sources_do_not_trigger",
+        "tests.test_rules_b2w2_603_607.B2w2VisibilityTriggerTests.test_b2w2_603_2f_cycling_event_only_exposes_the_cycled_hand_card",
+        "tests.test_rules_b2w2_603_607.B2w2VisibilityTriggerTests.test_b2w2_603_2f_face_down_exile_and_command_vs_battlefield_granted_trigger",
+        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_concealed_exile_and_command_sources_do_not_trigger"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "hidden_information"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "trigger detection does not carry a universal all-players-visibility predicate",
-        "private-zone sources use selected active-zone programs rather than a complete visibility rule"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
       ],
+      "blockers": [],
       "notes": [
-        "Projection secrecy is enforced separately and is not evidence that hidden sources cannot trigger."
+        "Wave B2-w2 (CR 603/607 promotion): _source_is_visible_to_all_players enforces CR 603.2f across hand, library, exile, command, stack, battlefield, and graveyard (suppressing unrevealed private-zone sources while permitting revealed sources and the cycled card itself; suppressing printed and granted triggers on face-down exile/command sources while allowing granted triggers on visible face-down battlefield permanents).",
+        "Separate follow-up noted: quorune/projection.py currently leaks name/cid for face-down exile cards in opponent packets (outside B2-w2 file ownership); hand and library refs remain hidden."
       ]
     },
     {
@@ -673,29 +679,33 @@
       "rule_id": "603.6b",
       "rule_text_sha256": "b06e624c08ed71532de959a5e7ce1e04102e98066dcfa20ad2344d8808bbe067",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._effective_card_data",
         "continuous_effects.evaluate_continuous_effects",
-        "CommanderEngine._dispatch_semantic_event"
+        "quorune.trigger_discovery._event_programs_for_source",
+        "quorune.trigger_discovery._program_trigger_ability_is_present"
       ],
       "executable_test_ids": [
-        "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_contract_traces_every_cr_603_rule"
+        "tests.test_rules_b2w2_603_607.B2w2CR6036bEntryCharacteristicsTests.test_b2w2_603_6b_anthem_modifies_entering_creature_power_before_trigger",
+        "tests.test_rules_b2w2_603_607.B2w2CR6036bEntryCharacteristicsTests.test_b2w2_603_6b_humility_removes_entering_creature_etb_and_sets_base_pt",
+        "tests.test_rules_b2w2_603_607.B2w2CR6036bEntryCharacteristicsTests.test_b2w2_603_6b_granted_etb_trigger_fires_on_entry"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "complete continuous-effect layers and dependencies are not applied to every entering object before trigger discovery",
-        "generic ability-adding and ability-removing entry interactions are absent"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Selected effective characteristics are available, but they do not establish the complete entry snapshot."
+        "Wave B2-w2 (CR 603/607 promotion): verified live with compiled cards from ci.sqlite3 (Tribute to the World Tree, Glorious Anthem, Grizzly Bears, Humility, Elvish Visionary) plus granted ETB trigger discovery that layer 6 ability removal/granting and layer 7b/7c P/T continuous effects apply immediately upon entry before ETB triggers are evaluated."
       ]
     },
     {
