@@ -39,6 +39,7 @@ function reasonsFor(line: RuleLine, changes: Row[]) {
     if (reason.operation === "remove_all_abilities") return removed;
     if (reason.operation === "replace_text") return false;
     if (EXTERNAL_RULE_OPERATIONS.has(String(reason.operation ?? ""))) {
+      const lower = normalized(line.text);
       if (typeof reason.match === "string" && reason.match.trim()) {
         return lower.includes(normalized(reason.match));
       }
