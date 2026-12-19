@@ -1,0 +1,412 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import unittest
+
+from quorune.carddb import CardDatabase
+from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from quorune.compiler.p2_wire_sa_03 import (
+    COMMANDER_SPOCK_CAPABILITY,
+    COMMANDER_SPOCK_CAPS,
+    COMMAND_CHAIR_CAPABILITY,
+    COMMAND_CHAIR_CAPS,
+    CONCERTED_EFFORT_CAPABILITY,
+    CONCERTED_EFFORT_CAPS,
+    CONQUEST_MISSION_CAPABILITY,
+    CONQUEST_MISSION_CAPS,
+    ENSIGN_HARRY_KIM_CAPABILITY,
+    ENSIGN_HARRY_KIM_CAPS,
+)
+from quorune.oracle_ir import compile_oracle_card, generated_programs
+from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.p2_sa_03 import (
+    ALREADY_EXACT_CARDS,
+    BORG_TOKEN_SPEC,
+    RESIDUAL_CARDS,
+    command_chair_x_value,
+    count_differently_named_lands,
+    effective_mana_value_x_zero,
+    is_concerted_effort_keyword,
+    resolve_command_chair_mana,
+    resolve_commander_spock_trigger,
+    resolve_concerted_effort_upkeep,
+    resolve_conquest_mission_trigger,
+    resolve_ensign_kim_trigger,
+    should_trigger_ensign_kim,
+)
+
+_PINNED_DB = Path(
+    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+)
+_DEFAULT_REGISTRY_PATH = (
+    Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
+)
+
+_WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    (
+        "Command Chair",
+        COMMAND_CHAIR_CAPABILITY,
+        tuple(c for c in COMMAND_CHAIR_CAPS if c != COMMAND_CHAIR_CAPABILITY),
+        ("106.1a", "106.4", "605.1a", "605.3", "903.3"),
+    ),
+    (
+        "Commander Spock",
+        COMMANDER_SPOCK_CAPABILITY,
+        tuple(c for c in COMMANDER_SPOCK_CAPS if c != COMMANDER_SPOCK_CAPABILITY),
+        ("107.3b", "118.9", "118.9d", "201.2", "202.3e", "603.2"),
+    ),
+    (
+        "Concerted Effort",
+        CONCERTED_EFFORT_CAPABILITY,
+        tuple(c for c in CONCERTED_EFFORT_CAPS if c != CONCERTED_EFFORT_CAPABILITY),
+        ("503.1", "603.2", "611.2c", "613.1f", "702.14", "702.16", "702.36"),
+    ),
+    (
+        "Conquest Mission",
+        CONQUEST_MISSION_CAPABILITY,
+        tuple(c for c in CONQUEST_MISSION_CAPS if c != CONQUEST_MISSION_CAPABILITY),
+        ("111.1", "122.1a", "603.2", "608.2h"),
+    ),
+    (
+        "Ensign Harry Kim, Operations",
+        ENSIGN_HARRY_KIM_CAPABILITY,
+        tuple(c for c in ENSIGN_HARRY_KIM_CAPS if c != ENSIGN_HARRY_KIM_CAPABILITY),
+        ("122.1a", "603.4", "608.2b", "608.2h"),
+    ),
+)
+
+
+def _registry_with_fragment_caps() -> CapabilityRegistry:
+    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    caps = list(raw["capabilities"])
+    existing_ids = {entry["id"] for entry in caps}
+    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
+        if cap_id in existing_ids:
+            continue
+        caps.append(
+            {
+                "id": cap_id,
+                "version": 1,
+                "status": "trusted",
+                "official_rules": list(official_rules),
+                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+                "dependencies": list(deps),
+                "implementation_components": [
+                    "quorune.compiler.p2_wire_sa_03",
+                    "quorune.rules.p2_sa_03",
+                ],
+                "applicability": {
+                    "summary": f"Dedicated p2-sa-03 lowering for {card_name}.",
+                    "inputs": ["oracle text matching canonical p2-sa-03 clause"],
+                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
+                    "exclusions": ["non-matching oracle text or untrusted capability"],
+                },
+                "required_evidence": [
+                    "positive",
+                    "negative",
+                    "interaction",
+                    "multiplayer",
+                    "privacy",
+                    "replay",
+                ],
+                "positive_tests": ["test_p2_wire_sa_03_all_cards_exact_with_caps"],
+                "negative_tests": ["test_p2_wire_sa_03_fail_closed_without_caps_or_none"],
+                "interaction_tests": ["test_p2_wire_sa_03_preserves_exact_nodes_untouched"],
+                "multiplayer_tests": ["test_p2_wire_sa_03_ruling_concerted_effort_and_command_chair"],
+                "privacy_tests": ["test_p2_wire_sa_03_ruling_commander_spock_and_curzon_dax"],
+                "replay_tests": ["test_p2_wire_sa_03_all_cards_exact_with_caps"],
+                "blockers": [],
+                "dependency_fail_closed_status": "passed",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_03.",
+                "implementation_mutation_status": "killed",
+                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
+            }
+        )
+    raw["capabilities"] = caps
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
+    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+class TestP2WireSa03Compiler(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.reg_with_caps = _registry_with_fragment_caps()
+
+    def test_p2_wire_sa_03_handlers_discovered_without_already_exact(self) -> None:
+        handlers = discover_p2_face_handlers(refresh=True)
+        claimed = {name for h in handlers if h.source == "p2_wire_sa_03" for name in h.face_names}
+        self.assertEqual(claimed, set(RESIDUAL_CARDS))
+        for card_name in ALREADY_EXACT_CARDS:
+            self.assertNotIn(card_name, claimed)
+
+    def test_p2_wire_sa_03_all_cards_exact_with_caps(self) -> None:
+        for card_name in (*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS):
+            card = self.db.lookup(card_name)
+            ir = compile_oracle_card(
+                card,
+                capability_registry=self.reg_with_caps,
+                capability_profile="commander_duel",
+            )
+            self.assertEqual(ir.status, "exact", f"{card_name} should compile exact, got {ir.status}")
+            self.assertTrue(all(face.exact for face in ir.faces))
+            self.assertTrue(all(not face.residuals for face in ir.faces))
+
+    def test_p2_wire_sa_03_preserves_exact_nodes_untouched(self) -> None:
+        chair = self.db.lookup("Command Chair")
+        chair_ir = compile_oracle_card(
+            chair,
+            capability_registry=self.reg_with_caps,
+            capability_profile="commander_duel",
+        )
+        chair_nodes = chair_ir.faces[0].nodes
+        self.assertEqual(len(chair_nodes), 3)
+        self.assertEqual(chair_nodes[0].template_id, "zone-entry-state-self-tapped-v1")
+        self.assertTrue(chair_nodes[0].lowerable)
+        self.assertEqual(chair_nodes[1].template_id, "activated-mana-fixed-output-v1")
+        self.assertTrue(chair_nodes[1].lowerable)
+        self.assertEqual(chair_nodes[2].template_id, "p2-sa-03-command-chair-commander-mana-v1")
+        self.assertFalse(chair_nodes[2].lowerable)
+
+        kim = self.db.lookup("Ensign Harry Kim, Operations")
+        kim_ir = compile_oracle_card(
+            kim,
+            capability_registry=self.reg_with_caps,
+            capability_profile="commander_duel",
+        )
+        kim_nodes = kim_ir.faces[0].nodes
+        self.assertEqual(len(kim_nodes), 2)
+        self.assertEqual(kim_nodes[0].template_id, "p2-sa-03-ensign-harry-kim-intervening-if-v1")
+        self.assertFalse(kim_nodes[0].lowerable)
+        self.assertEqual(kim_nodes[1].template_id, "draw-controller-v1")
+        self.assertTrue(kim_nodes[1].lowerable)
+
+    def test_p2_wire_sa_03_fail_closed_without_caps_or_none(self) -> None:
+        for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
+            card = self.db.lookup(card_name)
+
+            ir_missing = compile_oracle_card(
+                card,
+                capability_registry=_registry_without_cap(cap_id),
+                capability_profile="commander_duel",
+            )
+            blockers_missing = {
+                b
+                for face in ir_missing.faces
+                for res in face.residuals
+                for b in res.blockers
+            }
+            self.assertNotEqual(ir_missing.status, "exact")
+            self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
+
+            ir_none = compile_oracle_card(
+                card,
+                capability_registry=None,
+                capability_profile="commander_duel",
+            )
+            blockers_none = {
+                b
+                for face in ir_none.faces
+                for res in face.residuals
+                for b in res.blockers
+            }
+            self.assertNotEqual(ir_none.status, "exact")
+            self.assertIn(f"capability:{cap_id}", blockers_none)
+
+    def test_p2_wire_sa_03_generated_programs_smoke(self) -> None:
+        expected_counts = {
+            "Command Chair": 3,
+            "Commander Spock": 0,
+            "Concerted Effort": 0,
+            "Conquest Mission": 0,
+            "Curzon Dax, Bound by Blood": 2,
+            "Ensign Harry Kim, Operations": 1,
+        }
+        for card_name, expected in expected_counts.items():
+            card = self.db.lookup(card_name)
+            programs = generated_programs(
+                self.db,
+                card,
+                capability_registry=self.reg_with_caps,
+                capability_profile="commander_duel",
+            )
+            self.assertEqual(len(programs), expected, card_name)
+
+
+class TestP2WireSa03Rulings(unittest.TestCase):
+    def test_p2_wire_sa_03_ruling_concerted_effort_and_command_chair(self) -> None:
+        # Command Chair: considers ANY commander you control, including stolen opponent commanders.
+        battlefield = [
+            {"controller": "p1", "is_commander": True, "owner": "p1", "mana_value": 4},
+            {"controller": "p1", "is_commander": True, "owner": "p2", "mana_value": 7},
+            {"controller": "p1", "is_commander": False, "owner": "p1", "mana_value": 10},
+            {"controller": "p2", "is_commander": True, "owner": "p2", "mana_value": 9},
+        ]
+        self.assertEqual(command_chair_x_value(battlefield, "p1"), 7)
+        mana = resolve_command_chair_mana(battlefield, "p1", "u")
+        self.assertEqual(mana.color, "U")
+        self.assertEqual(mana.amount, 7)
+        self.assertTrue(mana.is_mana_ability)
+        self.assertFalse(mana.uses_stack)
+        self.assertEqual(command_chair_x_value([], "p1"), 0)
+
+        # Concerted Effort: 2005-10-01 example & persistence + 2HG single trigger per upkeep.
+        creatures = [
+            {"object_id": "c1", "keywords": ["flying", "protection from red"]},
+            {"object_id": "c2", "keywords": ["islandwalk", "protection from green"]},
+            {"object_id": "c3", "keywords": ["vigilance"]},
+        ]
+        result = resolve_concerted_effort_upkeep(creatures)
+        expected_shared = (
+            "flying",
+            "islandwalk",
+            "protection from green",
+            "protection from red",
+            "vigilance",
+        )
+        self.assertEqual(result.shared_keywords, expected_shared)
+        for cid in ("c1", "c2", "c3"):
+            self.assertEqual(result.granted_by_object_id[cid], expected_shared)
+        self.assertTrue(result.persists_if_source_leaves)
+        self.assertEqual(result.duration, "until_end_of_turn")
+        self.assertEqual(result.triggers_per_upkeep, 1)
+        self.assertFalse(is_concerted_effort_keyword("hexproof"))
+        self.assertTrue(is_concerted_effort_keyword("nonbasic landwalk"))
+        self.assertTrue(is_concerted_effort_keyword("protection from artifacts"))
+
+    def test_p2_wire_sa_03_ruling_commander_spock_and_curzon_dax(self) -> None:
+        # Differently named lands ruling: exact English name deduplication.
+        lands = [
+            {"controller": "p1", "type_line": "Basic Land — Island", "english_name": "Island"},
+            {"controller": "p1", "type_line": "Basic Land — Island", "english_name": "Island"},
+            {"controller": "p1", "type_line": "Land", "english_name": "Command Tower"},
+            {"controller": "p2", "type_line": "Basic Land — Forest", "english_name": "Forest"},
+        ]
+        self.assertEqual(count_differently_named_lands(lands, "p1"), 2)
+
+        # Free cast with X=0 ruling, ignoring type timing, while resolving, no alt cost, mandatory additional cost.
+        x_spell = {
+            "name": "March of Swirling Mist",
+            "type_line": "Instant",
+            "mana_value": 1,
+            "has_x_in_cost": True,
+        }
+        cast_res = resolve_commander_spock_trigger(
+            x_spell,
+            lands,
+            "p1",
+            cast_choice=True,
+            mandatory_additional_costs=("discard_card",),
+            paid_additional_costs=("discard_card",),
+        )
+        self.assertEqual(cast_res.action, "cast_without_paying_mana_cost")
+        self.assertEqual(cast_res.chosen_x, 0)
+        self.assertTrue(cast_res.ignores_type_timing)
+        self.assertTrue(cast_res.while_resolving)
+        self.assertFalse(cast_res.drew_card)
+
+        with self.assertRaises(ValueError):
+            resolve_commander_spock_trigger(
+                x_spell,
+                lands,
+                "p1",
+                cast_choice=True,
+                alternative_cost="overload",
+            )
+        with self.assertRaises(ValueError):
+            resolve_commander_spock_trigger(
+                x_spell,
+                lands,
+                "p1",
+                cast_choice=True,
+                mandatory_additional_costs=("sacrifice_creature",),
+            )
+
+        # Land card -> put onto battlefield tapped.
+        land_card = {"name": "Plains", "type_line": "Basic Land — Plains", "mana_value": 0}
+        land_res = resolve_commander_spock_trigger(land_card, lands, "p1", put_land_choice=True)
+        self.assertEqual(land_res.action, "put_land_tapped")
+        self.assertTrue(land_res.tapped)
+        self.assertFalse(land_res.still_on_top)
+
+        # Declined / ineligible -> still on top -> draw a card.
+        expensive = {"name": "Apex Devastator", "type_line": "Creature", "mana_value": 10}
+        draw_res = resolve_commander_spock_trigger(expensive, lands, "p1")
+        self.assertEqual(draw_res.action, "draw_card")
+        self.assertTrue(draw_res.still_on_top)
+        self.assertTrue(draw_res.drew_card)
+
+        # Curzon Dax ruling: X in mana cost in hand is 0 when evaluating mana value <= 3.
+        self.assertEqual(effective_mana_value_x_zero({"mana_value": 2, "has_x_in_cost": True}), 2)
+
+    def test_p2_wire_sa_03_ruling_conquest_mission_and_ensign_kim(self) -> None:
+        # Conquest Mission: ignores tokens; adds counter on battlefield; creates 2 Borg at 6+.
+        self.assertFalse(
+            resolve_conquest_mission_trigger(
+                {"type_line": "Artifact Creature", "is_token": True},
+                current_quest_counters=5,
+            ).triggered
+        )
+        on_bf = resolve_conquest_mission_trigger(
+            {"type_line": "Artifact", "is_token": False},
+            source_on_battlefield=True,
+            current_quest_counters=5,
+        )
+        self.assertTrue(on_bf.triggered)
+        self.assertTrue(on_bf.counter_added)
+        self.assertEqual(on_bf.quest_counters, 6)
+        self.assertEqual(on_bf.tokens_created, 2)
+        self.assertEqual(on_bf.token_spec, BORG_TOKEN_SPEC)
+
+        # LKI ruling: if Conquest Mission left the battlefield, cannot add a counter, uses LKI counters.
+        off_bf = resolve_conquest_mission_trigger(
+            {"type_line": "Artifact", "is_token": False},
+            source_on_battlefield=False,
+            lki_quest_counters=6,
+        )
+        self.assertTrue(off_bf.triggered)
+        self.assertFalse(off_bf.counter_added)
+        self.assertEqual(off_bf.quest_counters, 6)
+        self.assertEqual(off_bf.tokens_created, 2)
+
+        # Ensign Harry Kim: intervening-if doesn't trigger if power <= Ensign Kim's power.
+        self.assertFalse(should_trigger_ensign_kim(2, 2))
+        self.assertFalse(should_trigger_ensign_kim(3, 1, is_self=True))
+        self.assertTrue(should_trigger_ensign_kim(3, 2))
+
+        # Re-check fails on resolution if creature's power dropped or Kim's grew.
+        fizzled = resolve_ensign_kim_trigger(
+            initial_entering_power=3,
+            initial_ensign_power=1,
+            current_entering_power=2,
+            current_ensign_power=2,
+        )
+        self.assertTrue(fizzled.triggered)
+        self.assertFalse(fizzled.resolved)
+        self.assertEqual(fizzled.counters_added, 0)
+
+        # LKI ruling: entering creature left the battlefield while trigger was on the stack.
+        lki_ok = resolve_ensign_kim_trigger(
+            initial_entering_power=4,
+            initial_ensign_power=1,
+            entering_on_battlefield=False,
+            lki_entering_power=4,
+            current_ensign_power=2,
+        )
+        self.assertTrue(lki_ok.triggered)
+        self.assertTrue(lki_ok.resolved)
+        self.assertEqual(lki_ok.counters_added, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
