@@ -1,7 +1,7 @@
 """Snapshot controllers of live public objects with a fixed rules name."""
 
 from ..replacement.immutable import FrozenMap
-from ..util import normalize_card_name
+from ..card_printing import normalized_printing_name
 
 FIELD = "controls_permanent_named"
 TEMPLATE = "draw-named-permanent-controllers-v1"
@@ -29,9 +29,9 @@ def bind(host, item, effect):
     # Native matcher takes a precomputed eligibility bit and public rules names.
     rows = [row for row in host.affected_permanent_object_rows(item.controller)
             if row.zone == "battlefield" and not row.phased_out]
-    matches = chosen_name_lands(normalize_card_name(effect[FIELD]), [
+    matches = chosen_name_lands(normalized_printing_name(effect[FIELD]), [
         (row.object_id, row.ref, True,
-         [normalize_card_name(name) for name in host.public_zone_move_rules_names(row)])
+         [normalized_printing_name(name) for name in host.public_zone_move_rules_names(row)])
         for row in rows
     ])
     if matches is None:
