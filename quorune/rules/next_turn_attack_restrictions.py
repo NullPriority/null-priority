@@ -1,6 +1,7 @@
 """Apply player attack restrictions through the declaration and effect owners."""
 
 from ..continuous_effect_state import commit_continuous_effect
+from ..maximum_hand_size import collect_game_rule_effects
 from ..next_turn_attack_restriction_model import (
     ATTACK_RESTRICTION_CAPABILITY, ATTACK_RESTRICTION_OPERATION,
     DIRECTIONAL_ATTACK_CAPABILITY, DIRECTIONAL_ATTACK_VERSION,
@@ -146,16 +147,21 @@ def attack_declaration_targets(host, attacker, planeswalkers, battles) -> list[s
     from .influence_snapshot import influence_snapshot
     from ..team import TeamLedger
 
-    restrictions = tuple(effect for effect in host.state.continuous_effects or ()
-                         if isinstance(effect, ResolvedNextTurnAttackRestriction)
-                         and effect.applies(host.state, attacker))
+    queue = collect_game_rule_effects(host.state.continuous_effects or ())
+    restrictions = tuple(
+        entry.spec for entry in queue
+        if entry.kind == "next_turn_attack_restriction"
+        and entry.spec.applies(host.state, attacker)
+    )
     protected = {effect.protected_player for effect in restrictions}
     legacy_protected = {effect.protected_player for effect in restrictions if effect.own_turn is not None}
     # The same sealed rows establish identity and supply recipients.
     planeswalkers = tuple(planeswalkers)
     walker_ids = {walker["id"] for walker in planeswalkers}
-    directions = {effect.direction for effect in host.state.continuous_effects or ()
-                  if isinstance(effect, ResolvedDirectionalAttackRestriction)}
+    directions = {
+        entry.spec.direction for entry in queue
+        if entry.kind == "directional_attack_restriction"
+    }
     seats = tuple(host.active_seats)
     if attacker not in seats:
         return []
