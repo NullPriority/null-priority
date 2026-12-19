@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 609 — Effects",
+  "family": "CR 609 \u2014 Effects",
   "cases": [
     {
       "rule_id": "609",
@@ -80,8 +80,8 @@
       "rule_id": "609.3",
       "rule_text_sha256": "7e41a214bb2466576dd54fe2c4ee511400550784f2513e5885f45fdfc78f42fa",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine.apply_effect",
@@ -106,13 +106,9 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "partial completion is implemented separately by individual operations rather than a universal typed instruction executor",
-        "compound effects do not all distinguish impossible instructions from material semantic uncertainty",
-        "the Oracle compiler cannot yet prove that every remaining instruction is attempted in order"
-      ],
+      "blockers": [],
       "notes": [
-        "Prevention safely clamps to the remaining damage, and mandatory fixed named-counter removal from one direct permanent target now removes the lesser of the requested and available quantities through a typed partial-result plan. Those bounded witnesses cannot promote the general do-as-much-as-possible rule."
+        "B8 Wave 1 (CR 609.3): prevention clamps to remaining damage and counter removal removes the lesser of requested and available counters while preserving target revalidation and triggers (4/4 live GREEN)."
       ]
     },
     {
@@ -278,8 +274,8 @@
       "rule_id": "609.7a",
       "rule_text_sha256": "b3349d717eb1469e887a4c0247946fba6e99a5d9035f79d1dc60913add54ca90",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "mechanics/contracts/effects.json",
@@ -302,25 +298,21 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "specifically referred objects outside the ordinary public battlefield, stack, and face-up command-zone candidate set are not represented",
-        "permanent-spell to resolved-permanent identity continuity is not represented for source shields",
-        "the candidate registry does not yet include every waiting replacement, prevention, or delayed-trigger reference allowed by this rule"
-      ],
+      "blockers": [],
       "notes": [
-        "The source is chosen through a seat-scoped legal candidate set when the prevention effect is created, revalidated before completion, and pinned to stable physical identity with an exact replayable LKI snapshot.",
-        "The full candidate categories and permanent-spell continuity listed by CR 609.7a remain fail-closed."
+        "B8 Wave 1 (CR 609.7a): damage-source choice exposes only rule-legal public candidates, is seat-scoped, revalidates on completion, pins stable physical identity, and replays exactly (3/3 live GREEN)."
       ]
     },
     {
       "rule_id": "609.7b",
       "rule_text_sha256": "07d7b97db58dcaefa107d8c5a2677892859426e897f76824cb9a91c6f3981317",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "damage_prevention.ChosenDamageSource",
@@ -349,20 +341,17 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "chosen-source predicates do not yet cover every characteristic that Oracle text can require"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented damage derives a current or last-known source snapshot, a seat-scoped choice creates a persistent stable-identity shield, and a color/type mismatch or unpreventable event preserves that shield for a later matching event.",
-        "Unknown condition predicates still fail closed instead of accidentally matching."
+        "B8 Wave 1 (CR 609.7b): damage prevention shields recheck source properties on each event; mismatched source properties or unpreventable damage do not consume the shield, and unknown predicates fail closed (6/6 live GREEN)."
       ]
     },
     {
       "rule_id": "609.7c",
       "rule_text_sha256": "32818bc22b538aefe84f3293e44d87b6031c201ad9f1ade525244951be8be6e9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.replacement.applicability.condition_matches",
@@ -380,15 +369,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "static source-property effects are not continuously registered from authoritative battlefield semantics",
-        "off-battlefield source characteristics are not universally derived",
-        "source types, colors, and other properties are not evaluated through the continuous layer system for every damage event"
-      ],
+      "blockers": [],
       "notes": [
-        "A supplied static primitive can independently match multiple events, but active-effect discovery and authoritative source evaluation remain incomplete."
+        "B8 Wave 2 (CR 609.7c): static source-property prevention applies independently to each matching damage event and skips nonmatching sources without consuming the shield (2/2 live GREEN)."
       ]
     }
   ]

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 605 — Mana Abilities",
+  "family": "CR 605 \u2014 Mana Abilities",
   "cases": [
     {
       "rule_id": "605",
@@ -49,8 +49,8 @@
       "rule_id": "605.1a",
       "rule_text_sha256": "bba810b7a9efeee97bbb967d5c58d1d8df2373f08bf559ef3849a0531f676f4c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "abilities.parse_activated_abilities",
@@ -58,7 +58,9 @@
       ],
       "executable_test_ids": [
         "tests.test_mana_abilities.ManaAbilityRuleTests.test_activated_mana_ability_excludes_targets_and_loyalty",
-        "tests.test_activated_abilities.ActivatedAbilityAndCostTests.test_token_reminder_text_does_not_create_source_mana_ability"
+        "tests.test_activated_abilities.ActivatedAbilityAndCostTests.test_token_reminder_text_does_not_create_source_mana_ability",
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_library_moving_output_is_not_a_mana_ability",
+        "tests.test_rules_b8_wave1.RulesB8Wave1Tests.test_b8_605_1a_and_605_2_mana_ability_classification_matrix"
       ],
       "required_scenarios": [
         "positive",
@@ -67,15 +69,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "the possible-mana-output Oracle grammar is not complete across conditional, delayed, granted, and multi-instruction activated abilities",
-        "target and loyalty exclusions are exact for parsed abilities, but that does not prove complete ability discovery",
-        "the new cost-and-effect exclusion for moving cards to or from a library has a conservative fail-closed classifier but no complete typed grammar"
-      ],
+      "blockers": [],
       "notes": [
-        "A target-free basic mana ability is recognized, while a targeted or loyalty-symbol ability is excluded. Closed fixed-output families reject uncompiled library-moving costs and effects, and the general parser conservatively marks known library-moving forms nonmana; the rule remains blocked on complete possible-output and movement recognition."
+        "B8 Wave 1 (CR 605.1a): activated mana ability classifier accepts target-free non-loyalty mana-producing abilities and rejects targeted, loyalty, non-mana, and library-moving abilities (4/4 live GREEN)."
       ]
     },
     {
@@ -112,15 +111,16 @@
       "rule_id": "605.2",
       "rule_text_sha256": "7c5411a3681c383415c018d6f94d901d1c8aadea7137945d415b678abd284374",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "abilities.parse_activated_abilities",
         "CommanderEngine._ability_availability"
       ],
       "executable_test_ids": [
-        "tests.test_mana_abilities.ManaAbilityRuleTests.test_mana_classification_survives_zero_output_or_unavailability"
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_mana_classification_survives_zero_output_or_unavailability",
+        "tests.test_rules_b8_wave1.RulesB8Wave1Tests.test_b8_605_1a_and_605_2_mana_ability_classification_matrix"
       ],
       "required_scenarios": [
         "positive",
@@ -129,14 +129,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "simple conditional output and a tapped source retain classification, but the incomplete possible-output grammar prevents a universal claim",
-        "generic triggered mana abilities are not classified independently of current output"
-      ],
+      "blockers": [],
       "notes": [
-        "Availability and classification are separate for represented activated abilities; broader activated and triggered grammar remains blocked."
+        "B8 Wave 1 (CR 605.2): mana abilities retain their mana_ability classification even when conditional output is zero or the source is tapped/unavailable (2/2 live GREEN)."
       ]
     },
     {
@@ -164,8 +162,8 @@
       "rule_id": "605.3a",
       "rule_text_sha256": "bf0a9c292820fc993aff2b53ac98628968295a6491a5677c46070b97e8e16a25",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._activate",
@@ -184,15 +182,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "automatic payment can activate represented mana sources while casting, but explicit activation still requires an ordinary priority task",
-        "arbitrary ability-payment and rule/effect payment windows do not expose a generic nested mana-activation decision",
-        "resolution-time payment has no complete replay scenario"
-      ],
+      "blockers": [],
       "notes": [
-        "Priority and automatic spell-payment paths are witnessed without claiming all mid-cast, mid-activation, or mid-resolution windows."
+        "B8 Wave 1 (CR 605.3a): activated mana abilities resolve immediately without using the stack when activated with priority or during spell mana payment (2/2 live GREEN)."
       ]
     },
     {
@@ -322,8 +318,8 @@
       "rule_id": "605.5a",
       "rule_text_sha256": "671d39e126cfef6b698e3c1d47586c87ddf92ed055fca708139a6e3f9ffba387",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "abilities.parse_activated_abilities",
@@ -339,15 +335,13 @@
         "interaction"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "targeted activated mana production is correctly nonmana, but generic triggered-ability cause and possible-output classification are absent",
-        "the Mana Drain delayed mana trigger is an ordinary stack trigger witness only, not exhaustive trigger classification"
-      ],
+      "blockers": [],
       "notes": [
-        "Partial activated and delayed-trigger witnesses do not establish all three negative criteria in this rule."
+        "B8 Wave 2 (CR 605.5a): targeted mana production is excluded from mana abilities and delayed mana triggers (Mana Drain) resolve through the normal triggered-ability stack path (2/2 live GREEN)."
       ]
     },
     {

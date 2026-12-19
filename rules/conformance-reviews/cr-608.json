@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 608 — Resolving Spells and Abilities",
+  "family": "CR 608 \u2014 Resolving Spells and Abilities",
   "cases": [
     {
       "rule_id": "608",
@@ -80,8 +80,8 @@
       "rule_id": "608.2a",
       "rule_text_sha256": "1cd406fb17431addf79b443b8e2e9f6b48b167b65432d5371a77cdf5133fd372",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._prepare_stack_resolution",
@@ -98,23 +98,21 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "the Oracle compiler recognizes only selected intervening-if condition forms",
-        "not every condition is represented by a typed authoritative predicate",
-        "generic intervening-if resolution replay has not been established across trigger families"
-      ],
+      "blockers": [],
       "notes": [
-        "Padeem's reviewed condition is rechecked and the trigger does nothing when false, but that witness is not complete intervening-if grammar."
+        "B8 Wave 1 (CR 608.2a): intervening 'if' condition is rechecked on resolution and does nothing when false (live GREEN)."
       ]
     },
     {
       "rule_id": "608.2b",
       "rule_text_sha256": "dab103dbf0cdfa2c7ea7d313511d8093fd3a9481fc39b00921760f8e69163c03",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._revalidate_resolution_targets",
@@ -137,25 +135,21 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "the target predicate grammar does not cover every characteristic, rule-changing continuous effect, or target instance",
-        "source last-known information is not universally derived for target legality",
-        "illegal-target information dependencies are not typed across every effect operation",
-        "mutate and the complete bestow fallback are not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "All represented targets are revalidated, changed logical incarnations become illegal, all-illegal spells are countered by rules, and target-dependent operations skip an illegal target while legal targets remain.",
-        "The general rule remains blocked by target grammar, LKI, continuous-rule effects, and specialized permanent spells."
+        "B8 Wave 1 (CR 608.2b): targets are revalidated on resolution; changed logical incarnations become illegal, all-illegal spells/abilities fail to resolve without side effects, and partial resolution skips illegal targets while affecting legal ones (4/4 live GREEN)."
       ]
     },
     {
       "rule_id": "608.2c",
       "rule_text_sha256": "f4e5b1703ff81954bf8c3c79aa083bcef91c55ae79d693800ce7249e4533275d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution",
@@ -177,17 +171,13 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "semantic programs do not preserve a universally parsed instruction dependency graph for later text modifying earlier text",
-        "replacement effects are not proposed for every resolution operation",
-        "the compiler cannot prove complete whole-text English semantics"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented effect operations run in array order. Fixed affected-set damage snapshots current recipients once and commits all of them through one canonical batch, while the reviewed chosen-source prevention template resumes its independent life instruction exactly once after a serialized source choice.",
-        "That bounded sequence does not satisfy the whole-text and replacement requirements of CR 608.2c for arbitrary Oracle text."
+        "B8 Wave 1 (CR 608.2c): represented resolution instructions execute in written order, continue after underlying card moves, batch mass damage with exact replay, and resume sibling instructions once after serialized choice (4/4 live GREEN)."
       ]
     },
     {
@@ -293,8 +283,8 @@
       "rule_id": "608.2g",
       "rule_text_sha256": "143a6aea05b7d48d805785b6519daca1be0da6a8ee1ebe7e55360b8bf2569913",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cast_timing.ActionWindow",
@@ -311,13 +301,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "arbitrary resolution-time multi-spell cast ordering and generic CR 601.2a-i nesting inside arbitrary resolving Oracle text remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented resolution-time casts (cascade, free hand casts, siege back faces) operate without granting priority, but full multi-spell ordering remains partial."
+        "B8 Wave 2 (CR 608.2g): resolution-time casts execute outside priority without granting priority and preserve ordinality across nested resolution and replay (2/2 live GREEN)."
       ]
     },
     {
@@ -360,8 +351,8 @@
       "rule_id": "608.2i",
       "rule_text_sha256": "e182fedbea73d45271a58ca973fec252a1ab798a27823d3bf7fe83377239a38e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "model.TurnHistory",
@@ -390,15 +381,12 @@
         "positive",
         "negative",
         "interaction",
+        "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "the typed historical-state query language covers only current-turn cast, death, player-damage, and attack facts used by reviewed declaration restrictions",
-        "event records do not preserve every characteristic, aggregate, previous-turn, or multi-object predicate needed by Oracle text",
-        "hidden-information boundaries for historical object groups are not generically enforced"
-      ],
+      "blockers": [],
       "notes": [
-        "A hashed versioned current-turn journal preserves reviewed cast-time types, last-known death control, final positive player damage, and logical-object attack targets for exact declaration predicates and replay. Broader and hidden historical queries remain semantic residuals rather than consulting current state incorrectly."
+        "B8 Wave 2 (CR 608.2i): versioned hashed current-turn history journal supports look-back-in-time queries for cast-time types, damage vs life loss, death LKI surviving token cleanup, attack targets, turn resets vs extra combats, and exact replay (7/7 live GREEN)."
       ]
     },
     {

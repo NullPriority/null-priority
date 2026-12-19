@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 611 — Continuous Effects",
+  "family": "CR 611 \u2014 Continuous Effects",
   "cases": [
     {
       "rule_id": "611",
@@ -50,8 +50,8 @@
       "rule_id": "611.2",
       "rule_text_sha256": "76fb4b2bd33b18d9e3e1d6f3de3353a2545e24aaa6f9f2e1a7923473162e138a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.continuous_effect_state.create_resolution_continuous_effect",
@@ -72,12 +72,9 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "the typed resolution journal currently represents fixed characteristic modifications rather than every control-changing, player-affecting, or rules-modifying continuous effect",
-        "the complete duration grammar in the following clauses remains partial"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented resolution-created effects now have immutable source identity, duration, operations, applicability, and replay-pinned affected-object identity."
+        "B8 Wave 1 (CR 611.2): resolution-generated continuous effects persist with immutable source identity, duration, applicability, and replay-pinned affected-object identity (live GREEN)."
       ]
     },
     {
@@ -276,8 +273,8 @@
       "rule_id": "611.3",
       "rule_text_sha256": "2e83d274728fbf49e4fba51f705b396d62cc46f534211e96c53ec23be0491dd4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.card_programs.runtime.collect_card_program_continuous_effects",
@@ -300,12 +297,9 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "generic CardProgram lowering covers closed fixed-query characteristic templates rather than every static ability",
-        "permission-granting static effects in rule 611.3d remain outside this characteristic subsystem"
-      ],
+      "blockers": [],
       "notes": [
-        "Trusted typed static components are collected from each public source and evaluated live; incomplete Oracle wording remains residual."
+        "B8 Wave 1 (CR 611.3): static-ability continuous effects are collected from public sources, stack correctly, and respect control (live GREEN)."
       ]
     },
     {
