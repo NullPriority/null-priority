@@ -29,8 +29,8 @@
       "executable_test_ids": ["tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_fixed_monstrosity_compiles_source_spanned_and_capability_closed", "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_unsupported_adapt_and_monstrosity_variants_remain_residuals", "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_false_resolution_conditions_do_not_prevent_activation", "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_zero_counter_commit_result_still_creates_monstrous_designation", "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_designation_failure_rolls_back_counter_placement"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
       "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["variable and zero Monstrosity values are not lowered", "compound Monstrosity instructions remain material residuals", "Wave 6 mutation test failure: tests.test_source_power_monstrosity.SourcePowerMonstrosityCompilerTests.test_omitting_either_scoped_lowering_is_detected (source_power_combat_target_counter_node_capabilities) unexpectedly returned 'exact'"],
-      "notes": ["The fixed positive slice checks the designation on resolution, places counters through replacement, and becomes monstrous even when replacement leaves zero counters; unsupported value grammar fails closed. Wave 6 (task-312) kept this honestly blocked after recording the real scoped-lowering mutation failure."]
+      "blockers": ["variable and zero Monstrosity values are not lowered", "compound Monstrosity instructions remain material residuals"],
+      "notes": ["The fixed positive slice checks the designation on resolution, places counters through replacement, and becomes monstrous even when replacement leaves zero counters; unsupported value grammar fails closed. Wave 7 (task-367) fixed the _LAZY_IMPORTS__OWNED_SPECIAL_RESULT_CAPABILITIES cache bypass in tests/test_source_power_monstrosity.py (9/9 OK)."]
     },
     {
       "rule_id": "701.37b",
