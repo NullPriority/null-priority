@@ -43,16 +43,83 @@ _PARAMETERIZED = re.compile(
 )
 
 
-def _completion_event(text: str) -> str | None:
+@dataclass(frozen=True, slots=True)
+class _CompletionListener:
+    event: str
+    event_condition: Mapping[str, Any] | None
+    template_id: str
+
+
+def _self_incarnation_condition() -> dict[str, Any]:
+    return {
+        "all": [
+            {"field": "card", "op": "eq", "value": "$source.ref"},
+            {
+                "field": "card_object_identity",
+                "op": "eq",
+                "value": "$source.logical_object_id",
+            },
+        ]
+    }
+
+
+def _completion_listener(text: str) -> _CompletionListener | None:
     # Discovery and lowering must agree even without printed keyword metadata.
-    clause = text.casefold()
+    clause = " ".join(text.strip().split()).casefold()
     if clause == "whenever a creature mentors another creature, draw a card.":
         from ..mentor import MENTOR_RESOLVED_EVENT
-        return MENTOR_RESOLVED_EVENT
+        return _CompletionListener(
+            event=MENTOR_RESOLVED_EVENT,
+            event_condition=None,
+            template_id=f"{MENTOR_RESOLVED_EVENT}-draw-v1",
+        )
+    if clause in {
+        "when this creature mentors, draw a card.",
+        "whenever this creature mentors, draw a card.",
+        "when this creature mentors a creature, draw a card.",
+        "whenever this creature mentors a creature, draw a card.",
+        "when this creature mentors another creature, draw a card.",
+        "whenever this creature mentors another creature, draw a card.",
+    }:
+        from ..mentor import MENTOR_RESOLVED_EVENT
+        return _CompletionListener(
+            event=MENTOR_RESOLVED_EVENT,
+            event_condition=_self_incarnation_condition(),
+            template_id=f"{MENTOR_RESOLVED_EVENT}-self-draw-v1",
+        )
+    if clause == "whenever a creature trains, draw a card.":
+        from ..attack_counter_triggers import TRAINING_RESOLVED_EVENT
+        return _CompletionListener(
+            event=TRAINING_RESOLVED_EVENT,
+            event_condition=None,
+            template_id=f"{TRAINING_RESOLVED_EVENT}-draw-v1",
+        )
+    if clause in {
+        "when this creature trains, draw a card.",
+        "whenever this creature trains, draw a card.",
+    }:
+        from ..attack_counter_triggers import (
+            TRAINING_RESOLVED_EVENT,
+            training_self_listener_condition,
+        )
+        return _CompletionListener(
+            event=TRAINING_RESOLVED_EVENT,
+            event_condition=training_self_listener_condition(),
+            template_id=f"{TRAINING_RESOLVED_EVENT}-self-draw-v1",
+        )
     if clause == "whenever you firebend, draw a card.":
         from ..stack_resolution import FIREBENDING_RESOLVED_EVENT
-        return FIREBENDING_RESOLVED_EVENT
+        return _CompletionListener(
+            event=FIREBENDING_RESOLVED_EVENT,
+            event_condition={"field": "player", "op": "eq", "value": "$controller"},
+            template_id=f"{FIREBENDING_RESOLVED_EVENT}-draw-v1",
+        )
     return None
+
+
+def _completion_event(text: str) -> str | None:
+    listener = _completion_listener(text)
+    return listener.event if listener is not None else None
 
 
 def fixed_keyword_event_effect_mechanics(
@@ -284,11 +351,8 @@ def fixed_keyword_event_effect_node(
 
     from ..rules import graveyard_mobilize
 
-    if event := _completion_event(material_line):
-        from ..stack_resolution import FIREBENDING_RESOLVED_EVENT
-
-        fire = event == FIREBENDING_RESOLVED_EVENT
-        capability = "trigger.event." + event
+    if listener := _completion_listener(material_line):
+        capability = "trigger.event." + listener.event
         gate = explicit_capabilities_gate(
             (capability, "trigger.placement.apnap", "zone.draw.library_to_hand"),
             capability_registry=capability_registry, capability_profile=capability_profile,
@@ -301,9 +365,9 @@ def fixed_keyword_event_effect_node(
         ),) if gate.blockers else ()
         return OracleNode(
             node_id=node_id, kind="triggered_ability", text=line, span=span,
-            active_zone="battlefield", event=event,
-            event_condition={"field": "player", "op": "eq", "value": "$controller"} if fire else None,
-            lowerable=True, exact=not residual_ids, template_id=f"{event}-draw-v1",
+            active_zone="battlefield", event=listener.event,
+            event_condition=listener.event_condition,
+            lowerable=True, exact=not residual_ids, template_id=listener.template_id,
             effects=({"op": "draw", "player": "$controller", "count": 1, "private": True},),
             target_schema=None, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=(capability, "cr-603-handling-triggered-abilities"),
