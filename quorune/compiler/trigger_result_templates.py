@@ -1536,6 +1536,32 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
     cycled_result = source_cycled_optional_result(binding, body) if _allow_optional and _allow_payment else None
     if cycled_result is not None:
         return cycled_result, False
+    if (
+        _allow_optional
+        and (binding.event.value, binding.variant, binding.active_zone)
+        == ("creature.becomes_blocked", "this_creature_becomes_blocked", "battlefield")
+    ):
+        opt_dmg = re.fullmatch(
+            r"you may have it deal (?P<damage>[1-9][0-9]* damage to any target\.?)",
+            " ".join(body.split()),
+            re.IGNORECASE,
+        )
+        if opt_dmg is not None:
+            from .damage_templates import source_pronoun_damage_effect_template
+            from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
+
+            leaf = source_pronoun_damage_effect_template("It deals " + opt_dmg["damage"])
+            if leaf is not None:
+                template_id, leaf_effects, leaf_schema, leaf_mechanics = leaf.compiled()
+                return (
+                    FixedOptionalEffectTemplate(
+                        component_template_id=template_id,
+                        _component_effects=leaf_effects,
+                        _target_schema=leaf_schema,
+                        mechanic_ids=(FIXED_OPTIONAL_EFFECT_MECHANIC, *leaf_mechanics),
+                    ).compiled(),
+                    False,
+                )
     from .counter_removal_templates import fixed_source_counter_removal_effect_template, all_named_source_counter_removal_effect_template
     source_pronoun = binding.event.value.endswith('.self') or binding.variant in {
             'source_attacks', 'this_creature_blocks', 'this_creature_becomes_blocked',

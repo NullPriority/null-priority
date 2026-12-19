@@ -335,6 +335,26 @@ def _public_spell_action_spec(
             "fixed-counter-excluded-color-cast-loss-v1", "trigger-event-normalized-spell-cast",
             condition={"not": {"field": "colors", "op": "contains_any", "value": [excluded]}},
         )
+    noncolor_cast = re.fullmatch(
+        r"Whenever you cast a non(?P<color>white|blue|black|red|green) spell, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if noncolor_cast is not None:
+        excluded_color = {
+            "white": "W", "blue": "U", "black": "B", "red": "R", "green": "G",
+        }[noncolor_cast["color"].casefold()]
+        return _spec(
+            "spell.cast",
+            "controller_noncolor_spell_cast",
+            noncolor_cast["body"],
+            "fixed-counter-controller-noncolor-cast-v1",
+            "trigger-event-normalized-spell-cast",
+            condition=_all_conditions(
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"not": {"field": "colors", "op": "contains_any", "value": [excluded_color]}},
+            ),
+        )
     if native.native_opponent_spell_action_loss(material_line):
         return _spec(
             "spell.cast_or_copy", "opponent_instant_or_sorcery_action", "they lose 1 life.",

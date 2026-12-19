@@ -672,6 +672,11 @@ def _fixed_mass_damage_spec(
             _permanent_group(types_all=("creature",), token=True,
                              controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
+        "each creature except for creatures you control with flying": (
+            _permanent_group(types_all=("creature",), keywords_none=("flying",)),
+            _permanent_group(types_all=("creature",), keywords_all=("flying",),
+                             controller_relation=PermanentControllerRelation.OPPONENTS),
+        ),
         "each player": (PlayerDamageGroup(PlayerDamageRelation.ALL),),
         "each creature and each player": (
             _permanent_group(types_all=("creature",)),

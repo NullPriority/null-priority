@@ -55,6 +55,7 @@ _OPERATION_LIFT = {
 def _singularize_subject(value: str) -> str:
     replacements = (
         (r"\bunder their owners['’] control\b", "under its owner's control"),
+        (r"\byour opponents control\b", "an opponent controls"),
         (r"\btheir owners' hands\b", "its owner's hand"),
         (r"\btheir owner's hands\b", "its owner's hand"),
         (r"\band/or\b", "or"),
