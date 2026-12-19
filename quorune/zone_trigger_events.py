@@ -85,6 +85,7 @@ class ZoneTriggerEventError(ValueError):
 
 _EXILE_ZONE = "exile"
 _LIBRARY_ZONE = "library"
+VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT = "object.put_into_hand_or_library"
 _ZONE_CHANGE_DESTINATIONS = frozenset(
     {_LIBRARY_ZONE, "hand", "battlefield", "graveyard", _EXILE_ZONE, "command", "outside"}
 )
@@ -260,6 +261,7 @@ class ZoneChangeOccurrence:
     putting_player: str | None = None
     exiling_controller: str | None = None
     discard_was_revealed: bool = False
+    origin_visible_to_all: bool | None = None
 
     def __post_init__(self) -> None:
         for field in (
@@ -287,6 +289,10 @@ class ZoneChangeOccurrence:
             self.transition_kind is not ZoneTransitionKind.DISCARD or self.origin != "hand"
         )):
             raise ZoneTriggerEventError("A public replacement reveal must belong to an actual hand discard")
+        if self.origin_visible_to_all is not None and type(self.origin_visible_to_all) is not bool:
+            raise ZoneTriggerEventError(
+                "zone_occurrence.origin_visible_to_all must be a boolean or null"
+            )
         if type(self.cause) is not str:
             raise ZoneTriggerEventError("zone_occurrence.cause must be a string")
         if not isinstance(self.transition_kind, ZoneTransitionKind):
@@ -450,6 +456,8 @@ class ZoneChangeOccurrence:
             result["putting_player"] = self.putting_player
         if self.discard_was_revealed:
             result["discard_was_revealed"] = True
+        if self.origin_visible_to_all is not None:
+            result["origin_visible_to_all"] = self.origin_visible_to_all
         return result
 
     @property
@@ -792,6 +800,19 @@ def normalized_zone_trigger_events(
                 "card.leave_graveyard", "before", FrozenMap(departure)
             )
         )
+    if (
+        permanent
+        and occurrence.origin_visible_to_all is True
+        and occurrence.destination in {"hand", "library"}
+        and occurrence.origin != occurrence.destination
+    ):
+        result.append(
+            NormalizedZoneTriggerEvent(
+                VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT,
+                "before",
+                FrozenMap(departure),
+            )
+        )
     if occurrence.transition_kind is ZoneTransitionKind.DISCARD:
         result.append(
             NormalizedZoneTriggerEvent(
@@ -822,6 +843,7 @@ def normalized_zone_trigger_events(
 
 __all__ = [
     "NormalizedZoneTriggerEvent",
+    "VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT",
     "ZoneChangeOccurrence",
     "ZoneTransitionKind",
     "cost_transition_kind",

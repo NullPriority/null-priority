@@ -25,6 +25,7 @@ from .rules.event_subscriptions import (
     OWNED_ZONE_EXILE_CAPABILITY, OWNED_ZONE_EXILE_EVENT, event_has_capability_subscriber,
 )
 from .zone_trigger_events import (
+    VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT,
     ZoneChangeOccurrence,
     ZoneTransitionKind,
     normalized_zone_trigger_events,
@@ -118,6 +119,39 @@ def _committed_entry_facts(host, card, departure):
     }
 
 
+def _origin_visible_to_all(
+    host: ZoneTriggerProcessingHost,
+    card: CardInstance,
+    departure: ZoneDepartureSnapshot,
+    destination: str,
+) -> bool | None:
+    """Capture CR 603.10a pre-move all-player visibility for hand/library arrivals."""
+    if (
+        destination not in {"hand", "library"}
+        or departure.origin == destination
+        or not _has_visible_object_to_hand_or_library_subscriber(host)
+    ):
+        return None
+    if departure.origin not in {"battlefield", "graveyard", _EXILE_ZONE, "stack", "command"}:
+        return False
+    sources = departure.trigger_sources.sources
+    prior = next(
+        (
+            source for source in sources
+            if source.object_id == card.object_id
+            and source.logical_object_id == departure.logical_object_id
+        ),
+        None,
+    )
+    if prior is None:
+        return False
+    if getattr(prior, "face_down", False):
+        return False
+    if departure.origin == "command" and not may_observe(host, prior, departure.origin):
+        return False
+    return True
+
+
 def build_zone_change_occurrence(
     owner,
     card: CardInstance,
@@ -163,6 +197,9 @@ def build_zone_change_occurrence(
         **_committed_entry_facts(owner.host, card, departure),
         discard_effect_origin=discard_effect_origin,
         discard_was_revealed=discard_was_revealed,
+        origin_visible_to_all=_origin_visible_to_all(
+            owner.host, card, departure, destination or card.zone,
+        ),
     )
 
 
@@ -386,6 +423,14 @@ def _has_owned_zone_exile_subscriber(host):
     return event_has_capability_subscriber(host, OWNED_ZONE_EXILE_EVENT, OWNED_ZONE_EXILE_CAPABILITY)
 
 
+def _has_visible_object_to_hand_or_library_subscriber(host) -> bool:
+    semantics = getattr(host, "semantics", None)
+    return semantics is not None and bool(
+        semantics.programs_for_event(VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT)
+        or semantics.programs_for_event(f"{VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT}.self")
+    )
+
+
 def batch_needs_departure_observer_facts(host, changes) -> bool:
     origins = {host.state.cards[object_id].zone for object_id, _ in changes}
     return _needs_departure_observer_facts(host, origins)
@@ -393,11 +438,18 @@ def batch_needs_departure_observer_facts(host, changes) -> bool:
 
 def _needs_departure_observer_facts(host, origins: set[str]) -> bool:
     """Use one pre-mutation snapshot policy for single and simultaneous moves."""
-    return bool(origins.intersection(("battlefield", "stack"))) or (
-        "graveyard" in origins
-        and (_has_graveyard_departure_lookback(host) or _has_owned_zone_exile_subscriber(host)
-             or (getattr(host, "semantics", None) is not None
-                 and any(host.semantics.programs_for_event("card.leave_graveyard"))))
+    return (
+        bool(origins.intersection(("battlefield", "stack")))
+        or (
+            "graveyard" in origins
+            and (_has_graveyard_departure_lookback(host) or _has_owned_zone_exile_subscriber(host)
+                 or (getattr(host, "semantics", None) is not None
+                     and any(host.semantics.programs_for_event("card.leave_graveyard"))))
+        )
+        or (
+            bool(origins.intersection(("graveyard", _EXILE_ZONE, "command")))
+            and _has_visible_object_to_hand_or_library_subscriber(host)
+        )
     )
 
 
@@ -695,6 +747,12 @@ def _committed_entry_context(host, context, card, occurrence):
     context = capture_group(host, context, occurrence)
     context = {**dict(context), **tribute_entry_context(card, occurrence),
                **devour_entry_context(card, occurrence.current_logical_object_id)}
+    from .gift_card_model import GIFT_CARD_PROMISE_FIELD, GiftCardPromise
+
+    if raw_gift := card.annotations.get(GIFT_CARD_PROMISE_FIELD):
+        gift = GiftCardPromise.from_dict(raw_gift)
+        if gift.recipient is not None:
+            context = {**context, "gift_cost_paid": True, "gift_recipient": gift.recipient}
     return capture_tapped_entry_fact(host, context, card, occurrence)
 
 
@@ -789,6 +847,11 @@ def dispatch_zone_change_occurrence(
             _dispatch_live_entry_notifications(host, events[index:], card, occurrence, pending)
             break
         if event.kind == OWNED_ZONE_EXILE_EVENT and not _has_owned_zone_exile_subscriber(host):
+            continue
+        if (
+            event.kind == VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT
+            and not _has_visible_object_to_hand_or_library_subscriber(host)
+        ):
             continue
         context = event.context
         if event.kind == "card.leave_graveyard":

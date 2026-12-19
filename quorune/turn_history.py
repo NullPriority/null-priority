@@ -261,6 +261,36 @@ def current_turn_history_events(
     return tuple(event for event in history.events if event.kind == kind)
 
 
+def all_event_kinds_occurred_this_turn(
+    history: TurnHistory | None,
+    *,
+    turn_sequence: int,
+    required_kinds: Iterable[TurnHistoryEventKind],
+    actor: str | None = None,
+) -> bool | None:
+    """CR 603.1b helper: check whether all required event kinds occurred this turn.
+
+    Returns ``None`` when the current-turn journal is absent or misaligned so
+    callers never invent historical occurrences, and evaluates strictly from
+    committed turn history regardless of whether any ability triggered.
+    """
+    required = tuple(required_kinds)
+    if not required:
+        raise ValueError("CR 603.1b multi-condition query requires at least one event kind")
+    if (
+        history is None
+        or history.schema_version != 1
+        or history.turn_sequence != turn_sequence
+    ):
+        return None
+    observed = {
+        event.kind
+        for event in history.events
+        if actor is None or event.actor == actor
+    }
+    return all(kind in observed for kind in required)
+
+
 def land_played_this_turn(state: Any, player: str) -> bool | None:
     history = getattr(state, "turn_history", None)
     if (getattr(history, "land_play_history_version", None) != 1
@@ -445,6 +475,7 @@ def opponent_damage_total_this_turn(
 
 
 __all__ = [
+    "all_event_kinds_occurred_this_turn",
     "current_turn_history_events",
     "opponent_damage_total_this_turn",
     "opponent_was_dealt_damage_this_turn",

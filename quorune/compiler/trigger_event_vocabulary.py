@@ -27,6 +27,7 @@ from ..rules.gift_occurrence import GIFT_GIVEN_EVENT
 from ..transform_timestamp_model import TRANSFORM_EVENT
 from ..recipient_counter_occurrences import RECIPIENT_COUNTER_EVENT
 from ..unblocked_attacker_model import UNBLOCKED_PLAYER_ATTACK_EVENT
+from ..zone_trigger_events import VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT
 
 
 class FixedCounterTriggerEvent(str, Enum):
@@ -101,6 +102,7 @@ class FixedCounterTriggerEvent(str, Enum):
     ANY_ORIGIN_LAND_ARRIVAL = "card.owned_land_graveyard_arrival.v1"
     CARD_LEAVE_GRAVEYARD = "card.leave_graveyard"
     CARD_LEAVE_GRAVEYARD_LOOKBACK = GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
+    VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY = VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT
     CARD_ENTER_GRAVEYARD = 'card.enter_graveyard'
     GRAVEYARD_SOURCE_ARRIVAL = 'object.enter_graveyard'
     CARD_DISCARDED = "card.discarded"
