@@ -541,7 +541,11 @@ def _pay_activation_object_choices(host, proposal, source, ability, response):
                 choice=ability.choices[0],
                 response=response,
                 tap_source=ability.tap_source,
-                source_zone='hand' if ability.forecast else 'battlefield',
+                source_zone=(
+                    'hand'
+                    if ability.forecast
+                    else ('graveyard' if ability.zones == ('graveyard',) else 'battlefield')
+                ),
             )
         except FixedTapActivationCostError as exc:
             raise ActivationProposalError(
