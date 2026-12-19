@@ -1205,7 +1205,9 @@ def build_card_database(
             from .cast_timing import unpaired_kindred
             from .characteristic_evaluation import type_parts
 
-            if any(unpaired_kindred(type_parts(line)[0])
+            # Validate CR 300.2 card types only so not_legal playtest Kindred Planes
+            # with unrecognized planar subtypes still index cleanly.
+            if any(unpaired_kindred(type_parts(line.split("\u2014", 1)[0].split(" - ", 1)[0])[0])
                    for field in (type_line, *(face["type_line"] for face in faces))
                    for line in field.split("//")):
                 connection.close()
