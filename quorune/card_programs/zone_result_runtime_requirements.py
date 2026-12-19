@@ -241,6 +241,12 @@ def _linked_zone_move_requirements(program, required, blockers):
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_committed_nonland_mill:invalid:{exc}")
     try:
+        from ..rules.linked_exile_play import linked_exile_play_dependencies
+
+        required.update(linked_exile_play_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_linked_exile_play:invalid:{exc}")
+    try:
         required.update(linked_color_cast_exile_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_linked_color_cast_exile:invalid:{exc}")

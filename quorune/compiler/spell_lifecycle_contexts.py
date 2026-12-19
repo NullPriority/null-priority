@@ -81,6 +81,7 @@ def finish_contextual_face(context, leveler, oracle_id, face_id, face_name, orac
     from .linked_graveyard_mana import paired_linked_graveyard_mana
     from .linked_color_cast_exile import paired_linked_color_cast_exile
     from .linked_graveyard_play_templates import paired_linked_graveyard_play
+    from .linked_exile_play_templates import paired_linked_exile_play
 
     nodes = restrict_linked_discard_exile(
         nodes, oracle_text=oracle_text, source_name=face_name or oracle_id,
@@ -107,6 +108,8 @@ def finish_contextual_face(context, leveler, oracle_id, face_id, face_name, orac
         source_types=context.single_face_types, capability_registry=capability_registry,
         capability_profile=capability_profile)
     nodes = paired_linked_graveyard_play(nodes, residuals, source_name=face_name or oracle_id, oracle_id=oracle_id,
+        face_id=face_id, capability_registry=capability_registry, capability_profile=capability_profile)
+    nodes = paired_linked_exile_play(nodes, residuals, source_name=face_name or oracle_id, oracle_id=oracle_id,
         face_id=face_id, capability_registry=capability_registry, capability_profile=capability_profile)
     from .linked_play_damage import pair_play_damage
 

@@ -86,6 +86,9 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
 
             return apply_mixed_owner_library(host, effect, actor=actor, operation=op, reason=reason)
     from ..rules.imprint_tokens import FIELD as TOKEN_PAIR
+    from ..rules.linked_exile_play import LINKED_EXILE_PLAY_FIELD, apply_linked_exile_play_graveyard
+    if op == "exile" and LINKED_EXILE_PLAY_FIELD in effect:
+        return apply_linked_exile_play_graveyard(host, effect, actor=actor, reason=reason)
     if op == "exile" and {PAIR, PAIR_FIELD, NONLAND_PAIR, TOKEN_PAIR}.intersection(effect):
         from .linked_hand_mana import apply_linked_hand_imprint
 

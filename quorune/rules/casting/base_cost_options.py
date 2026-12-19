@@ -58,8 +58,13 @@ def _ordinary_zone_price_allowed(host, seat, card):
         return False
     from ...preparation import preparation_cast_permission
     from ...adventure import adventure_cast_permission
+    from ...semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
 
-    return preparation_cast_permission(host, seat, card) or adventure_cast_permission(host, seat, card)
+    return (
+        preparation_cast_permission(host, seat, card)
+        or adventure_cast_permission(host, seat, card)
+        or bool(controller_linked_exile_play_permissions(host, seat, card))
+    )
 
 
 def _flashback_base_options(
