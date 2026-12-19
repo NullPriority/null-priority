@@ -5,8 +5,11 @@ from typing import Any
 from ..flashback import (
     compile_fixed_mana_flashback,
     compile_fixed_sacrifice_flashback,
+    compile_fixed_tap_flashback,
     FixedSacrificeFlashbackSpec,
+    FixedTapFlashbackSpec,
     SACRIFICE_FLASHBACK_CAPABILITY_ID,
+    TAP_FLASHBACK_CAPABILITIES,
     flashback_handler_descriptor,
     FLASHBACK_CAPABILITY_ID,
     FLASHBACK_MECHANIC_ID,
@@ -46,6 +49,10 @@ def ordinary_fixed_mana_flashback_keyword_node(
             material_line=material_line, oracle_line=line, line_index=span.line - 1,
         )
     if spec is None:
+        spec = compile_fixed_tap_flashback(
+            material_line=material_line, oracle_line=line, line_index=span.line - 1,
+        )
+    if spec is None:
         residual_id = append_residual(
             residuals,
             kind="keyword_grammar",
@@ -74,6 +81,10 @@ def ordinary_fixed_mana_flashback_keyword_node(
         capabilities = (SACRIFICE_FLASHBACK_CAPABILITY_ID,)
         template_id = "fixed-creature-sacrifice-flashback-v1"
         cost_coverage = ("fixed_creature_sacrifice_alternate_cost",)
+    elif isinstance(spec, FixedTapFlashbackSpec):
+        capabilities = TAP_FLASHBACK_CAPABILITIES
+        template_id = "fixed-white-creature-tap-flashback-v1"
+        cost_coverage = ("fixed_white_creature_tap_alternate_cost",)
     else:
         capabilities = (FLASHBACK_CAPABILITY_ID,)
         template_id = FLASHBACK_TEMPLATE_ID

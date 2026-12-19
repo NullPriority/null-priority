@@ -929,13 +929,13 @@ def _apply_reanimate(
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
         subject = effect["target_snapshot"]
-        from ..rules.reanimation_followup import ReturnedCreatureQuality
-        if isinstance(followup, ReturnedCreatureQuality) and effect["controller"] != actor:
+        from ..rules.reanimation_followup import ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens
+        if isinstance(followup, (ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens)) and effect["controller"] != actor:
             raise GameRuleError("A returned creature must be controlled by the resolving player")
         if isinstance(followup, ReanimationFinalityHaste):
             return apply_saga_finality_haste(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if current_linked_subject(host, subject, zone="graveyard") is None:
-            if isinstance(followup, ReturnedCreatureQuality):
+            if isinstance(followup, (ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens)):
                 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
                 return CommittedQuantityFollowup(())

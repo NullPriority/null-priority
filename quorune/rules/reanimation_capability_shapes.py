@@ -464,7 +464,33 @@ def ordered_graveyard_reanimation_runtime_dependencies(program):
 
 def _reanimation_followup_capabilities(effect, *, target_schema, mechanics):
     from ..reanimation_entry_counters import REANIMATION_ENTRY_COUNTER_MECHANIC
-    from .reanimation_followup import REANIMATION_FINALITY_HASTE_VERSION, QUALITY_VERSION, QUALITY_CAPABILITY
+    from .reanimation_followup import (
+        CONDITIONAL_ELF_WARRIORS_VERSION,
+        QUALITY_CAPABILITY,
+        QUALITY_VERSION,
+        REANIMATION_FINALITY_HASTE_VERSION,
+    )
+
+    if effect.get("schema_version") == CONDITIONAL_ELF_WARRIORS_VERSION:
+        from ..replacement.immutable import thaw_value
+        from .reanimation_entry_subtype import OWN_CREATURE_TARGET
+
+        if (
+            thaw_value(target_schema) != OWN_CREATURE_TARGET
+            or type(target_schema.get("count")) is not int
+            or not {FIXED_TARGET_REANIMATION_MECHANIC, "cr-115-targets"} <= mechanics
+        ):
+            return ()
+        try:
+            validate_reanimation_followup(effect)
+        except (ValueError, TypeError):
+            return ()
+        return (
+            FIXED_TARGET_REANIMATION_CAPABILITY,
+            QUALITY_CAPABILITY,
+            "target.revalidate_resolution",
+            "token.creation.fixed_definition",
+        )
 
     if effect.get("schema_version") == QUALITY_VERSION:
         from ..replacement.immutable import thaw_value

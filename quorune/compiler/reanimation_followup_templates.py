@@ -106,9 +106,34 @@ class ReturnedCreatureTemplate:
         return f"{template}-{self.quality}-v1", (effect,), schema, mechanics
 
 
+@dataclass(frozen=True, slots=True)
+class ReturnedCreatureSubtypeTokensTemplate:
+    base: FixedTargetReanimationTemplate
+    subtype: str = "elf"
+
+    def compiled(self):
+        from ..rules.reanimation_followup import (
+            CONDITIONAL_ELF_WARRIORS_VERSION,
+            ReturnedCreatureSubtypeTokens,
+        )
+
+        template, effects, schema, mechanics = self.base.compiled()
+        spec = ReturnedCreatureSubtypeTokens(self.subtype)
+        effect = {**effects[0], "schema_version": CONDITIONAL_ELF_WARRIORS_VERSION, "followup": spec.to_dict()}
+        return f"{template}-{self.subtype}-tokens-v1", (effect,), schema, mechanics
+
+
 def fixed_reanimation_followup_template(text):
     base_text, separator, tail = text.strip().partition(". ")
-    if base_text.casefold() == "put target creature card from a graveyard onto the battlefield under your control":
+    normalized_base = base_text.casefold()
+    normalized_tail = tail.casefold().replace("’", "'")
+    if (
+        normalized_base == "return target creature card from your graveyard to the battlefield"
+        and normalized_tail == "if it's an elf, create two 1/1 green elf warrior creature tokens."
+    ):
+        base = fixed_target_reanimation_effect_template(base_text)
+        return ReturnedCreatureSubtypeTokensTemplate(base, "elf") if base is not None else None
+    if normalized_base == "put target creature card from a graveyard onto the battlefield under your control":
         quality = {
             "it gains haste.": "haste",
             "it gains indestructible. if it's your turn, scry 2.": "indestructible_own_turn_scry",

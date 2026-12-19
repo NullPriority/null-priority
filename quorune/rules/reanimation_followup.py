@@ -24,8 +24,10 @@ REANIMATION_SACRIFICE_ONLY_VERSION = 8
 REANIMATION_FINALITY_HASTE_VERSION = 66
 QUALITY_VERSION = 107
 QUALITY_CAPABILITY = "zone.reanimate.returned_creature_quality"
+CONDITIONAL_ELF_WARRIORS_VERSION = 108
 REANIMATION_FOLLOWUP_VERSIONS = (
     QUALITY_VERSION,
+    CONDITIONAL_ELF_WARRIORS_VERSION,
     REANIMATION_FOLLOWUP_VERSION, REANIMATION_EXILE_REPLACEMENT_VERSION, REANIMATION_SACRIFICE_ONLY_VERSION,
     REANIMATION_FINALITY_HASTE_VERSION,
 )
@@ -150,6 +152,25 @@ class ReturnedCreatureQuality:
     exile_on_leave = False
 
 
+@dataclass(frozen=True, slots=True)
+class ReturnedCreatureSubtypeTokens:
+    subtype: str = "elf"
+
+    def to_dict(self):
+        return {"subtype": self.subtype, "tokens": "elf_warrior_1_1_green", "count": 2}
+
+    @classmethod
+    def from_dict(cls, value):
+        spec = cls()
+        if (
+            not isinstance(value, Mapping)
+            or dict(value) != spec.to_dict()
+            or type(value.get("count")) is not int
+        ):
+            raise ValueError("Returned creature subtype token rider requires its exact closed descriptor")
+        return spec
+
+
 def validate_reanimation_followup(effect, *, materialized=False):
     fields = _REANIMATION_FIELDS | ({"target_snapshot"} if materialized else set())
     allowed = fields | (_RUNTIME_FIELDS if materialized else set())
@@ -171,6 +192,10 @@ def validate_reanimation_followup(effect, *, materialized=False):
                 or value["quality"] not in ("haste", "indestructible_own_turn_scry")):
             raise ValueError("Expected a closed untapped creature return with a permanent keyword")
         return ReturnedCreatureQuality(value["quality"])
+    if effect["schema_version"] == CONDITIONAL_ELF_WARRIORS_VERSION:
+        if effect["tapped"] or not materialized and effect["controller"] != "$controller":
+            raise ValueError("Conditional subtype token return requires the exact untapped return under the controller")
+        return ReturnedCreatureSubtypeTokens.from_dict(effect["followup"])
     if effect["schema_version"] == REANIMATION_FINALITY_HASTE_VERSION:
         if effect["tapped"] or not materialized and effect["controller"] != "$controller":
             raise ValueError("Finality and haste require the original untapped return under the controller")
@@ -406,6 +431,26 @@ def _commit_reanimation_entry_modifiers(host, card, source, followup, *, keyword
 def commit_battlefield_entry_followup(
     host, card, *, previous_zone_counter, actor, source, followup, schedule_without_arrival=False,
 ):
+    if isinstance(followup, ReturnedCreatureSubtypeTokens):
+        from ..compiler.token_templates import fixed_token_creation_effect_template
+        from ..replacement.immutable import FrozenMap
+        from .committed_quantity_followups import CommittedQuantityFollowup
+
+        entered = (
+            card is not None
+            and card.zone == "battlefield"
+            and not card.phased_out
+            and card.zone_change_counter == previous_zone_counter + 1
+        )
+        if not entered:
+            return CommittedQuantityFollowup(())
+        _, subtypes, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+        if followup.subtype not in subtypes:
+            return CommittedQuantityFollowup(())
+        token = fixed_token_creation_effect_template("Create two 1/1 green Elf Warrior creature tokens.")
+        if token is None:
+            raise ValueError("Missing fixed Elf Warrior token definition")
+        return CommittedQuantityFollowup((FrozenMap({**token.effect, "controller": actor}),))
     if isinstance(followup, ReturnedCreatureQuality):
         from ..native_rules import native
 
