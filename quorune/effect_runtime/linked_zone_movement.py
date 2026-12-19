@@ -191,7 +191,10 @@ def apply_move_if_in_zone(
     from ..rules.turn_controlled_graveyard_exile_return import (
         COSMIC_INTERVENTION_RETURN_FIELD, apply_cosmic_intervention_return,
     )
+    from .replacement_shields import REPLACEMENT_SHIELD_OP_FIELD, apply_replacement_shield_effect
 
+    if REPLACEMENT_SHIELD_OP_FIELD in effect:
+        return apply_replacement_shield_effect(host, effect, actor=actor, operation=operation, reason=reason)
     if COSMIC_INTERVENTION_RETURN_FIELD in effect:
         return apply_cosmic_intervention_return(host, effect, actor=actor, reason=reason)
     if OPTIONAL_DEATH_EXILE_FIELD in effect:

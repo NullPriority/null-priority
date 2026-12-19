@@ -936,6 +936,7 @@ def prepare_damage_batch(
     )
     from .rules.combat_prevention_draw import combat_prevention_draw_replacements
     from .semantic_runtime.target_combat_damage_multiplier import collect_target_combat_damage_multipliers
+    from .effect_runtime.replacement_shields import mirror_strike_replacement_effects
 
     permission = collect_damage_prevention_permissions(host,sources=sources,source_zones=source_zones)
     nonzero = tuple(replace(proposal,unpreventable=proposal.unpreventable or permission.unpreventable(
@@ -951,6 +952,7 @@ def prepare_damage_batch(
         *collect_shield_counter_effects(host),
         *combat_prevention_draw_replacements(host, nonzero),
         *collect_target_combat_damage_multipliers(host),
+        *mirror_strike_replacement_effects(host, nonzero),
     )
     scoped_redirection_ids = frozenset(
         redirect.effect_id for redirect in current_modifiers.redirections
@@ -1833,4 +1835,6 @@ def resolve_damage_batch(
                 trigger_batch=trigger_batch, dealt_collected=True,
             )
         enqueue_trigger_batch(host, trigger_batch)
+        from .effect_runtime.replacement_shields import apply_eye_for_an_eye_reflections
+        apply_eye_for_an_eye_reflections(host, result.events)
     return result
