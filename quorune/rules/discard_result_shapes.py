@@ -108,7 +108,7 @@ def event_player_discard_result_runtime_dependencies(program):
 
     whole = any(e.get("op") == WHOLE_HAND_DISCARD_OPERATION
                 and DAMAGE_RECIPIENT_REFERENCE in (e.get("players") or ()) for e in nodes)
-    if whole or (any(e.get("op") == "draw" for e in nodes)
+    if whole or (any(e.get("op") in {"draw", "create_token"} for e in nodes)
                  and any(e.get("op") == "choose_cards_apnap" and e.get("then") == "discard"
                          and DAMAGE_RECIPIENT_REFERENCE in (e.get("players") or ())
                          for e in nodes)):

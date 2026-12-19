@@ -63,6 +63,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         "source_or_controlled_toughness_greater_than_power_entry",
         OPPONENT_BLIGHT_ENTRY_VARIANT,
         "controlled_enchantment_graveyard",
+        "opponent_permanent_graveyard",
         "opponent_controlled_artifact_graveyard",
         "controller_cycles_another",
         "enchanted_creature_damage_an_opponent",

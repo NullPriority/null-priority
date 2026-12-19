@@ -625,7 +625,7 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
                 if (gain.get('op') != 'life' or gain.get('player') != '$controller'
                         or type(gain.get('delta')) is not int or gain['delta'] <= 0):
                     return ()
-        if (set(effect)!=fields or not occurrence and player not in ('$controller','$context.player','$context.target','$context.defending_player','$context.previous_controller','$context.controller')
+        if (set(effect)!=fields or not occurrence and player not in ('$controller','$context.player','$context.target','$context.defending_player','$context.previous_controller','$context.controller','$context.owner')
                 or extra is None or HALF_LIFE_CAPABILITY in extra and HALF_LIFE_MECHANIC not in set(mechanic_ids)
                 or effect['op']=='draw' and effect['private'] is not True):return ()
         capabilities.update((capability,*extra))
@@ -1116,6 +1116,8 @@ def _occurrence_player_reference_is_closed(event,condition,coverage,player):
         'card.discarded', 'creature.dies.self', 'permanent.sacrificed',
     }
     if player=='$context.controller':return event in {'land.enter','creature.enter','permanent.enter','artifact.enter','enchantment.enter'}
+    if player=='$context.owner':
+        return event=='permanent.graveyard' and condition=={'field':'owner','op':'ne','value':'$source.controller'}
     if player == '$context.target':
         from ..native_rules import native
         return native.DamageEventBindings.player_recipient(event, condition) == player

@@ -52,6 +52,9 @@ def _occurrence_player(event,condition,variant,subject):
         from ..qualified_attack_model import OPPOSING_PLAYER_ATTACK_VARIANT, opposing_player_attack_condition
         if variant == OPPOSING_PLAYER_ATTACK_VARIANT and condition == opposing_player_attack_condition():
             return '$context.defending_player'
+    if event == 'permanent.graveyard' and variant == 'opponent_permanent_graveyard' and subject == 'that player':
+        if condition == {'field': 'owner', 'op': 'ne', 'value': '$source.controller'}:
+            return '$context.owner'
     if event == 'creature.attacks' and subject in {'its controller', "that creature's controller", "that creature’s controller"}:
         from ..rules.qualified_attacks import declared_defender_scope_is_closed, qualified_player_defense_is_closed
         if qualified_player_defense_is_closed(condition) or (
