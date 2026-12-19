@@ -41,9 +41,14 @@ def compiled_land_play_permission(
         return True
     if include_source_grants and _has_linked_exile_play_permission(host, seat, card):
         return True
+    from .invasion_of_gobakhan import gobakhan_exile_play_permission
     from .owner_cast_exile import soul_partition_play_permission
     from .summon_brynhildr import brynhildr_lore_play_permission
-    if soul_partition_play_permission(card, seat) is not None or brynhildr_lore_play_permission(host, seat, card) is not None:
+    if (
+        soul_partition_play_permission(card, seat) is not None
+        or brynhildr_lore_play_permission(host, seat, card) is not None
+        or gobakhan_exile_play_permission(card, seat) is not None
+    ):
         return True
     if card.owner != seat:
         return False
@@ -93,9 +98,14 @@ def compiled_zone_cast_permission(host: Any, seat: str, card: Any, *, include_so
         or _has_linked_exile_play_permission(host, seat, card)
     ):
         return True
+    from .invasion_of_gobakhan import gobakhan_exile_play_permission
     from .owner_cast_exile import soul_partition_play_permission
     from .summon_brynhildr import brynhildr_lore_play_permission
-    if soul_partition_play_permission(card, seat) is not None or brynhildr_lore_play_permission(host, seat, card) is not None:
+    if (
+        soul_partition_play_permission(card, seat) is not None
+        or brynhildr_lore_play_permission(host, seat, card) is not None
+        or gobakhan_exile_play_permission(card, seat) is not None
+    ):
         return True
     if card.zone == "graveyard" and include_source_grants and granted_flashback_permission(host, seat, card):
         return True
