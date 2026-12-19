@@ -181,15 +181,22 @@
       "rule_id": "406.3b",
       "rule_text_sha256": "3e576d53c45cb7528a1076208fee71a84503e20de2dd1fb1c31e1999fa58bbae",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._compiled_zone_cast_permission",
-        "CommanderEngine._priority_action_hints",
-        "CommanderEngine._target_candidate_rows"
+        "quorune.rules.exile_piles.validate_quality_constrained_face_down_cast",
+        "quorune.rules.casting.commit._extract_face_down_exile_quality_constraint",
+        "quorune.rules.casting.commit._revalidate_face_down_exile_quality",
+        "quorune.rules.casting.commit.FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD",
+        "quorune.zone_object_state.face_down_exile_viewers"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3b_authorized_cast_validates_resulting_spell_and_replays",
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3b_unauthorized_and_mismatched_quality_fail_closed_without_leak",
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3b_face_down_morph_cast_checks_resulting_creature_mv_zero",
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3b_multiplayer_viewer_isolation_and_projection",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_cr_406_3b_quality_constrained_face_down_cast_privacy_and_checks",
         "tests.test_exile_rules.ExileRuleTests.test_default_exile_is_face_up_and_authorized_face_down_identity_is_scoped"
       ],
       "required_scenarios": [
@@ -200,17 +207,15 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
-        "hidden_information"
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "quality_constrained_face_down_exile_cast_permission_missing",
-        "look_permission_predicate_missing",
-        "resulting_spell_quality_validation_missing",
-        "face_down_exile_cast_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "The characteristic filter proves an unauthorized viewer cannot use a hidden front to satisfy a creature predicate. No generic permission combines an authorized look with resulting-spell quality validation, so this casting family remains blocked."
+        "Wired validate_quality_constrained_face_down_cast into quorune.rules.casting.commit._revalidate_cast_contracts before _reveal_cast_source. Unauthorized viewers never invoke the characteristic getter and fail closed with no hidden-card leak. Authorized casts validate resulting-spell type and mana value (including integral float->int normalization from mana_value_of_cost and CR 708.4 face-down creature/MV-0 spells), seal the constraint into _PlacedSpell.capture/item.context, and replay with matching authoritative_state_hash."
       ]
     },
     {
