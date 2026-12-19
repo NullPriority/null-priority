@@ -782,6 +782,10 @@ def dispatch_zone_change_occurrence(
                                                        permanent_graveyard=True)
             context = small_creature_death_context(host, context, occurrence, composition_departures)
             collect_target_graveyard_triggers(host, occurrence, composition_departures, pending)
+        if event.kind == "creature.dies":
+            from .rules.departure_counter_copy import departure_counter_copy_context
+
+            context = departure_counter_copy_context(host, event.kind, context, occurrence)
         if event.kind == "permanent.leave":
             from .aura.runtime import collect_reanimating_aura_departure
             from .counter_snapshot import permanent_counter_snapshot

@@ -29,8 +29,22 @@ def departure_counter_condition():
     ]}
 
 
+def source_departure_counter_condition():
+    return {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": DEPARTURE_COUNTER_SNAPSHOT_FIELD, "op": "truthy"},
+    ]}
+
+
 def departure_counter_target_schema():
     return {"zones": ["battlefield"], "categories": ["permanent"], "count": 1, "controller_relation": "you"}
+
+
+def source_departure_counter_target_schema():
+    return {
+        "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+        "count": 1, "controller_relation": "you",
+    }
 
 
 DEPARTURE_PREFIX = "whenever a permanent you control leaves the battlefield, if it had counters on it, "
@@ -101,7 +115,10 @@ def departure_counter_transfer_node_capabilities(*, effects, target_schema, mech
     kinds = effects[0].get("counter_kinds") if len(effects) == 1 and isinstance(effects[0], Mapping) else None
     if (cost_schema is None and isinstance(target_schema, Mapping)
             and len(effects) == 1 and FrozenMap(effects[0]) == FrozenMap(departure_counter_effect(kinds))
-            and FrozenMap(target_schema) == FrozenMap(departure_counter_target_schema())
+            and FrozenMap(target_schema) in (
+                FrozenMap(departure_counter_target_schema()),
+                FrozenMap(source_departure_counter_target_schema()),
+            )
             and set(DEPARTURE_COUNTER_MECHANICS) <= set(mechanic_ids)):
         return DEPARTURE_COUNTER_DEPENDENCIES
     return ()
@@ -118,14 +135,26 @@ def departure_counter_transfer_program_dependencies(program):
         effects=effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         cost_schema=program.cost_schema,
     )
+    condition_map = FrozenMap(program.event_condition or {})
+    source_leave = (
+        condition_map == FrozenMap(source_departure_counter_condition())
+        and FrozenMap(program.target_schema or {}) == FrozenMap(source_departure_counter_target_schema())
+    )
+    generic_leave = (
+        condition_map == FrozenMap(departure_counter_condition())
+        and FrozenMap(program.target_schema or {}) == FrozenMap(departure_counter_target_schema())
+    )
     if (not expected or effects != marked or (program.event, program.active_zone) != (DEPARTURE_COUNTER_EVENT, "battlefield")
-            or program.handlers or "intervening_condition" not in program.coverage
-            or FrozenMap(program.event_condition or {}) != FrozenMap(departure_counter_condition())):
+            or program.handlers or not (source_leave or generic_leave)
+            or (generic_leave and "intervening_condition" not in program.coverage)):
         raise ValueError("A departure transfer must keep its original controlled departure and exact targeted result")
-    printed = departure_transfer_kinds(getattr(program, "label", "").rsplit(" — ", 1)[-1])
-    if printed or "counter_kinds" in effects[0]:
-        if printed != tuple(effects[0].get("counter_kinds", ())):
-            raise ValueError("Departure selector differs from its printed source")
+    if generic_leave:
+        printed = departure_transfer_kinds(getattr(program, "label", "").rsplit(" — ", 1)[-1])
+        if printed or "counter_kinds" in effects[0]:
+            if printed != tuple(effects[0].get("counter_kinds", ())):
+                raise ValueError("Departure selector differs from its printed source")
+    elif "counter_kinds" in effects[0]:
+        raise ValueError("Source departure counter transfer moves all counters")
     return expected
 
 

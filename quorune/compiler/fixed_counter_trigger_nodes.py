@@ -896,12 +896,16 @@ def _public_trigger_binding(
     card_name: str | None,
 ) -> FixedCounterTriggerBinding | None:
     from .committed_nonland_mill import committed_nonland_mill_binding_spec
-    from .counter_movement_templates import departure_counter_token_binding
+    from .counter_movement_templates import departure_counter_token_binding, source_departure_counter_transfer_binding
 
     if departure := departure_counter_token_binding(
         material_line, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
     ):
         return departure
+    if source_transfer := source_departure_counter_transfer_binding(material_line, card_name=card_name):
+        return public_binding_from_spec(
+            source_transfer, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+        )
     spec = committed_nonland_mill_binding_spec(material_line) or public_trigger_binding_spec(material_line, card_name=card_name)
     if spec is None:
         return None
