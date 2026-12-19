@@ -500,17 +500,31 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, execute_command_the_dreadhorde(host, item, raw_effect, instruction_pointer=instruction_pointer)
         from ..rules.hostile_negotiations import OPERATION as HN_OP, resolve_hostile_negotiations_exile
         if raw_effect.get("op") == HN_OP and raw_effect.get("stage") == "start" and "pile_1" not in raw_effect:
+            source_object_id = item.source_object_id or item.card_object_id or item.stack_id or None
+            source_card = host.state.cards.get(source_object_id) if source_object_id else None
+            ctx_logical = item.context.get("source_logical_object_id")
+            source_logical_object_id = (
+                ctx_logical
+                if isinstance(ctx_logical, str) and ctx_logical
+                else (source_card.logical_object_id if source_card is not None else source_object_id)
+            )
+            instruction_id = f"{item.stack_id}:{instruction_pointer}" if item.stack_id else f"inst:{instruction_pointer}"
             p1, p2 = resolve_hostile_negotiations_exile(
-                host, controller=item.controller, pile_size=int(raw_effect.get("pile_size", 3)),
+                host,
+                controller=item.controller,
+                pile_size=int(raw_effect.get("pile_size", 3)),
+                source_object_id=source_object_id,
+                source_logical_object_id=source_logical_object_id,
+                instruction_id=instruction_id,
             )
             return True, {**raw_effect, "player": item.controller, "controller": item.controller, "pile_1": p1, "pile_2": p2}
         if raw_effect.get("op") == HN_OP and raw_effect.get("face_up_pile") in ("pile_1", "pile_2"):
+            from ..zone_object_state import reveal_exiled_card
+
             revealed_refs = set(raw_effect.get(raw_effect["face_up_pile"]) or ())
             for card in host.state.cards.values():
                 if card.zone == "exile" and card.ref in revealed_refs and card.face_down:
-                    card.face_down = False
-                    card.known_to = list(host.active_seats)
-                    card.revealed_to = list(host.active_seats)
+                    reveal_exiled_card(card, viewers=host.active_seats)
         from ..rules.chefs_kiss import MARKER_FIELD as CK_MARKER, execute_chefs_kiss
         if CK_MARKER in raw_effect:
             return True, execute_chefs_kiss(host, item, raw_effect, instruction_pointer=instruction_pointer)

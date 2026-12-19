@@ -1167,6 +1167,90 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             return {'known_hand': self._zone(known, principal, public_unordered=True)}
         return {}
 
+    def _exile_piles_summary(
+        self, owner: str, principal: str, view_seats: set[str],
+    ) -> list[dict[str, Any]]:
+        from .rules.exile_piles import (
+            EXILE_PILE_TAG_ANNOTATION,
+            partition_exile_piles,
+            project_exile_pile_for_viewer,
+        )
+
+        exile_ids = self.state.players[owner].zones["exile"]
+        if not any(
+            (card := self.state.cards.get(oid)) is not None
+            and EXILE_PILE_TAG_ANNOTATION in card.annotations
+            for oid in exile_ids
+        ):
+            return []
+
+        partitions = partition_exile_piles(self.state, owner=owner)
+        if not partitions:
+            return []
+
+        is_privileged = principal in {"analyst", "admin"}
+        sorted_keys = sorted(
+            partitions,
+            key=lambda k: (
+                k.source_object_id,
+                k.source_logical_object_id,
+                k.instruction_id or "",
+                k.provenance_kind.value,
+                k.pile_id,
+            ),
+        )
+        rows: list[dict[str, Any]] = []
+        for pile_key in sorted_keys:
+            partition = partitions[pile_key]
+            face_down_count = len(partition.face_down)
+            face_up_cards = [m.ref for m in partition.face_up]
+            if is_privileged:
+                visible_fd_cards = [m.ref for m in partition.face_down]
+                hidden_fd_count = 0
+            elif principal != "spectator" and view_seats:
+                allowed_ids: set[str] = set()
+                for seat in sorted(view_seats):
+                    view = project_exile_pile_for_viewer(
+                        self.state, pile=pile_key, viewer=seat,
+                    )
+                    allowed_ids.update(m.object_id for m in view.visible_face_down_members)
+                visible_fd_cards = [
+                    m.ref
+                    for m in partition.face_down
+                    if m.object_id in allowed_ids
+                    and (card := self.state.cards.get(m.object_id)) is not None
+                    and self._card_visible(card, principal)
+                ]
+                hidden_fd_count = face_down_count - len(visible_fd_cards)
+            else:
+                visible_fd_cards = []
+                hidden_fd_count = face_down_count
+
+            group = hashlib.sha256(
+                f"{pile_key.source_object_id}|{pile_key.source_logical_object_id}|{pile_key.instruction_id or ''}".encode("utf-8")
+            ).hexdigest()[:12]
+            entry: dict[str, Any] = {
+                "group": group,
+                "pile_id": pile_key.pile_id,
+                "provenance_kind": pile_key.provenance_kind.value,
+                "face_down_count": face_down_count,
+                "hidden_face_down_count": hidden_fd_count,
+                "face_up_count": len(face_up_cards),
+                "face_up_cards": face_up_cards,
+                "visible_face_down_cards": visible_fd_cards,
+            }
+            if is_privileged:
+                entry["source_object_id"] = pile_key.source_object_id
+                entry["source_logical_object_id"] = pile_key.source_logical_object_id
+                if pile_key.instruction_id is not None:
+                    entry["instruction_id"] = pile_key.instruction_id
+            else:
+                source_card = self.state.cards.get(pile_key.source_object_id)
+                if source_card is not None and self._card_visible(source_card, principal):
+                    entry["source_ref"] = source_card.ref
+            rows.append(entry)
+        return rows
+
     def _snapshot(self, principal: str) -> dict[str, Any]:
         view_seats = self._view_seats_for(principal)
         players: dict[str, Any] = {}
@@ -1191,6 +1275,9 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                 ),
                 "cmd": self._zone(p.zones["command"], principal),
             }
+            exile_piles = self._exile_piles_summary(player_seat, principal, view_seats)
+            if exile_piles:
+                summary["exile_piles"] = exile_piles
             from .rules.name_stickers import revealed_sheets
 
             if (sheets := revealed_sheets(p)) is not None:
