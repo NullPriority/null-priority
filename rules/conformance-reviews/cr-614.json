@@ -1099,16 +1099,24 @@
       "rule_id": "614.17c",
       "rule_text_sha256": "8c8827d301580370d7ca8db2040162fd10902c72c90ecd65d2e90cab97636d53",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "replacement_effects.ReplacementClass.SELF_REPLACEMENT",
-        "replacement_effects.apply_replacement"
+        "replacement_effects.apply_replacement",
+        "quorune.replacement.applicability.replacement_choice",
+        "quorune.counter_placement.prepare_counter_placement_specs",
+        "quorune.counter_placement.plan_prepared_counter_placement_commit",
+        "quorune.counter_permission_events.apply_counter_permissions"
       ],
       "executable_test_ids": [
         "tests.test_rules_primitives.ReplacementOrderingTests.test_self_replacement_must_be_chosen_before_other_effects",
-        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+        "tests.test_counter_permissions.CounterPermissionEventTests.test_authoritative_prepare_does_not_offer_replacements_for_prohibited_effects",
+        "tests.test_rules_core2_614_506.Cr61417cProhibitedSelfReplacementTests.test_cr614_17c_live_host_allows_self_replacement_only_and_commits_cleanly",
+        "tests.test_rules_core2_614_506.Cr61417cProhibitedSelfReplacementTests.test_cr614_17c_mixed_batch_allows_other_only_on_unprohibited_event",
+        "tests.test_rules_core2_614_506.Cr61417cProhibitedSelfReplacementTests.test_cr614_17c_permission_recheck_accepts_self_receipt_and_rejects_non_self",
+        "tests.test_rules_core2_614_506.Cr61417cProhibitedSelfReplacementTests.test_cr614_17c_permanent_prohibition_matches_direct_applicability"
       ],
       "required_scenarios": [
         "positive",
@@ -1116,14 +1124,15 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "prohibited events are not represented, so the self-replacement-only exception cannot be evaluated"
-      ],
+      "blockers": [],
       "notes": [
-        "Self-replacement priority exists, but no typed can't-event feeds it."
-      ]
+        "Prohibited counter placement events now collect SELF_REPLACEMENT effects through applicability.py while keeping non-self replacements strictly excluded, and apply_counter_permissions accepts typed SELF_REPLACEMENT receipts while rejecting non-self replacement receipts."
+      ],
+      "review_file": "rules/conformance-reviews/cr-614.json"
     },
     {
       "rule_id": "614.17d",
