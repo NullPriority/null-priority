@@ -932,6 +932,14 @@ def record_zone_change_history(
                 subtype for event in normalized if event.kind == "permanent.enter"
                 for subtype in event.context.get("subtypes", ())
             })
+        from .turn_history import record_food_entry_history, stack_departure_treasure_mana_spent
+
+        entry_treasure_spent = stack_departure_treasure_mana_spent(
+            history,
+            occurrence.origin,
+            occurrence.previous_logical_object_id,
+            token=bool(occurrence.token),
+        )
         host._record_turn_history(
             "permanent_entered",
             actor=occurrence.current_controller,
@@ -941,8 +949,8 @@ def record_zone_change_history(
             types=current_types,
             token=occurrence.token if getattr(history, "permanent_entry_token_history_version", None) == 1 else None,
             creature_subtypes=entry_subtypes,
+            treasure_mana_spent=entry_treasure_spent,
         )
-        from .turn_history import record_food_entry_history
 
         for event in normalized:
             if event.kind == "permanent.enter":
