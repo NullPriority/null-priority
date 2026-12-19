@@ -430,7 +430,7 @@ def station_candidates(
         card_types = host._type_parts(
             str(effective.get("type_line") or "")
         )[0]
-        if "creature" not in card_types:
+        if "creature" not in {value.casefold() for value in card_types}:
             continue
         power = _station_power(card, effective)
         result.append(
@@ -680,6 +680,8 @@ def station_resolution_power(host: StationHost, item: Any) -> int:
         and card.logical_object_id == reference.logical_object_id
     ):
         if card.phased_out:
+            if reference.last_known_power is not None:
+                return reference.departure_values().quantity()
             raise StationAbilityError(
                 "Station cost-creature phasing is outside the trusted slice"
             )
