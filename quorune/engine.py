@@ -5035,12 +5035,27 @@ class CommanderEngine(
             goading_players=active_goading_players(self, card),
         )
 
-    def _required_attackers(self, sides):
+    def _required_attacker_cards(self, sides):
         """CR 506.7. Snapshot effects after payment, independent of legality."""
         from .combat_relationship_state import eligible_combat_role
 
-        return sorted(card.ref for _, card in sides.controllers(self, sides.attacking)
-                      if eligible_combat_role(self, card) and self._current_attack_requirements(card))
+        return [card for _, card in sides.controllers(self, sides.attacking)
+                if eligible_combat_role(self, card) and self._current_attack_requirements(card)]
+
+    def _required_attackers(self, sides):
+        """CR 506.7. Snapshot effects after payment, independent of legality."""
+        return sorted(card.ref for card in self._required_attacker_cards(sides))
+
+    def had_to_attack(self, attacker: Any) -> bool:
+        """CR 506.7: whether a creature had to attack in the current combat."""
+        combat = self.state.combat
+        if isinstance(attacker, CardInstance):
+            if combat.required_attacker_identities:
+                return attacker.logical_object_id in combat.required_attacker_identities
+            return attacker.ref in combat.required_attackers
+        if type(attacker) is str and attacker:
+            return combat.had_to_attack(attacker)
+        raise ValueError("had_to_attack requires a CardInstance or nonempty attacker identity")
 
     @characteristic_read_method
     def _attack_declaration_components(
@@ -5265,7 +5280,12 @@ class CommanderEngine(
             )
             return
         if not offers:
-            self._finish_attack_declaration(sides, (), {}, self._required_attackers(sides))
+            required_cards = self._required_attacker_cards(sides)
+            self._finish_attack_declaration(
+                sides, (), {},
+                sorted(card.ref for card in required_cards),
+                sorted(card.logical_object_id for card in required_cards),
+            )
             self._grant_priority(active)
             return
         self.permissions.issue(
@@ -5526,7 +5546,9 @@ class CommanderEngine(
             commit_exert_costs(self, exert, trigger_batch=attack_triggers)
             payments[seat] = pay_locked_declaration(self, locked, decision.responses[seat])
         payment_details = {"team_payments": payments} if sides.shared else payments[active]
-        required = self._required_attackers(sides)
+        required_cards = self._required_attacker_cards(sides)
+        required = sorted(card.ref for card in required_cards)
+        required_identities = sorted(card.logical_object_id for card in required_cards)
         committed = attack_transitions.commit_engine_attack_declaration(
             self, controller=sides if sides.shared else active, chosen=chosen, bands=bands
         )
@@ -5536,7 +5558,7 @@ class CommanderEngine(
         ]
         for card, target_details in surviving_attackers:
             record_creature_attack_history(self, card, target_details)
-        self._finish_attack_declaration(sides, committed, payment_details, required)
+        self._finish_attack_declaration(sides, committed, payment_details, required, required_identities)
         for enlist, _, _ in plans.values():
             attack_triggers.extend(enlist_trigger_items(self, enlist))
         attack_triggers.extend(
@@ -5545,13 +5567,15 @@ class CommanderEngine(
         enqueue_trigger_batch(self, attack_triggers)
         self._grant_priority(active)
 
-    def _finish_attack_declaration(self, sides, committed, payments, required):
+    def _finish_attack_declaration(self, sides, committed, payments, required, required_identities=()):
         from .combat_relationship_state import CombatCounts
 
         combat = self.state.combat
         counts = CombatCounts.from_assignments(committed, ())
         combat.attackers_declared = True
         combat.defending_players = list(sides.defending)
+        combat.required_attackers = tuple(sorted(set(required)))
+        combat.required_attacker_identities = tuple(sorted(set(required_identities)))
         if counts.attackers:
             combat.had_attacking_creature = True
         if not payments and not required and not committed:

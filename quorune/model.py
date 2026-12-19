@@ -1004,6 +1004,10 @@ class CombatState:
     blocking_requirements:tuple[ResolvedBlockingRequirement,...]=()
     attack_bands: tuple = ()
     attack_requirements: tuple[ContinuousObjectIdentity, ...] = ()
+    # CR 506.7: Declaration-time snapshot of creatures subject to an attack
+    # requirement, independent of legality or later removal of the effect.
+    required_attackers: tuple[str, ...] = ()
+    required_attacker_identities: tuple[str, ...] = ()
 
     # CR 802.2a / 805.10e, independent of live damage destinations.
     last_attacks: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -1042,6 +1046,26 @@ class CombatState:
             or suppressed != sorted(set(suppressed))
         ):
             raise ValueError("No-combat-damage attackers require distinct logical identities in canonical order")
+        for attr, label in (
+            ("required_attackers", "Required attackers require distinct object refs in canonical order"),
+            ("required_attacker_identities", "Required attacker identities require distinct logical identities in canonical order"),
+        ):
+            values = getattr(self, attr)
+            if isinstance(values, list):
+                values = tuple(values)
+            if (
+                type(values) is not tuple
+                or any(type(value) is not str or not value for value in values)
+                or values != tuple(sorted(set(values)))
+            ):
+                raise ValueError(label)
+            setattr(self, attr, values)
+
+    def had_to_attack(self, attacker: str) -> bool:
+        """CR 506.7: whether the given ref or logical identity had to attack."""
+        if type(attacker) is not str or not attacker:
+            raise ValueError("had_to_attack requires a nonempty attacker identity")
+        return attacker in self.required_attackers or attacker in self.required_attacker_identities
 
     def blocker_object_ids(self) -> Iterator[str]:
         """Read all blocking roles, including those without a current pair."""
@@ -1082,6 +1106,14 @@ class CombatState:
         else:payload.pop('attack_bands')
         if not self.no_combat_damage_attackers:
             payload.pop("no_combat_damage_attackers")
+        if self.required_attackers:
+            payload["required_attackers"] = list(self.required_attackers)
+        else:
+            payload.pop("required_attackers")
+        if self.required_attacker_identities:
+            payload["required_attacker_identities"] = list(self.required_attacker_identities)
+        else:
+            payload.pop("required_attacker_identities")
         return payload
 
     @classmethod
