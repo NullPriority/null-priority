@@ -177,6 +177,11 @@ def validate_runtime_handler_descriptors(
             None,
         )
         if registry is None:
+            from ..bestow import VARIABLE_BESTOW_HANDLER_ID
+            if handler_id == VARIABLE_BESTOW_HANDLER_ID:
+                from .bestow import VariableManaBestowHandler
+                VariableManaBestowHandler().validate(descriptor)
+                continue
             raise SemanticNodeError(
                 f"Unknown runtime handler ID {handler_id!r}"
             )
