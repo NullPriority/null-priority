@@ -218,11 +218,6 @@ class ExploreCompilerTests(unittest.TestCase):
                     return_value=None,
                 ),
                 patch(
-                    "quorune.compiler.source_self_effect_templates."
-                    "single_explore_effect_template",
-                    return_value=None,
-                ),
-                patch(
                     "quorune.oracle_ir.single_explore_effect_template",
                     return_value=None,
                 ),
