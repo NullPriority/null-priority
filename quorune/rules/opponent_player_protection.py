@@ -54,13 +54,34 @@ def runtime_dependencies(program):
     return DEPENDENCIES
 
 
-def opponent_protection_fragments(host, seat):
+@dataclass(frozen=True, slots=True)
+class OpponentProtectionEntry:
+    """Timestamped CR 613.10 source record for player protection from opponents."""
+
+    timestamp: int
+    object_id: str
+    semantic_key: str
+    fragments: tuple[dict, ...]
+
+
+def _fragment_timestamp(source, fragment) -> int:
+    grant_timestamp = getattr(fragment, 'grant_timestamp', None)
+    if type(grant_timestamp) is int and grant_timestamp >= 0:
+        return grant_timestamp
+    zone_timestamp = getattr(source, 'zone_timestamp', 0)
+    return zone_timestamp if type(zone_timestamp) is int and zone_timestamp >= 0 else 0
+
+
+def opponent_protection_entries(host, seat) -> tuple[OpponentProtectionEntry, ...]:
+    """Return active trusted opponent-protection sources ordered by CR 613.10 timestamp."""
     player = host.state.players.get(seat)
     active_seats = tuple(getattr(host, 'active_seats', ()))
     if player is None or seat not in active_seats:
         return ()
     handler = OpponentPlayerProtectionHandler()
-    for object_id in player.zones['battlefield']:
+    opponents = tuple(native_opponent_protection_seats(list(active_seats), seat))
+    entries: list[OpponentProtectionEntry] = []
+    for object_id in player.zones.get('battlefield', ()):
         source = host.state.cards[object_id]
         if source.controller != seat or source.phased_out:
             continue
@@ -80,6 +101,20 @@ def opponent_protection_fragments(host, seat):
                     continue
                 if not set(required) <= set(program.capability_dependencies):
                     continue
-                return tuple(ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.PLAYER, opponent, 4))
-                             for opponent in native_opponent_protection_seats(list(active_seats), seat))
-    return ()
+                fragments = tuple(
+                    ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.PLAYER, opponent, 4))
+                    for opponent in opponents
+                )
+                entries.append(OpponentProtectionEntry(
+                    timestamp=_fragment_timestamp(source, fragment),
+                    object_id=source.object_id,
+                    semantic_key=fragment.semantic_key,
+                    fragments=fragments,
+                ))
+    entries.sort(key=lambda entry: (entry.timestamp, entry.object_id, entry.semantic_key))
+    return tuple(entries)
+
+
+def opponent_protection_fragments(host, seat):
+    entries = opponent_protection_entries(host, seat)
+    return entries[0].fragments if entries else ()
