@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 509 — Declare Blockers Step",
+  "family": "CR 509 \u2014 Declare Blockers Step",
   "cases": [
     {
       "rule_id": "509",
@@ -338,13 +338,21 @@
       "rule_id": "509.1h",
       "rule_text_sha256": "84b7ad119915503003dbeccc31733341cb7560a7c28f83b7d2d40ff38d1b4a25",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CombatState.blockers"
+        "quorune.combat_relationship_state.is_blocked_attacker_after_declaration",
+        "quorune.combat_relationship_state.is_unblocked_attacker_after_declaration",
+        "quorune.combat_relationship_state.commit_blocked_status",
+        "quorune.combat_relationship_state.commit_unblocked_status",
+        "quorune.combat_relationship_state.remove_combat_relationships",
+        "quorune.block_transition_engine_adapter.commit_engine_blocked_status",
+        "quorune.block_transition_engine_adapter.commit_engine_unblocked_status"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b3w2_combat.B3W2CombatRulesTests.test_b3w2_509_1h_blocked_stays_blocked_and_transitions_both_ways",
+        "tests.test_rules_b3w2_combat.B3W2CombatRulesTests.test_b3w2_509_1h_unblocked_status_guards_and_rollback",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_blocked_attacker_assigns_nothing_after_blocker_leaves"
       ],
       "required_scenarios": [
@@ -354,13 +362,12 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
-      "blockers": [
-        "effects_that_make_attackers_blocked_or_unblocked_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Blocked attackers stay blocked when blockers leave, and commit_engine_blocked_status transitions unblocked->blocked without a physical blocker; generic effects transitioning blocked->unblocked remain absent."
+        "Implemented and verified live in B3-w2: blocked attackers remain blocked when blockers leave; commit_engine_blocked_status transitions unblocked->blocked without a physical blocker; new commit_unblocked_status/commit_engine_unblocked_status transitions blocked->unblocked atomically while preserving orphaned former blockers in detached_blocker_ids and enforcing pre-declaration, incarnation, version, and rollback invariants."
       ]
     },
     {

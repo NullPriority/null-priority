@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 506 — Combat Phase",
+  "family": "CR 506 \u2014 Combat Phase",
   "cases": [
     {
       "rule_id": "506",
@@ -642,24 +642,39 @@
       "rule_id": "506.8",
       "rule_text_sha256": "d61bc3fc6c78ea39c13c9bdf8e2b3792af5b90df5410f7959403183062fd0d89",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "TURN_STEPS"
+        "quorune.rules.combat_window.CombatWindow",
+        "quorune.rules.combat_window.combat_condition",
+        "quorune.rules.combat_window.combat_fact_holds",
+        "quorune.rules.combat_window.record_first_combat_step",
+        "quorune.compiler.self_cast_restriction_nodes.self_cast_restriction_nodes",
+        "quorune.activation_condition_model.activation_restriction_spec"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3w2_combat.B3W2CombatRulesTests.test_b3w2_506_8_all_six_combat_points_before_and_after",
+        "tests.test_combat_windows.CombatWindowTests.test_step_and_phase_boundaries",
+        "tests.test_combat_windows.CombatWindowTests.test_empty_attack_then_extra_combat",
+        "tests.test_combat_windows.CombatWindowTests.test_first_full_combat_remains_authoritative_through_empty_second",
+        "tests.test_combat_windows.CombatWindowTests.test_skipped_phase_and_reset",
+        "tests.test_combat_windows.CombatWindowCommandTests.test_skipped_blockers_reject_cast_and_replay",
+        "tests.test_combat_windows.CombatWindowCommandTests.test_stale_blockers_step_cast_with_still_legal_target_rolls_back"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "combat_relative_spell_and_ability_timing_grammar_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Step identity exists, but Oracle timing clauses relative to combat points are not compiled generically."
+        "Verified live in B3-w2: all six CR 506.8 combat points (attackers are declared, blockers are declared, the combat damage step, the end of combat step, the combat phase, combat) compile and evaluate before/after boundaries via combat_window, and all subrules 506.8a-506.8g are already passing."
       ]
     },
     {
