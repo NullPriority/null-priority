@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.163 — For Mirrodin!",
+  "family": "CR 702.163 \u2014 For Mirrodin!",
   "cases": [
     {
       "rule_id": "702.163",
@@ -11,26 +11,59 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_fixed_attachment_actions.FixedAttachmentActionCompilerTests.test_living_weapon_and_for_mirrodin_lower_distinct_fixed_tokens"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionCompilerTests.test_living_weapon_and_for_mirrodin_lower_distinct_fixed_tokens"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; trigger.keyword.for_mirrodin owns the ordinary printed ability."]
+      "notes": [
+        "Keyword heading; trigger.keyword.for_mirrodin owns the ordinary printed ability."
+      ]
     },
     {
       "rule_id": "702.163a",
       "rule_text_sha256": "43c2fe8f46f882e58fab4304bd6f41b3d50428a5446ba76d0eaa6f12e9dcacab",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.fixed_attachment_keyword_nodes.fixed_attachment_keyword_node", "quorune.token_creation.create_tokens", "quorune.effect_runtime.zones_and_attachments._apply_create_attached_token", "quorune.attachments.attach_objects"],
-      "executable_test_ids": ["tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_for_mirrodin_creates_rebel_and_attaches_source", "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_token_replacement_attaches_exactly_one_created_token", "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_four_player_token_attachment_triggers_replay"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["copied, granted, removed, text-changed, and noncanonical For Mirrodin! variants remain unsupported"],
-      "notes": ["The trigger creates a fixed 2/2 red Rebel and attaches the current Equipment to one otherwise interchangeable created Rebel."]
+      "implementation_components": [
+        "quorune.compiler.fixed_attachment_keyword_nodes.fixed_attachment_keyword_node",
+        "quorune.token_creation.create_tokens",
+        "quorune.effect_runtime.zones_and_attachments._apply_create_attached_token",
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_for_mirrodin_creates_rebel_and_attaches_source",
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_token_replacement_attaches_exactly_one_created_token",
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_four_player_token_attachment_triggers_replay",
+        "tests.test_rules_b14w10_702_singles.RulesB14w10LivingWeaponAndMirrodinTests.test_b14w10_for_mirrodin_702163a_positive_and_control_change"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B14-w10: CR 702.163a For Mirrodin! trigger creates a 2/2 red Rebel token and attaches the entering Equipment, preserves trigger controller on control change before resolution, handles token-creation doubling and 4-player replay.",
+        "Actionable leftover outside core CR 702.163a: copied, granted, removed, text-changed, and noncanonical For Mirrodin! variants remain fail-closed."
+      ]
     }
   ]
 }
