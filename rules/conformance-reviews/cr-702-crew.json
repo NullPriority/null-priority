@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.122 — Ordinary fixed-power Crew",
+  "family": "CR 702.122 \u2014 Ordinary fixed-power Crew",
   "cases": [
     {
       "rule_id": "702.122",
@@ -76,8 +76,8 @@
       "rule_id": "702.122b",
       "rule_text_sha256": "2c33a0f07b18497c9eb88cf021f529e342a610ebdc912399e87a31581d19be3a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.crew.CrewCostPlan",
@@ -92,21 +92,28 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "generic effect and trigger conditions that query whether a creature crewed a Vehicle are not yet compiled"
-      ],
+      "blockers": [],
       "notes": [
-        "The selected creatures and their physical/logical snapshots are pinned on the activation, but arbitrary consumers of the relationship remain a separate compiler family."
+        "Verified live: tapping creatures (including 0-power payers) to pay a Vehicle's Crew activation cost atomically records CREW_PAYMENT_HISTORY ('creature_crewed_vehicle') bound to both payer and Vehicle logical incarnations, independent of ordinary taps, Saddle payments, or whether Crew resolves. Invalid Crew payments roll back state and history atomically; blinking resets both incarnations."
+      ],
+      "source_file": "cr-702-crew.json",
+      "evidence": [
+        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CrewTests.test_b1f5_702_122b_crew_payment_records_zero_and_positive_payers_not_saddle_or_tap",
+        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CrewTests.test_b1f5_702_122b_failed_crew_payment_rolls_back_history",
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_generic_crew_taps_exact_creatures_and_resolves_type_effect"
       ]
     },
     {
       "rule_id": "702.122c",
       "rule_text_sha256": "df4cb3c33c70e11f5a3e8c0d60683983a0a398b2b706a8d634fa455807083816",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.crew.CrewCostPlan",
@@ -122,14 +129,19 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "generic effect and trigger conditions that query which creatures crewed a Vehicle are not yet compiled"
-      ],
+      "blockers": [],
       "notes": [
-        "The activation journal retains the exact Vehicle and crewed-by snapshots; arbitrary Oracle consumers remain residual."
+        "Verified live: CrewPaymentReceipt reads the exact immutable 'crewed_by' payer snapshots pinned to the activation stack item (rejecting crossed/malformed/stale snapshots and excluding activated_ability_copy). Both CREW_RESOLVED_HISTORY and the compiled 'crewed_source_this_turn' target filter (Mindlink Mech) consume exact crewing records live across Stifle, rollback, and 4-player replay."
+      ],
+      "source_file": "cr-702-crew.json",
+      "evidence": [
+        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CrewTests.test_b1f5_702_122c_crewed_by_receipt_isolates_copies_and_powers_target_filter",
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_four_player_crew_context_is_public_seat_scoped_and_replays"
       ]
     },
     {

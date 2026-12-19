@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.29 — Cycling and bounded Typecycling activation",
+  "family": "CR 702.29 \u2014 Cycling and bounded Typecycling activation",
   "cases": [
     {
       "rule_id": "702.29",
@@ -11,12 +11,19 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/cycling.json"],
-      "executable_test_ids": ["tests.test_ordinary_cycling.OrdinaryCyclingCompilerTests.test_fixed_ordinary_cycling_compiles_typed_hand_activation", "tests.test_typecycling.TypecyclingCompilerTests.test_fixed_typecycling_categories_compile_source_spanned_searches"],
+      "implementation_components": [
+        "mechanics/contracts/cycling.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_ordinary_cycling.OrdinaryCyclingCompilerTests.test_fixed_ordinary_cycling_compiles_typed_hand_activation",
+        "tests.test_typecycling.TypecyclingCompilerTests.test_fixed_typecycling_categories_compile_source_spanned_searches"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the bounded fixed ordinary-mana families are owned by activation.cycling.hand and activation.typecycling.hand."]
+      "notes": [
+        "Keyword heading; the bounded fixed ordinary-mana families are owned by activation.cycling.hand and activation.typecycling.hand."
+      ]
     },
     {
       "rule_id": "702.29a",
@@ -25,12 +32,42 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.cycling_abilities.OrdinaryCyclingAbilitySpec", "quorune.compiler.cycling_nodes.ordinary_cycling_keyword_node", "quorune.rules.activation.commit.commit_activation", "quorune.drawing.coordinator.begin_draw_sequence"],
-      "executable_test_ids": ["tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_generic_cycling_discards_before_stack_draw_and_replays_exactly", "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_unpayable_cycling_is_not_offered_and_rejects_without_mutation", "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_four_player_cycling_draw_is_private_and_seat_scoped", "tests.test_ordinary_cycling.OrdinaryCyclingCompilerTests.test_unsupported_cycling_variants_remain_precise_residuals"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["variable, hybrid, Phyrexian, snow, and nonmana Cycling costs are outside the closed ordinary cost grammar", "Cycling modifiers and prohibitions and Cycling-related triggered abilities remain separate families"],
-      "notes": ["The trusted fine-grained capability pays fixed ordinary mana and discards the same physical source as costs, then places one ordinary ability on the stack and resolves one canonical draw.", "The aggregate rule remains blocked because the supported capability is deliberately narrower than every legal Cycling cost and related interaction."]
+      "implementation_components": [
+        "quorune.cycling_abilities.OrdinaryCyclingAbilitySpec",
+        "quorune.compiler.cycling_nodes.ordinary_cycling_keyword_node",
+        "quorune.rules.activation.commit.commit_activation",
+        "quorune.drawing.coordinator.begin_draw_sequence"
+      ],
+      "executable_test_ids": [
+        "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_generic_cycling_discards_before_stack_draw_and_replays_exactly",
+        "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_unpayable_cycling_is_not_offered_and_rejects_without_mutation",
+        "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_four_player_cycling_draw_is_private_and_seat_scoped",
+        "tests.test_ordinary_cycling.OrdinaryCyclingCompilerTests.test_unsupported_cycling_variants_remain_precise_residuals"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [
+        "variable, hybrid, Phyrexian, snow, and nonmana Cycling costs are outside the closed ordinary cost grammar",
+        "Cycling modifiers and prohibitions and Cycling-related triggered abilities remain separate families"
+      ],
+      "notes": [
+        "The trusted fine-grained capability pays fixed ordinary mana and discards the same physical source as costs, then places one ordinary ability on the stack and resolves one canonical draw.",
+        "The aggregate rule remains blocked because the supported capability is deliberately narrower than every legal Cycling cost and related interaction."
+      ]
     },
     {
       "rule_id": "702.29b",
@@ -39,40 +76,124 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.compiled_activated_abilities.compiled_activated_abilities", "quorune.rules.activation.query.activated_abilities"],
-      "executable_test_ids": ["tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_cycling_descriptor_exists_in_every_zone_but_activates_only_from_hand", "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_changed_cycling_oracle_fails_closed_without_runtime_reparse"],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["generic effects that inspect activated abilities on objects in arbitrary zones do not yet share a capability-closed typed query"],
-      "notes": ["The source-pinned descriptor remains discoverable as an object characteristic after zone changes, while its activation zone remains exactly hand.", "The broader ambient effects described by this rule remain fail-closed and prevent aggregate promotion."]
+      "implementation_components": [
+        "quorune.compiled_activated_abilities.compiled_activated_abilities",
+        "quorune.rules.activation.query.activated_abilities"
+      ],
+      "executable_test_ids": [
+        "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_cycling_descriptor_exists_in_every_zone_but_activates_only_from_hand",
+        "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_changed_cycling_oracle_fails_closed_without_runtime_reparse"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "generic effects that inspect activated abilities on objects in arbitrary zones do not yet share a capability-closed typed query"
+      ],
+      "notes": [
+        "The source-pinned descriptor remains discoverable as an object characteristic after zone changes, while its activation zone remains exactly hand.",
+        "The broader ambient effects described by this rule remain fail-closed and prevent aggregate promotion."
+      ]
     },
     {
       "rule_id": "702.29c",
       "rule_text_sha256": "2c412a2fa1ff4d2dda2d4dddea3372d04388815268ae71c2caf61705a85ef504",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.cycling_abilities.TypecyclingAbilitySpec", "quorune.compiler.cycling_nodes.typecycling_keyword_node", "quorune.selection.searching.HiddenSearchOwnerMixin", "quorune.object_query.object_matches_query"],
-      "executable_test_ids": ["tests.test_typecycling.TypecyclingCompilerTests.test_fixed_typecycling_categories_compile_source_spanned_searches", "tests.test_typecycling.TypecyclingCompilerTests.test_typecycling_variants_and_dependencies_fail_closed", "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_search_is_private_revealed_and_replays_exactly", "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_search_continuation_tampering_is_atomic"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["only Basic land, one basic land subtype, artifact land, Wizard, and Sliver selectors with fixed ordinary mana costs are closed", "dual-type, arbitrary open type, variable, hybrid, and nonmana Typecycling forms remain residual", "Affinitycycling and other ability-presence selectors await one shared ability applicability query"],
-      "notes": ["The bounded descriptor pays its source discard before stack placement, then performs one actor-private restrictive search, public reveal, replacement-aware move to hand, and exact shuffle.", "The aggregate rule remains blocked because Typecycling permits broader type combinations than the closed selector set."]
+      "implementation_components": [
+        "quorune.cycling_abilities.TypecyclingAbilitySpec",
+        "quorune.compiler.cycling_nodes.typecycling_keyword_node",
+        "quorune.selection.searching.HiddenSearchOwnerMixin",
+        "quorune.object_query.object_matches_query"
+      ],
+      "executable_test_ids": [
+        "tests.test_typecycling.TypecyclingCompilerTests.test_fixed_typecycling_categories_compile_source_spanned_searches",
+        "tests.test_typecycling.TypecyclingCompilerTests.test_typecycling_variants_and_dependencies_fail_closed",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_search_is_private_revealed_and_replays_exactly",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_search_continuation_tampering_is_atomic"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live against actual CR 702.29c text ('When you cycle this card' triggers from whatever zone the card winds up in after it is discarded to pay a cycling activation cost): fires on cycling from graveyard or redirected exile (Dauthi Voidwalker) before the draw resolves, does NOT fire on non-cycling discards (One with Nothing), rejects substituted incarnations before dispatch, and replays identically in 4-player games. Note: cr-702-cycling.json previously held stale Typecycling notes under 702.29c."
+      ],
+      "source_file": "cr-702-cycling.json",
+      "evidence": [
+        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5SelfCyclingTests.test_b1f5_702_29c_self_cycling_triggers_from_exile_when_discard_replaced",
+        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5SelfCyclingTests.test_b1f5_702_29c_non_cycling_discard_does_not_trigger_when_you_cycle",
+        "tests.test_self_cycling_and_dies_optional_results.SelfCyclingAndDiesOptionalResultsTests.test_actual_all_five_cycling_results_resolve_before_the_separate_draw",
+        "tests.test_repair287_cycle.CyclingPayment.test_replaced_discard_cannot_be_substituted_before_dispatch",
+        "tests.test_closure273_added_cycling.CyclingBoundaryTests.test_redirected_payment_requires_new_incarnation"
+      ]
     },
     {
       "rule_id": "702.29d",
       "rule_text_sha256": "a0cf6db8bc6c153f88678ee512266f713a4077a23e8021004965fd0c2283b6c9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.cycling_abilities.TypecyclingAbilitySpec", "quorune.compiler.cycling_nodes.typecycling_keyword_node", "quorune.compiled_activated_abilities.compiled_activated_abilities"],
-      "executable_test_ids": ["tests.test_typecycling.TypecyclingCompilerTests.test_typecycling_variants_and_dependencies_fail_closed", "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_descriptor_only_activates_from_hand", "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_discard_replacement_resumes_before_private_search"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["Cycling and Typecycling cost modifiers and prohibitions remain unsupported", "Cycling-related triggered abilities remain separate typed trigger families", "granted, copied, removed, and text-changed Typecycling outside source-pinned descriptors remains excluded"],
-      "notes": ["Closed Typecycling abilities use the same source-discard activation owner as ordinary Cycling and therefore count as Cycling only inside the represented source-pinned activation boundary.", "Broader effects that refer to Cycling abilities or costs do not infer this relation from Oracle prose and keep the aggregate rule blocked."]
+      "implementation_components": [
+        "quorune.cycling_abilities.TypecyclingAbilitySpec",
+        "quorune.compiler.cycling_nodes.typecycling_keyword_node",
+        "quorune.compiled_activated_abilities.compiled_activated_abilities"
+      ],
+      "executable_test_ids": [
+        "tests.test_typecycling.TypecyclingCompilerTests.test_typecycling_variants_and_dependencies_fail_closed",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_descriptor_only_activates_from_hand",
+        "tests.test_typecycling.TypecyclingRuntimeTests.test_typecycling_discard_replacement_resumes_before_private_search"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live against actual CR 702.29d text ('cycles or discards' triggers only once when a card is cycled): cycle_or_discard_binding_spec binds exclusively to card.discarded so ordinary and replacement-redirected (exile) cycling each emit exactly one trigger occurrence, preserves 'another card' exclusion, handles non-cycling discard and departure boundaries, and replays identically in 4-player games. Note: cr-702-cycling.json previously held stale Typecycling notes under 702.29d."
+      ],
+      "source_file": "cr-702-cycling.json",
+      "evidence": [
+        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CycleOrDiscardTests.test_b1f5_702_29d_cycle_or_discard_triggers_exactly_once_and_respects_another",
+        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CycleOrDiscardTests.test_b1f5_702_29d_replaced_cycling_discard_still_triggers_once",
+        "tests.test_cycle_or_discard_events.CycleOrDiscardCompilerTests.test_combined_binding_uses_one_discard_occurrence_and_preserves_another",
+        "tests.test_cycle_or_discard_events.CycleOrDiscardRuntimeTests.test_actual_cycling_grows_only_the_controller_observer_once_before_private_draw",
+        "tests.test_cycle_or_discard_events.CycleOrDiscardRuntimeTests.test_actual_replaced_cycling_discard_still_triggers_once",
+        "tests.test_cycle_or_discard_events.CycleOrDiscardRuntimeTests.test_actual_whole_hand_discard_triggers_per_card_and_keeps_other_seats_separate"
+      ]
     }
   ]
 }
