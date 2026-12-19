@@ -53,6 +53,8 @@ def compiled_storm_specs(
 ) -> tuple[SpellCastKeywordTriggerSpec, ...]:
     """Return every trusted ordinary Storm instance on the cast face."""
 
+    if getattr(card, "face_down", False):
+        return ()
     return compiled_stack_keyword_specs(host, card, SpellCastKeywordTriggerKind.STORM)
 
 
