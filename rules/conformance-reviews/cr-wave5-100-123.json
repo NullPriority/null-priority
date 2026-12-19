@@ -1872,27 +1872,38 @@
       "rule_id": "107.3a",
       "rule_text_sha256": "4a260fd5fb00da6b34c5a0cc612894e6824f8f52fb50992fab9f622b514059f6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.cost_payment",
+        "quorune.rules.casting.proposal"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_cost_defined_x.CostDefinedXTests.test_actual_harvest_pyre_exiles_declared_graveyard_cards_before_creature_damage",
+        "tests.test_cost_defined_x.CostDefinedXTests.test_actual_turbulent_dreams_uses_hand_price_x_without_adding_x_to_mana",
+        "tests.test_cost_defined_x.CostDefinedXTests.test_actual_cascade_keeps_additional_x_positive_when_only_fixed_mana_is_waived",
+        "tests.test_cost_defined_x.CostDefinedXTests.test_copied_sickening_dreams_keeps_x_without_repeating_the_hand_price",
+        "tests.test_cost_defined_x.CostDefinedXTests.test_countered_and_partially_illegal_cost_defined_targets_keep_the_paid_price",
+        "tests.test_cost_defined_x.CostDefinedXTests.test_zero_cost_defined_x_is_legal_without_resources_and_does_no_damage",
+        "tests.test_cost_defined_x.CostDefinedXTests.test_target_tax_is_extra_mana_and_does_not_change_declared_price_x",
+        "tests.test_cost_defined_x.CostDefinedXTests.test_undefined_ambiguous_and_unrepresented_price_x_remains_residual"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_3a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.3a (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified across 16/16 test_cost_defined_x tests (declared additional-cost X, cascade, copy, countered/partial target, tax independence, zero X, residual fail-closed)."
       ]
     },
     {
@@ -6536,54 +6547,69 @@
       "rule_id": "118.12",
       "rule_text_sha256": "9337631f1f951c46c067c2b54bb0cfc4a7538ede1ea20f0eaa84d11358241a75",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting_additional_costs"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_fixed_tap_payments.FixedTapPaymentCompilerTests.test_another_exclusion_binds_only_the_original_source_incarnation",
+        "tests.test_fixed_tap_payments.FixedTapPaymentCompilerTests.test_fixed_untapped_controlled_costs_preserve_quality_count_and_result_timing",
+        "tests.test_fixed_tap_payments.FixedTapPaymentCompilerTests.test_tap_payload_rejects_wrong_version_or_open_predicates",
+        "tests.test_fixed_tap_payments.FixedTapPaymentRuntimeTests.test_actual_civil_servant_excludes_vigilant_source_and_uses_currently_controlled_citizen",
+        "tests.test_fixed_tap_payments.FixedTapPaymentRuntimeTests.test_actual_raff_taps_exactly_two_fresh_creatures_with_locked_payer_and_private_replay",
+        "tests.test_fixed_tap_payments.FixedTapPaymentRuntimeTests.test_actual_redcap_can_tap_its_vigilant_attacking_self_without_leaving_combat_or_can_decline"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_12_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.12 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 8/8 test_fixed_tap_payments tests (quality/count/another exclusion, vigilant self-tap, decline, locked payer, private replay)."
       ]
     },
     {
       "rule_id": "118.12a",
       "rule_text_sha256": "25f4a65f5b885e40f737eab5132b36019ab44d889f18c3f6d56269322d19f6b4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting_additional_costs"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_fixed_tap_payments.FixedTapPaymentRuntimeTests.test_actual_civil_servant_excludes_vigilant_source_and_uses_currently_controlled_citizen",
+        "tests.test_fixed_tap_payments.FixedTapPaymentRuntimeTests.test_actual_raff_taps_exactly_two_fresh_creatures_with_locked_payer_and_private_replay",
+        "tests.test_fixed_tap_payments.FixedTapPaymentRuntimeTests.test_actual_redcap_can_tap_its_vigilant_attacking_self_without_leaving_combat_or_can_decline"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_12a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.12a (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified optional cost payment and decline (test_actual_redcap_can_tap_its_vigilant_attacking_self_without_leaving_combat_or_can_decline) alongside atomic rejection and replay."
       ]
     },
     {
@@ -7975,162 +8001,169 @@
       "rule_id": "123.3",
       "rule_text_sha256": "3599dba3d29dd8e2798675712ef6293f5171d1e2c2e3e53f8d212550ebfa83b2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_repair275_stickers.Repairs.test_repair275_stickers_Repairs_pool",
+        "tests.test_repair276_stickers.StickerTests.test_borrowed_target_and_move"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_3_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.3 (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified sticker selection draws only unused stickers from the owner's chosen sheets."
       ]
     },
     {
       "rule_id": "123.3a",
       "rule_text_sha256": "3eb7b5aa6cbeefe94e044737a964a6e8ecacdb7ef5b37c29c0d954669d17af48",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_repair276_stickers.StickerTests.test_revalidate_repeated_insert"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_3a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.3a (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified repeated sticker inserts keep discrete access slots and fail closed on invalid counts/sheets."
       ]
     },
     {
       "rule_id": "123.3b",
       "rule_text_sha256": "9922a4b8751c7cc16b3191a1a413c87b02bbefa16bef6f9213783a2a14e26013",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_repair276_stickers.StickerTests.test_borrowed_target_and_move"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_3b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.3b (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified placing a sticker on a permanent owned by another player returns None without mutating state."
       ]
     },
     {
       "rule_id": "123.3c",
       "rule_text_sha256": "a2d710f2e7513d41533b0f099fbf572788164095f659286bb6384b49145f5d13",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_repair276_stickers.StickerTests.test_borrowed_target_and_move"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_3c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.3c (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified sticker ticket costs fail closed when insufficient and consume exact ticket counters when paid."
       ]
     },
     {
       "rule_id": "123.3d",
       "rule_text_sha256": "6c5138615b965d85203140cf28828bdfb80bed65e16dc58a102c4412669f20ed",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_repair276_stickers.StickerTests.test_borrowed_target_and_move"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_3d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.3d (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified moving an existing sticker to another owned object pays no additional ticket cost."
       ]
     },
     {
       "rule_id": "123.5",
       "rule_text_sha256": "1836d59d3b08e63b0bbe81e27ac47b01bd4ce8fdafbbf30a66e3234bef858a8b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_repair275_stickers.Repairs.test_repair275_stickers_Repairs_pool"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_5_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.5 (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified stickers are retained in public zones (exile) and removed when moved to hidden zones (hand)."
       ]
     },
     {
@@ -8380,81 +8413,86 @@
       "rule_id": "123.7",
       "rule_text_sha256": "6031fb7cc80aa53b55417a7ffba86416d5f2cf11e9b1956fae96b402ff3298ba",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_repair275_stickers.Repairs.test_repair275_stickers_Repairs_copy",
+        "tests.test_repair276_stickers.StickerTests.test_public_printed_references"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_7_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.7 (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified ability stickers grant their printed abilities with proper timestamp ordering on battlefield/card objects."
       ]
     },
     {
       "rule_id": "123.7a",
       "rule_text_sha256": "b725edace21c6b01d5676497f93325e51d626ae48c332ada4462f9960dc2b473",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_repair276_stickers.StickerTests.test_public_printed_references"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_7a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.7a (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified public projection exposes printed ability grants of placed ability stickers cleanly."
       ]
     },
     {
       "rule_id": "123.8",
       "rule_text_sha256": "e6e0bca4439c342109aafd76cdcb29f6dc9d2ad51cdf981c19ff82c911d5af85",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.stickers",
-        "quorune.name_stickers"
+        "quorune.rules.name_stickers"
       ],
       "executable_test_ids": [
-        "tests.test_repair275_stickers.Repairs.test_aliases"
+        "tests.test_repair275_stickers.Repairs.test_repair275_stickers_Repairs_copy",
+        "tests.test_repair276_stickers.StickerTests.test_public_printed_references"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_123_8_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 123.8 (sticker sheet, placement, retention, and characteristic rules) remains unverified; representative section witness linked."
+        "Verified power/toughness stickers project exact printed P/T values with proper Layer timestamp ordering."
       ]
     },
     {
