@@ -480,6 +480,10 @@ def event_outcome_runtime_dependencies(program):
 
     if dependencies := meld_pair_runtime_dependencies(program):
         return dependencies
+    from .redoubled_stormsinger import redoubled_stormsinger_runtime_dependencies
+
+    if dependencies := redoubled_stormsinger_runtime_dependencies(program):
+        return dependencies
     from .main_phase_combats import main_phase_combat_program_dependencies
     if dependencies := main_phase_combat_program_dependencies(program):
         return dependencies

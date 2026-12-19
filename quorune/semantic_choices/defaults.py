@@ -70,6 +70,8 @@ from .balor import BalorArtifactSacrificeChoiceHandler
 from .descendants_fury import DescendantsFurySacrificeChoiceHandler
 from .lazav_dimir_mastermind import LazavCopyChoiceHandler
 from .thousand_moons_smithy import ThousandMoonsSmithyTransformChoiceHandler
+from .mishra_claimed_by_gix import MishraMeldChoiceHandler
+from .redoubled_stormsinger import RedoubledStormsingerChoiceHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
 from .optional_hand_plot import OptionalHandPlotChoice
 from .saga_treasure_sacrifice import SagaTreasureSacrificeChoice
@@ -467,6 +469,8 @@ def _selection_and_replacement_handlers():
         DescendantsFurySacrificeChoiceHandler(),
         LazavCopyChoiceHandler(),
         ThousandMoonsSmithyTransformChoiceHandler(),
+        MishraMeldChoiceHandler(),
+        RedoubledStormsingerChoiceHandler(),
         EndStepSacrificeRevealLesserHandler(),
         IndustrialAdvancementSacrificeHandler(),
         IndustrialAdvancementSelectHandler(),
