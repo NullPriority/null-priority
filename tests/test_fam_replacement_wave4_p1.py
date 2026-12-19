@@ -49,6 +49,18 @@ PINNED_DB = Path(
 )
 
 
+def _registry_without(*cap_ids: str) -> CapabilityRegistry:
+    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    excluded = set(cap_ids)
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "caps.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        reg = CapabilityRegistry.from_path(path)
+        reg.mark_evidence_verified("0" * 64)
+        return reg
+
+
 def _extended_registry_with(cap_id: str, *, official_rules: list[str], dependencies: list[str]) -> CapabilityRegistry:
     raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
     if not any(row["id"] == cap_id for row in raw["capabilities"]):
@@ -164,19 +176,24 @@ class ReplacementFamilyWave4P1Tests(unittest.TestCase):
 
     def test_repl4_library_of_leng_fail_closed_under_default_registry_and_cost_discard(self) -> None:
         record = self.db.lookup("Library of Leng")
-        # Default registry MUST fail closed until coordinator registers the capability ID.
-        ir_default = compile_oracle_card(
+        # Registered default registry compiles exact; removing the capability must still fail closed.
+        ir_registered = compile_oracle_card(
             record, capability_registry=self.default_caps, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", ir_registered.status, ir_registered.material_residuals)
+        stripped_caps = _registry_without(EFFECT_DISCARD_LIBRARY_TOP_CAPABILITY)
+        ir_default = compile_oracle_card(
+            record, capability_registry=stripped_caps, capability_profile="commander_review",
         )
         self.assertNotEqual("exact", ir_default.status)
         prog_default = compile_best_available_card_program(
             self.db, record,
             semantic_registry=SemanticRegistry(),
-            capability_registry=self.default_caps,
+            capability_registry=stripped_caps,
             capability_profile="commander_review",
         )
         bound_default = bind_card_program_runtime(
-            prog_default, capability_registry=self.default_caps, profile="commander_review",
+            prog_default, capability_registry=stripped_caps, profile="commander_review",
         )
         self.assertFalse(bound_default["strict_capability_ready"])
 
@@ -187,9 +204,18 @@ class ReplacementFamilyWave4P1Tests(unittest.TestCase):
         from quorune.semantic_runtime.components import _runtime_component_registries
 
         default_zone_reg = sr_zone_replacements.default_zone_change_replacement_registry()
-        self.assertFalse(
+        self.assertTrue(
             any(row["handler_id"] == EFFECT_DISCARD_LIBRARY_TOP_HANDLER for row in default_zone_reg.inventory())
         )
+        with patch.object(sr_zone_replacements, "load_default_capability_registry", return_value=stripped_caps):
+            sr_zone_replacements.default_zone_change_replacement_registry.cache_clear()
+            try:
+                stripped_zone_reg = sr_zone_replacements.default_zone_change_replacement_registry()
+                self.assertFalse(
+                    any(row["handler_id"] == EFFECT_DISCARD_LIBRARY_TOP_HANDLER for row in stripped_zone_reg.inventory())
+                )
+            finally:
+                sr_zone_replacements.default_zone_change_replacement_registry.cache_clear()
         ir_ext = compile_oracle_card(
             record, capability_registry=self.ext_caps, capability_profile="commander_review",
         )
@@ -378,15 +404,29 @@ class ReplacementFamilyWave4P1Tests(unittest.TestCase):
             dependencies=["zone.change.destination_replacement"],
         )
         record = self.db.lookup("Containment Priest")
-        # Default registry fails closed; handler absent from default replacement registry.
-        self.assertNotEqual(
+        # Registered default registry compiles exact & includes handler; stripped registry fails closed.
+        self.assertEqual(
             "exact",
             compile_oracle_card(record, capability_registry=self.default_caps, capability_profile="commander_review").status,
         )
         default_zone_reg = sr_zone_replacements.default_zone_change_replacement_registry()
-        self.assertFalse(
+        self.assertTrue(
             any(row["handler_id"] == NONCAST_CREATURE_ENTRY_EXILE_HANDLER for row in default_zone_reg.inventory())
         )
+        stripped_caps = _registry_without(NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY)
+        self.assertNotEqual(
+            "exact",
+            compile_oracle_card(record, capability_registry=stripped_caps, capability_profile="commander_review").status,
+        )
+        with patch.object(sr_zone_replacements, "load_default_capability_registry", return_value=stripped_caps):
+            sr_zone_replacements.default_zone_change_replacement_registry.cache_clear()
+            try:
+                stripped_zone_reg = sr_zone_replacements.default_zone_change_replacement_registry()
+                self.assertFalse(
+                    any(row["handler_id"] == NONCAST_CREATURE_ENTRY_EXILE_HANDLER for row in stripped_zone_reg.inventory())
+                )
+            finally:
+                sr_zone_replacements.default_zone_change_replacement_registry.cache_clear()
 
         # Extended registry compiles Containment Priest exact & binds strictly.
         self.assertEqual(

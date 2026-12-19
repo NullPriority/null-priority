@@ -76,6 +76,18 @@ PINNED_DB = Path(
 )
 
 
+def _registry_without(*cap_ids: str) -> CapabilityRegistry:
+    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    excluded = set(cap_ids)
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "caps.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        reg = CapabilityRegistry.from_path(path)
+        reg.mark_evidence_verified("0" * 64)
+        return reg
+
+
 def _extended_registry_with(specs: list[tuple[str, list[str], list[str]]]) -> CapabilityRegistry:
     raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
     for cap_id, official_rules, dependencies in specs:
@@ -360,11 +372,22 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
             sr_zone_replacements.default_zone_change_replacement_registry.cache_clear()
 
     def test_repl6_szadek_damage_registry_conditional_registration(self) -> None:
-        # Absent from default registry (no startup crash).
+        # Present in registered default registry.
         default_reg = sr_damage_replacements.default_damage_replacement_registry()
-        self.assertFalse(
+        self.assertTrue(
             any(row["handler_id"] == COMBAT_DAMAGE_COUNTERS_MILL_HANDLER for row in default_reg.inventory())
         )
+        # Absent when capability is stripped (no startup crash).
+        stripped_caps = _registry_without(COMBAT_DAMAGE_COUNTERS_MILL_CAPABILITY)
+        sr_damage_replacements.default_damage_replacement_registry.cache_clear()
+        try:
+            with patch.object(sr_damage_replacements, "load_default_capability_registry", return_value=stripped_caps):
+                stripped_reg = sr_damage_replacements.default_damage_replacement_registry()
+                self.assertFalse(
+                    any(row["handler_id"] == COMBAT_DAMAGE_COUNTERS_MILL_HANDLER for row in stripped_reg.inventory())
+                )
+        finally:
+            sr_damage_replacements.default_damage_replacement_registry.cache_clear()
 
         # Registered and frozen when capability is present.
         ext_caps = _extended_registry_with([
@@ -389,9 +412,12 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
         prepare_fixture_main_phase(session, "A")
         engine = session.engine
 
-        # Default registry fails closed.
+        # Stripped registry fails closed.
+        stripped_caps = _registry_without(COSMIC_INTERVENTION_CAPABILITY)
         with self.assertRaisesRegex(GameRuleError, COSMIC_INTERVENTION_CAPABILITY):
-            commit_cosmic_intervention_shield(engine, source_ref="C99", controller="A")
+            commit_cosmic_intervention_shield(
+                engine, source_ref="C99", controller="A", capability_registry=stripped_caps,
+            )
 
         ext_caps = _extended_registry_with([
             (
@@ -460,16 +486,19 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
         prepare_fixture_main_phase(session, "A")
         engine = session.engine
 
-        # Default registry fails closed.
+        # Stripped registry fails closed.
+        stripped_caps = _registry_without(EYE_FOR_AN_EYE_CAPABILITY, MIRROR_STRIKE_CAPABILITY)
         with self.assertRaisesRegex(GameRuleError, EYE_FOR_AN_EYE_CAPABILITY):
             commit_eye_for_an_eye_shield(
                 engine, source_ref="C1", protected_player="A",
                 chosen_source_id="O2", chosen_source_logical_id="L2",
+                capability_registry=stripped_caps,
             )
         with self.assertRaisesRegex(GameRuleError, MIRROR_STRIKE_CAPABILITY):
             commit_mirror_strike_shield(
                 engine, source_ref="C2", protected_player="A",
                 attacker_object_id="O3", attacker_logical_object_id="L3",
+                capability_registry=stripped_caps,
             )
 
         ext_caps = _extended_registry_with([
@@ -562,7 +591,13 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
         # Non-match returns None.
         self.assertIsNone(match_replacement_shield_lowering("Draw a card.", capability_registry=self.default_caps))
 
-        # All 5 fail closed under default registry.
+        # All 5 fail closed under stripped registry (and lower cleanly under registered default registry).
+        stripped_caps = _registry_without(
+            NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY,
+            COSMIC_INTERVENTION_CAPABILITY,
+            EYE_FOR_AN_EYE_CAPABILITY,
+            MIRROR_STRIKE_CAPABILITY,
+        )
         for text, expected_cap in (
             (hallowed, NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY),
             (mistcaller, NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY),
@@ -570,13 +605,16 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
             (eye, EYE_FOR_AN_EYE_CAPABILITY),
             (mirror, MIRROR_STRIKE_CAPABILITY),
         ):
+            self.assertIsNotNone(match_replacement_shield_lowering(text, capability_registry=self.default_caps))
             with self.assertRaisesRegex(ValueError, expected_cap):
-                match_replacement_shield_lowering(text, capability_registry=self.default_caps)
+                match_replacement_shield_lowering(text, capability_registry=stripped_caps)
 
-        # commit_noncast_creature_entry_exile fails closed under default registry.
+        # commit_noncast_creature_entry_exile fails closed under stripped registry.
         session = _make_session(self)
         with self.assertRaisesRegex(GameRuleError, NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY):
-            commit_noncast_creature_entry_exile(session.engine, source_ref="C1", nontoken_only=False)
+            commit_noncast_creature_entry_exile(
+                session.engine, source_ref="C1", nontoken_only=False, capability_registry=stripped_caps,
+            )
 
         # Extended registry lowers all 5 cleanly with exact closed descriptors.
         ext_caps = _extended_registry_with([
