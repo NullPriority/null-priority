@@ -6,19 +6,81 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_68 import (
-    SPHINX_ACTIVATE_CAPS,
-    SPHINX_ACTIVATE_DEPS,
-    SPHINX_TRIGGER_CAPS,
-    SPHINX_TRIGGER_DEPS,
-    SUNKEN_PALACE_CAPS,
-    SUNKEN_PALACE_DEPS,
-    TARMOGOYF_NEST_CAPS,
-    TARMOGOYF_NEST_DEPS,
-    TEMPT_WITH_MAYHEM_CAPS,
-    TEMPT_WITH_MAYHEM_DEPS,
-    TITANS_VANGUARD_CAPS,
-    TITANS_VANGUARD_DEPS,
+SPHINX_ACTIVATE_CAPS: tuple[str, ...] = (
+    'activation.energy.fixed_payment',
+    'activation.energy.pay_x_draw_x_cards',
+    'cost.energy.fixed_resolution_payment',
+    'zone.draw.library_to_hand',
+)
+SPHINX_ACTIVATE_DEPS: tuple[str, ...] = (
+    'activation.energy.fixed_payment',
+    'cost.energy.fixed_resolution_payment',
+    'zone.draw.library_to_hand',
+)
+SPHINX_TRIGGER_CAPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'life.gain.fixed_public_scope',
+    'trigger.life_gain.get_that_many_energy_counters',
+    'trigger.placement.apnap',
+)
+SPHINX_TRIGGER_DEPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'life.gain.fixed_public_scope',
+    'trigger.placement.apnap',
+)
+SUNKEN_PALACE_CAPS: tuple[str, ...] = (
+    'activation.cost.exile_graveyard_cards',
+    'activation.mana.exile_seven_graveyard_copy_spell_or_ability_on_spend',
+    'activation.selected_zone_change.fixed',
+    'mana.activated.fixed_output',
+    'stack.copy.additional_spell_copy',
+    'stack.copy.paid_nonmana_activation',
+)
+SUNKEN_PALACE_DEPS: tuple[str, ...] = (
+    'activation.cost.exile_graveyard_cards',
+    'activation.selected_zone_change.fixed',
+    'mana.activated.fixed_output',
+    'stack.copy.additional_spell_copy',
+    'stack.copy.paid_nonmana_activation',
+)
+TARMOGOYF_NEST_CAPS: tuple[str, ...] = (
+    'attachment.aura.simple_object',
+    'condition.history.graveyard_card_types',
+    'continuous.power_toughness.live_quantity',
+    'static.aura.grant_create_tarmogoyf_token_ability',
+    'token.creation.fixed_definition',
+)
+TARMOGOYF_NEST_DEPS: tuple[str, ...] = (
+    'attachment.aura.simple_object',
+    'condition.history.graveyard_card_types',
+    'continuous.power_toughness.live_quantity',
+    'token.creation.fixed_definition',
+)
+TEMPT_WITH_MAYHEM_CAPS: tuple[str, ...] = (
+    'spell.tempting_offer.copy_target_instant_or_sorcery',
+    'stack.copy.additional_spell_copy',
+    'stack.copy.fixed_instant_or_sorcery',
+    'target.revalidate_resolution',
+)
+TEMPT_WITH_MAYHEM_DEPS: tuple[str, ...] = (
+    'stack.copy.additional_spell_copy',
+    'stack.copy.fixed_instant_or_sorcery',
+    'target.revalidate_resolution',
+)
+TITANS_VANGUARD_CAPS: tuple[str, ...] = (
+    'continuous.characteristics.devoid',
+    'counter.placement.mixed_controlled_recipients_plus_one',
+    'trigger.cast_or_attack.colorless_creatures_plus_one_counter',
+    'trigger.event.normalized_self_attack',
+    'trigger.event.normalized_spell_cast',
+    'trigger.placement.apnap',
+)
+TITANS_VANGUARD_DEPS: tuple[str, ...] = (
+    'continuous.characteristics.devoid',
+    'counter.placement.mixed_controlled_recipients_plus_one',
+    'trigger.event.normalized_self_attack',
+    'trigger.event.normalized_spell_cast',
+    'trigger.placement.apnap',
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs

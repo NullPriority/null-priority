@@ -6,30 +6,146 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_59 import (
-    CACHE_GRAB_CAPS,
-    CACHE_GRAB_DEPS,
-    COMMUNAL_BREWING_ALL_CAPS,
-    COMMUNAL_BREWING_CAST_CAPS,
-    COMMUNAL_BREWING_CAST_DEPS,
-    COMMUNAL_BREWING_ETB_CAPS,
-    COMMUNAL_BREWING_ETB_DEPS,
-    DOMRI_PLUS_ONE_CAPS,
-    DOMRI_PLUS_ONE_DEPS,
-    ECHOING_ASSAULT_TRIGGER_CAPS,
-    ECHOING_ASSAULT_TRIGGER_DEPS,
-    EVERCOAT_ALL_CAPS,
-    EVERCOAT_DAMAGE_CAPS,
-    EVERCOAT_DAMAGE_DEPS,
-    EVERCOAT_HIDEAWAY_CAPS,
-    EVERCOAT_HIDEAWAY_DEPS,
-    FISHERS_TALENT_ALL_CAPS,
-    FISHERS_TALENT_FISH_TO_SHARK_CAPS,
-    FISHERS_TALENT_FISH_TO_SHARK_DEPS,
-    FISHERS_TALENT_SHARK_TO_OCTOPUS_CAPS,
-    FISHERS_TALENT_SHARK_TO_OCTOPUS_DEPS,
-    FISHERS_TALENT_UPKEEP_CAPS,
-    FISHERS_TALENT_UPKEEP_DEPS,
+CACHE_GRAB_CAPS: tuple[str, ...] = (
+    'spell.mill_four_optional_permanent_squirrel_food',
+    'token.creation.fixed_definition',
+    'zone.mill.food_paid_public_permanent_recovery',
+)
+CACHE_GRAB_DEPS: tuple[str, ...] = (
+    'token.creation.fixed_definition',
+    'zone.mill.food_paid_public_permanent_recovery',
+)
+COMMUNAL_BREWING_ALL_CAPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'trigger.etb.any_opponents_draw_ingredient_counters',
+    'trigger.event.normalized_public_action',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+    'trigger.spell_cast.creature_enters_with_ingredient_counters',
+    'zone.draw.library_to_hand',
+)
+COMMUNAL_BREWING_CAST_CAPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'trigger.spell_cast.creature_enters_with_ingredient_counters',
+)
+COMMUNAL_BREWING_CAST_DEPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+COMMUNAL_BREWING_ETB_CAPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'trigger.etb.any_opponents_draw_ingredient_counters',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+    'zone.draw.library_to_hand',
+)
+COMMUNAL_BREWING_ETB_DEPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'trigger.event.normalized_zone_change',
+    'trigger.placement.apnap',
+    'zone.draw.library_to_hand',
+)
+DOMRI_PLUS_ONE_CAPS: tuple[str, ...] = (
+    'activation.loyalty.add_red_or_green_creature_spells_cant_be_countered',
+    'activation.loyalty.positive_counter_cost',
+    'mana.activated.fixed_output',
+)
+DOMRI_PLUS_ONE_DEPS: tuple[str, ...] = (
+    'activation.loyalty.positive_counter_cost',
+    'mana.activated.fixed_output',
+)
+ECHOING_ASSAULT_TRIGGER_CAPS: tuple[str, ...] = (
+    'token.creation.fixed_copy',
+    'trigger.attack_player.copy_nontoken_attacker_1_1_tapped_attacking_sac',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+ECHOING_ASSAULT_TRIGGER_DEPS: tuple[str, ...] = (
+    'token.creation.fixed_copy',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+EVERCOAT_ALL_CAPS: tuple[str, ...] = (
+    'static.double_hideaway_three',
+    'trigger.combat_damage_player.play_linked_hideaway_free',
+    'trigger.event.normalized_public_action',
+    'trigger.event.normalized_zone_change',
+    'trigger.keyword.hideaway_numbered',
+    'trigger.placement.apnap',
+    'zone.exile.linked_hideaway_play',
+)
+EVERCOAT_DAMAGE_CAPS: tuple[str, ...] = (
+    'trigger.combat_damage_player.play_linked_hideaway_free',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.exile.linked_hideaway_play',
+)
+EVERCOAT_DAMAGE_DEPS: tuple[str, ...] = (
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.exile.linked_hideaway_play',
+)
+EVERCOAT_HIDEAWAY_CAPS: tuple[str, ...] = (
+    'static.double_hideaway_three',
+    'trigger.event.normalized_zone_change',
+    'trigger.keyword.hideaway_numbered',
+    'trigger.placement.apnap',
+)
+EVERCOAT_HIDEAWAY_DEPS: tuple[str, ...] = (
+    'trigger.event.normalized_zone_change',
+    'trigger.keyword.hideaway_numbered',
+    'trigger.placement.apnap',
+)
+FISHERS_TALENT_ALL_CAPS: tuple[str, ...] = (
+    'permanent.class.fixed_lifecycle',
+    'replacement.token_creation.fish_to_shark',
+    'replacement.token_creation.shark_to_octopus',
+    'token.creation.fixed_definition',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'trigger.upkeep.look_top_reveal_land_fish_then_draw',
+    'zone.change.destination_replacement',
+    'zone.draw.library_to_hand',
+)
+FISHERS_TALENT_FISH_TO_SHARK_CAPS: tuple[str, ...] = (
+    'permanent.class.fixed_lifecycle',
+    'replacement.token_creation.fish_to_shark',
+    'token.creation.fixed_definition',
+    'zone.change.destination_replacement',
+)
+FISHERS_TALENT_FISH_TO_SHARK_DEPS: tuple[str, ...] = (
+    'permanent.class.fixed_lifecycle',
+    'token.creation.fixed_definition',
+    'zone.change.destination_replacement',
+)
+FISHERS_TALENT_SHARK_TO_OCTOPUS_CAPS: tuple[str, ...] = (
+    'permanent.class.fixed_lifecycle',
+    'replacement.token_creation.shark_to_octopus',
+    'token.creation.fixed_definition',
+    'zone.change.destination_replacement',
+)
+FISHERS_TALENT_SHARK_TO_OCTOPUS_DEPS: tuple[str, ...] = (
+    'permanent.class.fixed_lifecycle',
+    'token.creation.fixed_definition',
+    'zone.change.destination_replacement',
+)
+FISHERS_TALENT_UPKEEP_CAPS: tuple[str, ...] = (
+    'permanent.class.fixed_lifecycle',
+    'token.creation.fixed_definition',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'trigger.upkeep.look_top_reveal_land_fish_then_draw',
+    'zone.draw.library_to_hand',
+)
+FISHERS_TALENT_UPKEEP_DEPS: tuple[str, ...] = (
+    'permanent.class.fixed_lifecycle',
+    'token.creation.fixed_definition',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.draw.library_to_hand',
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
