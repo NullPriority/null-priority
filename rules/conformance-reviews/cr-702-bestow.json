@@ -28,31 +28,39 @@
       "rule_id": "702.103a",
       "rule_text_sha256": "2acddd15013569f1897e956a6cc16e0e2aba7ade8642430be8180b46fc92dbbe",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.bestow.FixedManaBestowSpec",
+        "quorune.bestow.VariableManaBestowSpec",
         "quorune.compiler.bestow_nodes.fixed_mana_bestow_keyword_node",
-        "quorune.rules.casting.costs.build_cast_cost_options"
+        "quorune.semantic_runtime.bestow.VariableManaBestowHandler",
+        "quorune.rules.casting.costs.build_cast_cost_options",
+        "quorune.rules.casting.affordable_x"
       ],
       "executable_test_ids": [
         "tests.test_bestow_rules.FixedManaBestowCompilerTests.test_fixed_mana_bestow_compiles_capability_closed",
-        "tests.test_bestow_rules.FixedManaBestowCompilerTests.test_variable_bestow_remains_source_spanned_residual"
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_cast_attaches_and_applies_static_modifier",
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_rejects_noncreature_target_before_payment",
+        "tests.test_rules_b2w7_bestow_evolve_ward.B2W7VariableBestowTests.test_b2w7_702_103a_variable_bestow_compiles_exact_and_rejects_malformed_specs",
+        "tests.test_rules_b2w7_bestow_evolve_ward.B2W7VariableBestowTests.test_b2w7_702_103a_variable_bestow_live_cast_attaches_with_x_counters_and_replays"
       ],
       "required_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "Variable and nonordinary Bestow costs remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "The complete-card-admitted descriptor supplies one server-authored alternate cost and Aura target schema."
+        "Promoted in B2 Wave 7: both fixed ordinary-mana Bestow (casting.bestow.fixed_mana) and variable-mana Bestow (casting.bestow.variable_mana, e.g. Nyxborn Hydra Bestow {X}{G}{G}) are trusted, compile exact with zero residuals, reject malformed specs/unsupported hybrid or snow costs/noncreature targets fail-closed, cast as Enchantment \u2014 Aura with X +1/+1 counters attached to the creature target, and replay identically. (No printed MTG card uses hybrid, Phyrexian, or snow Bestow.)"
       ]
     },
     {
