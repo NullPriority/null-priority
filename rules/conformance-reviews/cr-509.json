@@ -360,14 +360,14 @@
         "effects_that_make_attackers_blocked_or_unblocked_not_implemented"
       ],
       "notes": [
-        "A represented attacker remains blocked when its blockers leave, but generic effects that change blocked status are absent."
+        "Blocked attackers stay blocked when blockers leave, and commit_engine_blocked_status transitions unblocked->blocked without a physical blocker; generic effects transitioning blocked->unblocked remain absent."
       ]
     },
     {
       "rule_id": "509.1i",
       "rule_text_sha256": "384d458e1f3e2bb589a0f4caeef208012d6b9761f8d79c52969ff8ae2bf6bb73",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -376,23 +376,23 @@
         "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_509_1i_2a_block_triggers_enqueue_before_priority",
         "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_declarations_finish_before_apnap_trigger_placement",
         "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_flanking_and_bushido_share_one_sealed_apnap_batch",
-        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_malformed_transition_rolls_back_final_block_declaration",
-        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_transition_is_public_without_hidden_cards",
-        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_transition_replays_exactly",
-        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_empty_final_defender_seals_only_prior_block_triggers"
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_empty_final_defender_seals_only_prior_block_triggers",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_transition_replays_exactly"
       ],
       "required_scenarios": [
         "positive",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "The complete blocker declaration sequence in 509.1 remains open, including nonmana costs."
+      "covered_scenarios": [
+        "positive",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "An explicit empty final response releases prior block triggers once without creating triggers for an idle blocker. Automatic no-choice handling is separate."
+        "Verified live in B3 Wave 2: all represented block-declaration triggers fire once per sealed block transition after all defenders finish declaring, including an empty final defender response."
       ]
     },
     {
@@ -427,24 +427,32 @@
       "rule_id": "509.2a",
       "rule_text_sha256": "0884d94e20b5fbe0f73fd28454f82d70ee3d3a9b006dae325f3aa3edd8a920a9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers",
         "quorune.trigger_processing.enqueue_trigger_batch"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_509_1i_2a_block_triggers_enqueue_before_priority",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_declarations_finish_before_apnap_trigger_placement",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_flanking_and_bushido_share_one_sealed_apnap_batch",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_empty_final_defender_seals_only_prior_block_triggers"
+      ],
       "required_scenarios": [
         "positive",
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "declare_blockers_trigger_apnap_batch_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Complete collection and APNAP ordering of declaration-process triggers before priority is absent."
+        "Verified live in B3 Wave 2: enqueue_block_transition_triggers merges block-declaration triggers and earlier CR 509.1 triggers into one sealed APNAP batch via enqueue_trigger_batch before active player receives priority."
       ]
     },
     {
@@ -534,16 +542,16 @@
       "rule_id": "509.3c",
       "rule_text_sha256": "34933c196ef4a96a371ad963ea74cd4dbf57a04edac35acfa7b2f3ce6949352e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers",
-        "quorune.event_counter_reference.event_counter_recipient_context"
+        "quorune.block_transition_engine_adapter.commit_engine_blocked_status"
       ],
       "executable_test_ids": [
-        "tests.test_combat_phase_rules.PrintedCombatRemovalTests.test_actual_gustcloak_runner_decline_and_stun_replacement_preserve_combat_rules",
-        "tests.test_combat_phase_rules.PrintedCombatRemovalTests.test_actual_gustcloak_savior_does_not_untap_the_returned_attacker"
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_509_3c_becomes_blocked_once_per_combat_including_effect_without_blocker",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_blocks_and_becomes_blocked_by_pair_cardinality_and_put_blocking"
       ],
       "required_scenarios": [
         "positive",
@@ -555,11 +563,9 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "effects_that_make_an_attacker_blocked_without_a_blocker_incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Declared blocking produces one transition per newly blocked attacker. The optional untap and removal uses that original incarnation. Effects that directly make an attacker blocked without a blocker remain incomplete."
+        "Verified live in B3 Wave 2: creature.becomes_blocked fires once per newly blocked attacker even against multiple blockers, fires on commit_engine_blocked_status without a physical blocker only when unblocked, and does not refire on put-blocking an already-blocked attacker."
       ]
     },
     {
@@ -596,22 +602,30 @@
       "rule_id": "509.3e",
       "rule_text_sha256": "4d9e10beb7263a3367d3f106b41a65c2841a7b6b6768924ea1899cbcbad8baea",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.block_transitions.BlockCounterparts",
+        "quorune.block_transition_engine_adapter.dispatch_count_changes",
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_509_3e_numeric_block_count_exact_and_at_least_changes"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "numeric_block_count_trigger_conditions_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Exact and at-least blocker-count trigger conditions and later relationship changes are absent."
+        "Verified live in B3 Wave 2: BlockCounterparts.changed_matches handles exact and at-least numeric block counts across declaration, addition, and removal, and dispatch_count_changes emits creature.block_count_changed only for surviving subjects whose count changed."
       ]
     },
     {

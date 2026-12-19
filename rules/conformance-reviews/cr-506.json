@@ -124,39 +124,54 @@
       "rule_id": "506.2b",
       "rule_text_sha256": "892115c08f2eab6e8190e28570ad0d919ebb7017cf11404378d98883ad582ee2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.rules.team_combat.TeamCombat.read",
+        "quorune.rules.block_declaration.validate_block_assignments",
+        "quorune.engine.CommanderEngine._finish_attack_declaration"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_506_2b_shared_team_turns_assign_attacking_and_defending_teams",
+        "tests.test_teamcombat_obligations.TeamCombatObligations.test_idle_partner_and_rotating_active_player",
+        "tests.test_teamcombat_obligations.TeamCombatObligations.test_partner_defense_uses_sealed_recipient_but_cannot_bypass_solver",
+        "tests.test_teamcombat_obligations.TeamCombatObligations.test_attack_on_ally_and_uncontrolled_blocker_rejected_atomically"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "shared_team_turns_and_attacking_defending_teams_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "The engine models individual Commander seats, not shared teams."
+        "Verified live in B3 Wave 1: shared team turns (Two-Headed Giant / Archenemy) assign the entire active team as attacking and nonactive team as defending across rotating active seats, while ordinary FFA keeps only the active player attacking."
       ]
     },
     {
       "rule_id": "506.3",
       "rule_text_sha256": "35f4eaff922306ad65b2348647af3482de3c1fe4ed196274e12c5b94cd5cc79c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._attack_declaration_error",
-        "CommanderEngine._can_block",
-        "CommanderEngine._complete_attackers"
+        "quorune.combat_relationship_state.eligible_combat_types",
+        "quorune.combat_relationship_state.eligible_combat_role",
+        "quorune.engine.CommanderEngine._attack_target_details",
+        "quorune.rules.attacking_card_entry.commit_attacking_entry",
+        "quorune.block_transition_engine_adapter.commit_engine_put_blocking"
       ],
       "executable_test_ids": [
-        "tests.test_combat_phase_rules.CombatPhaseRuleTests.test_supported_attacking_and_defending_roles_are_authoritative",
-        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_only_currently_eligible_creatures_are_offered"
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_506_3_only_creatures_attack_or_block_and_valid_destinations",
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_506_3g_effect_cannot_make_battle_attacking_or_blocking",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_hybrid_blocking_creature_planeswalker_type_transitions",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_put_blocking_validates_defended_player_and_active_attacker"
       ],
       "required_scenarios": [
         "positive",
@@ -167,13 +182,12 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "multiplayer"
       ],
-      "blockers": [
-        "generic_entry_attacking_or_blocking_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Declarations require non-Battle creatures and represented destinations are players, planeswalkers, and Battles. Generic effect-created attacking or blocking combatants remain absent."
+        "Verified live in B3 Wave 1: declarations, attacking entry, put-blocking, and reselection all enforce non-Battle creature eligibility via eligible_combat_role, and attack destinations accept only defending players, planeswalkers, and battles."
       ]
     },
     {
@@ -371,22 +385,31 @@
       "rule_id": "506.3g",
       "rule_text_sha256": "63e9a5ca199fbc45f96045f3547a7944aa1ad187859e2a4a9315181bdd270d43",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.combat_relationship_state.eligible_combat_types",
+        "quorune.combat_relationship_state.eligible_combat_role",
+        "quorune.rules.attacking_card_entry.commit_attacking_entry",
+        "quorune.block_transition_engine_adapter.commit_engine_put_blocking"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_506_3g_effect_cannot_make_battle_attacking_or_blocking"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "effect_driven_becomes_attacking_or_blocking_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "There is no generic effect operation that makes an existing permanent attacking or blocking."
+        "Verified live in B3 Wave 1: eligible_combat_types excludes battle even for Battle Creatures, so resolving effects that would make a battle attacking or blocking do nothing while ordinary creatures proceed."
       ]
     },
     {
