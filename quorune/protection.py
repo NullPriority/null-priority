@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Protocol
 
-from .ability_fragments import ProtectionSpec
+from .ability_fragments import ProtectionQualityKind, ProtectionSpec
 from .native_rules import native
 
 if TYPE_CHECKING:
@@ -81,11 +81,88 @@ def protection_fragments_to_dicts(values: Iterable[ProtectionSpec]) -> list[dict
     return _protection.protection_fragments_to_dicts(values)
 
 
+ALL_PROTECTION_COLORS: tuple[str, ...] = ("W", "U", "B", "R", "G")
+
+
+def expand_protection_set(values: Iterable[ProtectionSpec]) -> tuple[ProtectionSpec, ...]:
+    """CR 702.16i: expand a set of protection qualities into separate ProtectionSpec abilities.
+
+    Preserves first-seen order and removes exact duplicates.
+    """
+    seen: set[ProtectionSpec] = set()
+    expanded: list[ProtectionSpec] = []
+    for item in values:
+        if not isinstance(item, ProtectionSpec):
+            raise TypeError(f"Expected ProtectionSpec, got {type(item).__name__}")
+        if item not in seen:
+            seen.add(item)
+            expanded.append(item)
+    return tuple(expanded)
+
+
+def protection_from_each_color_specs(*, excluded: Iterable[str] = ()) -> tuple[ProtectionSpec, ...]:
+    """CR 702.16i: separate ProtectionSpec abilities for each WUBRG color not in ``excluded``."""
+    excluded_set = {str(color).upper() for color in excluded}
+    return tuple(
+        ProtectionSpec(ProtectionQualityKind.COLOR, color)
+        for color in ALL_PROTECTION_COLORS
+        if color not in excluded_set
+    )
+
+
+def protection_from_each_player_specs(seats: Iterable[str]) -> tuple[ProtectionSpec, ...]:
+    """CR 702.16i: separate ProtectionSpec abilities for each player seat in ``seats``."""
+    return expand_protection_set(
+        ProtectionSpec(ProtectionQualityKind.PLAYER, seat, schema_version=4)
+        for seat in seats
+    )
+
+
+def protection_from_each_verdict(
+    specs: Iterable[ProtectionSpec],
+    source: ProtectionSource | None,
+    *,
+    retaining_aura: str | None = None,
+    retaining_attachment=None,
+    simultaneous_sources=(),
+    source_player: str | None = None,
+) -> ProtectionVerdict:
+    """CR 702.16i: evaluate a 'protection from each [set]' expansion as separate abilities.
+
+    Returns BLOCKED if any individual protection ability blocks the source,
+    UNRESOLVED if none blocks and at least one is unresolved, else ALLOWED.
+    """
+    unresolved = False
+    for spec in expand_protection_set(specs):
+        single = {
+            "keywords": ["Protection"],
+            "ability_fragments": protection_fragments_to_dicts((spec,)),
+        }
+        verdict = protection_verdict(
+            single,
+            source,
+            retaining_aura=retaining_aura,
+            retaining_attachment=retaining_attachment,
+            simultaneous_sources=simultaneous_sources,
+            source_player=source_player,
+        )
+        if verdict is ProtectionVerdict.BLOCKED:
+            return ProtectionVerdict.BLOCKED
+        if verdict is ProtectionVerdict.UNRESOLVED:
+            unresolved = True
+    return ProtectionVerdict.UNRESOLVED if unresolved else ProtectionVerdict.ALLOWED
+
+
 __all__ = [
+    "ALL_PROTECTION_COLORS",
     "ProtectionSource",
     "ProtectionVerdict",
     "ProtectionQueryHost",
+    "expand_protection_set",
     "protection_fragments_to_dicts",
+    "protection_from_each_color_specs",
+    "protection_from_each_player_specs",
+    "protection_from_each_verdict",
     "protection_verdict",
     "protection_verdict_for_damage",
     "protection_verdict_for_ref",
