@@ -176,11 +176,27 @@ def validate_exile_scan_program_scope(program, values, dependencies):
                 or program.effects[0].get("op") != NONLAND_SCAN_OPERATION
                 or program.effects[0].get("schema_version") != SHUFFLED_NONLAND_REVEAL_VERSION):
             raise ValueError("The shuffled nonland reveal requires one complete untargeted resolving spell")
-    from ..discover_model import uses_capped_nonland_scan
+    from ..discover_model import uses_capped_nonland_scan, uses_source_power_nonland_scan
     from .effect_shape_walkers import nested_effects
 
     if any(uses_capped_nonland_scan(effect) for effect in nested_effects(values)):
         validate_capped_nonland_entry_program(program)
+    if any(uses_source_power_nonland_scan(effect) for effect in nested_effects(values)):
+        validate_source_power_nonland_attack_program(program)
+
+
+def validate_source_power_nonland_attack_program(program):
+    from ..discover_model import uses_source_power_nonland_scan, validate_nonland_scan_effect
+
+    if (
+        (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+        or FrozenMap(program.event_condition or {}) != FrozenMap({"field": "card", "op": "eq", "value": "$source.ref"})
+        or program.handlers or program.target_schema is not None
+        or program.cost_schema is not None or program.trigger_limit is not None
+        or len(program.effects) != 1 or not uses_source_power_nonland_scan(program.effects[0])
+    ):
+        raise ValueError("The source-power first-nonland scan requires its original self-attack trigger")
+    validate_nonland_scan_effect(program.effects[0])
 
 
 def validate_capped_nonland_entry_program(program):

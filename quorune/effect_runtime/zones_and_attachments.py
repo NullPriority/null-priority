@@ -93,6 +93,14 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
             return apply_sacrifice_reveal_creature_demon(
                 host, effect, actor=actor, operation=op, reason=reason,
             )
+        from ..rules.end_step_sacrifice_reveal_lesser import (
+            REVEAL_FIELD as KETHEK_REVEAL_FIELD, apply_sacrifice_reveal_lesser,
+        )
+
+        if KETHEK_REVEAL_FIELD in effect:
+            return apply_sacrifice_reveal_lesser(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
     if op == "move":
         from ..rules.selected_commander_entry import FIELD, apply_selected_commander_entry
         from ..rules.mixed_owner_library_choice import MOVE_FIELD

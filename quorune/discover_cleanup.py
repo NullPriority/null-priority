@@ -38,7 +38,7 @@ def execute_discover_cleanup(host,intent):
         tuple(card.object_id for card in cards),owner=supplier or intent.actor,
         randomization_key=f'{intent.stack_ref}|{purpose}|{host.state.event_sequence}',reason=reason,
         replacement_selections=intent.replacement_selections)
-    if supplier is not None or name_scan is not None:
+    if supplier is not None or name_scan is not None or intent.progress.bottom_random:
         return
     progress = intent.progress
     discovered = progress.discovered_card
