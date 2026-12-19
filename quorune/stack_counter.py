@@ -31,6 +31,7 @@ CONTROLLER_POISONED_COUNTER_FIELD = "counter_if_controller_poisoned_version"
 GREATEST_PERMANENT_MV_COUNTER_FIELD = "counter_if_mana_value_le_greatest_permanent_version"
 SHARED_CREATURE_COLOR_COUNTER_FIELD = "counter_if_shares_color_with_controlled_creature_version"
 COUNTERED_ABILITY_SOURCE_LOSS_FIELD = "countered_ability_source_loss_version"
+COUNTERED_ABILITY_SOURCE_DESTROY_FIELD = "countered_ability_source_destroy_version"
 COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD = "countered_ability_activation_lock_v1"
 PRINTED_X_SPELL_TARGET = "spell_with_printed_mana_cost_x"
 
@@ -447,7 +448,7 @@ def bind_shared_creature_color_counter(host, item, raw_effect, effect):
 
 
 def bind_conditional_stack_counter(host, item, raw_effect, effect):
-    if COUNTERED_ABILITY_SOURCE_LOSS_FIELD in raw_effect and effect.get("stack") is None:
+    if (COUNTERED_ABILITY_SOURCE_LOSS_FIELD in raw_effect or COUNTERED_ABILITY_SOURCE_DESTROY_FIELD in raw_effect) and effect.get("stack") is None:
         return None
     effect = bind_no_mana_spent_counter(host.state, raw_effect, effect)
     if effect is not None:
@@ -830,6 +831,24 @@ def counter_ability_with_source_loss(host, ref, *, source, actor, reason):
         components=(ResolutionContinuousComponent(Layer.ABILITY, "6", (ContinuousOperation("remove_all_abilities"),)),),
         duration=ContinuousEffectDuration.UNTIL_SOURCE_LEAVES,
         duration_history=presence,
+    )
+
+
+def counter_ability_with_source_destroy(host, ref, *, source, actor, reason, replacement_selections=()):
+    from .destruction import destroy_permanent_refs
+
+    target = _bound_counter_target(host, ref, source, actor, spell=False)
+    counter_stack_item(host, ref, countered_by=actor, reason=reason)
+    if any(item.stack_id == target.stack_id for item in host.state.stack):
+        return
+    if target.context.get("copied_from_stack"):
+        return
+    card = _original_ability_source(host.state, target)
+    if card is None:
+        return
+    destroy_permanent_refs(
+        host, (card.ref,), actor=actor, reason=reason,
+        replacement_selections=replacement_selections,
     )
 
 

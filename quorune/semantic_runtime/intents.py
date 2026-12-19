@@ -1212,6 +1212,7 @@ class CounterStackIntent:
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     source_controller: str | None = None
     ability_source_loss: SemanticSourceContext | None = None
+    ability_source_destroy: SemanticSourceContext | None = None
     activation_prohibition: CounterActivationProhibition | None = None
 
     def __post_init__(self) -> None:
@@ -1219,12 +1220,21 @@ class CounterStackIntent:
             from ..stack_counter import CounterActivationProhibition
 
             if (not isinstance(self.activation_prohibition, CounterActivationProhibition)
-                    or self.ability_source_loss is not None or self.counter_destination is not None):
+                    or self.ability_source_loss is not None
+                    or self.ability_source_destroy is not None
+                    or self.counter_destination is not None):
                 raise ValueError("The resolved activation prohibition requires one ordinary counter instruction")
         if self.ability_source_loss is not None and (
-            not isinstance(self.ability_source_loss, SemanticSourceContext) or self.counter_destination is not None
+            not isinstance(self.ability_source_loss, SemanticSourceContext)
+            or self.ability_source_destroy is not None
+            or self.counter_destination is not None
         ):
             raise ValueError("Countered ability source loss requires a typed plain-counter source")
+        if self.ability_source_destroy is not None and (
+            not isinstance(self.ability_source_destroy, SemanticSourceContext)
+            or self.counter_destination is not None
+        ):
+            raise ValueError("Countered ability source destruction requires a typed plain-counter source")
         if self.source_controller is not None and (type(self.source_controller) is not str or not self.source_controller):
             raise ValueError("Counter source controller must be a player identity")
         if self.counter_destination is not None:
