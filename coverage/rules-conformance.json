@@ -1,14 +1,14 @@
 {
   "assertion_kind_counts": {
-    "executable_engine": 518,
+    "executable_engine": 525,
     "inventory_only": 1473,
     "static_traceability": 512,
-    "unsupported_fail_closed": 828
+    "unsupported_fail_closed": 821
   },
   "behavioral_cases": 1325,
-  "behavioral_passing_cases": 479,
-  "behavioral_passing_fraction": 0.361509,
-  "blocked_cases": 846,
+  "behavioral_passing_cases": 486,
+  "behavioral_passing_fraction": 0.366792,
+  "blocked_cases": 839,
   "classification_counts": {
     "behavioral": 1325,
     "definition_only": 512,
@@ -21,13 +21,13 @@
   "inventory_only_cases": 1473,
   "schema_version": 1,
   "semantic_failing_cases": 0,
-  "semantic_passing_cases": 500,
+  "semantic_passing_cases": 507,
   "skipped_cases": 0,
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "status_counts": {
-    "blocked": 846,
+    "blocked": 839,
     "definition_only": 512,
-    "passing": 500,
+    "passing": 507,
     "unreviewed": 1473
   },
   "total_cases": 3331,

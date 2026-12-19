@@ -4731,27 +4731,32 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_107_1a_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-107.1a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "107.1"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_half_player_life_hand_and_creature_results_have_closed_rounding_contracts",
+        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_half_quantity_arithmetic_and_malformed_fields_are_closed",
+        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual",
+        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fractional_selection_state_rejects_changed_sealed_counts_and_domains",
+        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_private_draw_then_half_life_requires_both_component_owners"
       ],
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
         "quorune.scalar_effect_amounts"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.1a (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified across all 5 FractionalPlayerResultCompilerTests (closed rounding contracts, malformed fields, unknown domains, dependency owners)."
       ],
       "required_scenarios": [
         "positive",
@@ -4767,7 +4772,7 @@
         "end_line": 455,
         "start_line": 454
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -9314,19 +9319,22 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_111_10u_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-111.10u",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "111.10"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_profiles_results_and_dependency_mutants_fail_closed",
         "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
       ],
       "implementation_components": [
@@ -9334,7 +9342,7 @@
         "quorune.rules.token_definitions"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10u (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Verified Lander predefined token profile, results, and fail-closed definition/dependency mutants."
       ],
       "required_scenarios": [
         "positive",
@@ -9350,22 +9358,25 @@
         "end_line": 707,
         "start_line": 706
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_111_10v_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-111.10v",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "111.10"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_profiles_results_and_dependency_mutants_fail_closed",
         "tests.test_fixed_token_creation_effects.AdditionalPredefinedTokenCompilerTests.test_lander_and_mutagen_definitions_require_complete_specific_profiles"
       ],
       "implementation_components": [
@@ -9373,7 +9384,7 @@
         "quorune.rules.token_definitions"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 111.10v (token creation and predefined token rules) remains unverified; representative section witness linked."
+        "Verified Mutagen predefined token profile, results, and fail-closed definition/dependency mutants."
       ],
       "required_scenarios": [
         "positive",
@@ -9389,7 +9400,7 @@
         "end_line": 709,
         "start_line": 708
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -11540,19 +11551,26 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_114_2_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-114.2",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "114"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_emblem_creation.EmblemCreationTests.test_preparation_is_immutable_and_allocates_nothing",
+        "tests.test_emblem_creation.EmblemCreationTests.test_emblem_ownership_public_command_object_and_journal",
+        "tests.test_emblem_creation.EmblemCreationTests.test_invalid_or_stale_owner_and_empty_abilities_fail_before_allocation",
+        "tests.test_emblem_creation.EmblemCreationTests.test_each_emblem_has_a_distinct_identity_and_multiple_sources_persist",
+        "tests.test_emblem_creation.EmblemCreationTests.test_commit_omission_is_killed_by_object_and_journal_witness",
         "tests.test_emblem_creation.EmblemCapabilityClosureTests.test_ring_requires_creation_owner_while_unrelated_draw_remains_available"
       ],
       "implementation_components": [
@@ -11560,7 +11578,7 @@
         "quorune.engine.CommanderEngine"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 114.2 (emblem creation and command-zone rules) remains unverified; representative section witness linked."
+        "Verified across all 6 EmblemCreationTests & EmblemCapabilityClosureTests (ownership, public command object, invalid/stale owner reject, journal witness)."
       ],
       "required_scenarios": [
         "positive",
@@ -11576,22 +11594,29 @@
         "end_line": 832,
         "start_line": 831
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_114_3_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-114.3",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "114"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_emblem_creation.EmblemCreationTests.test_preparation_is_immutable_and_allocates_nothing",
+        "tests.test_emblem_creation.EmblemCreationTests.test_emblem_ownership_public_command_object_and_journal",
+        "tests.test_emblem_creation.EmblemCreationTests.test_invalid_or_stale_owner_and_empty_abilities_fail_before_allocation",
+        "tests.test_emblem_creation.EmblemCreationTests.test_each_emblem_has_a_distinct_identity_and_multiple_sources_persist",
+        "tests.test_emblem_creation.EmblemCreationTests.test_commit_omission_is_killed_by_object_and_journal_witness",
         "tests.test_emblem_creation.EmblemCapabilityClosureTests.test_ring_requires_creation_owner_while_unrelated_draw_remains_available"
       ],
       "implementation_components": [
@@ -11599,7 +11624,7 @@
         "quorune.engine.CommanderEngine"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 114.3 (emblem creation and command-zone rules) remains unverified; representative section witness linked."
+        "Verified across all 6 EmblemCreationTests (emblems carry only their defining abilities with distinct identity and no extra card/permanent characteristics)."
       ],
       "required_scenarios": [
         "positive",
@@ -11615,22 +11640,29 @@
         "end_line": 834,
         "start_line": 833
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_114_4_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-114.4",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "114"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
+        "tests.test_emblem_creation.EmblemCreationTests.test_preparation_is_immutable_and_allocates_nothing",
+        "tests.test_emblem_creation.EmblemCreationTests.test_emblem_ownership_public_command_object_and_journal",
+        "tests.test_emblem_creation.EmblemCreationTests.test_invalid_or_stale_owner_and_empty_abilities_fail_before_allocation",
+        "tests.test_emblem_creation.EmblemCreationTests.test_each_emblem_has_a_distinct_identity_and_multiple_sources_persist",
+        "tests.test_emblem_creation.EmblemCreationTests.test_commit_omission_is_killed_by_object_and_journal_witness",
         "tests.test_emblem_creation.EmblemCapabilityClosureTests.test_ring_requires_creation_owner_while_unrelated_draw_remains_available"
       ],
       "implementation_components": [
@@ -11638,7 +11670,7 @@
         "quorune.engine.CommanderEngine"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 114.4 (emblem creation and command-zone rules) remains unverified; representative section witness linked."
+        "Verified across all 6 EmblemCreationTests (emblems persist and function in the command zone across multiple sources and Ring owner checks)."
       ],
       "required_scenarios": [
         "positive",
@@ -11654,7 +11686,7 @@
         "end_line": 836,
         "start_line": 835
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -16153,27 +16185,31 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_119_6_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-119.6",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "119"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_a290_7_test_life_state.LifeStateTests.test_cr118_life_quote_and_announced_x_agree_with_payment_at_negative_life"
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_life_boundary",
+        "tests.test_player_loss_boundaries.PlayerLossBoundaryTests.test_mixed_losses_after_partial_draw",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_life_and_poison_losses_do_not_stop_concession_or_last_player_victory"
       ],
       "implementation_components": [
-        "quorune.engine.CommanderEngine",
-        "quorune.life_events"
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.state_based_execution.commit_state_based_principal_changes"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 119.6 (life total, gain/loss, and life-payment rules) remains unverified; representative section witness linked."
+        "Verified across test_life_boundary, test_mixed_losses_after_partial_draw, and test_protected_life_and_poison_losses_do_not_stop_concession_or_last_player_victory."
       ],
       "required_scenarios": [
         "positive",
@@ -16189,7 +16225,7 @@
         "end_line": 1079,
         "start_line": 1078
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
