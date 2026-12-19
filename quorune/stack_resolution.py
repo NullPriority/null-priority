@@ -159,6 +159,7 @@ def bind_ability_resolution_ordinals(host, item, effects):
     from .rules.landfall_resolution_ordinal import bind_landfall_ordinal
     from .rules.opponent_upkeep_impulse_draw_replacement import bind_opponent_upkeep_impulse_draw_replacement
     from .rules.noncreature_cast_collection_sacrifice import bind_noncreature_cast_collection_sacrifice
+    from .rules.draw_step_exile_land_or_free_cast import bind_draw_step_exile_land_or_free_cast
     from .rules.attached_attack_power_unblockable import bind_attached_attack_power_unblockable
     from .rules.tap_enchanted_unattach_equipment import bind_tap_enchanted_unattach_equipment
     from .rules.end_step_total_toughness import bind_end_step_total_toughness
@@ -175,6 +176,9 @@ def bind_ability_resolution_ordinals(host, item, effects):
     levy_collect = bind_noncreature_cast_collection_sacrifice(host, item, prepared)
     if levy_collect is not None:
         return levy_collect
+    omen_step = bind_draw_step_exile_land_or_free_cast(host, item, prepared)
+    if omen_step is not None:
+        return omen_step
     attached_unblockable = bind_attached_attack_power_unblockable(host, item, prepared)
     if attached_unblockable is not None:
         return attached_unblockable
