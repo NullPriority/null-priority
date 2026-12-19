@@ -938,6 +938,20 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
     if power is not None and _DECLARED_POWER_PREFIX.fullmatch(match["prefix"]) is not None:
         base = compile_binding(f"Whenever this creature attacks, {match['body']}", card_name=card_name)
         return None if base is None else replace(base, minimum_declared_attack_power=int(power["minimum"]))
+    if match["prefix"].casefold() in {"when enchanted creature dies", "whenever equipped creature dies"}:
+        subtype_match = re.fullmatch(r"it was (?:a|an) (?P<subtype>[A-Za-z]+)", match["condition"], re.I)
+        subtype = canonical_creature_subtype(subtype_match["subtype"]) if subtype_match is not None else None
+        if subtype is not None:
+            base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+            if base is not None and base.event.value == "creature.dies":
+                return replace(
+                    base,
+                    public_condition={"all": [
+                        base.public_condition,
+                        {"field": "subtypes", "op": "contains_any", "value": [subtype]},
+                    ]},
+                )
+        return None
     if match["condition"].casefold() == "this card is in your graveyard":
         return _graveyard_source_intervening_binding(match, card_name=card_name, compile_binding=compile_binding)
     return _bind_public_state_trigger(
