@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
-from ..trigger_participation import WARD_EXPERIENCE_VERSION, WARD_MANA_AND_LIFE_VERSION, WardSpec
+from ..trigger_participation import (
+    WARD_DISCARD_CARD_TYPES,
+    WARD_EXPERIENCE_VERSION,
+    WARD_MANA_AND_LIFE_VERSION,
+    WARD_QUALIFIED_DISCARD_VERSION,
+    WARD_RANDOM_DISCARD_VERSION,
+    WardSpec,
+)
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .ward_sacrifice_templates import ward_sacrifice_scope
 
@@ -24,6 +31,38 @@ _DISCARD_ONE_WARD = re.compile(
     r"Ward[—-]Discard a card\.?",
     re.IGNORECASE,
 )
+_RANDOM_DISCARD_WARD = re.compile(
+    r"Ward[—–-]Discard a card at random\.?",
+    re.IGNORECASE,
+)
+_DISCARD_CARD_TYPE_PATTERN = "|".join(sorted(WARD_DISCARD_CARD_TYPES))
+_QUALIFIED_DISCARD_WARD = re.compile(
+    rf"Ward[—–-]Discard (?P<article>a|an) "
+    rf"(?P<types>(?:{_DISCARD_CARD_TYPE_PATTERN})"
+    rf"(?:, (?:{_DISCARD_CARD_TYPE_PATTERN}),? or (?:{_DISCARD_CARD_TYPE_PATTERN})"
+    rf"| or (?:{_DISCARD_CARD_TYPE_PATTERN}))?) card\.?",
+    re.IGNORECASE,
+)
+
+
+def _qualified_discard_ward_types(material: str) -> tuple[str, ...] | None:
+    match = _QUALIFIED_DISCARD_WARD.fullmatch(material)
+    if match is None:
+        return None
+    raw_types = [
+        part.strip().casefold()
+        for part in re.split(r",\s*(?:or\s+)?|\s+or\s+", match["types"].strip())
+        if part.strip()
+    ]
+    if not 1 <= len(raw_types) <= 3 or len(set(raw_types)) != len(raw_types):
+        return None
+    first = raw_types[0]
+    expected_article = "an" if first[0] in "aeiou" else "a"
+    if match["article"].casefold() != expected_article:
+        return None
+    if not set(raw_types).issubset(WARD_DISCARD_CARD_TYPES):
+        return None
+    return tuple(sorted(raw_types))
 
 
 _FIXED_BLIGHT_WARD = re.compile(r"Ward[—-]Blight (?P<amount>[1-9]\d*)\.?", re.IGNORECASE)
@@ -36,7 +75,11 @@ _EXPERIENCE_WARD = re.compile(
 
 def is_qualified_ward_clause(text: str) -> bool:
     material = text.strip()
-    return bool(_FIXED_MANA_LIFE_WARD.fullmatch(material) or _EXPERIENCE_WARD.fullmatch(material))
+    return bool(
+        _FIXED_MANA_LIFE_WARD.fullmatch(material)
+        or _EXPERIENCE_WARD.fullmatch(material)
+        or _qualified_discard_ward_types(material) is not None
+    )
 
 
 def fixed_ward_spec(text: str) -> WardSpec | None:
@@ -61,6 +104,19 @@ def fixed_ward_spec(text: str) -> WardSpec | None:
         return WardSpec(life_payment=amount) if amount > 0 else None
     if _DISCARD_ONE_WARD.fullmatch(material) is not None:
         return WardSpec(discard_cards=1)
+    if _RANDOM_DISCARD_WARD.fullmatch(material) is not None:
+        return WardSpec(
+            schema_version=WARD_RANDOM_DISCARD_VERSION,
+            discard_cards=1,
+            discard_random=True,
+        )
+    discard_types = _qualified_discard_ward_types(material)
+    if discard_types is not None:
+        return WardSpec(
+            schema_version=WARD_QUALIFIED_DISCARD_VERSION,
+            discard_cards=1,
+            discard_types_any=discard_types,
+        )
     blight = _FIXED_BLIGHT_WARD.fullmatch(material)
     if blight is not None:
         return WardSpec(blight_amount=int(blight["amount"]))
