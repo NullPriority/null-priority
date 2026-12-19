@@ -103,12 +103,14 @@ def fixed_effect_payment_spec(text: str, *, allow_source_sacrifice: bool = False
             article = 'an' if subject[0].casefold() in 'aeiou' else 'a'
             clause = f'As an additional cost to cast this spell, sacrifice {article} {subject}.'
         parsed=fixed_sacrifice_additional_cost_template(clause)
+        count=1
         if parsed is not None:predicate=ObjectQuerySpec.from_dict(parsed.descriptor['predicate'])
         else:
-            zone_cost=fixed_zone_change_additional_cost_template(clause)
+            zone_cost=fixed_zone_change_additional_cost_template(clause,allow_counted=not another)
             if zone_cost is None or zone_cost.operation!='sacrifice_one':return None
             predicate=zone_cost.predicate
-        return FixedEffectPaymentSpec('sacrifice',schema_version=6 if another else 2,
+            count=zone_cost.count
+        return FixedEffectPaymentSpec('sacrifice',amount=count,schema_version=6 if another else 2,
             predicate=replace(predicate,controller='$controller',exclude_ref='$source.zone_object' if another else None))
     return None
 

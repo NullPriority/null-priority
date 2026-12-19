@@ -350,7 +350,14 @@ fn zone_payment(
         "sacrifice" => "battlefield",
         _ => "graveyard",
     };
-    if (kind != "exile" && !(amount.eq(1)? || kind == "discard" && amount.eq(2)?))
+    if (kind != "exile"
+        && !(amount.eq(1)?
+            || kind == "discard" && amount.eq(2)?
+            || kind == "sacrifice"
+                && !another
+                && integer(&amount)
+                && amount.ge(2)?
+                && amount.le(5)?))
         || !maybe_query(predicate)?
         || !predicate.getattr("zones")?.eq((zone,))?
     {
@@ -421,8 +428,8 @@ fn zone_payment(
                 && !subset(
                     &tuple(py, &[subtype])?,
                     &[
-                        "aura", "clue", "desert", "food", "forest", "island", "mountain", "plains",
-                        "room", "swamp", "treasure",
+                        "aura", "blood", "clue", "desert", "food", "forest", "island", "mountain",
+                        "plains", "room", "swamp", "treasure",
                     ],
                 )?
             {
@@ -434,8 +441,7 @@ fn zone_payment(
         && (!no_fields(predicate, &["controller", "token"])?
             || truth(&predicate.getattr("subtypes_all")?)?
             || truth(&predicate.getattr("subtypes_any")?)?
-            || truth(&predicate.getattr("supertypes_all")?)?
-            || truth(&predicate.getattr("excluded_types")?)?)
+            || truth(&predicate.getattr("supertypes_all")?)?)
     {
         return Err(invalid(
             "Discard costs use only the closed owned-card quality",

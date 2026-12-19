@@ -20,7 +20,7 @@ _PLURAL_NOUNS = {
     'enchantments': 'enchantment', 'lands': 'land', 'permanents': 'permanent',
     'forests': 'forest', 'islands': 'island', 'mountains': 'mountain',
     'swamps': 'swamp', 'plains': 'plains', 'treasures': 'treasure',
-    'foods': 'food', 'clues': 'clue',
+    'foods': 'food', 'clues': 'clue', 'tokens': 'token',
 }
 
 
