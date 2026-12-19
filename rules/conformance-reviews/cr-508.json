@@ -1222,23 +1222,38 @@
       "rule_id": "508.7d",
       "rule_text_sha256": "bf991ecf23b36140db29c1331e1f31dc4a0ba30b839cc12dc3f236bcac74e694",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.rules.variant_spec.VariantSpec",
+        "quorune.rules.variant_spec.Attack",
+        "quorune.rules.team_combat.TeamCombat.read",
+        "quorune.rules.team_combat.TeamCombat.reachable_defenders",
+        "quorune.rules.next_turn_attack_restrictions.attack_declaration_targets",
+        "quorune.engine.CommanderEngine._combat_targets",
+        "quorune.combat_relationship_state.reselect_attack"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w7_508_509_close.RulesB6W7CloseTests.test_b6w7_508_7d_reselection_respects_attack_left_right_and_multiple",
+        "tests.test_closure273_added_limits.AttackLimits.test_multiple_and_direction"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "single_defending_player_multiplayer_option_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "The attack-multiple-players option and its reselection boundary are not configurable."
-      ]
+        "Promoted in B6-w7: Attack.LEFT / Attack.RIGHT / Attack.MULTIPLE options and reselection boundaries are implemented and verified live across player, planeswalker, and battle targets."
+      ],
+      "source_file": "cr-508.json",
+      "evidence": "Verified live in B6-w7: VariantSpec configures Attack.LEFT, Attack.RIGHT, and Attack.MULTIPLE on state.config.multiplayer; TeamCombat.read narrows sides.defending to the single defending player for Attack.LEFT/RIGHT; CommanderEngine._combat_targets exposes only that player, planeswalkers they control, and battles they protect; and reselect_attack enforces sides.reachable_defenders across player, planeswalker, and battle reselection targets with atomic rollback on illegal targets while allowing cross-opponent reselection under Attack.MULTIPLE."
     },
     {
       "rule_id": "508.7e",
