@@ -498,7 +498,7 @@ class HandLibraryRedrawGameplayTests(unittest.TestCase):
 
     def test_actual_draw_limit_owner_applies_after_hand_returns_without_changing_arrival_counts(self):
         s=self.start(931140);source=self.add(s.engine,'Winds of Change',seat='B',zone='hand');self.closed(s,source)
-        limiter=self.add(s.engine,'Narset, Parter of Veils');mine=self.add(s.engine,'Howling Mine')
+        limiter=self.add(s.engine,'Narset, Parter of Veils');limiter.counters['loyalty']=5;mine=self.add(s.engine,'Howling Mine')
         self.closed(s,limiter);self.closed(s,mine)
         for seat in 'ABCD':self.add_hand(s,seat,2)
         self.add(s.engine,'Mountain',seat='B');self.ready(s)

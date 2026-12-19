@@ -175,7 +175,8 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         self.prepare(game, actor="D", active="D", mana={"G": 1, "C": 1})
         self.checkpoint(game)
         self.cast_for(game, "D", bears)
-        spell_identity = game.state.cards[bears.object_id].logical_object_id
+        spell_card = game.state.cards[bears.object_id]
+        spell_identity = spell_card.logical_object_id
         with patch.object(game.engine, "_dispatch_semantic_event",
                           wraps=game.engine._dispatch_semantic_event) as trace:
             self.resolve_top(game)
@@ -185,7 +186,14 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         ]
         entry, = entries
         self.assertEqual(("D", "D"), (entry["putting_player"], entry["controller"]))
-        self.assertEqual(spell_identity, entry["card_object_identity"])
+        from quorune.stack_resolution_authority_model import permanent_entry_counter
+        expected_counter = permanent_entry_counter(
+            int(spell_identity.rsplit("@", 1)[1]),
+            game.state.permanent_entry_identity_version,
+        )
+        expected_identity = f"{bears.object_id}@{expected_counter}"
+        self.assertEqual(expected_identity, entry["card_object_identity"])
+        self.assertEqual(game.state.cards[bears.object_id].logical_object_id, entry["card_object_identity"])
         self.replay(game, load=True)
 
     def test_actual_pilgrimage_pins_the_actor_of_the_one_land_placed_from_the_search(self):
