@@ -518,26 +518,30 @@
       "rule_id": "208.2b",
       "rule_text_sha256": "7c8e3415e6270da4e68b0fe1e6aaebfce7ddb24470e9a537c38fc5b016e163f6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation._base_characteristic_state",
+        "quorune.rules.cross_zone_characteristics.project_live_stats"
       ],
       "executable_test_ids": [
-        "tests.test_characteristic_life_exchange.CharacteristicLifeExchangeTests.test_equal_life_and_modified_power_still_set_the_base_under_a_life_lock"
+        "tests.test_rules_rc2_matrix4.RulesRc2Matrix4Tests.test_rc2_cr208_2b_entry_pt_copiable_values_and_off_battlefield_zero"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "entry_choice_pt_copiable_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "As-enters/turn-face-up P/T replacement copiable-value matrix and off-battlefield 0 default remain unverified."
+        "Promoted by Rule-Close-2: verifies Layer 1 copy_overrides P/T (chosen on entry or turn-face-up) sets copiable values distinct from Layer 7c modifiers (maximum_layer=Layer.COPY returns 5/4 while full eval returns 7/6), ignores non-numeric P/T overrides cleanly, resolves undefined '*' stats to 0 across all off-battlefield zones (hand/graveyard/exile/library/stack) via _base_characteristic_state without mutating printed data, fills missing creature P/T with '0'/0 via project_live_stats, and preserves None for noncreatures."
       ]
     },
     {

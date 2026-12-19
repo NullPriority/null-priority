@@ -178,17 +178,48 @@
       "rule_text_sha256": "a987356eb2831a8d92225b0096e69e8c9518495291339920203b226f8e7a89f4",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
+      "implementation_components": [
+        "quorune.beam_me_up.BeamMeUpSpec",
+        "quorune.beam_me_up.compile_beam_me_up",
+        "quorune.beam_me_up.beam_me_up_cast_allowed",
+        "quorune.beam_me_up.build_beam_me_up_option",
+        "quorune.beam_me_up.validate_beam_me_up_commit",
+        "quorune.beam_me_up.commit_beam_me_up_return",
+        "quorune.beam_me_up.mark_beam_me_up_stack_item",
+        "quorune.beam_me_up.beam_me_up_leave_stack_destination",
+        "quorune.cast_lifecycles.fixed_cast_lifecycle_resolution_destination",
+        "quorune.stack_counter.counter_stack_item",
+        "quorune.rules.casting.additional_tap_costs.reject_unbound_cast_declarations"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_spec_parse_and_type_zone_gates",
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_return_owner_hand_and_cant_be_beamed_up",
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_exiles_on_resolve_and_on_counter",
+        "tests.test_rules_rw702_rest.Rw702RestTests.test_rw702_rest_beam_me_up_remains_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [
-        "cr_702_196a_not_yet_implemented_or_tested"
+        "beam_me_up_compiler_and_casting_proposal_integration_missing",
+        "capability 'casting.beam_me_up.fixed_mana' is not yet registered in quorune/rules/capability-registry.json",
+        "non-counter stack departure redirects outside resolution and countering remain unwired"
       ],
       "notes": [
-        "Rule 702.196a (702.196 (Beam me up)) has no verified executable conformance test covering this exact rule."
+        "Rule-Close-4 added closed runtime owner quorune/beam_me_up.py and exile-on-leave-stack hooks in cast_lifecycles.py (resolution) and stack_counter.py (countering, including tuck/hand redirects) while keeping reject_unbound_cast_declarations strictly fail-closed.",
+        "Live 4-player GameEngine tests verify fixed-cost parsing, graveyard instant/sorcery gating, stolen creature returning to owner's hand, stale-receipt rejection, resolution exile, and counter exile.",
+        "Left honestly blocked pending compiler/proposal integration (0 printed Beam me up cards in local/test-data/ci.sqlite3)."
       ]
     },
     {
@@ -196,17 +227,36 @@
       "rule_text_sha256": "7bade23c3d460000371c3870c4a1e71ef04093caae2881a2cab81cb0fab3c456",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
+      "implementation_components": [
+        "quorune.beam_me_up.CANT_BE_BEAMED_UP_ANNOTATION",
+        "quorune.beam_me_up.creature_can_be_beamed_up",
+        "quorune.beam_me_up.eligible_beam_me_up_creatures",
+        "quorune.beam_me_up.build_beam_me_up_option",
+        "quorune.beam_me_up.validate_beam_me_up_commit",
+        "quorune.beam_me_up.commit_beam_me_up_return"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_return_owner_hand_and_cant_be_beamed_up"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [
-        "cr_702_196b_not_yet_implemented_or_tested"
+        "no compiler or continuous-effect producer grants 'can't be beamed up' yet",
+        "beam_me_up_compiler_and_casting_proposal_integration_missing"
       ],
       "notes": [
-        "Rule 702.196b (702.196 (Beam me up)) has no verified executable conformance test covering this exact rule."
+        "Rule-Close-4 implemented CANT_BE_BEAMED_UP_ANNOTATION / creature_can_be_beamed_up enforcement across eligible_beam_me_up_creatures, build_beam_me_up_option, validate_beam_me_up_commit (including post-quote mutation), and commit_beam_me_up_return.",
+        "Left honestly blocked pending compiler/continuous-effect producers and casting proposal integration (0 printed 'beamed up' cards in local/test-data/ci.sqlite3)."
       ]
     }
   ]

@@ -35,14 +35,23 @@
         "quorune.trigger_participation.WardSpec",
         "quorune.compiler.ward_cost_templates.fixed_ward_spec",
         "quorune.trigger_processing.TriggerProcessingOwner.collect_ward_occurrences",
-        "quorune.semantic_choices.payments.WardPaymentChoiceHandler"
+        "quorune.semantic_choices.payments.WardPaymentChoiceHandler",
+        "quorune.trigger_participation.WARD_QUALIFIED_DISCARD_VERSION",
+        "quorune.trigger_participation.WARD_RANDOM_DISCARD_VERSION",
+        "quorune.compiler.keyword_templates.printed_keyword_parts",
+        "quorune.semantic_runtime.ability_fragments.WardNonmanaAbilityFragmentHandler"
       ],
       "executable_test_ids": [
         "tests.test_trigger_processing_owner.TriggerParticipationCompilerTests.test_fixed_public_ward_costs_and_keyword_composition_compile",
         "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_ward_open_costs_remain_residual_and_removed_ability_does_not_trigger",
         "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_fixed_life_and_discard_ward_payments_use_typed_intents",
         "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_is_private_and_replays_exactly",
-        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_rejects_a_stale_card_incarnation"
+        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_rejects_a_stale_card_incarnation",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_21a_ward_qualified_and_random_discard_models",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_21a_saruman_and_alpharael_compile_ward_exact",
+        "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_qualified_discard_filters_pays_rejects_and_replays",
+        "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_qualified_discard_unpayable_counters_spell",
+        "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_random_discard_private_deterministic_and_declinable"
       ],
       "required_scenarios": [
         "positive",
@@ -61,12 +70,13 @@
         "hidden_information"
       ],
       "blockers": [
-        "random, qualified, multiple-card, optional, alternative, sacrifice, counter, energy, poison, evidence, blight, waterbend, dynamic, composite, variable, hybrid, Phyrexian, snow, and restricted Ward costs remain unsupported",
-        "granted fixed-life or discard Ward outside the closed typed static-component grammar remains unsupported"
+        "multiple-card, optional, alternative, counter, energy, poison, evidence, dynamic, composite, variable, hybrid, Phyrexian, snow, and restricted Ward costs remain unsupported",
+        "arbitrary granted Ward outside the closed typed static-component grammar remains unsupported"
       ],
       "notes": [
         "A represented Ward instance freezes its current controller, payer, target stack reference, and typed cost when the targeting event is collected, then resolves through the ordinary APNAP batch and one atomic typed payment or counter choice.",
-        "The discard-one payment exposes eligible hand identities only to the payer and pins each offered card's logical incarnation."
+        "The discard-one payment exposes eligible hand identities only to the payer and pins each offered card's logical incarnation.",
+        "Rule-Close-3: Added WardSpec schema_version=8 (qualified card-type discard, closing Saruman of Many Colors) and schema_version=9 (random discard via RandomDiscardIntent, closing Alpharael, Stonechosen with 0 card residuals), plus 3-part comma merging in keyword_templates.printed_keyword_parts and FrozenMap tuple deserialization in WardSpec.from_dict. All 17 distinct printed Ward lines in ci.sqlite3 now parse; kept blocked for the open-ended CR 702.21a cost/grant umbrella."
       ]
     },
     {

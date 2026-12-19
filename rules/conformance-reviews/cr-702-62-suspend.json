@@ -73,7 +73,7 @@
       ],
       "notes": [
         "The hand action uses current timing but not target availability or printed spell payment, public exile and counter owners commit atomically, both triggers are counterable and incarnation-pinned, and the optional free cast reuses ordinary targets, additional costs, stack construction, and control-duration Haste.",
-        "The fine-grained lifecycle capability is trusted while the aggregate rule remains blocked at the stated exclusions."
+        "Rule-Close-4 confirmed aggregate CR 702.62a remains an open grammar/lifecycle umbrella; left honestly blocked."
       ]
     },
     {

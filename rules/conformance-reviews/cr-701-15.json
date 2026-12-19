@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/goad.json"],
-      "executable_test_ids": ["tests.test_goad_rules.GoadRuleTests.test_contract_traces_every_goad_rule"],
+      "implementation_components": [
+        "mechanics/contracts/goad.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_goad_rules.GoadRuleTests.test_contract_traces_every_goad_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; CR 701.15a-d carry the behavioral rules."]
+      "notes": [
+        "Section heading; CR 701.15a-d carry the behavioral rules."
+      ]
     },
     {
       "rule_id": "701.15a",
@@ -25,17 +31,39 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["GoadDesignation", "CommanderEngine.apply_effect", "CommanderEngine._expire_goad_designations", "TurnStepOwner", "oracle_ir._effect_template"],
+      "implementation_components": [
+        "GoadDesignation",
+        "CommanderEngine.apply_effect",
+        "CommanderEngine._expire_goad_designations",
+        "TurnStepOwner",
+        "oracle_ir._effect_template"
+      ],
       "executable_test_ids": [
         "tests.test_goad_rules.GoadRuleTests.test_same_player_goad_is_redundant_and_expires_on_their_next_turn",
         "tests.test_goad_rules.GoadDepartedTurnTests.test_actual_goad_expires_before_survivors_extra_turn_after_departure",
         "tests.test_goad_rules.GoadRuleTests.test_departed_goad_waits_through_earlier_extra_turns_and_keeps_other_goader",
         "tests.test_goad_rules.GoadRuleTests.test_oracle_compiler_lowers_only_anchored_target_goad_templates"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["complete_oracle_goad_grammar_not_implemented"],
-      "notes": ["Represented goad instructions create a typed designation and expire on the goading player's next ordinary or extra turn. Current games also observe the CR 800.4m boundary after departure."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "complete_oracle_goad_grammar_not_implemented"
+      ],
+      "notes": [
+        "Represented goad instructions create a typed designation and expire on the goading player's next ordinary or extra turn. Current games also observe the CR 800.4m boundary after departure."
+      ]
     },
     {
       "rule_id": "701.15b",
@@ -44,7 +72,14 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["GoadDesignation", "GoadProhibitionHandler", "AttachedGoadSpec", "active_goading_players", "DeclarationProblem", "StateProjector"],
+      "implementation_components": [
+        "GoadDesignation",
+        "GoadProhibitionHandler",
+        "AttachedGoadSpec",
+        "active_goading_players",
+        "DeclarationProblem",
+        "StateProjector"
+      ],
       "executable_test_ids": [
         "tests.test_goad_rules.GoadRuleTests.test_single_goad_requires_another_player_when_available_and_replays",
         "tests.test_goad_rules.GoadRuleTests.test_goad_in_duel_still_requires_attacking_the_goader",
@@ -54,10 +89,26 @@
         "tests.test_goad_rules.AttachedGoadNativeTests.test_actual_predatory_impetus_requires_a_block_from_the_defending_player",
         "tests.test_goad_rules.AttachedGoadCompilerTests.test_attached_goad_rejects_open_grammar_and_malformed_descriptors"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["unrepresented_continuous_goad_subjects_conditions_and_durations"],
-      "notes": ["Goad is public and noncopiable. Timed designations end on zone change. A current Aura or Equipment contributes its controller through the live attachment. The shared solver applies one pair of requirements per goading player. Other continuous goad subjects, conditions, and durations remain outside this slice."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "unrepresented_continuous_goad_subjects_conditions_and_durations"
+      ],
+      "notes": [
+        "Goad is public and noncopiable. Timed designations end on zone change. A current Aura or Equipment contributes its controller through the live attachment. The shared solver applies one pair of requirements per goading player. Other continuous goad subjects, conditions, and durations remain outside this slice."
+      ]
     },
     {
       "rule_id": "701.15c",
@@ -66,15 +117,29 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["GoadDesignation", "CommanderEngine._attack_declaration_problem", "DeclarationProblem"],
+      "implementation_components": [
+        "GoadDesignation",
+        "CommanderEngine._attack_declaration_problem",
+        "DeclarationProblem"
+      ],
       "executable_test_ids": [
         "tests.test_goad_rules.GoadRuleTests.test_multiple_goaders_create_independent_maximized_requirements",
         "tests.test_goad_rules.GoadRuleTests.test_goaded_by_every_opponent_accepts_any_maximal_attack"
       ],
-      "required_scenarios": ["positive", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "interaction", "multiplayer"],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["Each distinct goading player creates an independent pair of requirements; the exact finite solver selects declarations satisfying the maximum possible count."]
+      "notes": [
+        "Each distinct goading player creates an independent pair of requirements; the exact finite solver selects declarations satisfying the maximum possible count."
+      ]
     },
     {
       "rule_id": "701.15d",
@@ -83,12 +148,27 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.apply_effect", "GoadDesignation"],
-      "executable_test_ids": ["tests.test_goad_rules.GoadRuleTests.test_same_player_goad_is_redundant_and_expires_on_their_next_turn"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine.apply_effect",
+        "GoadDesignation"
+      ],
+      "executable_test_ids": [
+        "tests.test_goad_rules.GoadRuleTests.test_same_player_goad_is_redundant_and_expires_on_their_next_turn"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["A second active designation from the same player has no effect and does not add attack requirements or extend the duration."]
+      "notes": [
+        "A second active designation from the same player has no effect and does not add attack requirements or extend the duration."
+      ]
     }
   ]
 }

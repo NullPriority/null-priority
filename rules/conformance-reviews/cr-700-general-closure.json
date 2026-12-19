@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 700 \u2014 General terminology, modal, pile, and game-event rules",
+  "family": "CR 700 — General terminology, modal, pile, and game-event rules",
   "cases": [
     {
       "rule_id": "700.1",
@@ -205,20 +205,37 @@
       "implementation_components": [
         "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
         "quorune.targets.available_modes",
-        "quorune.targets.target_plan"
+        "quorune.targets.target_plan",
+        "quorune.rules.delegated_mode_choice.parse_delegated_modal_header",
+        "quorune.rules.delegated_mode_choice.DelegatedModeChoicePlan",
+        "quorune.rules.delegated_mode_choice.prepare_delegated_mode_choice",
+        "quorune.rules.delegated_mode_choice.select_delegated_mode_chooser",
+        "quorune.rules.delegated_mode_choice.submit_delegated_modes"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_700_2e_header_parser_and_two_player_direct_delegation",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_700_2e_multiplayer_controller_selects_chooser_and_replay"
+      ],
       "required_scenarios": [
-        "positive",
+        "interaction",
+        "multiplayer",
         "negative",
-        "interaction"
+        "positive",
+        "replay"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "replay"
+      ],
       "blockers": [
-        "spells and abilities that delegate mode choice to a player other than their controller are not generically implemented"
+        "quorune.rules.delegated_mode_choice is not yet wired into oracle_ir.py and casting/resolution pipelines"
       ],
       "notes": [
-        "No general opponent-chosen or controller-selected-player mode delegation owner is verified across casting and resolution."
+        "Added typed, serializable CR 700.2e protocol in quorune/rules/delegated_mode_choice.py covering closed modal headers (e.g. Misfortune 'An opponent chooses one —'), direct delegation when 1 player qualifies, controller chooser-selection when >1 players qualify, team opponent_seats exclusion, 0-eligible unavailable fail-closed state, anti-spoofing, and JSON replay.",
+        "Remains honestly blocked until wired through oracle_ir.py and casting/resolution offers for live CommanderEngine spells."
       ]
     },
     {

@@ -2183,27 +2183,32 @@
       "rule_id": "107.3f",
       "rule_text_sha256": "c4c333971b6bb9101a738b356b99d565663beaca99da293ddc99f0acfb09c724",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.symbol_mana_value.mana_value_of_cost",
+        "quorune.rules.casting_additional_costs.valid_announced_x",
+        "quorune.rules.casting_additional_costs.CostXBinding",
+        "quorune.rules.stack_controller_payment_cost.referenced_cost_x",
         "quorune.scalar_effect_amounts"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_rc2_matrix4.RulesRc2Matrix4Tests.test_rc2_cr107_3f_uncosted_x_scalar_and_mana_value_semantics"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_3f_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.3f (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Promoted by Rule-Close-2: verifies positive, negative, and interaction semantics for X scalar validation (valid_announced_x, CostXBinding keeping omission None distinct from explicit 0), {X} mana valuation (mana_value_of_cost defaulting to 0 and rejecting negatives/bools/malformed costs), and live StackItem x_value reading (referenced_cost_x across spell, spell_copy, and activated_ability while rejecting triggered_ability)."
       ]
     },
     {
@@ -2299,27 +2304,30 @@
       "rule_id": "107.3j",
       "rule_text_sha256": "0c47616e7e3dea9f2efacd24d6513488c9e3f7e5942af01c2ab8d10bdc9fb37f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.activation_mana_cost.current_activation_mana_options",
         "quorune.rules.symbol_mana_value.mana_value_of_cost",
         "quorune.scalar_effect_amounts"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_rc2_matrix4.RulesRc2Matrix4Tests.test_rc2_cr107_3j_gained_ability_x_is_isolated_and_defaults_to_zero"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_3j_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.3j (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Promoted by Rule-Close-2: verifies that an ability defining X (announced_x_symbols) uses only its own announced_x without mutating base options, an ability without announced_x_symbols ignores ambient announced_x (effectively 0), zero/default announced_x adds 0 generic mana, and two independent abilities on the same object (single-{X} host vs double-{X} gained) do not leak X across abilities (exception to CR 107.3i)."
       ]
     },
     {
@@ -3050,27 +3058,30 @@
       "rule_id": "109.2c",
       "rule_text_sha256": "b8aeb422d9a0be5496f7e7bc423e2fd7860398fe0f461ec28f1a41fcd9cfb3cd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.damage_source.REPRESENTED_DAMAGE_SOURCE_ZONES",
+        "quorune.damage_prevention_creation.DamageSourceReferences",
+        "quorune.semantic_choices.engine_coordination.SemanticChoiceEngineMixin._semantic_choice_damage_source_candidates"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_affected_player_discards.ContextDiscardRuntimeTests.test_context_discard_runtime_is_private_principal_correct_and_replays"
+        "tests.test_rules_rc2_matrix4.RulesRc2Matrix4Tests.test_rc2_cr109_2c_source_description_matches_sources_across_zones"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_109_2c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 109.2c (object, characteristic, and controller rules) remains unverified; representative section witness linked."
+        "Promoted by Rule-Close-2: verifies REPRESENTED_DAMAGE_SOURCE_ZONES covers battlefield, command, exile, graveyard, and stack; DamageSourceReferences.collect/permits matches battlefield, stack spells by spell ref, graveyard/exile objects referenced by public stack items or active delayed triggers, and publicly known+revealed referenced hand cards; rejects unreferenced graveyard/hidden-hand cards, phased-out permanents, face-down objects in exile, and stale logical_object_id incarnations; verified live via CommanderEngine._semantic_choice_damage_source_candidates."
       ]
     },
     {

@@ -5293,27 +5293,32 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_107_3f_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-107.3f",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "107.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_rc2_matrix4.RulesRc2Matrix4Tests.test_rc2_cr107_3f_uncosted_x_scalar_and_mana_value_semantics"
       ],
       "implementation_components": [
         "quorune.rules.symbol_mana_value.mana_value_of_cost",
+        "quorune.rules.casting_additional_costs.valid_announced_x",
+        "quorune.rules.casting_additional_costs.CostXBinding",
+        "quorune.rules.stack_controller_payment_cost.referenced_cost_x",
         "quorune.scalar_effect_amounts"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.3f (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Promoted by Rule-Close-2: verifies positive, negative, and interaction semantics for X scalar validation (valid_announced_x, CostXBinding keeping omission None distinct from explicit 0), {X} mana valuation (mana_value_of_cost defaulting to 0 and rejecting negatives/bools/malformed costs), and live StackItem x_value reading (referenced_cost_x across spell, spell_copy, and activated_ability while rejecting triggered_ability)."
       ],
       "required_scenarios": [
         "positive",
@@ -5329,7 +5334,7 @@
         "end_line": 478,
         "start_line": 477
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -5457,27 +5462,30 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_107_3j_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-107.3j",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "107.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_rules_rc2_matrix4.RulesRc2Matrix4Tests.test_rc2_cr107_3j_gained_ability_x_is_isolated_and_defaults_to_zero"
       ],
       "implementation_components": [
+        "quorune.activation_mana_cost.current_activation_mana_options",
         "quorune.rules.symbol_mana_value.mana_value_of_cost",
         "quorune.scalar_effect_amounts"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.3j (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Promoted by Rule-Close-2: verifies that an ability defining X (announced_x_symbols) uses only its own announced_x without mutating base options, an ability without announced_x_symbols ignores ambient announced_x (effectively 0), zero/default announced_x adds 0 generic mana, and two independent abilities on the same object (single-{X} host vs double-{X} gained) do not leak X across abilities (exception to CR 107.3i)."
       ],
       "required_scenarios": [
         "positive",
@@ -5493,7 +5501,7 @@
         "end_line": 486,
         "start_line": 485
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -7398,27 +7406,30 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "cr_109_2c_full_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-109.2c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "109.2"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_fixed_affected_player_discards.ContextDiscardRuntimeTests.test_context_discard_runtime_is_private_principal_correct_and_replays"
+        "tests.test_rules_rc2_matrix4.RulesRc2Matrix4Tests.test_rc2_cr109_2c_source_description_matches_sources_across_zones"
       ],
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.damage_source.REPRESENTED_DAMAGE_SOURCE_ZONES",
+        "quorune.damage_prevention_creation.DamageSourceReferences",
+        "quorune.semantic_choices.engine_coordination.SemanticChoiceEngineMixin._semantic_choice_damage_source_candidates"
       ],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 109.2c (object, characteristic, and controller rules) remains unverified; representative section witness linked."
+        "Promoted by Rule-Close-2: verifies REPRESENTED_DAMAGE_SOURCE_ZONES covers battlefield, command, exile, graveyard, and stack; DamageSourceReferences.collect/permits matches battlefield, stack spells by spell ref, graveyard/exile objects referenced by public stack items or active delayed triggers, and publicly known+revealed referenced hand cards; rejects unreferenced graveyard/hidden-hand cards, phased-out permanents, face-down objects in exile, and stale logical_object_id incarnations; verified live via CommanderEngine._semantic_choice_damage_source_candidates."
       ],
       "required_scenarios": [
         "positive",
@@ -7434,7 +7445,7 @@
         "end_line": 590,
         "start_line": 589
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "inventory_only",
@@ -20064,14 +20075,19 @@
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_replacements_apply_in_affected_players_chosen_order",
-        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_simultaneous_counter_choices_follow_apnap"
+        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_simultaneous_counter_choices_follow_apnap",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_122_6a_placing_player_defaults_to_entering_controller_and_allows_override"
       ],
       "implementation_components": [
         "quorune.replacement.model.AffectedObject.controller",
-        "counter_placement.CounterPlacementRequest.placing_player"
+        "counter_placement.CounterPlacementRequest.placing_player",
+        "quorune.entry_counter_model.resolve_entry_counter_placing_player",
+        "quorune.entry_counters.intrinsic_entry_counter_effects",
+        "quorune.entry_counters.effect_entry_counter_effects"
       ],
       "notes": [
-        "The transaction records the placing player and the affected permanent's controller explicitly. Universal default derivation for enters-with-counter events remains blocked."
+        "Added canonical exact-case resolve_entry_counter_placing_player helper in quorune/entry_counter_model.py (defaults unspecified player to destination_controller, preserves explicit overrides, rejects malformed/whitespace seats) and verified intrinsic/effect entry counter lowering. Audited existing EffectEntryCounter call sites (death_battlefield_return, linked_death_upkeep, reanimation_followup) which already pass destination controller.",
+        "Remains honestly blocked until every unrepresented as-enters counter producer routes through this shared derivation."
       ],
       "required_scenarios": [
         "positive",
@@ -25368,26 +25384,30 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "entry_choice_pt_copiable_matrix_unverified"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-208.2b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "208.2"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_characteristic_life_exchange.CharacteristicLifeExchangeTests.test_equal_life_and_modified_power_still_set_the_base_under_a_life_lock"
+        "tests.test_rules_rc2_matrix4.RulesRc2Matrix4Tests.test_rc2_cr208_2b_entry_pt_copiable_values_and_off_battlefield_zero"
       ],
       "implementation_components": [
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation._base_characteristic_state",
+        "quorune.rules.cross_zone_characteristics.project_live_stats"
       ],
       "notes": [
-        "As-enters/turn-face-up P/T replacement copiable-value matrix and off-battlefield 0 default remain unverified."
+        "Promoted by Rule-Close-2: verifies Layer 1 copy_overrides P/T (chosen on entry or turn-face-up) sets copiable values distinct from Layer 7c modifiers (maximum_layer=Layer.COPY returns 5/4 while full eval returns 7/6), ignores non-numeric P/T overrides cleanly, resolves undefined '*' stats to 0 across all off-battlefield zones (hand/graveyard/exile/library/stack) via _base_characteristic_state without mutating printed data, fills missing creature P/T with '0'/0 via project_live_stats, and preserves None for noncreatures."
       ],
       "required_scenarios": [
         "positive",
@@ -25403,7 +25423,7 @@
         "end_line": 1522,
         "start_line": 1521
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -27694,7 +27714,8 @@
         "quorune.attachments.attach_objects"
       ],
       "notes": [
-        "Introduces Auras; simple battlefield-object Auras are reviewed in cr-303-aura-simple-object.json."
+        "Introduces Auras; simple battlefield-object Auras are reviewed in cr-303-aura-simple-object.json.",
+        "Note (rule-close-5): TypedEnchantSpec already represents player, opponent, graveyard-card, and compound Enchant shapes; CR 303.4 remains honestly blocked as the broad Aura introduction pending unusual-zone/open Enchant grammar."
       ],
       "required_scenarios": [
         "positive",
@@ -27842,29 +27863,38 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "generic controller choice when an effect would attach an Aura to multiple objects or players and complete Aura-creature SBA interactions are not exhaustively covered"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-303.4d",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "303.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_unattached_and_illegally_attached_auras_leave"
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_unattached_and_illegally_attached_auras_leave",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_303_4d_aura_cannot_enchant_itself_or_as_creature_sba",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_303_4d_multi_recipient_aura_controller_chooses_and_fails_closed"
       ],
       "implementation_components": [
         "quorune.state_based_execution.prepare_state_based_pass",
-        "quorune.attachments.attach_objects"
+        "quorune.attachments.attach_objects",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.commit_state_based_zone_and_attachment_changes",
+        "quorune.aura.runtime.MultiRecipientAuraPlan",
+        "quorune.aura.runtime.prepare_multi_recipient_aura_attachment",
+        "quorune.aura.runtime.commit_multi_recipient_aura_attachment",
+        "quorune.attachments.attachment_source_allowed"
       ],
       "notes": [
-        "Illegal/unattached Auras leave via state-based actions; multi-target attachment choice remains incomplete."
+        "Promoted in rule-close-5: added generic CR 303.4d multi-recipient controller-choice runtime helpers (MultiRecipientAuraPlan, prepare_multi_recipient_aura_attachment, commit_multi_recipient_aura_attachment) in quorune/aura/runtime.py.",
+        "Always assigns attachment choice to the Aura's controller (rejecting spoofed effect controllers), excludes self/illegal/protection-blocked recipients, resolves 0/1/>1 candidates atomically with sticker renewal, rejects creature-Auras and Battles, and verifies live CommanderEngine SBAs for forced self-attachment and Aura-creatures (moving Aura-creatures detach as part of departure, with Python/native evaluator parity)."
       ],
       "required_scenarios": [
         "positive",
@@ -27880,7 +27910,7 @@
         "end_line": 1656,
         "start_line": 1655
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -28068,16 +28098,15 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "no-entry/graveyard-from-stack/no-token behavior is certified for the closed simple-object Enchant grammar rather than every Enchant shape and producer"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-303.4i",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "303.4"
@@ -28085,14 +28114,20 @@
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_nonspell_entry_with_no_legal_object_stays_in_origin_zone",
-        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_aura_tokens_preflight_attachment_and_no_legal_object_is_not_created"
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_aura_tokens_preflight_attachment_and_no_legal_object_is_not_created",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_303_4i_illegal_and_undefined_entries_across_zones_specs_and_tokens"
       ],
       "implementation_components": [
         "quorune.aura.runtime.prepare_aura_entry",
-        "quorune.token_creation._preflight_aura_token_specs"
+        "quorune.token_creation._preflight_aura_token_specs",
+        "quorune.aura.runtime.effect_aura_target_ref",
+        "quorune.aura.runtime.preflight_aura_zone_move",
+        "quorune.aura.model.TypedEnchantSpec",
+        "quorune.aura.model.LinkedGraveyardCreatureEnchantSpec"
       ],
       "notes": [
-        "Represented Auras stay in origin zone and represented Aura tokens are not created when no legal object exists."
+        "Promoted in rule-close-5: verified CR 303.4i across SimpleEnchantSpec, TypedEnchantSpec (player/opponent and creature without flying), and LinkedGraveyardCreatureEnchantSpec for both illegal and explicit undefined targets (effect_aura_target_ref maps explicit null to empty string).",
+        "Non-stack origins remain in origin zone, stack origins route to owner's graveyard, and Aura tokens with illegal/undefined/missing legal targets are not created while legal player Aura tokens enter attached to player:<seat>."
       ],
       "required_scenarios": [
         "positive",
@@ -28108,7 +28143,7 @@
         "end_line": 1666,
         "start_line": 1665
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -33421,7 +33456,6 @@
     {
       "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "moving_object_self_inspection_not_implemented",
         "destination_zone_viewer_inspection_not_implemented",
         "entry_and_command_zone_replacement_families_not_implemented"
       ],
@@ -33448,7 +33482,8 @@
         "tests.test_graveyard_rules.GraveyardRuleTests.test_zone_replacement_preflight_rejects_malformed_and_stale_moves",
         "tests.test_graveyard_rules.GraveyardRuleTests.test_zone_replacement_snapshot_mutant_is_killed",
         "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_closed_family_lowers_to_capability_closed_card_program",
-        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_unrepresented_destination_variants_remain_residual"
+        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_unrepresented_destination_variants_remain_residual",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_400_6_source_local_inspection_visibility_gates"
       ],
       "implementation_components": [
         "CommanderEngine.move_card",
@@ -33456,10 +33491,12 @@
         "compiler.zone_templates.static_zone_destination_replacement_handler",
         "semantic_runtime.zone_replacement_model.ZoneChangeReplacementSnapshot",
         "semantic_runtime.zone_replacements.prepare_zone_change_replacement_snapshot",
-        "replacement.ordering.advance_replacement_batch"
+        "replacement.ordering.advance_replacement_batch",
+        "quorune.semantic_runtime.zone_replacement_inputs._destination_allows_source_local_inspection"
       ],
       "notes": [
-        "The bounded destination-replacement capability captures represented ambient sources and every affected object once, resolves contradictory single and simultaneous events in multiplayer APNAP order, and commits only after choice-complete preparation. A closed opponent-card graveyard-to-exile-with-counter wording family lowers to the same typed handler. Aggregate CR 400.6 remains blocked on moving-object self-inspection, destination-viewer inspection, and unrepresented entry and command-zone families."
+        "Cleaned stale blocker in rule-close-5: moving-object self-inspection visibility gating is implemented in _destination_allows_source_local_inspection (public zones, face-down battlefield destination controller only, face-down exile live viewer grant only).",
+        "Aggregate CR 400.6 remains honestly blocked on destination-viewer inspection for other players and unrepresented entry and command-zone replacement families."
       ],
       "required_scenarios": [
         "positive",
@@ -59276,29 +59313,46 @@
     {
       "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "spells and abilities that delegate mode choice to a player other than their controller are not generically implemented"
+        "quorune.rules.delegated_mode_choice is not yet wired into oracle_ir.py and casting/resolution pipelines"
       ],
       "case_id": "cr-700.2e",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "700.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_700_2e_header_parser_and_two_player_direct_delegation",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_700_2e_multiplayer_controller_selects_chooser_and_replay"
+      ],
       "implementation_components": [
         "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
         "quorune.targets.available_modes",
-        "quorune.targets.target_plan"
+        "quorune.targets.target_plan",
+        "quorune.rules.delegated_mode_choice.parse_delegated_modal_header",
+        "quorune.rules.delegated_mode_choice.DelegatedModeChoicePlan",
+        "quorune.rules.delegated_mode_choice.prepare_delegated_mode_choice",
+        "quorune.rules.delegated_mode_choice.select_delegated_mode_chooser",
+        "quorune.rules.delegated_mode_choice.submit_delegated_modes"
       ],
       "notes": [
-        "No general opponent-chosen or controller-selected-player mode delegation owner is verified across casting and resolution."
+        "Added typed, serializable CR 700.2e protocol in quorune/rules/delegated_mode_choice.py covering closed modal headers (e.g. Misfortune 'An opponent chooses one —'), direct delegation when 1 player qualifies, controller chooser-selection when >1 players qualify, team opponent_seats exclusion, 0-eligible unavailable fail-closed state, anti-spoofing, and JSON replay.",
+        "Remains honestly blocked until wired through oracle_ir.py and casting/resolution offers for live CommanderEngine spells."
       ],
       "required_scenarios": [
-        "positive",
+        "interaction",
+        "multiplayer",
         "negative",
-        "interaction"
+        "positive",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "700.2e",
@@ -68943,33 +68997,52 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "one instruction making multiple permanents explore simultaneously is not lowered",
-        "the CR 701.44d APNAP process-order decision has no typed coordinator"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-701.44d",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "negative"
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "replay"
       ],
       "dependency_rule_ids": [
         "701.44"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_explore_compiler.ExploreCompilerTests.test_unsupported_explore_variants_remain_outside_closed_grammar"
+        "tests.test_explore_compiler.ExploreCompilerTests.test_unsupported_explore_variants_remain_outside_closed_grammar",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_701_44d_multi_explore_templates_and_exclusions",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_701_44d_four_player_apnap_coordinator_and_replay",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_701_44d_prepare_batch_explore_controller_change_departure_and_phase_out",
+        "tests.test_rules_rw120_122.RulesRw120To122Tests.test_rw120_122_701_44d_coordinator_rejects_aliased_identities_and_malformed_snapshots",
+        "tests.test_rules_rw120_122.RulesRw120To122Tests.test_rw120_122_701_44d_prepare_batch_explore_refreshes_last_observed_types_and_controllers",
+        "tests.test_rules_rw120_122.RulesRw120To122Tests.test_rw120_122_701_44d_prepare_batch_explore_pending_choice_uses_observed_types_after_departure"
       ],
       "implementation_components": [
-        "quorune.compiler.explore_templates.single_explore_effect_template"
+        "quorune.compiler.explore_templates.single_explore_effect_template",
+        "quorune.compiler.explore_templates.multi_explore_effect_template",
+        "quorune.compiler.explore_templates.ExploreExplorerEntry",
+        "quorune.compiler.explore_templates.SimultaneousExploreCoordinator",
+        "quorune.semantic_runtime.explore.ExploreSubject",
+        "quorune.semantic_runtime.explore.prepare_batch_explore",
+        "quorune.semantic_choices.connive.subject_groups",
+        "quorune.semantic_choices.connive.next_subject"
       ],
       "notes": [
-        "Multiple simultaneous explorers remain a precise residual; this capability does not claim aggregate Explore completion."
+        "Promoted in rule-close-5: both previously listed blockers are resolved by multi_explore_effect_template, SimultaneousExploreCoordinator, and prepare_batch_explore (backed by subject_groups/next_subject).",
+        "Verified across 4-player APNAP ordering, multiple explorers per seat, mid-batch controller changes, departures and phase-outs preserving last-observed controller/types (CR 701.44c/d), duplicate/alias/out-of-order rejection, unsupported-grammar rejection, and JSON replay round-trips.",
+        "Actionable leftover outside this slice: oracle_ir.py does not yet route arbitrary multi-explore Oracle sentences directly into multi_explore_effect_template."
       ],
       "required_scenarios": [
+        "interaction",
+        "multiplayer",
         "negative",
-        "multiplayer"
+        "positive",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "701.44d",
@@ -68980,7 +69053,7 @@
         "end_line": 3704,
         "start_line": 3703
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -76675,7 +76748,8 @@
         "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_source_entry_removes_only_opponent_controlled_player_aura",
         "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_opponent_non_targeted_damage_is_prevented_for_the_protected_player",
         "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_live_source_qualities_and_untargeted_life_loss_replay",
-        "tests.test_commander_complement_protection.CommanderComplementProtectionTests.test_actual_equip_prices_partner_union_and_changing_source_control_replay"
+        "tests.test_commander_complement_protection.CommanderComplementProtectionTests.test_actual_equip_prices_partner_union_and_changing_source_control_replay",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
       ],
       "implementation_components": [
         "quorune/protection.py",
@@ -76687,7 +76761,8 @@
         "Added general CR 702.16i Python helpers in quorune/protection.py (expand_protection_set, protection_from_each_color_specs, protection_from_each_player_specs, protection_from_each_verdict) with parity verified against native protection_verdict across colors, complement sets, players, card types, subtypes, supertypes, names, and Kleene 3-valued OR.",
         "Live end-to-end engine + replay tests pass for Eldritch Immunity (each color, normal & overload), Commander's Plate (each color not in commander's color identity), and Absolute Virtue (each of your opponents).",
         "Leftover (outside Python ownership): native Rust ProtectionFragments.parse_protection_line only expands 'Protection from each color' directly; arbitrary non-color 'protection from each [set]' Oracle text still requires dedicated compiler handlers or Rust parser support.",
-        "Demoted honestly to blocked due to open recorded blocker."
+        "Demoted honestly to blocked due to open recorded blocker.",
+        "Rule-Close-3: Verified Commander's Plate and Eldritch Immunity compile exact with 0 residuals in ci.sqlite3 (Akroma's Will has only an unrelated modal dependency_contract residual). Kept blocked because arbitrary non-color 'protection from each [set]' Oracle text remains outside native Rust ProtectionFragments.parse_protection_line."
       ],
       "required_scenarios": [
         "positive",
@@ -77785,8 +77860,8 @@
     {
       "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "random, qualified, multiple-card, optional, alternative, sacrifice, counter, energy, poison, evidence, blight, waterbend, dynamic, composite, variable, hybrid, Phyrexian, snow, and restricted Ward costs remain unsupported",
-        "granted fixed-life or discard Ward outside the closed typed static-component grammar remains unsupported"
+        "multiple-card, optional, alternative, counter, energy, poison, evidence, dynamic, composite, variable, hybrid, Phyrexian, snow, and restricted Ward costs remain unsupported",
+        "arbitrary granted Ward outside the closed typed static-component grammar remains unsupported"
       ],
       "case_id": "cr-702.21a",
       "case_version": 1,
@@ -77808,17 +77883,27 @@
         "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_ward_open_costs_remain_residual_and_removed_ability_does_not_trigger",
         "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_fixed_life_and_discard_ward_payments_use_typed_intents",
         "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_is_private_and_replays_exactly",
-        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_rejects_a_stale_card_incarnation"
+        "tests.test_trigger_processing_owner.TriggerProcessingOwnerIntegrationTests.test_discard_ward_rejects_a_stale_card_incarnation",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_21a_ward_qualified_and_random_discard_models",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_21a_saruman_and_alpharael_compile_ward_exact",
+        "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_qualified_discard_filters_pays_rejects_and_replays",
+        "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_qualified_discard_unpayable_counters_spell",
+        "tests.test_rules_rc3_702a.Rc3WardRuntimeTests.test_rc3_702_21a_random_discard_private_deterministic_and_declinable"
       ],
       "implementation_components": [
         "quorune.trigger_participation.WardSpec",
         "quorune.compiler.ward_cost_templates.fixed_ward_spec",
         "quorune.trigger_processing.TriggerProcessingOwner.collect_ward_occurrences",
-        "quorune.semantic_choices.payments.WardPaymentChoiceHandler"
+        "quorune.semantic_choices.payments.WardPaymentChoiceHandler",
+        "quorune.trigger_participation.WARD_QUALIFIED_DISCARD_VERSION",
+        "quorune.trigger_participation.WARD_RANDOM_DISCARD_VERSION",
+        "quorune.compiler.keyword_templates.printed_keyword_parts",
+        "quorune.semantic_runtime.ability_fragments.WardNonmanaAbilityFragmentHandler"
       ],
       "notes": [
         "A represented Ward instance freezes its current controller, payer, target stack reference, and typed cost when the targeting event is collected, then resolves through the ordinary APNAP batch and one atomic typed payment or counter choice.",
-        "The discard-one payment exposes eligible hand identities only to the payer and pins each offered card's logical incarnation."
+        "The discard-one payment exposes eligible hand identities only to the payer and pins each offered card's logical incarnation.",
+        "Rule-Close-3: Added WardSpec schema_version=8 (qualified card-type discard, closing Saruman of Many Colors) and schema_version=9 (random discard via RandomDiscardIntent, closing Alpharael, Stonechosen with 0 card residuals), plus 3-part comma merging in keyword_templates.printed_keyword_parts and FrozenMap tuple deserialization in WardSpec.from_dict. All 17 distinct printed Ward lines in ci.sqlite3 now parse; kept blocked for the open-ended CR 702.21a cost/grant umbrella."
       ],
       "required_scenarios": [
         "positive",
@@ -79754,8 +79839,8 @@
     {
       "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "variable, hybrid, Phyrexian, snow, and nonmana Cycling costs are outside the closed ordinary cost grammar",
-        "Cycling modifiers and prohibitions and Cycling-related triggered abilities remain separate families"
+        "variable, hybrid, Phyrexian, snow, and nonmana Cycling costs outside fixed ordinary mana, one colored hybrid symbol, Pay 2 life, and {X}{1}{U}/{X}{2}{W} remain unsupported",
+        "Cycling cost modifiers and prohibitions (e.g., Fluctuator) and unrepresented Cycling-related triggered abilities remain separate families"
       ],
       "case_id": "cr-702.29a",
       "case_version": 1,
@@ -79776,7 +79861,8 @@
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_generic_cycling_discards_before_stack_draw_and_replays_exactly",
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_unpayable_cycling_is_not_offered_and_rejects_without_mutation",
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_four_player_cycling_draw_is_private_and_seat_scoped",
-        "tests.test_ordinary_cycling.OrdinaryCyclingCompilerTests.test_unsupported_cycling_variants_remain_precise_residuals"
+        "tests.test_ordinary_cycling.OrdinaryCyclingCompilerTests.test_unsupported_cycling_variants_remain_precise_residuals",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
       ],
       "implementation_components": [
         "quorune.cycling_abilities.OrdinaryCyclingAbilitySpec",
@@ -79786,7 +79872,8 @@
       ],
       "notes": [
         "The trusted fine-grained capability pays fixed ordinary mana and discards the same physical source as costs, then places one ordinary ability on the stack and resolves one canonical draw.",
-        "The aggregate rule remains blocked because the supported capability is deliberately narrower than every legal Cycling cost and related interaction."
+        "The aggregate rule remains blocked because the supported capability is deliberately narrower than every legal Cycling cost and related interaction.",
+        "Rule-Close-3: Verified all 5 dual-typecycling cards in ci.sqlite3 (Igneous Pouncer, Jhessian Zombies, Pale Recluse, Sanctum Plowbeast, Valley Rannet) compile exact with 0 residuals; narrowed stale blanket blocker text while keeping aggregate CR 702.29a blocked."
       ],
       "required_scenarios": [
         "positive",
@@ -80463,7 +80550,7 @@
     {
       "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "multiple, and/or, variable, and nonmana costs remain outside the fixed single-cost capability",
+        "multiple, and/or, hybrid/Phyrexian/snow, and variable or nonmana Kicker costs outside the represented single-cost, paired, positive-generic-X, and fixed nonmana slices remain unsupported",
         "copied, granted, modified, and unusual alternate-cost interactions remain excluded"
       ],
       "case_id": "cr-702.33a",
@@ -80484,16 +80571,22 @@
       "executable_test_ids": [
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay",
         "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual",
-        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_stale_kicker_contract_rolls_back"
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_stale_kicker_contract_rolls_back",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33a_type_or_subtype_sacrifice_union_model",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33a_goblin_barrage_compiles_exact",
+        "tests.test_rules_rc3_702a.Rc3KickerRuntimeTests.test_rc3_702_33a_goblin_barrage_kicker_artifact_goblin_and_negative"
       ],
       "implementation_components": [
         "quorune.kicker.FixedManaKickerSpec",
         "quorune.compiler.kicker_nodes.fixed_mana_kicker_keyword_node",
         "quorune.rules.casting.costs._initial_options",
-        "quorune.rules.casting.commit.commit_cast"
+        "quorune.rules.casting.commit.commit_cast",
+        "quorune.sacrifice_union_model.type_or_subtype_sacrifice",
+        "quorune.compiler.nonmana_kicker.compile_nonmana_kicker"
       ],
       "notes": [
-        "The bounded cost is optional additional mana composed into the ordinary total-cost transaction; aggregate CR 702.33a remains blocked."
+        "The bounded cost is optional additional mana composed into the ordinary total-cost transaction; aggregate CR 702.33a remains blocked.",
+        "Rule-Close-3: Added SacrificePredicateUnion schema_version=4 (type-or-subtype union) and wired it into compiler/nonmana_kicker.py, closing Goblin Barrage ('Kicker—Sacrifice an artifact or Goblin.') to exact 0 residuals with full runtime artifact/Goblin/negative-Elf/damage/replay tests. All 39 distinct printed Kicker lines in ci.sqlite3 now parse; kept blocked for the open-ended CR 702.33a umbrella."
       ],
       "required_scenarios": [
         "positive",
@@ -80821,13 +80914,16 @@
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual"
+        "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33h_sticker_kicker_fails_closed"
       ],
       "implementation_components": [
-        "mechanics/contracts/kicker.json"
+        "mechanics/contracts/kicker.json",
+        "quorune.compiler.sticker_nodes"
       ],
       "notes": [
-        "Sticker-dependent Kicker remains outside the normal-layout fixed-mana grammar."
+        "Sticker-dependent Kicker remains outside the normal-layout fixed-mana grammar.",
+        "Rule-Close-3: Confirmed 0 Sticker kicker cards in ci.sqlite3 and fail-closed rejection via compile_nonmana_kicker; CR 123 sticker sheets remain modeled as outside-the-game objects in quorune/compiler/sticker_nodes.py without Sticker kicker additional-cost/ticket-counter support."
       ],
       "required_scenarios": [
         "negative"
@@ -81312,7 +81408,6 @@
     {
       "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "variable X-valued Morph costs remain outside the fixed-mana and fixed-nonmana slices",
         "copied, granted, text-changed, multiface, and merged Morph grants remain excluded"
       ],
       "case_id": "cr-702.37a",
@@ -81333,17 +81428,21 @@
         "tests.test_morph_rules.FixedManaMorphCompilerTests.test_fixed_mana_morph_compiles_source_spanned_typed_program",
         "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay",
         "tests.test_morph_rules.FixedManaMorphCompilerTests.test_nonordinary_morph_costs_remain_residual",
-        "tests.test_nonmana_morph.FixedNonmanaMorphRuntimeTests.test_actual_zombie_cutthroat_pays_life_to_turn_face_up_without_a_stack_item"
+        "tests.test_nonmana_morph.FixedNonmanaMorphRuntimeTests.test_actual_zombie_cutthroat_pays_life_to_turn_face_up_without_a_stack_item",
+        "tests.test_rules_b14w9_morph_702_37.RulesB14w9Morph70237Tests.test_b14w9_warbreak_cast_face_down_resolve_turn_up_privacy_and_checkpoint"
       ],
       "implementation_components": [
         "quorune.morph.FixedManaMorphSpec",
         "quorune.nonmana_morph_model.FixedNonmanaMorphSpec",
         "quorune.compiler.keyword_nodes.fixed_mana_morph_keyword_node",
         "quorune.rules.casting.proposal.build_cast_offer",
-        "quorune.rules.morph_actions.commit_turn_face_up"
+        "quorune.rules.morph_actions.commit_turn_face_up",
+        "quorune.morph.VariableXFaceDownMethodSpec",
+        "quorune.compiled_morph.compiled_fixed_mana_face_down_method_spec"
       ],
       "notes": [
-        "Fixed ordinary-mana and fixed-nonmana Morph slices are verified; the aggregate rule remains blocked by variable X costs and excluded grant families."
+        "Fixed ordinary-mana and fixed-nonmana Morph slices are verified; the aggregate rule remains blocked by variable X costs and excluded grant families.",
+        "Rule-Close-3: Removed stale variable-X Morph blocker already closed in B14-w9 (CR 702.37f). Aggregate CR 702.37a remains honestly blocked by copied, granted, text-changed, multiface, and merged Morph grants."
       ],
       "required_scenarios": [
         "positive",
@@ -82001,7 +82100,8 @@
         "tests.test_storm_rules.StormRuntimeTests.test_storm_and_prowess_share_one_trigger_order_batch",
         "tests.test_storm_rules.StormRuntimeTests.test_spell_copies_do_not_increase_the_next_storm_count",
         "tests.test_storm_rules.StormRuntimeTests.test_stale_or_malformed_storm_choice_rolls_back",
-        "tests.test_storm_rules.StormRuntimeTests.test_four_player_storm_choice_is_public_and_replays_exactly"
+        "tests.test_storm_rules.StormRuntimeTests.test_four_player_storm_choice_is_public_and_replays_exactly",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
       ],
       "implementation_components": [
         "quorune.compiler.storm_nodes.storm_keyword_node",
@@ -82012,7 +82112,8 @@
       ],
       "notes": [
         "Each represented printed instance locks the count of other spells already cast that turn, enters the ordinary APNAP cast-trigger batch, and delegates independent copy objects and target reassignment to the existing Storm selection owner.",
-        "Wave 6 (task-312): Gravestorm test suite (21/21 OK) and Storm rules suite passed; removed stale Gravestorm blocker while keeping the two remaining Storm scope blockers honestly blocked."
+        "Wave 6 (task-312): Gravestorm test suite (21/21 OK) and Storm rules suite passed; removed stale Gravestorm blocker while keeping the two remaining Storm scope blockers honestly blocked.",
+        "Rule-Close-3: Verified Grapeshot and Brain Freeze compile exact with 0 residuals in ci.sqlite3. Aggregate CR 702.40a remains honestly blocked by granted/copied/text-changed/conditional/face-down Storm and unsupported copyable choices."
       ],
       "required_scenarios": [
         "positive",
@@ -82512,7 +82613,8 @@
         "tests.test_sunburst_rules.SunburstRuntimeTests.test_cast_payment_colors_create_entry_counters",
         "tests.test_sunburst_rules.SunburstRuntimeTests.test_printed_type_boundary_ignores_entry_type_changes",
         "tests.test_sunburst_rules.SunburstRuntimeTests.test_sunburst_counter_uses_canonical_quantity_replacement",
-        "tests.test_sunburst_rules.SunburstRuntimeTests.test_four_player_controller_scope_checkpoint_and_replay"
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_four_player_controller_scope_checkpoint_and_replay",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
       ],
       "implementation_components": [
         "quorune.semantic_runtime.sunburst.SunburstSpec",
@@ -82521,7 +82623,8 @@
         "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot"
       ],
       "notes": [
-        "Each ordinary printed instance derives +1/+1 versus charge from the printed selected face at compile time, snapshots distinct paid colors on the cast stack object, and produces one nested replacement-aware counter event before battlefield entry."
+        "Each ordinary printed instance derives +1/+1 versus charge from the printed selected face at compile time, snapshots distinct paid colors on the cast stack object, and produces one nested replacement-aware counter event before battlefield entry.",
+        "Rule-Close-3: Verified Clearwater Goblet and Engineered Explosives compile exact with 0 residuals in ci.sqlite3. Aggregate CR 702.44a remains honestly blocked by granted/copied/removed/face-down Sunburst, nonkeyword wording, and unrepresented zone/counter replacement families."
       ],
       "required_scenarios": [
         "positive",
@@ -85367,7 +85470,7 @@
       ],
       "notes": [
         "The hand action uses current timing but not target availability or printed spell payment, public exile and counter owners commit atomically, both triggers are counterable and incarnation-pinned, and the optional free cast reuses ordinary targets, additional costs, stack construction, and control-duration Haste.",
-        "The fine-grained lifecycle capability is trusted while the aggregate rule remains blocked at the stated exclusions."
+        "Rule-Close-4 confirmed aggregate CR 702.62a remains an open grammar/lifecycle umbrella; left honestly blocked."
       ],
       "required_scenarios": [
         "positive",
@@ -93642,7 +93745,7 @@
       ],
       "notes": [
         "The supported slice uses one current effective-characteristic query, exact signed selected power, immutable logical identities, canonical tap-state costs, and an additive Artifact and Creature result that retains existing card types and subtypes under CR 205.1b.",
-        "Aggregate CR 702.122a remains blocked rather than inheriting the fine-grained capability's narrower trust."
+        "Rule-Close-4 confirmed aggregate CR 702.122a remains an open variant/layer umbrella; left honestly blocked."
       ],
       "required_scenarios": [
         "positive",
@@ -94618,24 +94721,39 @@
     {
       "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "runtime effects that refer to pairing abilities by specific or aggregate name are not yet represented"
+        "runtime effects that refer to pairing abilities by specific or aggregate name are not yet lowered by the compiler"
       ],
       "case_id": "cr-702.124n",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "702.124"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_rc4_702b.RulesRc4PartnerReferenceTests.test_rc4_partner_reference_matching_exact_and_aggregate_matrix",
+        "tests.test_rules_b14w11_mentor_train_partner.RulesB14w11PartnerAndListenerAuditTests.test_b14w11_partner_with_name_matching_and_exclusions",
+        "tests.test_rules_rw702_rest.Rw702RestTests.test_rw702_rest_partner_effect_matching_semantics"
+      ],
       "implementation_components": [
-        "quorune.commander_pairing.validate_commander_pair"
+        "quorune.commander_pairing.validate_commander_pair",
+        "quorune.commander_pairing.PartnerReference",
+        "quorune.commander_pairing.partner_effect_matches",
+        "quorune.commander_pairing.printed_partner_effect_matches",
+        "quorune.commander_pairing.effective_partner_effect_matches"
       ],
       "notes": [
-        "Setup capability IDs remain distinct and do not authorize cross-variant fallback."
+        "Typed query contract (PartnerReference, partner_effect_matches, effective_partner_effect_matches) is verified across all 8 CommanderPairingKind variants, including case-insensitive Partner with name matching and exclusion of Choose a Background / Doctor's companion from unqualified references.",
+        "Rule-Close-4 left honestly blocked pending compiler/runtime effect lowering (0 printed partner-reference cards in local/test-data/ci.sqlite3)."
       ],
-      "required_scenarios": [],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
       "reviewed": true,
       "rule_id": "702.124n",
       "rule_text_sha256": "928930a6eebe3d3994381d48c5c692c35d13888ee7552ca0829c44bc17d8d1cd",
@@ -95839,28 +95957,39 @@
     {
       "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "successful Mentor resolution does not yet emit a typed mentors-another-creature occurrence",
-        "generic listeners for the exact Mentor source and target pair are not compiled",
-        "simultaneous listener placement, copy, control-change, and exact replay evidence are absent"
+        "capability 'trigger.event.creature.mentors' is not yet registered in quorune/rules/capability-registry.json",
+        "generic listeners for the exact Mentor source and target pair are not fully compiled/verified for copy, control-change, and exact replay"
       ],
       "case_id": "cr-702.134c",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
       "dependency_rule_ids": [
         "702.134"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_mentor_rules.MentorModelAndCompilerTests.test_unsupported_mentor_wording_and_blocked_dependency_fail_closed"
+        "tests.test_mentor_rules.MentorModelAndCompilerTests.test_unsupported_mentor_wording_and_blocked_dependency_fail_closed",
+        "tests.test_rules_b14w11_mentor_train_partner.RulesB14w11MentorResolvedTests.test_b14w11_mentor_resolved_occurrence_roundtrip_and_dispatch",
+        "tests.test_rules_rc4_702b.RulesRc4MentorTests.test_rc4_mentor_emits_source_target_pair_and_survives_prevention_and_departure"
       ],
       "implementation_components": [
-        "mechanics/contracts/mentor.json"
+        "mechanics/contracts/mentor.json",
+        "quorune.mentor.MENTOR_RESOLVED_EVENT",
+        "quorune.mentor.MentorResolvedOccurrence",
+        "quorune.mentor.dispatch_resolved_mentor",
+        "quorune.stack_resolution.complete_stack_resolution",
+        "quorune.compiler.keyword_event_effect_nodes._completion_event"
       ],
       "notes": [
-        "The ordinary Mentor counter result is implemented, but no downstream ability is told that one creature mentored another; such listeners remain material residuals."
+        "Closed prior occurrence-emission blocker: dispatch_resolved_mentor is wired in quorune/stack_resolution.py complete_stack_resolution.",
+        "Rule-Close-4 live 4-player GameEngine test verifies MENTOR_RESOLVED_EVENT emits exact source/target/incarnation payload on normal resolution, when counters are prevented by Solemnity (CR 702.134c triggers on resolution), and when the source leaves the battlefield before resolution; fizzled and countered Mentor triggers do not emit.",
+        "Left honestly blocked pending capability-registry registration and full listener compilation/replay verification (0 printed 'mentors' cards in local/test-data/ci.sqlite3)."
       ],
       "required_scenarios": [
         "positive",
@@ -98279,14 +98408,17 @@
     {
       "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "typed trains occurrence and listener compilation missing",
-        "listener placement, copy, control-change, privacy and replay remain unverified"
+        "capability 'trigger.event.creature.trains' is not yet registered in quorune/rules/capability-registry.json",
+        "listener compilation for 'When this creature trains' plus copy, control-change, privacy, and replay remain unverified"
       ],
       "case_id": "cr-702.149c",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
       "dependency_rule_ids": [
         "702.149"
@@ -98294,15 +98426,24 @@
       "effective_date": "2026-11-06",
       "executable_test_ids": [
         "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_unsupported_attack_counter_wording_and_blocked_dependencies_fail_closed",
-        "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_training_committed_results_distinguish_prevention_and_departure"
+        "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_training_committed_results_distinguish_prevention_and_departure",
+        "tests.test_rules_b14w11_mentor_train_partner.RulesB14w11TrainingResolvedTests.test_b14w11_training_resolved_occurrence_roundtrip_and_dispatch",
+        "tests.test_rules_rc4_702b.RulesRc4TrainingTests.test_rc4_training_emits_event_only_when_plus_one_counters_placed",
+        "tests.test_rules_rc4_702b.RulesRc4TrainingTests.test_rc4_training_countered_and_multi_instance_isolation"
       ],
       "implementation_components": [
         "mechanics/contracts/training.json",
-        "quorune.attack_transition_engine_adapter.prepare_attack_keyword_trigger_resolution",
-        "quorune.counter_placement_events.dispatch_committed_counter_events"
+        "quorune.attack_counter_triggers.TRAINING_RESOLVED_EVENT",
+        "quorune.attack_counter_triggers.TrainingResolvedOccurrence",
+        "quorune.attack_counter_triggers.record_training_placed_counters",
+        "quorune.attack_counter_triggers.dispatch_resolved_training",
+        "quorune.counter_placement_events.dispatch_committed_counter_events",
+        "quorune.stack_resolution.complete_stack_resolution"
       ],
       "notes": [
-        "Prevention, doubling, source departure and Dethrone distinguish committed placements. Generic placement loses Training provenance and cannot establish one trains occurrence per successful instance."
+        "Rule-Close-4 closed the runtime emission gap: wired record_training_placed_counters in quorune/counter_placement_events.py and dispatch_resolved_training in quorune/stack_resolution.py.",
+        "Live 4-player GameEngine tests verify TRAINING_RESOLVED_EVENT fires once for normal Training (+1) and Doubling Season (+2), does NOT fire for Solemnity (0 placed), source departure (0 placed), Dethrone, or countered triggers, cleans up transient tracking state, and keeps dual Training instances isolated with distinct occurrence_ids.",
+        "Left honestly blocked pending capability-registry registration and listener compilation (0 printed 'trains' cards in local/test-data/ci.sqlite3)."
       ],
       "required_scenarios": [
         "positive",
@@ -100846,10 +100987,8 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "disguise_cost_x_linkage_unsupported"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-702.168e",
       "case_version": 1,
       "classification": "behavioral",
@@ -100870,20 +101009,25 @@
         "tests.test_rules_b4w6_702_final.RulesB4w6DisguiseXTests.test_real_engine_disguise_x_turn_up_logs_binds_clears_ward_and_resets_zone",
         "tests.test_rules_b5w4_morph_wire.RulesB5w4VariableXMorphWireTests.test_compiler_lowers_variable_x_morph_megamorph_and_disguise",
         "tests.test_rules_b5w4_morph_wire.RulesB5w4VariableXMorphWireTests.test_compiled_morph_queries_variable_x_registry_and_fails_closed",
-        "tests.test_rules_b4w4_morph_x.RulesB4w4VariableXMorphTests.test_b4w4_variable_x_registry_validates_and_isolates_methods"
+        "tests.test_rules_b4w4_morph_x.RulesB4w4VariableXMorphTests.test_b4w4_variable_x_registry_validates_and_isolates_methods",
+        "tests.test_rules_rc4_702b.RulesRc4DisguiseXTests.test_rc4_disguise_x_binds_for_other_abilities_and_isolates_methods"
       ],
       "implementation_components": [
-        "quorune/morph.py",
-        "quorune/compiler/keyword_nodes.py",
-        "quorune/compiled_morph.py",
-        "quorune/semantic_runtime/morph.py",
-        "quorune/rules/morph_actions.py"
+        "quorune.morph.VariableXFaceDownMethodSpec",
+        "quorune.morph.compile_variable_x_disguise",
+        "quorune.morph.current_disguise_turn_up_x",
+        "quorune.morph.current_morph_turn_up_x",
+        "quorune.morph.morph_turn_up_x_annotation",
+        "quorune.compiler.keyword_nodes.fixed_mana_morph_keyword_node",
+        "quorune.compiled_morph",
+        "quorune.semantic_runtime.morph.default_variable_x_morph_registry",
+        "quorune.rules.morph_actions",
+        "quorune.rules.p2_morph_flip_triggers.collect_morph_flip_triggers"
       ],
       "notes": [
-        "Disguise {X} reuses VariableXFaceDownMethodSpec (schema 4), default_variable_x_morph_registry(), compiled_morph, and morph_actions; added compile_variable_x_disguise and current_disguise_turn_up_x symmetry helpers in quorune/morph.py.",
-        "Live 4-player GameEngine test verifies quote/offer enumeration, stackless {X}{X}{U} payment (X=2 and X=0), Ward {2} hidden-info state and removal on turn-up, permanent.turn_face_up (and mode-1 permanent.show_disguise_cost) announced_x logging, incarnation-bound X visibility before TURN_FACE_UP_EVENT, payment-failure rollback, and CR 400.7 zone reset.",
-        "Leftover (outside Python ownership): capability 'casting.disguise.variable_x' is not yet registered in quorune/rules/capability-registry.json (Wave 10 registration); local/test-data/ci.sqlite3 currently has 0 printed Disguise {X} cards.",
-        "Demoted honestly to blocked due to open recorded blocker."
+        "Promoted in Rule-Close-4 (cleared stale leftover blocker 'disguise_cost_x_linkage_unsupported' left by commit 5e3bc5ca4, matching the CR 702.37f promotion precedent in B14-w9).",
+        "Live 4-player GameEngine tests verify Disguise {X}{X}{U} quote/offer enumeration, stackless payment (X=2 and X=0), Ward {2} hidden-info state and removal on turn-up, permanent.turn_face_up announced_x logging, TURN_FACE_UP_EVENT X binding, downstream p2_morph_flip_triggers (uses_announced_x=True) reading X from both event facts and current_morph_turn_up_x fallback, method isolation rejecting Morph annotations from current_disguise_turn_up_x, payment-failure rollback, and CR 400.7 zone reset.",
+        "Actionable follow-up outside Rule-Close-4 ownership: capability 'casting.disguise.variable_x' is not yet registered in quorune/rules/capability-registry.json; local/test-data/ci.sqlite3 currently has 0 printed Disguise {X} cards."
       ],
       "required_scenarios": [
         "positive",
@@ -100900,7 +101044,7 @@
         "end_line": 5277,
         "start_line": 5276
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -104865,24 +105009,55 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "cr_702_196a_not_yet_implemented_or_tested"
+        "beam_me_up_compiler_and_casting_proposal_integration_missing",
+        "capability 'casting.beam_me_up.fixed_mana' is not yet registered in quorune/rules/capability-registry.json",
+        "non-counter stack departure redirects outside resolution and countering remain unwired"
       ],
       "case_id": "cr-702.196a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "dependency_rule_ids": [
         "702.196"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [
-        "Rule 702.196a (702.196 (Beam me up)) has no verified executable conformance test covering this exact rule."
+      "executable_test_ids": [
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_spec_parse_and_type_zone_gates",
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_return_owner_hand_and_cant_be_beamed_up",
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_exiles_on_resolve_and_on_counter",
+        "tests.test_rules_rw702_rest.Rw702RestTests.test_rw702_rest_beam_me_up_remains_fail_closed"
       ],
-      "required_scenarios": [],
+      "implementation_components": [
+        "quorune.beam_me_up.BeamMeUpSpec",
+        "quorune.beam_me_up.compile_beam_me_up",
+        "quorune.beam_me_up.beam_me_up_cast_allowed",
+        "quorune.beam_me_up.build_beam_me_up_option",
+        "quorune.beam_me_up.validate_beam_me_up_commit",
+        "quorune.beam_me_up.commit_beam_me_up_return",
+        "quorune.beam_me_up.mark_beam_me_up_stack_item",
+        "quorune.beam_me_up.beam_me_up_leave_stack_destination",
+        "quorune.cast_lifecycles.fixed_cast_lifecycle_resolution_destination",
+        "quorune.stack_counter.counter_stack_item",
+        "quorune.rules.casting.additional_tap_costs.reject_unbound_cast_declarations"
+      ],
+      "notes": [
+        "Rule-Close-4 added closed runtime owner quorune/beam_me_up.py and exile-on-leave-stack hooks in cast_lifecycles.py (resolution) and stack_counter.py (countering, including tuck/hand redirects) while keeping reject_unbound_cast_declarations strictly fail-closed.",
+        "Live 4-player GameEngine tests verify fixed-cost parsing, graveyard instant/sorcery gating, stolen creature returning to owner's hand, stale-receipt rejection, resolution exile, and counter exile.",
+        "Left honestly blocked pending compiler/proposal integration (0 printed Beam me up cards in local/test-data/ci.sqlite3)."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "reviewed": true,
       "rule_id": "702.196a",
       "rule_text_sha256": "a987356eb2831a8d92225b0096e69e8c9518495291339920203b226f8e7a89f4",
@@ -104895,24 +105070,43 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "cr_702_196b_not_yet_implemented_or_tested"
+        "no compiler or continuous-effect producer grants 'can't be beamed up' yet",
+        "beam_me_up_compiler_and_casting_proposal_integration_missing"
       ],
       "case_id": "cr-702.196b",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "702.196"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [
-        "Rule 702.196b (702.196 (Beam me up)) has no verified executable conformance test covering this exact rule."
+      "executable_test_ids": [
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_return_owner_hand_and_cant_be_beamed_up"
       ],
-      "required_scenarios": [],
+      "implementation_components": [
+        "quorune.beam_me_up.CANT_BE_BEAMED_UP_ANNOTATION",
+        "quorune.beam_me_up.creature_can_be_beamed_up",
+        "quorune.beam_me_up.eligible_beam_me_up_creatures",
+        "quorune.beam_me_up.build_beam_me_up_option",
+        "quorune.beam_me_up.validate_beam_me_up_commit",
+        "quorune.beam_me_up.commit_beam_me_up_return"
+      ],
+      "notes": [
+        "Rule-Close-4 implemented CANT_BE_BEAMED_UP_ANNOTATION / creature_can_be_beamed_up enforcement across eligible_beam_me_up_creatures, build_beam_me_up_option, validate_beam_me_up_commit (including post-quote mutation), and commit_beam_me_up_return.",
+        "Left honestly blocked pending compiler/continuous-effect producers and casting proposal integration (0 printed 'beamed up' cards in local/test-data/ci.sqlite3)."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "reviewed": true,
       "rule_id": "702.196b",
       "rule_text_sha256": "7bade23c3d460000371c3870c4a1e71ef04093caae2881a2cab81cb0fab3c456",

@@ -46,7 +46,8 @@
         "tests.test_storm_rules.StormRuntimeTests.test_storm_and_prowess_share_one_trigger_order_batch",
         "tests.test_storm_rules.StormRuntimeTests.test_spell_copies_do_not_increase_the_next_storm_count",
         "tests.test_storm_rules.StormRuntimeTests.test_stale_or_malformed_storm_choice_rolls_back",
-        "tests.test_storm_rules.StormRuntimeTests.test_four_player_storm_choice_is_public_and_replays_exactly"
+        "tests.test_storm_rules.StormRuntimeTests.test_four_player_storm_choice_is_public_and_replays_exactly",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
       ],
       "required_scenarios": [
         "positive",
@@ -70,7 +71,8 @@
       ],
       "notes": [
         "Each represented printed instance locks the count of other spells already cast that turn, enters the ordinary APNAP cast-trigger batch, and delegates independent copy objects and target reassignment to the existing Storm selection owner.",
-        "Wave 6 (task-312): Gravestorm test suite (21/21 OK) and Storm rules suite passed; removed stale Gravestorm blocker while keeping the two remaining Storm scope blockers honestly blocked."
+        "Wave 6 (task-312): Gravestorm test suite (21/21 OK) and Storm rules suite passed; removed stale Gravestorm blocker while keeping the two remaining Storm scope blockers honestly blocked.",
+        "Rule-Close-3: Verified Grapeshot and Brain Freeze compile exact with 0 residuals in ci.sqlite3. Aggregate CR 702.40a remains honestly blocked by granted/copied/text-changed/conditional/face-down Storm and unsupported copyable choices."
       ]
     },
     {

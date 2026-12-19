@@ -8772,7 +8772,8 @@
         "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_source_entry_removes_only_opponent_controlled_player_aura",
         "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_opponent_non_targeted_damage_is_prevented_for_the_protected_player",
         "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_live_source_qualities_and_untargeted_life_loss_replay",
-        "tests.test_commander_complement_protection.CommanderComplementProtectionTests.test_actual_equip_prices_partner_union_and_changing_source_control_replay"
+        "tests.test_commander_complement_protection.CommanderComplementProtectionTests.test_actual_equip_prices_partner_union_and_changing_source_control_replay",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
       ],
       "required_scenarios": [
         "positive",
@@ -8793,7 +8794,8 @@
         "Added general CR 702.16i Python helpers in quorune/protection.py (expand_protection_set, protection_from_each_color_specs, protection_from_each_player_specs, protection_from_each_verdict) with parity verified against native protection_verdict across colors, complement sets, players, card types, subtypes, supertypes, names, and Kleene 3-valued OR.",
         "Live end-to-end engine + replay tests pass for Eldritch Immunity (each color, normal & overload), Commander's Plate (each color not in commander's color identity), and Absolute Virtue (each of your opponents).",
         "Leftover (outside Python ownership): native Rust ProtectionFragments.parse_protection_line only expands 'Protection from each color' directly; arbitrary non-color 'protection from each [set]' Oracle text still requires dedicated compiler handlers or Rust parser support.",
-        "Demoted honestly to blocked due to open recorded blocker."
+        "Demoted honestly to blocked due to open recorded blocker.",
+        "Rule-Close-3: Verified Commander's Plate and Eldritch Immunity compile exact with 0 residuals in ci.sqlite3 (Akroma's Will has only an unrelated modal dependency_contract residual). Kept blocked because arbitrary non-color 'protection from each [set]' Oracle text remains outside native Rust ProtectionFragments.parse_protection_line."
       ]
     },
     {
@@ -9037,15 +9039,20 @@
       "rule_id": "702.168e",
       "rule_text_sha256": "4adc7bc2dffde147dd5e241c4c923d240976557c939b5f65df2964618b29ea63",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune/morph.py",
-        "quorune/compiler/keyword_nodes.py",
-        "quorune/compiled_morph.py",
-        "quorune/semantic_runtime/morph.py",
-        "quorune/rules/morph_actions.py"
+        "quorune.morph.VariableXFaceDownMethodSpec",
+        "quorune.morph.compile_variable_x_disguise",
+        "quorune.morph.current_disguise_turn_up_x",
+        "quorune.morph.current_morph_turn_up_x",
+        "quorune.morph.morph_turn_up_x_annotation",
+        "quorune.compiler.keyword_nodes.fixed_mana_morph_keyword_node",
+        "quorune.compiled_morph",
+        "quorune.semantic_runtime.morph.default_variable_x_morph_registry",
+        "quorune.rules.morph_actions",
+        "quorune.rules.p2_morph_flip_triggers.collect_morph_flip_triggers"
       ],
       "executable_test_ids": [
         "tests.test_rules_b4w6_702_final.RulesB4w6DisguiseXTests.test_compile_variable_x_disguise_accepts_valid_and_rejects_other_methods",
@@ -9054,7 +9061,8 @@
         "tests.test_rules_b4w6_702_final.RulesB4w6DisguiseXTests.test_real_engine_disguise_x_turn_up_logs_binds_clears_ward_and_resets_zone",
         "tests.test_rules_b5w4_morph_wire.RulesB5w4VariableXMorphWireTests.test_compiler_lowers_variable_x_morph_megamorph_and_disguise",
         "tests.test_rules_b5w4_morph_wire.RulesB5w4VariableXMorphWireTests.test_compiled_morph_queries_variable_x_registry_and_fails_closed",
-        "tests.test_rules_b4w4_morph_x.RulesB4w4VariableXMorphTests.test_b4w4_variable_x_registry_validates_and_isolates_methods"
+        "tests.test_rules_b4w4_morph_x.RulesB4w4VariableXMorphTests.test_b4w4_variable_x_registry_validates_and_isolates_methods",
+        "tests.test_rules_rc4_702b.RulesRc4DisguiseXTests.test_rc4_disguise_x_binds_for_other_abilities_and_isolates_methods"
       ],
       "required_scenarios": [
         "positive",
@@ -9068,14 +9076,11 @@
         "interaction",
         "hidden_information"
       ],
-      "blockers": [
-        "disguise_cost_x_linkage_unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Disguise {X} reuses VariableXFaceDownMethodSpec (schema 4), default_variable_x_morph_registry(), compiled_morph, and morph_actions; added compile_variable_x_disguise and current_disguise_turn_up_x symmetry helpers in quorune/morph.py.",
-        "Live 4-player GameEngine test verifies quote/offer enumeration, stackless {X}{X}{U} payment (X=2 and X=0), Ward {2} hidden-info state and removal on turn-up, permanent.turn_face_up (and mode-1 permanent.show_disguise_cost) announced_x logging, incarnation-bound X visibility before TURN_FACE_UP_EVENT, payment-failure rollback, and CR 400.7 zone reset.",
-        "Leftover (outside Python ownership): capability 'casting.disguise.variable_x' is not yet registered in quorune/rules/capability-registry.json (Wave 10 registration); local/test-data/ci.sqlite3 currently has 0 printed Disguise {X} cards.",
-        "Demoted honestly to blocked due to open recorded blocker."
+        "Promoted in Rule-Close-4 (cleared stale leftover blocker 'disguise_cost_x_linkage_unsupported' left by commit 5e3bc5ca4, matching the CR 702.37f promotion precedent in B14-w9).",
+        "Live 4-player GameEngine tests verify Disguise {X}{X}{U} quote/offer enumeration, stackless payment (X=2 and X=0), Ward {2} hidden-info state and removal on turn-up, permanent.turn_face_up announced_x logging, TURN_FACE_UP_EVENT X binding, downstream p2_morph_flip_triggers (uses_announced_x=True) reading X from both event facts and current_morph_turn_up_x fallback, method isolation rejecting Morph annotations from current_disguise_turn_up_x, payment-failure rollback, and CR 400.7 zone reset.",
+        "Actionable follow-up outside Rule-Close-4 ownership: capability 'casting.disguise.variable_x' is not yet registered in quorune/rules/capability-registry.json; local/test-data/ci.sqlite3 currently has 0 printed Disguise {X} cards."
       ]
     }
   ]

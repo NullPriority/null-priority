@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 400 \u2014 General Zones",
+  "family": "CR 400 — General Zones",
   "cases": [
     {
       "rule_id": "400",
@@ -250,7 +250,8 @@
         "compiler.zone_templates.static_zone_destination_replacement_handler",
         "semantic_runtime.zone_replacement_model.ZoneChangeReplacementSnapshot",
         "semantic_runtime.zone_replacements.prepare_zone_change_replacement_snapshot",
-        "replacement.ordering.advance_replacement_batch"
+        "replacement.ordering.advance_replacement_batch",
+        "quorune.semantic_runtime.zone_replacement_inputs._destination_allows_source_local_inspection"
       ],
       "executable_test_ids": [
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_simultaneous_move_captures_all_lki_before_mutation",
@@ -260,7 +261,8 @@
         "tests.test_graveyard_rules.GraveyardRuleTests.test_zone_replacement_preflight_rejects_malformed_and_stale_moves",
         "tests.test_graveyard_rules.GraveyardRuleTests.test_zone_replacement_snapshot_mutant_is_killed",
         "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_closed_family_lowers_to_capability_closed_card_program",
-        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_unrepresented_destination_variants_remain_residual"
+        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_unrepresented_destination_variants_remain_residual",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_400_6_source_local_inspection_visibility_gates"
       ],
       "required_scenarios": [
         "positive",
@@ -279,12 +281,12 @@
         "replay"
       ],
       "blockers": [
-        "moving_object_self_inspection_not_implemented",
         "destination_zone_viewer_inspection_not_implemented",
         "entry_and_command_zone_replacement_families_not_implemented"
       ],
       "notes": [
-        "The bounded destination-replacement capability captures represented ambient sources and every affected object once, resolves contradictory single and simultaneous events in multiplayer APNAP order, and commits only after choice-complete preparation. A closed opponent-card graveyard-to-exile-with-counter wording family lowers to the same typed handler. Aggregate CR 400.6 remains blocked on moving-object self-inspection, destination-viewer inspection, and unrepresented entry and command-zone families."
+        "Cleaned stale blocker in rule-close-5: moving-object self-inspection visibility gating is implemented in _destination_allows_source_local_inspection (public zones, face-down battlefield destination controller only, face-down exile live viewer grant only).",
+        "Aggregate CR 400.6 remains honestly blocked on destination-viewer inspection for other players and unrepresented entry and command-zone replacement families."
       ]
     },
     {

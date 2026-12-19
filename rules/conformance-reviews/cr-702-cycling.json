@@ -42,7 +42,8 @@
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_generic_cycling_discards_before_stack_draw_and_replays_exactly",
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_unpayable_cycling_is_not_offered_and_rejects_without_mutation",
         "tests.test_ordinary_cycling.OrdinaryCyclingRuntimeTests.test_four_player_cycling_draw_is_private_and_seat_scoped",
-        "tests.test_ordinary_cycling.OrdinaryCyclingCompilerTests.test_unsupported_cycling_variants_remain_precise_residuals"
+        "tests.test_ordinary_cycling.OrdinaryCyclingCompilerTests.test_unsupported_cycling_variants_remain_precise_residuals",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
       ],
       "required_scenarios": [
         "positive",
@@ -61,12 +62,13 @@
         "hidden_information"
       ],
       "blockers": [
-        "variable, hybrid, Phyrexian, snow, and nonmana Cycling costs are outside the closed ordinary cost grammar",
-        "Cycling modifiers and prohibitions and Cycling-related triggered abilities remain separate families"
+        "variable, hybrid, Phyrexian, snow, and nonmana Cycling costs outside fixed ordinary mana, one colored hybrid symbol, Pay 2 life, and {X}{1}{U}/{X}{2}{W} remain unsupported",
+        "Cycling cost modifiers and prohibitions (e.g., Fluctuator) and unrepresented Cycling-related triggered abilities remain separate families"
       ],
       "notes": [
         "The trusted fine-grained capability pays fixed ordinary mana and discards the same physical source as costs, then places one ordinary ability on the stack and resolves one canonical draw.",
-        "The aggregate rule remains blocked because the supported capability is deliberately narrower than every legal Cycling cost and related interaction."
+        "The aggregate rule remains blocked because the supported capability is deliberately narrower than every legal Cycling cost and related interaction.",
+        "Rule-Close-3: Verified all 5 dual-typecycling cards in ci.sqlite3 (Igneous Pouncer, Jhessian Zombies, Pale Recluse, Sanctum Plowbeast, Valley Rannet) compile exact with 0 residuals; narrowed stale blanket blocker text while keeping aggregate CR 702.29a blocked."
       ]
     },
     {

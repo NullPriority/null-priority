@@ -69,7 +69,7 @@
       ],
       "notes": [
         "The supported slice uses one current effective-characteristic query, exact signed selected power, immutable logical identities, canonical tap-state costs, and an additive Artifact and Creature result that retains existing card types and subtypes under CR 205.1b.",
-        "Aggregate CR 702.122a remains blocked rather than inheriting the fine-grained capability's narrower trust."
+        "Rule-Close-4 confirmed aggregate CR 702.122a remains an open variant/layer umbrella; left honestly blocked."
       ]
     },
     {

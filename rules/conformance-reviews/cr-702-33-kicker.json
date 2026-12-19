@@ -35,12 +35,17 @@
         "quorune.kicker.FixedManaKickerSpec",
         "quorune.compiler.kicker_nodes.fixed_mana_kicker_keyword_node",
         "quorune.rules.casting.costs._initial_options",
-        "quorune.rules.casting.commit.commit_cast"
+        "quorune.rules.casting.commit.commit_cast",
+        "quorune.sacrifice_union_model.type_or_subtype_sacrifice",
+        "quorune.compiler.nonmana_kicker.compile_nonmana_kicker"
       ],
       "executable_test_ids": [
         "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay",
         "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual",
-        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_stale_kicker_contract_rolls_back"
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_stale_kicker_contract_rolls_back",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33a_type_or_subtype_sacrifice_union_model",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33a_goblin_barrage_compiles_exact",
+        "tests.test_rules_rc3_702a.Rc3KickerRuntimeTests.test_rc3_702_33a_goblin_barrage_kicker_artifact_goblin_and_negative"
       ],
       "required_scenarios": [
         "positive",
@@ -59,11 +64,12 @@
         "replay"
       ],
       "blockers": [
-        "multiple, and/or, variable, and nonmana costs remain outside the fixed single-cost capability",
+        "multiple, and/or, hybrid/Phyrexian/snow, and variable or nonmana Kicker costs outside the represented single-cost, paired, positive-generic-X, and fixed nonmana slices remain unsupported",
         "copied, granted, modified, and unusual alternate-cost interactions remain excluded"
       ],
       "notes": [
-        "The bounded cost is optional additional mana composed into the ordinary total-cost transaction; aggregate CR 702.33a remains blocked."
+        "The bounded cost is optional additional mana composed into the ordinary total-cost transaction; aggregate CR 702.33a remains blocked.",
+        "Rule-Close-3: Added SacrificePredicateUnion schema_version=4 (type-or-subtype union) and wired it into compiler/nonmana_kicker.py, closing Goblin Barrage ('Kicker—Sacrifice an artifact or Goblin.') to exact 0 residuals with full runtime artifact/Goblin/negative-Elf/damage/replay tests. All 39 distinct printed Kicker lines in ci.sqlite3 now parse; kept blocked for the open-ended CR 702.33a umbrella."
       ]
     },
     {
@@ -293,10 +299,12 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "mechanics/contracts/kicker.json"
+        "mechanics/contracts/kicker.json",
+        "quorune.compiler.sticker_nodes"
       ],
       "executable_test_ids": [
-        "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual"
+        "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33h_sticker_kicker_fails_closed"
       ],
       "required_scenarios": [
         "negative"
@@ -308,7 +316,8 @@
         "Sticker Kicker and sticker-dependent cost/result behavior are not represented"
       ],
       "notes": [
-        "Sticker-dependent Kicker remains outside the normal-layout fixed-mana grammar."
+        "Sticker-dependent Kicker remains outside the normal-layout fixed-mana grammar.",
+        "Rule-Close-3: Confirmed 0 Sticker kicker cards in ci.sqlite3 and fail-closed rejection via compile_nonmana_kicker; CR 123 sticker sheets remain modeled as outside-the-game objects in quorune/compiler/sticker_nodes.py without Sticker kicker additional-cost/ticket-counter support."
       ]
     }
   ]

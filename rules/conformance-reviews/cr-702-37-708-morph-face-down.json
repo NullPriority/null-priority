@@ -36,13 +36,16 @@
         "quorune.nonmana_morph_model.FixedNonmanaMorphSpec",
         "quorune.compiler.keyword_nodes.fixed_mana_morph_keyword_node",
         "quorune.rules.casting.proposal.build_cast_offer",
-        "quorune.rules.morph_actions.commit_turn_face_up"
+        "quorune.rules.morph_actions.commit_turn_face_up",
+        "quorune.morph.VariableXFaceDownMethodSpec",
+        "quorune.compiled_morph.compiled_fixed_mana_face_down_method_spec"
       ],
       "executable_test_ids": [
         "tests.test_morph_rules.FixedManaMorphCompilerTests.test_fixed_mana_morph_compiles_source_spanned_typed_program",
         "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay",
         "tests.test_morph_rules.FixedManaMorphCompilerTests.test_nonordinary_morph_costs_remain_residual",
-        "tests.test_nonmana_morph.FixedNonmanaMorphRuntimeTests.test_actual_zombie_cutthroat_pays_life_to_turn_face_up_without_a_stack_item"
+        "tests.test_nonmana_morph.FixedNonmanaMorphRuntimeTests.test_actual_zombie_cutthroat_pays_life_to_turn_face_up_without_a_stack_item",
+        "tests.test_rules_b14w9_morph_702_37.RulesB14w9Morph70237Tests.test_b14w9_warbreak_cast_face_down_resolve_turn_up_privacy_and_checkpoint"
       ],
       "required_scenarios": [
         "positive",
@@ -59,11 +62,11 @@
         "replay"
       ],
       "blockers": [
-        "variable X-valued Morph costs remain outside the fixed-mana and fixed-nonmana slices",
         "copied, granted, text-changed, multiface, and merged Morph grants remain excluded"
       ],
       "notes": [
-        "Fixed ordinary-mana and fixed-nonmana Morph slices are verified; the aggregate rule remains blocked by variable X costs and excluded grant families."
+        "Fixed ordinary-mana and fixed-nonmana Morph slices are verified; the aggregate rule remains blocked by variable X costs and excluded grant families.",
+        "Rule-Close-3: Removed stale variable-X Morph blocker already closed in B14-w9 (CR 702.37f). Aggregate CR 702.37a remains honestly blocked by copied, granted, text-changed, multiface, and merged Morph grants."
       ]
     },
     {

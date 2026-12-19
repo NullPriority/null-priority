@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_explore_compiler.ExploreCompilerTests.test_single_source_and_controlled_target_shapes_are_typed"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_explore_compiler.ExploreCompilerTests.test_single_source_and_controlled_target_shapes_are_typed"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-action heading; keyword_action.explore.single owns the bounded one-permanent process."]
+      "notes": [
+        "Keyword-action heading; keyword_action.explore.single owns the bounded one-permanent process."
+      ]
     },
     {
       "rule_id": "701.44a",
@@ -25,12 +31,36 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.semantic_choices.library_and_hand.ExploreChoiceHandler", "quorune.semantic_choices.preparation_coordination.continue_semantic_preparation", "quorune.semantic_choices.counter_coordination.resume_semantic_intent_completion"],
-      "executable_test_ids": ["tests.test_explore_rules.ExploreRuleTests.test_nonland_reveal_places_counter_before_request", "tests.test_explore_rules.ExploreRuleTests.test_land_reveal_moves_to_hand_then_marks_explored", "tests.test_explore_rules.ExploreEngineTests.test_counter_and_zone_replacements_suspend_before_explore_mutation", "tests.test_explore_rules.ExploreEngineTests.test_explore_preparation_replacement_resume_replays_exactly", "tests.test_explore_rules.ExploreEngineTests.test_explore_graveyard_zone_replacement_suspends_and_replays"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],
+      "implementation_components": [
+        "quorune.semantic_choices.library_and_hand.ExploreChoiceHandler",
+        "quorune.semantic_choices.preparation_coordination.continue_semantic_preparation",
+        "quorune.semantic_choices.counter_coordination.resume_semantic_intent_completion"
+      ],
+      "executable_test_ids": [
+        "tests.test_explore_rules.ExploreRuleTests.test_nonland_reveal_places_counter_before_request",
+        "tests.test_explore_rules.ExploreRuleTests.test_land_reveal_moves_to_hand_then_marks_explored",
+        "tests.test_explore_rules.ExploreEngineTests.test_counter_and_zone_replacements_suspend_before_explore_mutation",
+        "tests.test_explore_rules.ExploreEngineTests.test_explore_preparation_replacement_resume_replays_exactly",
+        "tests.test_explore_rules.ExploreEngineTests.test_explore_graveyard_zone_replacement_suspends_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
       "blockers": [],
-      "notes": ["Each reveal, counter placement, optional library-to-graveyard move, and completion event is ordered through typed intents; counter and zone replacements suspend before mutation."]
+      "notes": [
+        "Each reveal, counter placement, optional library-to-graveyard move, and completion event is ordered through typed intents; counter and zone replacements suspend before mutation."
+      ]
     },
     {
       "rule_id": "701.44b",
@@ -39,12 +69,29 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.semantic_runtime.intents.ExploreCompletedIntent", "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.complete_explore_intent"],
-      "executable_test_ids": ["tests.test_explore_rules.ExploreRuleTests.test_empty_library_still_completes_explore", "tests.test_explore_rules.ExploreEngineTests.test_nonland_explore_uses_current_controller_and_completes", "tests.test_explore_rules.ExploreEngineTests.test_explore_preparation_replacement_resume_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "replay"],
-      "covered_scenarios": ["positive", "negative", "replay"],
+      "implementation_components": [
+        "quorune.semantic_runtime.intents.ExploreCompletedIntent",
+        "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.complete_explore_intent"
+      ],
+      "executable_test_ids": [
+        "tests.test_explore_rules.ExploreRuleTests.test_empty_library_still_completes_explore",
+        "tests.test_explore_rules.ExploreEngineTests.test_nonland_explore_uses_current_controller_and_completes",
+        "tests.test_explore_rules.ExploreEngineTests.test_explore_preparation_replacement_resume_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["A typed completion event is emitted even when an empty library or missing current incarnation prevents all preceding physical actions."]
+      "notes": [
+        "A typed completion event is emitted even when an empty library or missing current incarnation prevents all preceding physical actions."
+      ]
     },
     {
       "rule_id": "701.44c",
@@ -53,26 +100,79 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.semantic_runtime.explore.capture_explore_source_departure", "quorune.semantic_runtime.explore.explore_source_controller", "quorune.semantic_choices.library_and_hand.ExploreChoiceHandler"],
-      "executable_test_ids": ["tests.test_explore_rules.ExploreRuleTests.test_old_or_phased_incarnation_cannot_receive_explore_counter", "tests.test_explore_rules.ExploreRuleTests.test_source_controller_uses_current_then_departure_lki", "tests.test_explore_rules.ExploreEngineTests.test_departed_explorer_uses_lki_controller_without_countering_return"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "quorune.semantic_runtime.explore.capture_explore_source_departure",
+        "quorune.semantic_runtime.explore.explore_source_controller",
+        "quorune.semantic_choices.library_and_hand.ExploreChoiceHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_explore_rules.ExploreRuleTests.test_old_or_phased_incarnation_cannot_receive_explore_counter",
+        "tests.test_explore_rules.ExploreRuleTests.test_source_controller_uses_current_then_departure_lki",
+        "tests.test_explore_rules.ExploreEngineTests.test_departed_explorer_uses_lki_controller_without_countering_return"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["The process uses the current represented permanent when its logical incarnation remains on the battlefield and otherwise uses its pinned departure controller without affecting a later incarnation."]
+      "notes": [
+        "The process uses the current represented permanent when its logical incarnation remains on the battlefield and otherwise uses its pinned departure controller without affecting a later incarnation."
+      ]
     },
     {
       "rule_id": "701.44d",
       "rule_text_sha256": "d39ae8df72f5ad0f66a350c242841f38789d61f51a045d2d42454eebaf8f6a4e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.explore_templates.single_explore_effect_template"],
-      "executable_test_ids": ["tests.test_explore_compiler.ExploreCompilerTests.test_unsupported_explore_variants_remain_outside_closed_grammar"],
-      "required_scenarios": ["negative", "multiplayer"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["one instruction making multiple permanents explore simultaneously is not lowered", "the CR 701.44d APNAP process-order decision has no typed coordinator"],
-      "notes": ["Multiple simultaneous explorers remain a precise residual; this capability does not claim aggregate Explore completion."]
+      "implementation_components": [
+        "quorune.compiler.explore_templates.single_explore_effect_template",
+        "quorune.compiler.explore_templates.multi_explore_effect_template",
+        "quorune.compiler.explore_templates.ExploreExplorerEntry",
+        "quorune.compiler.explore_templates.SimultaneousExploreCoordinator",
+        "quorune.semantic_runtime.explore.ExploreSubject",
+        "quorune.semantic_runtime.explore.prepare_batch_explore",
+        "quorune.semantic_choices.connive.subject_groups",
+        "quorune.semantic_choices.connive.next_subject"
+      ],
+      "executable_test_ids": [
+        "tests.test_explore_compiler.ExploreCompilerTests.test_unsupported_explore_variants_remain_outside_closed_grammar",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_701_44d_multi_explore_templates_and_exclusions",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_701_44d_four_player_apnap_coordinator_and_replay",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_701_44d_prepare_batch_explore_controller_change_departure_and_phase_out",
+        "tests.test_rules_rw120_122.RulesRw120To122Tests.test_rw120_122_701_44d_coordinator_rejects_aliased_identities_and_malformed_snapshots",
+        "tests.test_rules_rw120_122.RulesRw120To122Tests.test_rw120_122_701_44d_prepare_batch_explore_refreshes_last_observed_types_and_controllers",
+        "tests.test_rules_rw120_122.RulesRw120To122Tests.test_rw120_122_701_44d_prepare_batch_explore_pending_choice_uses_observed_types_after_departure"
+      ],
+      "required_scenarios": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in rule-close-5: both previously listed blockers are resolved by multi_explore_effect_template, SimultaneousExploreCoordinator, and prepare_batch_explore (backed by subject_groups/next_subject).",
+        "Verified across 4-player APNAP ordering, multiple explorers per seat, mid-batch controller changes, departures and phase-outs preserving last-observed controller/types (CR 701.44c/d), duplicate/alias/out-of-order rejection, unsupported-grammar rejection, and JSON replay round-trips.",
+        "Actionable leftover outside this slice: oracle_ir.py does not yet route arbitrary multi-explore Oracle sentences directly into multi_explore_effect_template."
+      ]
     }
   ]
 }

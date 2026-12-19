@@ -43,7 +43,8 @@
         "tests.test_sunburst_rules.SunburstRuntimeTests.test_cast_payment_colors_create_entry_counters",
         "tests.test_sunburst_rules.SunburstRuntimeTests.test_printed_type_boundary_ignores_entry_type_changes",
         "tests.test_sunburst_rules.SunburstRuntimeTests.test_sunburst_counter_uses_canonical_quantity_replacement",
-        "tests.test_sunburst_rules.SunburstRuntimeTests.test_four_player_controller_scope_checkpoint_and_replay"
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_four_player_controller_scope_checkpoint_and_replay",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact"
       ],
       "required_scenarios": [
         "positive",
@@ -67,7 +68,8 @@
         "unrepresented zone and counter replacement families remain fail-closed"
       ],
       "notes": [
-        "Each ordinary printed instance derives +1/+1 versus charge from the printed selected face at compile time, snapshots distinct paid colors on the cast stack object, and produces one nested replacement-aware counter event before battlefield entry."
+        "Each ordinary printed instance derives +1/+1 versus charge from the printed selected face at compile time, snapshots distinct paid colors on the cast stack object, and produces one nested replacement-aware counter event before battlefield entry.",
+        "Rule-Close-3: Verified Clearwater Goblet and Engineered Explosives compile exact with 0 residuals in ci.sqlite3. Aggregate CR 702.44a remains honestly blocked by granted/copied/removed/face-down Sunburst, nonkeyword wording, and unrepresented zone/counter replacement families."
       ]
     },
     {
