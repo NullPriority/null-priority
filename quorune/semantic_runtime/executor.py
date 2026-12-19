@@ -1309,6 +1309,23 @@ def prepare_stack_resolution_effect(
             return bind_linked_exile_owner_tokens(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.currency_converter_linked import (
+        SPEND_OP as LINKED_DISCARD_SPEND_OP,
+        bind_linked_discard_exile_source,
+        bind_linked_discard_spend,
+        uses_linked_discard_exile,
+    )
+
+    if raw_effect.get("op") == LINKED_DISCARD_SPEND_OP:
+        try:
+            return bind_linked_discard_spend(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    if uses_linked_discard_exile(raw_effect):
+        try:
+            raw_effect = bind_linked_discard_exile_source(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..card_overrides import normalize_game_record_v3_effect
     from ..rules.entry_return_payment import ENTRY_RETURN_PAYMENT_VERSION_FIELD, bind_checked_entry_return_payment
     from ..scheduled_player import scheduled_player_instruction_is_impossible

@@ -85,7 +85,7 @@ class DimirStrandcatcherCompilerTests(unittest.TestCase):
             [(f"capability:missing:{BEING_ATTACKED_CAPABILITY}",)],
         )
 
-    def test_extended_registry_compiles_and_binds_all_three_abilities(self) -> None:
+    def test_strandcatcher_extended_registry_compiles_and_binds_all_three_abilities(self) -> None:
         ir = compile_oracle_card(
             self.record, capability_registry=self.extended, capability_profile="commander_review",
         )
@@ -195,7 +195,7 @@ class DimirStrandcatcherCompilerTests(unittest.TestCase):
         # Missing arrival_history_version fails closed to None (never fabricated 0).
         self.assertIsNone(public_history_query_value(make_state(events, arrival_version=None), "A", spec))
 
-    def test_adjacent_wordings_remain_unsupported(self) -> None:
+    def test_strandcatcher_adjacent_wordings_remain_unsupported(self) -> None:
         for old, new in (
             (
                 "if three or more cards were put into your graveyard",

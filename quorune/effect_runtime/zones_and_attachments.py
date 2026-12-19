@@ -904,6 +904,13 @@ def _apply_reanimate(
         apply_reanimation_subtype_counters, uses_reanimation_subtype_counters,
     )
 
+    from ..rules.ascent_of_the_worthy import (
+        apply_reanimate_flying_angel_warrior,
+        uses_flying_angel_warrior_reanimation,
+    )
+
+    if uses_flying_angel_warrior_reanimation(effect):
+        return apply_reanimate_flying_angel_warrior(host, effect, actor=actor, reason=reason)
     if uses_reanimation_subtype_counters(effect):
         return apply_reanimation_subtype_counters(host, effect, actor=actor, reason=reason)
     if (entry_handler := reanimation_entry_handler(effect)) is not None:

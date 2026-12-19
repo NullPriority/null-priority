@@ -73,7 +73,7 @@ class SunderflockCompilerTests(unittest.TestCase):
             [(f"capability:missing:{CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY}",)],
         )
 
-    def test_extended_registry_compiles_and_binds_all_three_abilities(self) -> None:
+    def test_sunderflock_extended_registry_compiles_and_binds_all_three_abilities(self) -> None:
         ir = compile_oracle_card(
             self.record, capability_registry=self.extended, capability_profile="commander_review",
         )
@@ -121,7 +121,7 @@ class SunderflockCompilerTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 PublicCharacteristicAggregateSpec.from_dict({**spec.to_dict(), **bad})
 
-    def test_adjacent_wordings_remain_unsupported(self) -> None:
+    def test_sunderflock_adjacent_wordings_remain_unsupported(self) -> None:
         for old, new in (
             ("greatest mana value among Elementals you control", "total mana value among Elementals you control"),
             ("greatest mana value among Elementals you control", "greatest mana value among Elementals your opponents control"),

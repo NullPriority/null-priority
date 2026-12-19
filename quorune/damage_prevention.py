@@ -118,8 +118,13 @@ def _redirection_replacement_effect(
     conditions = redirection.subject.event_conditions()
     scope = redirection.controller_scope is not None
     if scope:
+        from .damage_modifier_state import CONTROLLED_CREATURES_REDIRECTION_SCOPE
+
+        is_controlled_creatures = redirection.controller_scope == CONTROLLED_CREATURES_REDIRECTION_SCOPE
         conditions = controller_redirection_conditions(
-            redirection.controller, redirection.controller_scope == TARGETED_CREATURE_REDIRECTION_DESTINATION,
+            redirection.controller,
+            redirection.controller_scope in {TARGETED_CREATURE_REDIRECTION_DESTINATION, CONTROLLED_CREATURES_REDIRECTION_SCOPE},
+            include_player=not is_controlled_creatures,
         )
     _bind_chosen_source(conditions, redirection.chosen_source)
     return ReplacementEffect(
@@ -456,6 +461,26 @@ def expire_end_of_turn_damage_modifiers(state: Any) -> tuple[str, ...]:
     return removed
 
 
+def expire_next_turn_damage_modifiers(state: Any, seat: str) -> tuple[str, ...]:
+    removed = tuple(
+        sorted(
+            effect.redirection_id
+            for effect in state.damage_redirections
+            if (
+                effect.duration == DamageModifierDuration.UNTIL_CONTROLLER_NEXT_TURN
+                and effect.controller == seat
+                and effect.created_turn_sequence < state.turn_sequence
+            )
+        )
+    )
+    if removed:
+        removed_set = set(removed)
+        state.damage_redirections = [
+            effect for effect in state.damage_redirections if effect.redirection_id not in removed_set
+        ]
+    return removed
+
+
 __all__ = [
     "ChosenDamageSource",
     "DamageModifierCommitPlan",
@@ -468,6 +493,7 @@ __all__ = [
     "collect_damage_modifier_effects",
     "commit_damage_modifier_plan",
     "expire_end_of_turn_damage_modifiers",
+    "expire_next_turn_damage_modifiers",
     "plan_damage_modifier_commit",
     "validate_damage_modifier_plan",
 ]

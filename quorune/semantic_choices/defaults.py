@@ -69,6 +69,8 @@ from .mixed_owner_library import MixedOwnerLibraryChoiceHandler
 from .public_zone_move_intent import OwnerBottomChoiceHandler
 from .karazikar_attacks import AttackerControllerDrawLoseHandler
 from .borg_assimilation import BorgAssimilationChoiceHandler
+from .linked_discard_exile_token import LinkedDiscardExileTokenChoiceHandler
+from .creature_damage_redirection_next_turn import CreatureDamageRedirectionNextTurnChoiceHandler
 from .monarch_combat_creatures import MonarchDamageTapStunHandler
 from .tyvar_elf_loyalty import OptionalElfCounterUntapHandler
 from .temporary_copy_subject import TemporaryCopySubjectChoiceHandler
@@ -415,6 +417,8 @@ def _selection_and_replacement_handlers():
         SoulbondPairChoiceHandler(),
         RingTemptationChoiceHandler(),
         ChampionExileChoiceHandler(),
+        LinkedDiscardExileTokenChoiceHandler(),
+        CreatureDamageRedirectionNextTurnChoiceHandler(),
         CipherEncodingChoiceHandler(),
         ChampionReturnChoiceHandler(),
     )

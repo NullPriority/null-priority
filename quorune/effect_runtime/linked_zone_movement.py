@@ -173,6 +173,43 @@ def apply_move_if_in_zone(
         return move_committed_mill_subset_to_hand(host, effect, actor=actor, reason=reason)
     if DISCARD_PLAY_VERSION in effect:
         return _apply_discarded_card_play(host, effect, actor=actor, operation=operation, reason=reason)
+    from ..rules.currency_converter_linked import (
+        EXILE_FIELD as LINKED_DISCARD_EXILE_FIELD,
+        linked_discard_exile_movement,
+    )
+
+    if LINKED_DISCARD_EXILE_FIELD in effect:
+        from ..linked_ability_exile_state import record_linked_ability_exile
+        from ..linked_exile_return_model import ExiledObjectIdentity
+
+        try:
+            resolved = linked_discard_exile_movement(effect, actor=actor)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if resolved is None:
+            return None
+        movement, source, binding = resolved
+        moved = _apply_move_if_in_zone(
+            host, movement, actor=actor, operation=operation, reason=reason, required_owner=actor,
+        )
+        if (
+            moved is not None
+            and moved.zone == "exile"
+            and not moved.face_down
+            and moved.is_card_object
+            and moved.zone_change_counter == movement["expected_zone_change_counter"] + 1
+        ):
+            record_linked_ability_exile(
+                host,
+                source=source,
+                ability_pair=binding,
+                objects=(ExiledObjectIdentity(
+                    object_id=moved.object_id,
+                    ref=moved.ref,
+                    logical_object_id=moved.logical_object_id,
+                ),),
+            )
+        return moved
     from ..rules.nonland_discard_cast import NONLAND_DISCARD_MOVE_FIELD, apply_nonland_discard_exile_cast
 
     if NONLAND_DISCARD_MOVE_FIELD in effect:

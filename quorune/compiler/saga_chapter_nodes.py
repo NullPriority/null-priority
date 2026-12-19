@@ -187,6 +187,12 @@ def _special_chapter_body(
     prepared = _same_turn_noncreature_keyword(parsed.body) if printed_saga and parsed.chapters == (3,) else None
     children = ()
     grant_dependencies = ()
+    if prepared is None and printed_saga and chapter_set_closed:
+        from ..rules.ascent_of_the_worthy import ascent_chapter_template
+
+        ascent = ascent_chapter_template(parsed.chapters, parsed.body)
+        if ascent is not None:
+            prepared, grant_dependencies = ascent
     if prepared is None and printed_saga and chapter_set_closed and grant is None:
         settlement = _opponent_land_tap_and_front_return_chapter(
             line, card_name=card_name, declared_chapters=declared,
