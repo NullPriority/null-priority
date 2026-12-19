@@ -38,7 +38,7 @@ _COUNTED_OTHER_SACRIFICE = re.compile(
     r'^sacrifice (?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other (?P<quality>[A-Za-z][A-Za-z -]*)$', re.I,
 )
 _NAMED_SIX_CREATURE_COST = re.compile(
-    r"Sacrifice (?:six|6) creatures named (?P<name>[^$,:;.]+)", re.I,
+    r"Sacrifice (?:(?P<single>a) creature|(?P<six>six|6) creatures) named (?P<name>[^$,:;.]+)", re.I,
 )
 _BASIC_LAND_SUBTYPE = "|".join(sorted(BASIC_LAND_TYPES))
 _LAND_SUBTYPE_PAIR = re.compile(
@@ -130,7 +130,7 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
     named = _NAMED_SIX_CREATURE_COST.fullmatch(cost_clause)
     if named is not None and not another and len(named["name"]) <= 200:
         return {
-            "operation": SACRIFICE_ONE_COST, "count": 6,
+            "operation": SACRIFICE_ONE_COST, "count": 1 if named["single"] else 6,
             "predicate": named_creature_sacrifice_predicate().to_dict(),
             "schema_version": NAMED_SACRIFICE_COST_VERSION, NAMED_SACRIFICE_NAME_FIELD: named["name"],
         }

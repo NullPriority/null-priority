@@ -21,6 +21,6 @@ def validate_named_sacrifice_cost(cost) -> None:
     if (type(name) is not str or not name or len(name) > 200 or name != " ".join(name.split())
             or name.startswith("$")):
         raise ValueError("A named sacrifice requires one literal rules name")
-    if (cost.operation != SACRIFICE_ONE_COST or cost.count != 6 or cost.unblocked_attacker is not False
+    if (cost.operation != SACRIFICE_ONE_COST or cost.count not in {1, 6} or cost.unblocked_attacker is not False
             or cost.predicate != named_creature_sacrifice_predicate()):
-        raise ValueError("A named sacrifice requires six controlled creatures of the same fixed name")
+        raise ValueError("A named sacrifice requires one or six controlled creatures of the same fixed name")
