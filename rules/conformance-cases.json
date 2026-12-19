@@ -17184,23 +17184,33 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "full_nameless_and_multi_name_same_name_matrix_unverified"
       ],
       "case_id": "cr-201.2a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "notes": [
+        "Same-name checks exist for represented cards/tokens, but full nameless-object equality and multi-name overlap scenarios remain unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.2a",
       "rule_text_sha256": "86644db4cfb81aa25161433591a22ed9a5c6bf71bdec70f0775b616330396ee9",
       "schema_version": 1,
@@ -17209,26 +17219,37 @@
         "end_line": 1296,
         "start_line": 1295
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "nameless_group_different_names_matrix_unverified"
       ],
       "case_id": "cr-201.2b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names",
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "notes": [
+        "Different-name comparisons exist for searches/tokens, but full nameless-permanent exclusion matrix (e.g. face-down Demon) remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.2b",
       "rule_text_sha256": "9fd3f1b6347aaa6e48d0e49361f8667b141d66e55ef03228e4aeda6fa33a2fb2",
       "schema_version": 1,
@@ -17237,26 +17258,37 @@
         "end_line": 1299,
         "start_line": 1297
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "asymmetric_nameless_different_name_unverified"
       ],
       "case_id": "cr-201.2c",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names",
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "notes": [
+        "Asymmetric different-name comparisons involving nameless objects against named/nameless groups remain unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.2c",
       "rule_text_sha256": "c0b01a5bfc3bb98325aab225a61bc7ba4479356b2bf31739afd867816c293680",
       "schema_version": 1,
@@ -17265,7 +17297,7 @@
         "end_line": 1301,
         "start_line": 1300
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "static_traceability",
@@ -17444,23 +17476,33 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "general_oracle_card_name_choice_unverified"
       ],
       "case_id": "cr-201.4",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.carddb.CardDatabase"
+      ],
+      "notes": [
+        "Oracle card-name choice validation across all non-token Oracle names remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.4",
       "rule_text_sha256": "8582678e44ad437edc130638709c22f43a83142ae7aad834f7a6bc4026599bd0",
       "schema_version": 1,
@@ -17469,26 +17511,36 @@
         "end_line": 1311,
         "start_line": 1310
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "filtered_oracle_card_name_choice_unverified"
       ],
       "case_id": "cr-201.4a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.carddb.CardDatabase"
+      ],
+      "notes": [
+        "Characteristic-filtered Oracle card-name choices (ignoring battlefield state) remain unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.4a",
       "rule_text_sha256": "877bcc7ac585ed9df6d7f86a5fff0901370d088857dc0c3b9ab8de6052b3ec0d",
       "schema_version": 1,
@@ -17497,26 +17549,36 @@
         "end_line": 1314,
         "start_line": 1312
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "split_half_card_name_choice_unverified"
       ],
       "case_id": "cr-201.4b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.carddb.CardDatabase"
+      ],
+      "notes": [
+        "Choosing a single split-card half name with half-only characteristics remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.4b",
       "rule_text_sha256": "4f9b6fffeb57745e6b25e5222a0b08f7208cd749136000171ebcec1a6146928a",
       "schema_version": 1,
@@ -17525,26 +17587,36 @@
         "end_line": 1316,
         "start_line": 1315
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "flip_alternative_card_name_choice_unverified"
       ],
       "case_id": "cr-201.4c",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.carddb.CardDatabase"
+      ],
+      "notes": [
+        "Choosing a flip card's alternative name with modified characteristics remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.4c",
       "rule_text_sha256": "6c68337e8b178943f1f40f132ca54d182b3a391c8bd594938c60d25784d5a028",
       "schema_version": 1,
@@ -17553,26 +17625,36 @@
         "end_line": 1318,
         "start_line": 1317
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "dfc_back_face_card_name_choice_unverified"
       ],
       "case_id": "cr-201.4d",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.carddb.CardDatabase"
+      ],
+      "notes": [
+        "Choosing a DFC back-face name with back-face-only characteristics remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.4d",
       "rule_text_sha256": "6fcb5fda0f2250e3a6e905a8b920f9d38e84e85cd7b3a2a4171b3bcef563a61c",
       "schema_version": 1,
@@ -17581,26 +17663,36 @@
         "end_line": 1320,
         "start_line": 1319
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "meld_combined_back_face_name_choice_unverified"
       ],
       "case_id": "cr-201.4e",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.carddb.CardDatabase"
+      ],
+      "notes": [
+        "Choosing a meld pair's combined back-face name remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.4e",
       "rule_text_sha256": "7acc07843686e0997cb9c7495213fa2f3f404cc68446af3ee11ce877629bd6f5",
       "schema_version": 1,
@@ -17609,26 +17701,36 @@
         "end_line": 1322,
         "start_line": 1321
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "adventurer_omen_preparation_name_choice_unverified"
       ],
       "case_id": "cr-201.4f",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.carddb.CardDatabase"
+      ],
+      "notes": [
+        "Choosing alternative names of adventurer, omen, or preparation cards remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.4f",
       "rule_text_sha256": "f0992818fc2eaaac3cb7e4ce71af21f9c49ce8c9d68798d43052fb440b48a48c",
       "schema_version": 1,
@@ -17637,26 +17739,36 @@
         "end_line": 1324,
         "start_line": 1323
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "interchangeable_chosen_name_equivalence_unverified"
       ],
       "case_id": "cr-201.4g",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.carddb.CardDatabase"
+      ],
+      "notes": [
+        "Chosen-name propagation across interchangeable-name printings remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.4g",
       "rule_text_sha256": "8911537062c5b7b4d3c4d6e553c3d0380bf564564660a798764d10ee80473424",
       "schema_version": 1,
@@ -17665,7 +17777,7 @@
         "end_line": 1326,
         "start_line": 1325
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -17732,23 +17844,33 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "granted_ability_source_self_name_matrix_unverified"
       ],
       "case_id": "cr-201.5a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.5"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names"
+      ],
+      "implementation_components": [
+        "quorune.compiler.source_references"
+      ],
+      "notes": [
+        "Granted-ability self-name binding across zone moves and ability copies remains incomplete."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.5a",
       "rule_text_sha256": "e2bf622eeb89cf690d66d2533551aa9e87d3bcb3ec53e3c8e25a8959082bee97",
       "schema_version": 1,
@@ -17757,26 +17879,36 @@
         "end_line": 1331,
         "start_line": 1329
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "gained_ability_self_name_substitution_unverified"
       ],
       "case_id": "cr-201.5b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201.5"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_attached_artifact_copy_and_name_count.AttachedArtifactCopyAndNameCountTests.test_mechanized_checks_names_after_token_replacement_and_separates_different_names"
+      ],
+      "implementation_components": [
+        "quorune.compiler.source_references"
+      ],
+      "notes": [
+        "Full self-name substitution when an object with a different name gains a named ability remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.5b",
       "rule_text_sha256": "96fa2b22762bfc8c546554e497814c7c1e86467114aec61ac0ea8fe8896fea2a",
       "schema_version": 1,
@@ -17785,7 +17917,7 @@
         "end_line": 1336,
         "start_line": 1332
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "unsupported_fail_closed",
@@ -17835,23 +17967,33 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "secondary_title_bar_oracle_name_unverified"
       ],
       "case_id": "cr-201.6",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "201"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_different_name_creature_search.DifferentNameCreatureSearchTests.test_actual_search_rejects_two_copies_and_reveals_only_distinct_selected_cards"
+      ],
+      "implementation_components": [
+        "quorune.carddb.CardDatabase"
+      ],
+      "notes": [
+        "Promotional secondary title-bar normalization against Oracle name remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "201.6",
       "rule_text_sha256": "e0adf58608cc6087b3e274b73dcbfec881ce09d256eaa9c308beffa998ed6a88",
       "schema_version": 1,
@@ -17860,7 +18002,7 @@
         "end_line": 1340,
         "start_line": 1339
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "static_traceability",
@@ -17927,23 +18069,33 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "mana_cost_payment_binding_matrix_unverified"
       ],
       "case_id": "cr-202.1a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "202.1"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.printed_face_mana_value"
+      ],
+      "notes": [
+        "Complete binding between printed mana cost symbols and payment obligation across X/alternative costs remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.1a",
       "rule_text_sha256": "a0d4f20b463b7a27dfc4dc41eda858885b034ab7fd7ba336a2a72c6d76c8ab86",
       "schema_version": 1,
@@ -17952,26 +18104,36 @@
         "end_line": 1346,
         "start_line": 1345
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "unpayable_missing_mana_cost_matrix_unverified"
       ],
       "case_id": "cr-202.1b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "202.1"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.printed_face_mana_value"
+      ],
+      "notes": [
+        "Full unpayable no-mana-cost handling across suspend/alternative/cascade casts remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.1b",
       "rule_text_sha256": "f12535d12eb2354379668b47e80e937c145bfa54669acfea84be41fde4c79011",
       "schema_version": 1,
@@ -17980,26 +18142,39 @@
         "end_line": 1348,
         "start_line": 1347
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-202.2",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "202"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless",
+        "tests.test_all_colors.AllColorsTests.test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.printed_face_colors"
+      ],
+      "notes": [
+        "Printed colors derive from mana cost symbols and color indicators across mono, multi, hybrid, Phyrexian, and colorless faces."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.2",
       "rule_text_sha256": "a50a5352fed7bb8ff20fe344caf97e8f18cd9ffc2c1557f493dc65b3a5e2f6b3",
       "schema_version": 1,
@@ -18008,7 +18183,7 @@
         "end_line": 1350,
         "start_line": 1349
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -18044,23 +18219,35 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-202.2b",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "202.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.printed_face_colors"
+      ],
+      "notes": [
+        "Objects with no colored mana symbols in their mana cost evaluate as colorless."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.2b",
       "rule_text_sha256": "1143c488832b21192493ba735f3c24a13294bddc20c3e3b0a06ef5e99b3a1b68",
       "schema_version": 1,
@@ -18069,26 +18256,38 @@
         "end_line": 1355,
         "start_line": 1354
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-202.2c",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "202.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.printed_face_colors"
+      ],
+      "notes": [
+        "Objects with two or more distinct colored mana symbols evaluate to each color."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.2c",
       "rule_text_sha256": "1f945e7f456608c4b95dd99ab4feee4e6b8964508bedac509cd8ea72b245863c",
       "schema_version": 1,
@@ -18097,26 +18296,39 @@
         "end_line": 1357,
         "start_line": 1356
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-202.2d",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "202.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.printed_face_colors",
+        "quorune.printed_mana_cost_model.phyrexian_mana_choices"
+      ],
+      "notes": [
+        "Hybrid and Phyrexian mana symbols contribute all of their color components."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.2d",
       "rule_text_sha256": "2db6f560cd62935074da97e3481a9b3d2b88d17baa7fc46167d7ce619a979f74",
       "schema_version": 1,
@@ -18125,26 +18337,39 @@
         "end_line": 1359,
         "start_line": 1358
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-202.2e",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "202.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless",
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr204_2_color_indicator_and_layer_five_override"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.printed_face_colors"
+      ],
+      "notes": [
+        "Color indicators contribute their denoted colors and reject malformed values."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.2e",
       "rule_text_sha256": "9729e153101fb36981a69a0e23d8552d4e0533058f44f29d72748c127f761826",
       "schema_version": 1,
@@ -18153,26 +18378,37 @@
         "end_line": 1361,
         "start_line": 1360
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "full_color_changing_effect_matrix_unverified"
       ],
       "case_id": "cr-202.2f",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "202.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_all_colors.AllColorsTests.test_actual_ability_loss_does_not_undo_an_earlier_layer_color_definition",
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr204_2_color_indicator_and_layer_five_override"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "notes": [
+        "Representative Layer 5 color overrides work, but full add/replace/colorless matrix across all zones remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.2f",
       "rule_text_sha256": "e40da6ef1e944e12e36617e8a6971679bd4961af6fc728d2630c4e516383727f",
       "schema_version": 1,
@@ -18181,26 +18417,39 @@
         "end_line": 1363,
         "start_line": 1362
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-202.3",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "202"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.rules.symbol_mana_value.mana_value_of_cost",
+        "quorune.rules.face_characteristic_values.printed_face_mana_value"
+      ],
+      "notes": [
+        "Mana value sums total mana in the cost regardless of color and fails closed on invalid values."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.3",
       "rule_text_sha256": "282b2edc88e45d16642744ef7806871f8af7b173ee3512cdb888fe845d1876ec",
       "schema_version": 1,
@@ -18209,26 +18458,36 @@
         "end_line": 1366,
         "start_line": 1364
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "missing_mana_cost_layout_exceptions_incomplete"
       ],
       "case_id": "cr-202.3a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "202.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.printed_face_mana_value"
+      ],
+      "notes": [
+        "No-cost 0 default is verified, but complete DFC/meld/prototype/split exceptions remain incomplete."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.3a",
       "rule_text_sha256": "501d72d5c58174c1e8413af60361cbd0f3f7fab4d2ccbea0deb0416735ed76e3",
       "schema_version": 1,
@@ -18237,26 +18496,36 @@
         "end_line": 1368,
         "start_line": 1367
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "transform_back_face_copy_mv_matrix_unverified"
       ],
       "case_id": "cr-202.3b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "202.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.current_face_mana_value"
+      ],
+      "notes": [
+        "Original transforming back-face MV lookup works, but copied/merged/non-original transforming MV interactions remain unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.3b",
       "rule_text_sha256": "9335178c5eb3b810557fb2c287e33655e871f0536d6c125fc7bbefbf90afb474",
       "schema_version": 1,
@@ -18265,26 +18534,36 @@
         "end_line": 1373,
         "start_line": 1369
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "meld_combined_mana_value_unverified"
       ],
       "case_id": "cr-202.3c",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "202.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.carddb._catalog_mana_value"
+      ],
+      "notes": [
+        "Meld permanent combined front-face mana value computation remains unimplemented/unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.3c",
       "rule_text_sha256": "8e5da5b4bc6baa10600c738b2a3dbbf1e5476da7d4c542bbb0cd4de22f1b0623",
       "schema_version": 1,
@@ -18293,26 +18572,36 @@
         "end_line": 1375,
         "start_line": 1374
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "split_and_fused_mana_value_matrix_unverified"
       ],
       "case_id": "cr-202.3d",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "202.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.carddb._catalog_mana_value"
+      ],
+      "notes": [
+        "Split off-stack MV sum exists in catalog ingestion, but fused-vs-single-half on-stack MV matrix remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.3d",
       "rule_text_sha256": "56a26bd8b83e5095a4b53d0ad53028578f22140b692651ea0339399892480128",
       "schema_version": 1,
@@ -18321,26 +18610,38 @@
         "end_line": 1377,
         "start_line": 1376
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-202.3e",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "202.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.rules.symbol_mana_value.mana_value_of_cost"
+      ],
+      "notes": [
+        "X in mana cost contributes 0 off the stack in mana value calculation."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.3e",
       "rule_text_sha256": "f75bbb9f12105900906ec568bc5bb277f0c4f0054ce49e9b521f6c39c3ea8b21",
       "schema_version": 1,
@@ -18349,26 +18650,38 @@
         "end_line": 1379,
         "start_line": 1378
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-202.3f",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "202.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.rules.symbol_mana_value.mana_value_of_cost"
+      ],
+      "notes": [
+        "Hybrid mana symbols contribute their largest component to mana value."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.3f",
       "rule_text_sha256": "7ffc93d53f424ff63e4bee261a0e38f5f6dc8a36800977d489ecaafd19e6f117",
       "schema_version": 1,
@@ -18377,26 +18690,38 @@
         "end_line": 1383,
         "start_line": 1380
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-202.3g",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "202.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_3_mana_value_basics_x_hybrid_phyrexian_and_back_face"
+      ],
+      "implementation_components": [
+        "quorune.rules.symbol_mana_value.mana_value_of_cost"
+      ],
+      "notes": [
+        "Each Phyrexian mana symbol contributes 1 to mana value."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.3g",
       "rule_text_sha256": "db1f7982846b50778a47809cec517783b83f5f5dc736a9e54dd0c0db91489e7e",
       "schema_version": 1,
@@ -18405,26 +18730,36 @@
         "end_line": 1386,
         "start_line": 1384
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "additional_cost_excluded_from_mv_unverified"
       ],
       "case_id": "cr-202.4",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "202"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_jeska_thrice_reborn.LegendarySorceryAnnouncedDamageTests.test_copy_resolves_without_casting_or_controlling_a_legendary_permanent"
+      ],
+      "implementation_components": [
+        "quorune.rules.casting.proposal"
+      ],
+      "notes": [
+        "Full matrix verifying additional costs never alter printed mana cost or mana value remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "202.4",
       "rule_text_sha256": "fbf49f92d76c966ad4421d9c144631d91ef2a6a35552082021b2a7481b801eb5",
       "schema_version": 1,
@@ -18433,7 +18768,7 @@
         "end_line": 1388,
         "start_line": 1387
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "static_traceability",
@@ -18564,23 +18899,37 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-204.2",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "204"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr204_2_color_indicator_and_layer_five_override",
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless"
+      ],
+      "implementation_components": [
+        "quorune.rules.face_characteristic_values.printed_face_colors",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "notes": [
+        "Color indicator defines an object's colors and Layer 5 color-setting effects override it cleanly."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "204.2",
       "rule_text_sha256": "50e3e77cfba23c44098b5dc9e2dc69217fd2acd12231784ffd39b880f3d2df41",
       "schema_version": 1,
@@ -18589,7 +18938,7 @@
         "end_line": 1398,
         "start_line": 1397
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -18656,23 +19005,33 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "complete_type_replacement_matrix_unverified"
       ],
       "case_id": "cr-205.1a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "205.1"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+      ],
+      "implementation_components": [
+        "quorune.continuous_effects._apply_creature_subtype_change"
+      ],
+      "notes": [
+        "Type-setting replacement exceptions (artifact creature / tribal / retained types) remain unverified across all layer interactions."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.1a",
       "rule_text_sha256": "2e4d3d8f1333fff6ed01d40af7bad6c72377579fbf55c8861e4f9d67d6de6581",
       "schema_version": 1,
@@ -18681,26 +19040,36 @@
         "end_line": 1404,
         "start_line": 1403
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "complete_in_addition_type_retention_unverified"
       ],
       "case_id": "cr-205.1b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "205.1"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+      ],
+      "implementation_components": [
+        "quorune.continuous_effects._apply_creature_subtype_change"
+      ],
+      "notes": [
+        "Retaining prior types/subtypes/supertypes across all copy and layer combinations remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.1b",
       "rule_text_sha256": "5bcb7f3e265fbebbaec22d6fbc8adc88ec66642860e80d39abc5a87b111d15ab",
       "schema_version": 1,
@@ -18709,7 +19078,7 @@
         "end_line": 1408,
         "start_line": 1405
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "static_traceability",
@@ -18778,23 +19147,36 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-205.2b",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "205.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.type_parts",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "notes": [
+        "Objects with multiple card types preserve each card type cleanly."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.2b",
       "rule_text_sha256": "43e90e871f8669e7a6c7a5b0c6aa139995754d38c612377fc6a369e3e1eecb12",
       "schema_version": 1,
@@ -18803,26 +19185,38 @@
         "end_line": 1414,
         "start_line": 1413
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-205.2c",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "205.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "notes": [
+        "Tokens carry card types and supertypes identically to noncard objects."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.2c",
       "rule_text_sha256": "463e2375b2931b49e42d6cc6d9f3debca20d83600cdc76e6e6d5509d112b9991",
       "schema_version": 1,
@@ -18831,7 +19225,7 @@
         "end_line": 1416,
         "start_line": 1415
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -18933,23 +19327,33 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "multi_type_subtype_correlation_unverified"
       ],
       "case_id": "cr-205.3c",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "205.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "notes": [
+        "Full correlation mapping between multiple card types and each subtype family remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.3c",
       "rule_text_sha256": "5641fc31d3b3248cf7fff3144b8478aa1b8abe0e5eec3e18e8a993ba6365ba65",
       "schema_version": 1,
@@ -18958,26 +19362,36 @@
         "end_line": 1426,
         "start_line": 1424
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "illegal_subtype_gain_rejection_matrix_unverified"
       ],
       "case_id": "cr-205.3d",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "205.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow"
+      ],
+      "implementation_components": [
+        "quorune.continuous_effects._apply_creature_subtype_change"
+      ],
+      "notes": [
+        "Preventing an object from gaining a subtype not matching its card types across all effects remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.3d",
       "rule_text_sha256": "59baebfbe36bbc4b46d5d16fef653b2fb4083ddae96194038e50d88dfbcc135f",
       "schema_version": 1,
@@ -18986,26 +19400,36 @@
         "end_line": 1428,
         "start_line": 1427
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "subtype_choice_validation_matrix_unverified"
       ],
       "case_id": "cr-205.3e",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "205.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "notes": [
+        "Full validation of choosing exactly one existing subtype for the appropriate card type remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.3e",
       "rule_text_sha256": "52d9d17bc789e18666bb75bb0c4bdac3fe417f6e94a98c3e15eb7ead9d501de5",
       "schema_version": 1,
@@ -19014,7 +19438,7 @@
         "end_line": 1431,
         "start_line": 1429
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "static_traceability",
@@ -19412,23 +19836,34 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "complete_supertype_matrix_unverified"
       ],
       "case_id": "cr-205.4a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "205.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow",
+        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "notes": [
+        "Basic/legendary/ongoing/snow/world supertype handling across all rules interactions remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.4a",
       "rule_text_sha256": "c810b7af95b6c7b2dc979f570be4898138762aaadf8d630a8cd0f188e09e2ac8",
       "schema_version": 1,
@@ -19437,26 +19872,36 @@
         "end_line": 1457,
         "start_line": 1456
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "supertype_independence_on_type_change_unverified"
       ],
       "case_id": "cr-205.4b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "205.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "notes": [
+        "Supertype retention when card types or subtypes change across all layer interactions remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.4b",
       "rule_text_sha256": "28fc3fc5ac08e34de7a010e88ae3211094a37e01ce833af2071bc2517e7eefec",
       "schema_version": 1,
@@ -19465,7 +19910,7 @@
         "end_line": 1460,
         "start_line": 1458
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "executable_engine",
@@ -19568,23 +20013,34 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "legendary_spell_restriction_full_matrix_unverified"
       ],
       "case_id": "cr-205.4e",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "205.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_jeska_thrice_reborn.LegendarySorceryAnnouncedDamageTests.test_copy_resolves_without_casting_or_controlling_a_legendary_permanent",
+        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_legendary_reminders_require_matching_spell_and_keep_source_spans"
+      ],
+      "implementation_components": [
+        "quorune.rules.casting.proposal._require_cast_window"
+      ],
+      "notes": [
+        "Legendary instant/sorcery casting restriction is enforced in proposal.py, but full positive/negative/interaction/replay proof for all cast paths remains incomplete."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.4e",
       "rule_text_sha256": "b814325c0e3621bade29631521e43daeda1ed98106aabc37ef6db83e1b44bb09",
       "schema_version": 1,
@@ -19593,7 +20049,7 @@
         "end_line": 1467,
         "start_line": 1466
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "executable_engine",
@@ -19647,23 +20103,36 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-205.4g",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "205.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr205_2b_2c_4g_multitype_tokens_and_snow",
+        "tests.test_action_proposals.ActionProposalModelTests.test_cast_cost_option_keeps_snow_outside_the_mana_vector"
+      ],
+      "implementation_components": [
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "notes": [
+        "The snow supertype is preserved distinctly from non-snow permanents."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "205.4g",
       "rule_text_sha256": "98cade495147ce2f4c4daf0dbcd4976296a9a1fd114369f2a2430448397e8a0e",
       "schema_version": 1,
@@ -19672,7 +20141,7 @@
         "end_line": 1471,
         "start_line": 1470
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
       "assertion_kind": "inventory_only",
@@ -103900,23 +104369,35 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "complete_player_exit_cleanup_matrix_unverified"
       ],
       "case_id": "cr-800.4a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch",
+        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._eliminate_players",
+        "quorune.control_effects"
+      ],
+      "notes": [
+        "Owned-object exile and grant ending run in _eliminate_players, but complete cross-zone/stack/delayed-trigger exit matrix remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4a",
       "rule_text_sha256": "5dc0c727e12f1d49b6cebc96ad8ecf9f60e29651b081bfd4fe2c8ed76fbaf1fa",
       "schema_version": 1,
@@ -103925,26 +104406,36 @@
         "end_line": 6473,
         "start_line": 6468
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "departed_control_transfer_and_token_matrix_unverified"
       ],
       "case_id": "cr-800.4b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+      ],
+      "implementation_components": [
+        "quorune.control_effects"
+      ],
+      "notes": [
+        "Departed control-transfer suppression exists, but complete token-creation and re-control suppression matrix remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4b",
       "rule_text_sha256": "a522084ff7a817dc02896188b49fac9b492215f5e13c8dafcd41ead157f313bd",
       "schema_version": 1,
@@ -103953,26 +104444,36 @@
         "end_line": 6475,
         "start_line": 6474
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "ended_control_effect_no_fallback_exile_unverified"
       ],
       "case_id": "cr-800.4c",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+      ],
+      "implementation_components": [
+        "quorune.control_effects"
+      ],
+      "notes": [
+        "Exiling an object when a control grant ends with no remaining controller still requires full multi-seat verification."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4c",
       "rule_text_sha256": "aed6b03ff4035f8a3117e36e693b1a01eceadbb3428590536aee7391ef62c409",
       "schema_version": 1,
@@ -103981,26 +104482,36 @@
         "end_line": 6477,
         "start_line": 6476
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "departed_owner_creation_and_trigger_suppression_unverified"
       ],
       "case_id": "cr-800.4d",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "notes": [
+        "Full suppression of creating tokens/copies/triggers owned by departed players remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4d",
       "rule_text_sha256": "7e6031c36788c2085f597a71cd0d23b0b163896db594e722638d3d18378e8e81",
       "schema_version": 1,
@@ -104009,26 +104520,36 @@
         "end_line": 6480,
         "start_line": 6478
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "departed_player_combat_damage_suppression_unverified"
       ],
       "case_id": "cr-800.4e",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+      ],
+      "implementation_components": [
+        "quorune.combat_damage_engine_adapter"
+      ],
+      "notes": [
+        "Full suppression of combat damage assignment to departed players across trample/lifelink remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4e",
       "rule_text_sha256": "0c29d09c65b83e1c04ee5301e7f1f8ac3abcdbbe2257b3964f26f7f4401291bd",
       "schema_version": 1,
@@ -104037,26 +104558,36 @@
         "end_line": 6482,
         "start_line": 6481
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "departed_player_unpaid_cost_matrix_unverified"
       ],
       "case_id": "cr-800.4f",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "notes": [
+        "Full matrix verifying departed players never pay or choose to pay costs remains incomplete."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4f",
       "rule_text_sha256": "cdaa8acceb1b44718139a3baac1cf91fc7f05a6ca10e409b7b9edae0f3aca390",
       "schema_version": 1,
@@ -104065,26 +104596,36 @@
         "end_line": 6484,
         "start_line": 6483
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "departed_player_object_choice_delegation_unverified"
       ],
       "case_id": "cr-800.4g",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "notes": [
+        "Delegating non-cost object choices of a departed player to the controller (opponent if possible) remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4g",
       "rule_text_sha256": "eaf1ccf8b5a9bb3a1f0831e2e0e226638158037a34eeadbce41072801fe30f7b",
       "schema_version": 1,
@@ -104093,26 +104634,36 @@
         "end_line": 6486,
         "start_line": 6485
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "departed_player_rule_choice_delegation_unverified"
       ],
       "case_id": "cr-800.4h",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+      ],
+      "implementation_components": [
+        "quorune.combat_damage_engine_adapter"
+      ],
+      "notes": [
+        "Rule-choice transfer to next player in turn order is implemented for combat damage/banding, but full coverage remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4h",
       "rule_text_sha256": "fbb414fe762ebde2b7abd82e5b74c38ff583132e0039816c9de2b56989372743",
       "schema_version": 1,
@@ -104121,26 +104672,36 @@
         "end_line": 6488,
         "start_line": 6487
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "departed_player_lki_and_last_turn_window_unverified"
       ],
       "case_id": "cr-800.4i",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair284_exit.ExitTests.test_repair284_exit_ExitTests_batch"
+      ],
+      "implementation_components": [
+        "quorune.public_alternative_costs"
+      ],
+      "notes": [
+        "Complete LKI and 'last turn' expiry window for departed players remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4i",
       "rule_text_sha256": "a22fcb745cea7bd0caff6daf427fd8937f053422d115fc84a35552d4f6965334",
       "schema_version": 1,
@@ -104149,26 +104710,36 @@
         "end_line": 6490,
         "start_line": 6489
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "active_player_exit_turn_completion_unverified"
       ],
       "case_id": "cr-800.4j",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "notes": [
+        "Completing the current turn without an active player across all phases/steps remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4j",
       "rule_text_sha256": "d2eaf93fc47f832271ffcd822dc216065bfc2e7dbc84347c98730bd7532f2554",
       "schema_version": 1,
@@ -104177,26 +104748,36 @@
         "end_line": 6492,
         "start_line": 6491
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "departed_player_turn_skip_matrix_unverified"
       ],
       "case_id": "cr-800.4k",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "notes": [
+        "Skipping all scheduled/extra turns of a departed player remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4k",
       "rule_text_sha256": "40d29ddf3d981c684dedf2ec08da52776d24cac4dd80fdacae35a3f3e4299d05",
       "schema_version": 1,
@@ -104205,26 +104786,36 @@
         "end_line": 6494,
         "start_line": 6493
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "departed_player_duration_expiry_unverified"
       ],
       "case_id": "cr-800.4m",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "800.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "notes": [
+        "Full verification of continuous effects lasting until a departed player's next turn remains incomplete."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "800.4m",
       "rule_text_sha256": "bcafe6cf25d2f74ad471827d5da2d80f3b9ab2c905c820c9dd91dbbdc390b6a7",
       "schema_version": 1,
@@ -104233,7 +104824,7 @@
         "end_line": 6496,
         "start_line": 6495
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "inventory_only",
@@ -104325,23 +104916,41 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-800.6",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "800"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr800_6_multiplayer_free_first_mulligan_and_replay",
+        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven"
+      ],
+      "implementation_components": [
+        "quorune.session.CommanderSession",
+        "quorune.engine.CommanderEngine"
+      ],
+      "notes": [
+        "First multiplayer mulligan is free, second counted mulligan bottoms one, wrong actor fails closed, and saved log replays identically."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "reviewed": true,
       "rule_id": "800.6",
       "rule_text_sha256": "0f0eb2edd0755931a049f557f7402cb5f60eb7ddcec6751ba0cae29909b938c4",
       "schema_version": 1,
@@ -104350,26 +104959,44 @@
         "end_line": 6504,
         "start_line": 6503
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-800.7",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "800"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave4.RulesCompendiumWave4Tests.test_wave4_cr800_7_starting_player_draws_first_multiplayer_turn_and_replay",
+        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_first_player_draws_on_first_multiplayer_turn"
+      ],
+      "implementation_components": [
+        "quorune.session.CommanderSession",
+        "quorune.engine.CommanderEngine"
+      ],
+      "notes": [
+        "Starting player draws on the first multiplayer turn, non-priority passes fail closed, and saved log replays identically."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "reviewed": true,
       "rule_id": "800.7",
       "rule_text_sha256": "dad00db09c405c1edd7599d0a576c21d002e99fe7c2d393d4e9c8089fb24c6a4",
       "schema_version": 1,
@@ -104378,7 +105005,7 @@
         "end_line": 6506,
         "start_line": 6505
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
       "assertion_kind": "inventory_only",
@@ -105326,23 +105953,33 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "defending_player_per_attacker_matrix_unverified"
       ],
       "case_id": "cr-802.2a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "802.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_combat_defending_player_native.CombatDefendingPlayerNativeTests.test_actual_armory_and_seismic_count_the_original_attacker_at_resolution"
+      ],
+      "implementation_components": [
+        "quorune.attack_recipient_model.AttackRecipient"
+      ],
+      "notes": [
+        "Specific defending-player resolution exists for represented attacks, but full removed-from-combat and multi-attacker choice matrix remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "802.2a",
       "rule_text_sha256": "204cb74d2c5ce29c43b47c6cdd6d234e320e92b830a63c0507672e7a8e645b4c",
       "schema_version": 1,
@@ -105351,7 +105988,7 @@
         "end_line": 6588,
         "start_line": 6586
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "executable_engine",
@@ -105411,23 +106048,33 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "multi_defender_attack_restriction_matrix_unverified"
       ],
       "case_id": "cr-802.3a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "802.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_combat_defending_player_native.CombatDefendingPlayerNativeTests.test_actual_armory_and_seismic_count_the_original_attacker_at_resolution"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine"
+      ],
+      "notes": [
+        "Full evaluation of global vs per-defender attack restrictions and requirements remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "802.3a",
       "rule_text_sha256": "34c71389a3d41a46d0590b1ea6219ad7aecaf19e943af6158b76ca1c0d98d6d1",
       "schema_version": 1,
@@ -105436,26 +106083,36 @@
         "end_line": 6592,
         "start_line": 6591
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "banding_same_defender_enforcement_unverified"
       ],
       "case_id": "cr-802.3b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "802.3"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_combat_defending_player_native.CombatDefendingPlayerNativeTests.test_actual_armory_and_seismic_count_the_original_attacker_at_resolution"
+      ],
+      "implementation_components": [
+        "quorune.banding_model"
+      ],
+      "notes": [
+        "Multi-player banding restriction prohibiting bands from attacking different players remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "802.3b",
       "rule_text_sha256": "0ce5c666ca64a439abcc4fa87f092a692b78a18a3ee2ea8cb11a73d2a7d95d93",
       "schema_version": 1,
@@ -105464,26 +106121,36 @@
         "end_line": 6594,
         "start_line": 6593
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "apnap_multi_defender_blocker_declaration_unverified"
       ],
       "case_id": "cr-802.4",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "802"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_block_capacity.BlockCapacityRuntimeTests.test_ordinary_body_cannot_use_multi_block_list_and_wrong_defender_is_atomic"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine"
+      ],
+      "notes": [
+        "Full APNAP sequential blocker declaration across 3+ defending players remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "802.4",
       "rule_text_sha256": "b11cfb6aa5bc9ff1ced380c6bfd2f3dc2704dd29542462bb2710d31848ba99f9",
       "schema_version": 1,
@@ -105492,26 +106159,36 @@
         "end_line": 6596,
         "start_line": 6595
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "defender_own_attackers_only_blocker_matrix_unverified"
       ],
       "case_id": "cr-802.4a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "802.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_block_capacity.BlockCapacityRuntimeTests.test_ordinary_body_cannot_use_multi_block_list_and_wrong_defender_is_atomic"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine"
+      ],
+      "notes": [
+        "Wrong-defender blocking is rejected atomically, but full planeswalker/battle multi-defender matrix remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "802.4a",
       "rule_text_sha256": "2e42129c1496893490a0127917b20d2b0ef0297e5f067835e16cbfa45576324f",
       "schema_version": 1,
@@ -105520,26 +106197,36 @@
         "end_line": 6598,
         "start_line": 6597
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
-      "assertion_kind": "inventory_only",
+      "assertion_kind": "unsupported_fail_closed",
       "blockers": [
-        "semantic_review_not_completed"
+        "isolated_defender_blocker_legality_unverified"
       ],
       "case_id": "cr-802.4b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "behavioral",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "802.4"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_block_capacity.BlockCapacityRuntimeTests.test_ordinary_body_cannot_use_multi_block_list_and_wrong_defender_is_atomic"
+      ],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine"
+      ],
+      "notes": [
+        "Ignoring other defenders' attackers and blockers across all block restrictions/requirements remains unverified."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "802.4b",
       "rule_text_sha256": "1bda7170e5c5d1aa11991aff8530cee2a7b78b612a54b936850f07ef1ad9f125",
       "schema_version": 1,
@@ -105548,7 +106235,7 @@
         "end_line": 6600,
         "start_line": 6599
       },
-      "status": "unreviewed"
+      "status": "blocked"
     },
     {
       "assertion_kind": "executable_engine",
