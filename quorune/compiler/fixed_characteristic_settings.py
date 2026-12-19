@@ -304,13 +304,14 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
                 validate_setting_condition(source_condition.to_dict())
             except (TypeError, ValueError):
                 return None
+            text = re.sub(r"^it(?:'s|’s)\b", "This permanent is", text, flags=re.I)
             text = re.sub(r'^it\b', 'This permanent', text, flags=re.I)
             if reordered := native.source_flying_knight_setting_type_first(text):
                 text = reordered
     if re.search(r'"|\b(?:chosen|named|equal|each equal|every|land types|until|as long|if|during|goaded)\b', text, re.I):
         return None
     text = re.sub(r'\s+\([^()]*\)\.?$', '', text.strip()).removesuffix(".")
-    match = re.fullmatch(r"(?P<subject>.+?) (?P<body>is .+|are .+|has base .+|have base .+|loses .+|lose .+|gets .+|get .+)", text, re.I)
+    match = re.fullmatch(r"(?P<subject>.+?) (?P<body>is .+|are .+|has base .+|have base .+|has .+? and is .+|loses .+|lose .+|gets .+|get .+)", text, re.I)
     if match is None:
         return None
     subject, body = match["subject"], match["body"]

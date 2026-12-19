@@ -83,6 +83,10 @@ def default_continuous_effect_component_registry(
     from .hand_ninjutsu_grants import HandNinjutsuGrantHandler
     from .composite_grants import CompositeAbilityGrantHandler, FixedTypeReplacementGrantHandler
     from .subtype_composite_grants import FixedSubtypeCompositeGrantHandler
+    from .artifact_equipment_grants import (
+        ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY,
+        ArtifactEquipmentConversionHandler,
+    )
     from .conditional_continuous import (
         FixedPublicStateCharacteristicsHandler,
         FixedPublicStateGrantedAbilityHandler,
@@ -159,6 +163,8 @@ def default_continuous_effect_component_registry(
             CompositeAbilityGrantHandler(),
             FixedTypeReplacementGrantHandler(),
             FixedSubtypeCompositeGrantHandler(),
+            *((ArtifactEquipmentConversionHandler(),)
+              if load_default_capability_registry().capability(ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY) is not None else ()),
             GraveyardConditionalAbilityGrantHandler(),
             ConditionalTypedKeywordHandler(),
             AttachedFixedCharacteristicsHandler(),

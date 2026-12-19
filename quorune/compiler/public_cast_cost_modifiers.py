@@ -14,6 +14,7 @@ from ..cast_cost_modifiers import (
     PublicCastCostModifierSpec,
     PublicCastCostModifierV2Spec,
 )
+from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..native_rules import native
 from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY, PublicCharacteristicAggregateSpec
@@ -187,25 +188,12 @@ def _dynamic_metric(text: str) -> CastReductionMetric | None:
             ),
             schema_version=2,
         )
-    subtype_match = re.fullmatch(r"(?P<subtype>[a-z][a-z' -]*) you control", normalized)
-    if subtype_match is not None:
-        from ..creature_subtypes import canonical_creature_subtype
-
-        subtype = canonical_creature_subtype(subtype_match.group("subtype"))
-        if subtype is not None:
-            query = ObjectQuerySpec(
-                zones=("battlefield",),
-                types_all=("creature",),
-                subtypes_all=(subtype,),
-            )
+    if subtype_match := re.fullmatch(r"(?P<subtype>[A-Za-z][A-Za-z' -]*) you control", normalized):
+        if subtype := canonical_creature_subtype(subtype_match.group("subtype")):
+            query = ObjectQuerySpec(zones=("battlefield",), subtypes_all=(subtype,))
             return CastReductionMetric(
                 kind=CastReductionMetricKind.OBJECT_COUNT,
-                queries=(
-                    CastReductionObjectQuery(
-                        CastReductionQueryScope.CONTROLLER_ZONE,
-                        query,
-                    ),
-                ),
+                queries=(CastReductionObjectQuery(CastReductionQueryScope.CONTROLLER_ZONE, query),),
                 schema_version=2,
             )
     fact = {

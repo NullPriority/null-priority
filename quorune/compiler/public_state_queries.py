@@ -225,7 +225,7 @@ def _public_query_qualifiers(
     if stripped is None:
         return None
     text, relation = stripped
-    total_counter = re.fullmatch(r'(?P<body>.+?) with (?:a|one or more) counters? on (?:it|them)', text, re.I)
+    total_counter = re.fullmatch(r'(?P<body>.+?) with (?:(?:a|one or more) )?counters? on (?:it|them)', text, re.I)
     if total_counter is not None:
         text = total_counter['body']
     from .keyword_templates import keyword_query_qualifier
@@ -847,7 +847,7 @@ def _condition_source_subject_pattern(source_name: str) -> str:
     return (
         rf"(?:it|This artifact|This battle|This creature|This enchantment|"
         rf"This Equipment|This land|This permanent|This planeswalker|"
-        rf"This token|{source})"
+        rf"This token|This Vehicle|{source})"
     )
 
 
@@ -1363,7 +1363,7 @@ def _source_history_public_state_condition(
     ) or re.fullmatch(
         r"there (?:is|are) no (?P<counter>[A-Za-z0-9+/-]+) counters? on "
         r"this (?:artifact|battle|creature|enchantment|equipment|land|"
-        r"permanent|planeswalker|token)",
+        r"permanent|planeswalker|token|vehicle)",
         normalized,
         re.IGNORECASE,
     )
@@ -1385,13 +1385,27 @@ def _source_history_public_state_condition(
         r"seven|eight|nine|ten|[0-9]+)(?: or more)? "
         r"(?P<counter>(?!more\b)[A-Za-z0-9+/-]+) counters? on "
         r"this (?:artifact|battle|creature|enchantment|equipment|land|"
-        r"permanent|planeswalker|token)",
+        r"permanent|planeswalker|token|vehicle)",
         normalized,
         re.IGNORECASE,
     )
     counter = direct_counter or inverse_counter
     if counter is None:
-        return None
+        total_counter = re.fullmatch(
+            rf"{subject} has (?P<count>a|an|one|two|three|four|five|six|"
+            r"seven|eight|nine|ten|[0-9]+)(?: or more)? counters? on it",
+            normalized,
+            re.IGNORECASE,
+        )
+        if total_counter is None:
+            return None
+        amount = _fixed_condition_amount(total_counter.group("count"))
+        if amount is None or amount <= 0:
+            return None
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST,
+            amount=amount,
+        )
     amount = _fixed_condition_amount(counter.group("count"))
     if amount is None or amount <= 0:
         return None
