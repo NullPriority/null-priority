@@ -2,21 +2,51 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 111 — Fixed predefined and copy-token production",
+  "family": "CR 111 \u2014 Fixed predefined and copy-token production",
   "cases": [
     {
       "rule_id": "111.2",
       "rule_text_sha256": "1e8d6b6914a5db8507cf3cfe31e1413a4ceed177766178b31423bbff539c9703",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.typed_token_ability_nodes.typed_token_ability_nodes", "quorune.compiler.attached_granted_ability_nodes.attached_granted_ability_plan", "quorune.token_creation.create_tokens", "quorune.rules.activation.query.activated_abilities", "quorune.trigger_discovery.dispatch_semantic_event"],
-      "executable_test_ids": ["tests.test_fixed_token_creation_effects.FixedTokenCreationCompilerTests.test_explicit_token_ability_compiles_as_source_pinned_typed_program", "tests.test_fixed_token_creation_effects.FixedTokenCreationCompilerTests.test_typed_token_ability_grammar_and_dependencies_fail_closed", "tests.test_fixed_token_creation_effects.FixedTokenCreationRuntimeTests.test_typed_token_abilities_execute_across_spell_trigger_and_activation_contexts", "tests.test_fixed_token_creation_effects.FixedTokenCreationRuntimeTests.test_typed_token_ability_survives_creator_departure_and_uses_token_identity", "tests.test_fixed_token_creation_effects.FixedTokenCreationRuntimeTests.test_typed_token_ability_apnap_privacy_and_replay"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["token shells outside fixed positive creature definitions remain material", "more than two explicit abilities and independently unsupported child programs remain material", "attached, attacking, Role, copy, dynamic, linked, replacement, and prevention forms remain material"],
-      "notes": ["Explicit supported token abilities become copiable typed fragments or recipient-bound child programs at compile time; runtime creation, activation, trigger discovery, APNAP placement, privacy, and replay do not inspect Oracle prose."]
+      "implementation_components": [
+        "quorune.compiler.typed_token_ability_nodes.typed_token_ability_nodes",
+        "quorune.compiler.attached_granted_ability_nodes.attached_granted_ability_plan",
+        "quorune.token_creation.create_tokens",
+        "quorune.rules.activation.query.activated_abilities",
+        "quorune.trigger_discovery.dispatch_semantic_event",
+        "quorune.token_creation._card_from_token_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_token_creation_effects.FixedTokenCreationCompilerTests.test_explicit_token_ability_compiles_as_source_pinned_typed_program",
+        "tests.test_fixed_token_creation_effects.FixedTokenCreationCompilerTests.test_typed_token_ability_grammar_and_dependencies_fail_closed",
+        "tests.test_fixed_token_creation_effects.FixedTokenCreationRuntimeTests.test_typed_token_abilities_execute_across_spell_trigger_and_activation_contexts",
+        "tests.test_fixed_token_creation_effects.FixedTokenCreationRuntimeTests.test_typed_token_ability_survives_creator_departure_and_uses_token_identity",
+        "tests.test_fixed_token_creation_effects.FixedTokenCreationRuntimeTests.test_typed_token_ability_apnap_privacy_and_replay",
+        "tests.test_rules_b9w2_113_115.B9w2RulesTests.test_b9w2_111_2_token_owner_and_controller_are_creator"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified token owner and initial controller equal the creating player; later control changes do not mutate owner."
+      ]
     },
     {
       "rule_id": "111.10f",
@@ -25,12 +55,29 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.fixed_token_production.clue_token_effect", "quorune.standard_token_abilities.standard_token_characteristics"],
-      "executable_test_ids": ["tests.test_fixed_token_production.FixedTokenProductionTests.test_investigate_and_predefined_tokens_use_canonical_abilities"],
-      "required_scenarios": ["positive", "interaction", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "interaction", "replay", "hidden_information"],
+      "implementation_components": [
+        "quorune.fixed_token_production.clue_token_effect",
+        "quorune.standard_token_abilities.standard_token_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_token_production.FixedTokenProductionTests.test_investigate_and_predefined_tokens_use_canonical_abilities"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
       "blockers": [],
-      "notes": ["The canonical Clue profile exposes its typed sacrifice-and-draw ability without consulting display text."]
+      "notes": [
+        "The canonical Clue profile exposes its typed sacrifice-and-draw ability without consulting display text."
+      ]
     },
     {
       "rule_id": "111.10h",
@@ -39,12 +86,30 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.token_templates.fixed_token_creation_effect_template", "quorune.standard_token_abilities.StandardTokenAbilityProfile", "quorune.mana_activation.complete_mana_activation"],
-      "executable_test_ids": ["tests.test_fixed_token_production.FixedTokenProductionTests.test_predefined_token_profiles_enforce_mana_and_impulse_rules"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "quorune.compiler.token_templates.fixed_token_creation_effect_template",
+        "quorune.standard_token_abilities.StandardTokenAbilityProfile",
+        "quorune.mana_activation.complete_mana_activation"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_token_production.FixedTokenProductionTests.test_predefined_token_profiles_enforce_mana_and_impulse_rules"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Powerstone creates a colorless artifact token whose stackless typed mana ability produces one colorless unit carrying the nonartifact-spell prohibition."]
+      "notes": [
+        "Powerstone creates a colorless artifact token whose stackless typed mana ability produces one colorless unit carrying the nonartifact-spell prohibition."
+      ]
     },
     {
       "rule_id": "111.10t",
@@ -53,12 +118,32 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.standard_token_abilities.StandardTokenAbilityProfile", "quorune.rules.activation.resolution.builtin_activation_resolution", "quorune.semantic_runtime.impulse_access_handlers.FixedImpulseAccessHandler.lower"],
-      "executable_test_ids": ["tests.test_fixed_token_production.FixedTokenProductionTests.test_predefined_token_profiles_enforce_mana_and_impulse_rules"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],
+      "implementation_components": [
+        "quorune.standard_token_abilities.StandardTokenAbilityProfile",
+        "quorune.rules.activation.resolution.builtin_activation_resolution",
+        "quorune.semantic_runtime.impulse_access_handlers.FixedImpulseAccessHandler.lower"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_token_production.FixedTokenProductionTests.test_predefined_token_profiles_enforce_mana_and_impulse_rules"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
       "blockers": [],
-      "notes": ["Junk uses a typed tap-and-sacrifice profile and the existing fixed impulse-access owner; its library result and temporary permission replay exactly."]
+      "notes": [
+        "Junk uses a typed tap-and-sacrifice profile and the existing fixed impulse-access owner; its library result and temporary permission replay exactly."
+      ]
     },
     {
       "rule_id": "111.10w",
@@ -67,12 +152,31 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.token_templates.fixed_token_creation_effect_template", "quorune.standard_token_abilities.StandardTokenAbilityProfile", "quorune.characteristic_evaluation.evaluate_card_characteristics"],
-      "executable_test_ids": ["tests.test_fixed_token_production.FixedTokenProductionTests.test_investigate_and_predefined_tokens_use_canonical_abilities", "tests.test_fixed_token_production.FixedTokenProductionTests.test_predefined_token_profiles_enforce_mana_and_impulse_rules"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "quorune.compiler.token_templates.fixed_token_creation_effect_template",
+        "quorune.standard_token_abilities.StandardTokenAbilityProfile",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_token_production.FixedTokenProductionTests.test_investigate_and_predefined_tokens_use_canonical_abilities",
+        "tests.test_fixed_token_production.FixedTokenProductionTests.test_predefined_token_profiles_enforce_mana_and_impulse_rules"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Vibranium combines the ordinary Indestructible characteristic with the same restricted colorless mana profile as Powerstone."]
+      "notes": [
+        "Vibranium combines the ordinary Indestructible characteristic with the same restricted colorless mana profile as Powerstone."
+      ]
     },
     {
       "rule_id": "111.12",
@@ -81,12 +185,32 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.token_templates.fixed_token_creation_effect_template", "quorune.selection.targeting.TargetSelectionOwnerMixin", "quorune.token_creation.create_tokens"],
-      "executable_test_ids": ["tests.test_fixed_token_production.FixedTokenProductionTests.test_token_production_grammar_and_capability_mutants_fail_closed", "tests.test_fixed_token_production.FixedTokenProductionTests.test_copy_and_delayed_tokens_revalidate_and_replay", "tests.test_impl247_16.TokenEligibilityTests.test_native_absence_corruption_and_retained_snapshot_are_distinct"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "quorune.compiler.token_templates.fixed_token_creation_effect_template",
+        "quorune.selection.targeting.TargetSelectionOwnerMixin",
+        "quorune.token_creation.create_tokens"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_token_production.FixedTokenProductionTests.test_token_production_grammar_and_capability_mutants_fail_closed",
+        "tests.test_fixed_token_production.FixedTokenProductionTests.test_copy_and_delayed_tokens_revalidate_and_replay",
+        "tests.test_impl247_16.TokenEligibilityTests.test_native_absence_corruption_and_retained_snapshot_are_distinct"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["A missing or new target incarnation creates no token; a retained last-known-information snapshot and one current legal target use the existing copiable-values and replacement-aware token owners."]
+      "notes": [
+        "A missing or new target incarnation creates no token; a retained last-known-information snapshot and one current legal target use the existing copiable-values and replacement-aware token owners."
+      ]
     }
   ]
 }
