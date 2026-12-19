@@ -9,7 +9,7 @@ from .model import Event, GameState
 
 
 EXTRA_TURN_COPY_EVENTS = frozenset({
-    "priority.pass", "stack.activate", "stack.copy", "stack.resolve", "turn.extra.scheduled", "state.objects_ceased",
+    "priority.pass", "mana.remaining", "stack.activate", "stack.copy", "stack.resolve", "turn.extra.scheduled", "state.objects_ceased",
 })
 
 
@@ -27,13 +27,14 @@ class ExtraTurnCopy:
 
 
 def _copy_effects(events: Sequence[Event]) -> list[Event]:
-    return [event for event in events if event.code not in {"decision.response", "priority.pass"}]
+    return [event for event in events if event.code not in {"decision.response", "priority.pass", "mana.remaining"}]
 
 
 def public_extra_turn_copy(events: Sequence[Event], seat: str) -> ExtraTurnCopy | None:
     public = public_effect_events(events, EXTRA_TURN_COPY_EVENTS, omit_passes=True)
     if public is None:
         return None
+    public = [event for event in public if event.code != "mana.remaining"]
     if tuple(event.code for event in public) != (
         "stack.activate", "stack.copy", "stack.resolve", "turn.extra.scheduled", "stack.resolve", "state.objects_ceased",
     ) or any(event.actor != seat for event in (*public[:3], public[4])):

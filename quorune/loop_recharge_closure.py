@@ -52,7 +52,12 @@ def certify_recharge_interval(host, seat, source, outcome) -> bool:
         if card.zone in {"outside", "library"}:
             continue
         if (card.face_down or card.phased_out or card.active_face is not None or card.is_token
-                or card.attachments or card.attached_to or card.annotations or card.permanent_composition is not None
+                or card.attachments or card.attached_to
+                or any(
+                    key != "last_permanent_activation" or value != [card.logical_object_id, state.turn_sequence]
+                    for key, value in card.annotations.items()
+                )
+                or card.permanent_composition is not None
                 or card.shared_type_doors is not None or card.temporary_keywords or card.marked_damage or card.deathtouch_damage
                 or (card is not source and card.counters) or card.object_kind != "card"):
             return False

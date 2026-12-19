@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from .mana import MANA_COLORS
 from .loop_transcript import public_effect_events, state_changed_outside
 from .model import Event, GameState
+from .stack_resolution_authority_model import permanent_entry_counter
 
 
 BOUNCE_RECAST_EVENTS = frozenset({
@@ -121,11 +122,12 @@ def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome
     source, alternate = cards[outcome.source], cards[outcome.alternate]
     if (source.zone, alternate.zone) != ("battlefield", "hand"):
         return False
+    cycle_step = permanent_entry_counter(2, before.permanent_entry_identity_version)
     current_source, current_alternate = after.cards[source.object_id], after.cards[alternate.object_id]
     for prior, current, zone_delta, control_delta in ((source, current_source, 6, 6), (alternate, current_alternate, 5, 3)):
         if (prior.is_token or prior.is_commander or prior.face_down or prior.phased_out or prior.owner != seat
                 or prior.attachments or prior.attached_to is not None
-                or current.zone_change_counter != prior.zone_change_counter + 2
+                or current.zone_change_counter != prior.zone_change_counter + cycle_step
                 or current.zone_timestamp != before.timestamp_sequence + zone_delta
                 or current.acquired_control_timestamp != before.timestamp_sequence + control_delta
                 or replace(current, zone_change_counter=prior.zone_change_counter, zone_timestamp=prior.zone_timestamp,
@@ -143,6 +145,21 @@ def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome
             return False
         prior_stats = {key: value for key, value in player.stats.items() if key != "decision_optimization"}
         current_stats = {key: value for key, value in latest.stats.items() if key != "decision_optimization"}
+        if actor == seat and prior_stats.get("mana_provenance_v1") != current_stats.get("mana_provenance_v1"):
+            prior_lots = prior_stats.get("mana_provenance_v1") or []
+            current_lots = current_stats.get("mana_provenance_v1") or []
+            expected_lot = {
+                "bundle": gains,
+                "snow": False,
+                "restriction": None,
+                "source_ref": source.ref,
+                "producer_identity": [source.object_id, source.logical_object_id],
+            }
+            if (not isinstance(prior_lots, list) or not isinstance(current_lots, list)
+                    or current_lots != [*prior_lots, expected_lot]):
+                return False
+            prior_stats = {key: value for key, value in prior_stats.items() if key != "mana_provenance_v1"}
+            current_stats = {key: value for key, value in current_stats.items() if key != "mana_provenance_v1"}
         if current_stats != prior_stats:
             return False
     ledger = before.spell_resolution_name_ledger
@@ -159,13 +176,16 @@ def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome
     if (old is None or new is None or new.events[:len(old.events)] != old.events
             or replace(new, events=old.events) != old):
         return False
+    alt_cast = f"{alternate.object_id}@{alternate.zone_change_counter + 1}"
+    alt_entered = f"{alternate.object_id}@{permanent_entry_counter(alternate.zone_change_counter + 1, before.permanent_entry_identity_version)}"
+    src_cast = f"{source.object_id}@{source.zone_change_counter + 2}"
     return tuple((fact.kind, fact.actor, fact.object_incarnation) for fact in new.events[len(old.events):]) == (
-        ("spell_cast", seat, f"{alternate.object_id}@{alternate.zone_change_counter + 1}"),
+        ("spell_cast", seat, alt_cast),
         ("permanent_arrived_hand", seat, source.logical_object_id),
         ("permanent_left", seat, source.logical_object_id),
-        ("permanent_entered", seat, f"{alternate.object_id}@{alternate.zone_change_counter + 1}"),
-        ("spell_cast", seat, current_source.logical_object_id),
-        ("permanent_arrived_hand", seat, f"{alternate.object_id}@{alternate.zone_change_counter + 1}"),
-        ("permanent_left", seat, f"{alternate.object_id}@{alternate.zone_change_counter + 1}"),
+        ("permanent_entered", seat, alt_entered),
+        ("spell_cast", seat, src_cast),
+        ("permanent_arrived_hand", seat, alt_entered),
+        ("permanent_left", seat, alt_entered),
         ("permanent_entered", seat, current_source.logical_object_id),
     )

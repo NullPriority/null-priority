@@ -65,7 +65,11 @@ def certify_linked_spell_projection(host, plan) -> bool:
         if (card.object_kind != "card" or card.is_token or card.face_down or card.phased_out or card.active_face is not None
                 or card.attachments or card.attached_to or card.permanent_composition is not None or card.shared_type_doors is not None
                 or card.counters or card.marked_damage or card.temporary_keywords
-                or (card.annotations and (card is not original or set(card.annotations) != {LINKED_ABILITY_EXILE_ANNOTATION}))):
+                or any(
+                    key != "last_permanent_activation" or value != [card.logical_object_id, state.turn_sequence]
+                    for key, value in card.annotations.items()
+                    if not (card is original and key == LINKED_ABILITY_EXILE_ANNOTATION)
+                )):
             return False
         mana_key = None
         if card.ref in mana_sources:
