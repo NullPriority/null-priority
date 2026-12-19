@@ -383,35 +383,255 @@ class ZoneTransitionOwner:
         from .composition_departure_commit import depart_composition
         return depart_composition(self,object_id,destination,**kwargs)
 
+    def _is_permanent_spell_card(self, card: CardInstance) -> bool:
+        effective = getattr(self.host, "_effective_card_data", None)
+        type_parts = getattr(self.host, "_type_parts", None)
+        if not callable(effective) or not callable(type_parts):
+            return True
+        data = effective(card)
+        types, _, _ = type_parts(str(data.get("type_line") or ""))
+        if not types:
+            return True
+        permanent_types = {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
+        if types.intersection({"instant", "sorcery"}) and not types.intersection(permanent_types):
+            return False
+        return True
+
+    @staticmethod
+    def _static_granted_ability_key(op: Any) -> str | None:
+        if op.op == "add_ability":
+            return op.value if type(op.value) is str and op.value else None
+        if op.op == "add_ability_fragment":
+            value = op.value
+            if isinstance(value, Mapping):
+                key = value.get("semantic_key") or value.get("ability_id")
+                if type(key) is str and key:
+                    return key
+            return str(value) if value is not None else None
+        if op.op == "add_rules_text":
+            return op.value if type(op.value) is str and op.value else None
+        return None
+
+    def _source_permits_static_continuation(
+        self,
+        card: CardInstance,
+        source_id_or_ref: str,
+        *,
+        by_ref: bool = False,
+    ) -> bool:
+        if by_ref:
+            source = next(
+                (candidate for candidate in self.state.cards.values() if candidate.ref == source_id_or_ref),
+                None,
+            )
+        else:
+            source = self.state.cards.get(source_id_or_ref)
+        if source is None or source.object_id == card.object_id:
+            return True
+        return source.zone == "battlefield" and not source.phased_out
+
+    def _expire_static_ability_continuations(self, card: CardInstance) -> None:
+        from .continuous_effect_model import ContinuousEffect, ContinuousEffectOrigin, ContinuousObjectIdentity
+        from .rules.object_continuation import (
+            STATIC_ABILITY_CONTINUATION_FIELD,
+            ObjectContinuationError,
+            StaticAbilityContinuation,
+        )
+
+        journal = self.state.continuous_effects
+        if not journal:
+            return
+        identity = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+        tracked_ids: set[str] = set()
+        raw = card.annotations.get(STATIC_ABILITY_CONTINUATION_FIELD)
+        if raw is not None:
+            try:
+                cont = StaticAbilityContinuation.from_dict(raw)
+                tracked_ids.update(ability.effect_id for ability in cont.abilities)
+            except ObjectContinuationError:
+                pass
+        retained = [
+            effect
+            for effect in journal
+            if not (
+                isinstance(effect, ContinuousEffect)
+                and effect.origin is ContinuousEffectOrigin.STATIC_ABILITY
+                and (
+                    effect.related_object == identity
+                    or (tracked_ids and effect.effect_id in tracked_ids)
+                )
+            )
+        ]
+        if len(retained) != len(journal):
+            journal[:] = retained
+
+    def _rebind_cast_cost_provenance(
+        self,
+        card: CardInstance,
+        *,
+        origin_logical_id: str,
+        destination_logical_id: str,
+        is_permanent_spell: bool,
+        identity_version: int | None,
+    ) -> None:
+        from .rules.object_continuation import (
+            CAST_COST_PROVENANCE_FIELD,
+            CastCostProvenance,
+            ObjectContinuationError,
+            carry_cast_cost_provenance,
+        )
+
+        raw = card.annotations.get(CAST_COST_PROVENANCE_FIELD)
+        if raw is None:
+            return
+        if not is_permanent_spell:
+            card.annotations.pop(CAST_COST_PROVENANCE_FIELD, None)
+            return
+        try:
+            existing = CastCostProvenance.from_dict(raw)
+            rebound = carry_cast_cost_provenance(
+                object_id=card.object_id,
+                origin_zone="stack",
+                destination_zone="battlefield",
+                origin_logical_id=origin_logical_id,
+                destination_logical_id=destination_logical_id,
+                is_permanent_spell=is_permanent_spell,
+                caster=existing.caster,
+                cast_origin=existing.cast_origin,
+                origin_owner=existing.origin_owner,
+                stack_ref=existing.stack_ref,
+                declared_costs=dict(existing.declared_costs),
+                mana_spent=dict(existing.mana_spent_by_type),
+                treasure_mana_spent=existing.treasure_mana_spent,
+                is_spell_copy=existing.is_spell_copy,
+                identity_version=identity_version,
+            )
+        except ObjectContinuationError as exc:
+            raise GameRuleError(str(exc)) from exc
+        if rebound is None:
+            card.annotations.pop(CAST_COST_PROVENANCE_FIELD, None)
+        else:
+            card.annotations[CAST_COST_PROVENANCE_FIELD] = rebound.to_dict()
+
     def _advance_resolving_permanent(self, card: CardInstance) -> None:
-        """Carry supported CR 400.7a effects without reviving stale spell references."""
+        """Carry supported CR 400.7a/b/d continuations without reviving stale spell references."""
         from dataclasses import replace
-        from .continuous_effect_model import ContinuousObjectIdentity
+        from .continuous_effect_model import (
+            ContinuousEffect,
+            ContinuousEffectOrigin,
+            ContinuousEffectRelation,
+            ContinuousObjectIdentity,
+            Layer,
+        )
         from .continuous_effect_state import stack_resolution_effects
+        from .rules.object_continuation import (
+            STATIC_ABILITY_CONTINUATION_FIELD,
+            STATIC_ABILITY_GRANTED_FIELD,
+            ObjectContinuationError,
+            StaticGrantedAbility,
+            carry_static_granted_abilities,
+        )
         from .stack_resolution_authority_model import permanent_entry_counter
 
-        counter = permanent_entry_counter(card.zone_change_counter, self.state.permanent_entry_identity_version)
-        if counter == card.zone_change_counter:
-            return
-        effects = stack_resolution_effects(self.state, card)
-        if not effects:
-            card.zone_change_counter = counter
-            return
-        origin = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+        identity_version = self.state.permanent_entry_identity_version
+        origin_logical_id = card.logical_object_id
+        counter = permanent_entry_counter(card.zone_change_counter, identity_version)
+        origin = ContinuousObjectIdentity(card.object_id, origin_logical_id)
         successor = replace(card, zone_change_counter=counter)
         arrival = ContinuousObjectIdentity(card.object_id, successor.logical_object_id)
-        # Only transfer recognized spell effects which also apply on the
+        is_permanent_spell = self._is_permanent_spell_card(card)
+
+        self._rebind_cast_cost_provenance(
+            card,
+            origin_logical_id=origin_logical_id,
+            destination_logical_id=successor.logical_object_id,
+            is_permanent_spell=is_permanent_spell,
+            identity_version=identity_version,
+        )
+
+        # CR 400.7b: gather non-Blitz static abilities granting battlefield-functioning
+        # abilities to this permanent spell (both live STATIC_ABILITY ContinuousEffects
+        # and serialized stack-side StaticGrantedAbility annotations).
+        journal = self.state.continuous_effects or ()
+        static_effects: list[ContinuousEffect] = []
+        static_abilities: list[StaticGrantedAbility] = []
+        for effect in journal:
+            if (
+                isinstance(effect, ContinuousEffect)
+                and effect.origin is ContinuousEffectOrigin.STATIC_ABILITY
+                and effect.layer is Layer.ABILITY
+                and effect.relation is ContinuousEffectRelation.SOURCE_OBJECT
+                and effect.related_object == origin
+                and (
+                    not effect.source_present
+                    or self._source_permits_static_continuation(card, effect.source_id, by_ref=False)
+                )
+            ):
+                zones = tuple(effect.applies.zones) if effect.applies is not None else ()
+                matched_any = False
+                for op in effect.operations:
+                    ability_key = self._static_granted_ability_key(op)
+                    if ability_key is None:
+                        continue
+                    matched_any = True
+                    static_abilities.append(
+                        StaticGrantedAbility(
+                            effect_id=effect.effect_id,
+                            source_ref=effect.source_id,
+                            ability_key=ability_key,
+                            applies_zones=zones,
+                        )
+                    )
+                if matched_any:
+                    static_effects.append(effect)
+
+        raw_granted = card.annotations.get(STATIC_ABILITY_GRANTED_FIELD)
+        if raw_granted is not None:
+            if not isinstance(raw_granted, (list, tuple)):
+                raise GameRuleError("Static granted abilities annotation must be a sequence")
+            try:
+                for entry in raw_granted:
+                    ability = StaticGrantedAbility.from_dict(entry)
+                    if self._source_permits_static_continuation(card, ability.source_ref, by_ref=True):
+                        static_abilities.append(ability)
+            except ObjectContinuationError as exc:
+                raise GameRuleError(str(exc)) from exc
+
+        carried_static = carry_static_granted_abilities(
+            object_id=card.object_id,
+            origin_zone="stack",
+            destination_zone="battlefield",
+            origin_logical_id=origin_logical_id,
+            destination_logical_id=successor.logical_object_id,
+            is_permanent_spell=is_permanent_spell,
+            abilities=static_abilities,
+            identity_version=identity_version,
+        )
+        if carried_static is not None:
+            card.annotations[STATIC_ABILITY_CONTINUATION_FIELD] = carried_static.to_dict()
+        else:
+            card.annotations.pop(STATIC_ABILITY_CONTINUATION_FIELD, None)
+
+        if counter == card.zone_change_counter:
+            return
+
+        transfers: dict[int, ContinuousEffect] = {}
+        # CR 400.7a: Only transfer recognized spell effects which also apply on the
         # battlefield. Preserve their sources, timestamps and other recipients.
-        transfers = {
-            id(effect): replace(effect, locked_objects=tuple(
-                arrival if target == origin else target for target in effect.locked_objects
-            ))
-            for effect in effects
-            if not effect.applies.zones or "battlefield" in effect.applies.zones
-        }
+        effects = stack_resolution_effects(self.state, card)
+        for effect in effects:
+            if not effect.applies.zones or "battlefield" in effect.applies.zones:
+                transfers[id(effect)] = replace(effect, locked_objects=tuple(
+                    arrival if target == origin else target for target in effect.locked_objects
+                ))
+        if carried_static is not None and static_effects:
+            carried_ids = {ability.effect_id for ability in carried_static.abilities}
+            for effect in static_effects:
+                if effect.effect_id in carried_ids:
+                    transfers[id(effect)] = replace(effect, related_object=arrival)
         if transfers:
-            journal = self.state.continuous_effects
-            journal[:] = [transfers.get(id(effect), effect) for effect in journal]
+            live_journal = self.state.continuous_effects
+            live_journal[:] = [transfers.get(id(effect), effect) for effect in live_journal]
         card.zone_change_counter = successor.zone_change_counter
 
     def reset_zone_change(
@@ -441,6 +661,7 @@ class ZoneTransitionOwner:
         stack_to_battlefield = origin == "stack" and destination == "battlefield"
         if origin in {"battlefield", "stack"} and not stack_to_battlefield:
             expire_zone_departure_effects(self.state, card)
+            self._expire_static_ability_continuations(card)
         self.host._remove_object_from_combat(
             card,
             reason=f"zone change to {destination}",

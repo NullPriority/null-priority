@@ -14,7 +14,11 @@ from .errors import GameRuleError
 from .model import CardInstance, GameState, StackItem
 from .kicker import KICKER_ANNOTATION
 from .impending_model import PAID_IMPENDING_FIELD
-from .stack_resolution_authority_model import COPIED_SPELL_ENTRY_AUTHORITY_VERSION
+from .stack_resolution_authority_model import (
+    COPIED_SPELL_ENTRY_AUTHORITY_VERSION,
+    PERMANENT_ENTRY_IDENTITY_VERSION,
+    permanent_entry_counter,
+)
 from .multikicker_model import MULTIKICKER_FIELD, validate_multikicker_fact
 from .paired_kicker import PAIRED_KICKER_PAID_FIELD, PairedKickerPaid
 from .flashback import FLASHBACK_CAST_ANNOTATION
@@ -32,6 +36,7 @@ from .morph import (
     MORPH_FACE_DOWN_ANNOTATION,
     MORPH_METHOD_ANNOTATION,
     morph_face_down_annotation,
+    VariableXFaceDownMethodSpec,
 )
 from .nonmana_morph_model import FixedNonmanaMorphSpec
 from .rules.graveyard_copy_cast_model import GRAVEYARD_COPY_PARENT_FIELD
@@ -118,13 +123,114 @@ def mark_resolving_paid_entry_copy(card: CardInstance, context) -> None:
     card.annotations[PAID_ENTRY_COPY_FIELD] = fact
 
 
-def mark_resolving_cast_facts(card: CardInstance, item) -> None:
+def _record_cast_cost_provenance(
+    card: CardInstance,
+    item,
+    payment,
+    *,
+    identity_version: int | None,
+) -> None:
+    """Record CR 400.7d cost choices and spent-mana provenance on a stack spell."""
+    from .rules.object_continuation import (
+        CAST_COST_PROVENANCE_FIELD,
+        CastCostProvenance,
+        ObjectContinuationError,
+        carry_cast_cost_provenance,
+        format_logical_object_id,
+    )
+    from .spell_mana_counts import MANA_TYPES, TREASURE_MANA_SPENT_FIELD
+
+    if (
+        not isinstance(card, CardInstance)
+        or card.zone != "stack"
+        or item.kind not in {"spell", "spell_copy"}
+        or item.card_object_id != card.object_id
+        or getattr(item, "controller", None) != card.controller
+    ):
+        return
+    is_spell_copy = item.kind == "spell_copy"
+    declared_costs: dict[str, object] = {}
+    if DECLARED_CAST_COSTS_FIELD in card.annotations:
+        declared_costs[DECLARED_CAST_COSTS_FIELD] = copy.deepcopy(card.annotations[DECLARED_CAST_COSTS_FIELD])
+    if MULTIKICKER_FIELD in card.annotations:
+        declared_costs[MULTIKICKER_FIELD] = copy.deepcopy(card.annotations[MULTIKICKER_FIELD])
+    if PAIRED_KICKER_PAID_FIELD in card.annotations:
+        declared_costs[PAIRED_KICKER_PAID_FIELD] = copy.deepcopy(card.annotations[PAIRED_KICKER_PAID_FIELD])
+    if card.annotations.get(KICKER_ANNOTATION) is True:
+        declared_costs[KICKER_ANNOTATION] = True
+    if PAID_IMPENDING_FIELD in card.annotations:
+        declared_costs[PAID_IMPENDING_FIELD] = copy.deepcopy(card.annotations[PAID_IMPENDING_FIELD])
+
+    raw_treasure = item.context.get(TREASURE_MANA_SPENT_FIELD)
+    if raw_treasure is None:
+        treasure_spent = 0
+    elif type(raw_treasure) is int and raw_treasure >= 0:
+        treasure_spent = raw_treasure
+    else:
+        raise ZoneObjectStateError("Treasure mana spent must be a non-negative integer")
+
+    if not (declared_costs or payment is not None or treasure_spent or "cast_origin" in item.context):
+        return
+
+    mana_spent = (
+        None
+        if is_spell_copy or payment is None
+        else {color: amount for color, amount in zip(MANA_TYPES, payment.amounts, strict=True) if amount}
+    )
+    raw_origin = item.context.get("cast_origin")
+    cast_origin = (
+        raw_origin
+        if type(raw_origin) is str and raw_origin
+        else ("stack" if is_spell_copy else "")
+    )
+    try:
+        dest_counter = permanent_entry_counter(card.zone_change_counter, identity_version)
+        dest_logical_id = format_logical_object_id(card.object_id, dest_counter)
+        provenance = carry_cast_cost_provenance(
+            object_id=card.object_id,
+            origin_zone="stack",
+            destination_zone="battlefield",
+            origin_logical_id=card.logical_object_id,
+            destination_logical_id=dest_logical_id,
+            is_permanent_spell=True,
+            caster=item.controller,
+            cast_origin=cast_origin,
+            origin_owner=card.owner,
+            stack_ref=str(getattr(item, "ref", "") or ""),
+            declared_costs=declared_costs,
+            mana_spent=mana_spent,
+            treasure_mana_spent=0 if is_spell_copy else treasure_spent,
+            is_spell_copy=is_spell_copy,
+            identity_version=identity_version,
+        )
+    except (ObjectContinuationError, ValueError) as exc:
+        raise ZoneObjectStateError(str(exc)) from exc
+    if provenance is None:
+        return
+    serialized = provenance.to_dict()
+    if CAST_COST_PROVENANCE_FIELD in card.annotations:
+        try:
+            previous = CastCostProvenance.from_dict(card.annotations[CAST_COST_PROVENANCE_FIELD])
+        except ObjectContinuationError as exc:
+            raise ZoneObjectStateError(str(exc)) from exc
+        if previous != provenance:
+            raise ZoneObjectStateError("Cast cost provenance changed before entry")
+        return
+    card.annotations[CAST_COST_PROVENANCE_FIELD] = serialized
+
+
+def mark_resolving_cast_facts(
+    card: CardInstance,
+    item,
+    *,
+    identity_version: int | None = PERMANENT_ENTRY_IDENTITY_VERSION,
+) -> None:
     # A self-moving spell can already have left the stack. Only authenticate
     # the payment against a live stack object before transferring decisions.
     from .rules.entry_cast_information import resolving_spell_payment
 
     try:
-        resolving_spell_payment(card, item)
+        payment = resolving_spell_payment(card, item)
     except ValueError as exc:
         raise ZoneObjectStateError(str(exc)) from exc
     # Validate the whole resolution packet before committing any annotation.
@@ -140,6 +246,7 @@ def mark_resolving_cast_facts(card: CardInstance, item) -> None:
     mark_multikicker_paid(staged, item.context)
     mark_declared_cast_costs(staged, item.context)
     mark_resolving_impending(staged, item)
+    _record_cast_cost_provenance(staged, item, payment, identity_version=identity_version)
     card.annotations.update(staged.annotations)
 
 
@@ -557,7 +664,7 @@ def mark_card_face_down_for_morph(
         or card.object_kind != "card"
         or type(controller) is not str
         or not controller
-        or not isinstance(spec, (FixedManaMorphSpec, FixedNonmanaMorphSpec))
+        or not isinstance(spec, (FixedManaMorphSpec, FixedNonmanaMorphSpec, VariableXFaceDownMethodSpec))
     ):
         raise ZoneObjectStateError("Face-down casting state is malformed")
     card.face_down = True
@@ -682,11 +789,51 @@ def reset_card_after_zone_change(
             "Zone-object reset requires an exact transition kind"
         )
 
+    from .rules.object_continuation import (
+        CAST_COST_PROVENANCE_FIELD,
+        STATIC_ABILITY_CONTINUATION_FIELD,
+        CastCostProvenance,
+        ObjectContinuationError,
+        StaticAbilityContinuation,
+    )
+
     if stack_to_battlefield:
         if card.zone != "stack" or destination != "battlefield":
             raise ZoneObjectStateError("Casting decisions require a stack-to-battlefield transition")
         if DECLARED_CAST_COSTS_FIELD in card.annotations:
             DeclaredCastCostFacts.from_dict(card.annotations[DECLARED_CAST_COSTS_FIELD])
+        if CAST_COST_PROVENANCE_FIELD in card.annotations:
+            try:
+                provenance = CastCostProvenance.from_dict(card.annotations[CAST_COST_PROVENANCE_FIELD])
+            except ObjectContinuationError as exc:
+                raise ZoneObjectStateError(str(exc)) from exc
+            if (
+                provenance.binding.object_id != card.object_id
+                or provenance.binding.origin_zone != "stack"
+                or provenance.binding.destination_zone != "battlefield"
+                or card.logical_object_id not in {
+                    provenance.binding.origin_logical_object_id,
+                    provenance.binding.destination_logical_object_id,
+                }
+            ):
+                raise ZoneObjectStateError("Cast cost provenance does not match the resolving incarnation")
+        if STATIC_ABILITY_CONTINUATION_FIELD in card.annotations:
+            try:
+                static_cont = StaticAbilityContinuation.from_dict(
+                    card.annotations[STATIC_ABILITY_CONTINUATION_FIELD]
+                )
+            except ObjectContinuationError as exc:
+                raise ZoneObjectStateError(str(exc)) from exc
+            if (
+                static_cont.binding.object_id != card.object_id
+                or static_cont.binding.origin_zone != "stack"
+                or static_cont.binding.destination_zone != "battlefield"
+                or card.logical_object_id not in {
+                    static_cont.binding.origin_logical_object_id,
+                    static_cont.binding.destination_logical_object_id,
+                }
+            ):
+                raise ZoneObjectStateError("Static ability continuation does not match the resolving incarnation")
 
     card.tapped = False
     from .damage_results import reset_damage_marks
@@ -762,6 +909,8 @@ def reset_card_after_zone_change(
                 "prototype_characteristics",
                 FIXED_CAST_LIFECYCLE_STACK_ANNOTATION,
                 DECLARED_CAST_COSTS_FIELD,
+                CAST_COST_PROVENANCE_FIELD,
+                STATIC_ABILITY_CONTINUATION_FIELD,
                 PAID_IMPENDING_FIELD,
                 "death_exile_life_designation",
             }
