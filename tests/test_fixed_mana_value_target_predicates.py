@@ -564,6 +564,7 @@ class FixedManaValueTargetRuntimeTests(unittest.TestCase):
         )
         self.assertIn(low.ref, legal_refs())
         low.counters.clear()
+        low.keyword_counter_timestamps.clear()
         self.assertIn(temporarily_high.ref, legal_refs())
         engine.apply_effect(
             {

@@ -233,6 +233,7 @@ class OwnCommanderBattlefieldReturnTests(InheritedNativeFixture, unittest.TestCa
                 owned = self.commander(game, "A", "B")
                 foreign = self.commander(game, "C", "C")
                 duplicate = self.add(game.engine, COMMANDER, ref="copy-without-designation")
+                duplicate.counters["loyalty"] = int(owned.counters.get("loyalty", 0))
                 designation = owned.commander_designation_id
                 old_logical_id = owned.logical_object_id
                 self.assertEqual(("A", "B"), (owned.owner, owned.controller))
