@@ -166,32 +166,49 @@ class ReversibleManaActivation:
         if set(value) - present_optional != expected:
             raise ManaUndoError("Mana rollback entry fields are invalid")
         bundle = value["bundle"]
-        if not isinstance(bundle, Mapping):
-            raise ManaUndoError("Mana rollback bundle must be an object")
+        if not isinstance(bundle, Mapping) or any(
+            type(key) is not str or type(amount) is not int for key, amount in bundle.items()
+        ):
+            raise ManaUndoError("Mana rollback bundle must map mana colors to integers")
+        for key in ("source_object_id", "source_logical_object_id", "source_ref", "ability_id", "phase", "step"):
+            if type(value[key]) is not str:
+                raise ManaUndoError(f"Mana rollback field {key} must be a string")
+        for key in ("turn_sequence", "priority_epoch"):
+            if type(value[key]) is not int:
+                raise ManaUndoError(f"Mana rollback field {key} must be an integer")
         raw_spent = value.get("spent_allocation", {})
-        if not isinstance(raw_spent, Mapping):
-            raise ManaUndoError("Mana rollback spent allocation must be an object")
+        if not isinstance(raw_spent, Mapping) or any(
+            type(k) is not str or type(v) is not int for k, v in raw_spent.items()
+        ):
+            raise ManaUndoError("Mana rollback spent allocation must map mana colors to integers")
         raw_lots = value.get("spent_lots", [])
-        if not isinstance(raw_lots, list):
-            raise ManaUndoError("Mana rollback spent lots must be a list")
+        if not isinstance(raw_lots, list) or any(not isinstance(lot, Mapping) for lot in raw_lots):
+            raise ManaUndoError("Mana rollback spent lots must be a list of objects")
+        produced_snow = value.get("produced_snow", False)
+        if type(produced_snow) is not bool:
+            raise ManaUndoError("Mana rollback produced_snow must be a boolean")
+        produced_treasure = value.get("produced_treasure", False)
+        if type(produced_treasure) is not bool:
+            raise ManaUndoError("Mana rollback produced_treasure must be a boolean")
+        produced_restriction = value.get("produced_restriction")
+        if produced_restriction is not None and type(produced_restriction) is not str:
+            raise ManaUndoError("Mana rollback produced_restriction must be a string or null")
         return cls.create(
-            source_object_id=str(value["source_object_id"]),
-            source_logical_object_id=str(
-                value["source_logical_object_id"]
-            ),
-            source_ref=str(value["source_ref"]),
-            ability_id=str(value["ability_id"]),
-            bundle={str(key): int(amount) for key, amount in bundle.items()},
-            turn_sequence=int(value["turn_sequence"]),
-            phase=str(value["phase"]),
-            step=str(value["step"]),
-            priority_epoch=int(value["priority_epoch"]),
+            source_object_id=value["source_object_id"],
+            source_logical_object_id=value["source_logical_object_id"],
+            source_ref=value["source_ref"],
+            ability_id=value["ability_id"],
+            bundle=dict(bundle),
+            turn_sequence=value["turn_sequence"],
+            phase=value["phase"],
+            step=value["step"],
+            priority_epoch=value["priority_epoch"],
             previous_activation=previous,
-            spent_allocation={str(k): int(v) for k, v in raw_spent.items()},
+            spent_allocation=dict(raw_spent),
             spent_lots=raw_lots,
-            produced_snow=bool(value.get("produced_snow", False)),
-            produced_treasure=bool(value.get("produced_treasure", False)),
-            produced_restriction=value.get("produced_restriction"),
+            produced_snow=produced_snow,
+            produced_treasure=produced_treasure,
+            produced_restriction=produced_restriction,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -329,6 +346,7 @@ def available_mana_undo(
                 produced_snow=entry.produced_snow,
                 produced_treasure=entry.produced_treasure,
                 produced_restriction=entry.produced_restriction,
+                source_order=tuple(item.source_ref for item in entries[:-1]),
             ) is None:
                 return None
         else:
@@ -394,6 +412,7 @@ def undo_mana_activation(
         ):
             from .mana_provenance import reverse_mana_production_with_restore
 
+            prior_order = tuple(item.source_ref for item in mana_undo_stack(host.state.players[seat].stats)[:-1])
             reverse_mana_production_with_restore(
                 host.state.players[seat],
                 entry.source_ref,
@@ -403,6 +422,7 @@ def undo_mana_activation(
                 produced_snow=entry.produced_snow,
                 produced_treasure=entry.produced_treasure,
                 produced_restriction=entry.produced_restriction,
+                source_order=prior_order,
             )
         else:
             from .mana_provenance import reverse_mana_production

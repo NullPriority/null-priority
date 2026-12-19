@@ -328,6 +328,241 @@ class ManaSystemUnifiedTests(unittest.TestCase):
             data = json.loads((root / "schemas" / name).read_text(encoding="utf-8"))
             self.assertIs(data.get("additionalProperties"), False)
 
+    def test_b1_public_mana_detail_sanitizes_restrictions(self):
+        from quorune.mana_restriction_model import canonical_mana_spend_restriction
+        from quorune.mana_spend_rules import (
+            CommanderEntryCounterMana,
+            CommanderScryMana,
+            CommanderSpendScryMana,
+            DragonLifeGainMana,
+            ManaSpendRule,
+            ManaSpendRuleKind,
+        )
+
+        cases = [
+            (CommanderScryMana("A", "SECRET-OID-1", "SECRET-LOG-1").encode(), "Commander Scry"),
+            (CommanderSpendScryMana("A", "SECRET-OID-2", "SECRET-LOG-2").encode(), "Commander spend Scry"),
+            (CommanderEntryCounterMana("A", "SECRET-OID-3", "SECRET-LOG-3").encode(), "Commander entry counter"),
+            (DragonLifeGainMana("A", "SECRET-OID-4", "SECRET-LOG-4").encode(), "Dragon cast life gain"),
+            (ManaSpendRule(ManaSpendRuleKind.CREATURE_SPELL_OR_BATTLEFIELD_ABILITY).encode(),
+             "Creature spells or battlefield abilities only"),
+            (ManaSpendRule(ManaSpendRuleKind.CHOSEN_CREATURE, bound=True, chosen_type="dragon").encode(),
+             "Dragon creature spells only"),
+            (ManaSpendRule(ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL, bound=True, chosen_type="G").encode(),
+             "Monocolored green spells only"),
+            (canonical_mana_spend_restriction((("spell", "types_any", ("creature",)),)),
+             "Creature spell only"),
+        ]
+        for encoded, expected_label in cases:
+            pool = PlanningManaPool(normalize_mana_bundle(None), {})
+            add_mana(
+                pool, {"G": 1}, restriction=encoded,
+                source_ref="SECRET-SRC", producer_identity=("SECRET-OID", "SECRET-LOG"),
+            )
+            detail = _public_mana_detail(pool)
+            self.assertEqual(len(detail), 1)
+            label = detail[0]["restriction_label"]
+            self.assertEqual(label, expected_label)
+            for forbidden in (
+                "SECRET-OID", "SECRET-LOG", "SECRET-SRC",
+                "mana-cast-", "mana-spend-rule-", "mana-restriction-",
+                "|", "[", "]",
+            ):
+                self.assertNotIn(forbidden, label)
+
+    def test_b2_interleaved_chain_undo_unwinds_all_three(self):
+        session = make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=123, players=2)
+        sol = add_fixture_permanent(session.engine, self.db, seat="A", name="Sol Ring", ref="sr-1")
+        forest = add_fixture_permanent(session.engine, self.db, seat="A", name="Forest", ref="f-1")
+        signet = add_fixture_permanent(session.engine, self.db, seat="A", name="Rakdos Signet", ref="ds-1")
+        prepare_fixture_main_phase(session, "A")
+        svc = GameService(session)
+
+        def act(action_id, extra=None):
+            dec = session.state.pending_decision
+            cap = session.engine.permissions.capability_for("pilot:A")
+            env = CommandEnvelope(
+                PROTOCOL_VERSION, session.state.game_id, f"c-{session.state.revision}",
+                dec.decision_id, action_id, cap.token, session.state.revision, extra or {},
+            )
+            rec = svc.command(env, principal="pilot:A")
+            self.assertTrue(rec.ok, rec.summary)
+            return rec
+
+        def find_action(prefix):
+            acts = session.state.pending_decision.payload_by_actor["A"]["legal"]["actions"]
+            return next(row["id"] for row in acts if row["id"].startswith(prefix))
+
+        act(find_action("activate:sr-1:"))
+        act(find_action("activate:f-1:"))
+        act(find_action("activate:ds-1:"))
+        nonzero = {c: v for c, v in session.state.players["A"].mana_pool.items() if v}
+        self.assertEqual(nonzero, {"C": 1, "G": 1, "B": 1, "R": 1})
+
+        # Unwind all three steps in exact LIFO order.
+        act("undo-mana:ds-1")
+        self.assertFalse(session.state.cards[signet.object_id].tapped)
+        self.assertEqual(
+            {c: v for c, v in session.state.players["A"].mana_pool.items() if v},
+            {"C": 2, "G": 1},
+        )
+        lots = mana_origin_lots(session.state.players["A"])
+        self.assertEqual([lot.source_ref for lot in lots], ["sr-1", "f-1"])
+
+        act("undo-mana:f-1")
+        self.assertFalse(session.state.cards[forest.object_id].tapped)
+        self.assertEqual(
+            {c: v for c, v in session.state.players["A"].mana_pool.items() if v},
+            {"C": 2},
+        )
+
+        act("undo-mana:sr-1")
+        self.assertFalse(session.state.cards[sol.object_id].tapped)
+        self.assertEqual(
+            {c: v for c, v in session.state.players["A"].mana_pool.items() if v},
+            {},
+        )
+        self.assertEqual(session.state.players["A"].stats.get("reversible_mana_activations", []), [])
+
+        # Also cover full lot consumption restored by source_order.
+        pool = PlanningManaPool(normalize_mana_bundle(None), {})
+        add_mana(pool, {"W": 1}, source_ref="p-1", producer_identity=("op", "lp"))
+        add_mana(pool, {"G": 1}, source_ref="f-1", producer_identity=("of", "lf"))
+        before = mana_origin_lots(pool)
+        after = PlanningManaPool(normalize_mana_bundle(None), {})
+        add_mana(after, {"G": 1}, source_ref="f-1", producer_identity=("of", "lf"))
+        spent_lots = diff_consumed_lots(before, mana_origin_lots(after))
+        add_mana(after, {"B": 2}, source_ref="fh-1", producer_identity=("oh", "lh"))
+        reverse_mana_production_with_restore(
+            after, "fh-1", {"B": 2},
+            spent_allocation=(("W", 1),),
+            spent_lots=spent_lots,
+            source_order=("p-1", "f-1"),
+        )
+        self.assertEqual([lot.source_ref for lot in mana_origin_lots(after)], ["p-1", "f-1"])
+
+    def test_b3_mana_preview_capability_preferred_and_parity(self):
+        from dataclasses import replace
+        from copy import deepcopy
+
+        session = make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=202, players=2)
+        f1 = add_fixture_permanent(session.engine, self.db, seat="A", name="Forest", ref="f-1")
+        f2 = replace(deepcopy(f1), ref="f-2", object_id="fixture:f-2")
+        session.state.cards[f2.object_id] = f2
+        session.state.players["A"].zones["battlefield"].append(f2.object_id)
+        spell = add_fixture_permanent(session.engine, self.db, seat="A", name="Llanowar Elves", ref="elf-1")
+        session.state.players["A"].zones["battlefield"].remove(spell.object_id)
+        session.state.players["A"].zones["hand"].append(spell.object_id)
+        spell.zone = "hand"
+        prepare_fixture_main_phase(session, "A")
+        dec = session.state.pending_decision
+        cap = session.engine.permissions.capability_for("pilot:A")
+        action_id = f"cast:{spell.ref}"
+
+        # Capability mismatch rejected.
+        bad = compute_mana_preview(
+            session.engine, "A",
+            decision_id=dec.decision_id,
+            action_id=action_id,
+            expected_view_revision=session.state.revision,
+            capability="invalid-cap-token",
+        )
+        self.assertFalse(bad["ok"])
+        self.assertEqual(bad["code"], "unsupported")
+
+        # preferred_sources respected.
+        pref = compute_mana_preview(
+            session.engine, "A",
+            decision_id=dec.decision_id,
+            action_id=action_id,
+            expected_view_revision=session.state.revision,
+            capability=cap.token,
+            preferred_sources=["f-2"],
+        )
+        self.assertTrue(pref["ok"], pref)
+        self.assertEqual([s["source_ref"] for s in pref["plans"][0]["steps"]], ["f-2"])
+
+        # Default preview matches live v3 commit plan.
+        default_prev = compute_mana_preview(
+            session.engine, "A",
+            decision_id=dec.decision_id,
+            action_id=action_id,
+            expected_view_revision=session.state.revision,
+            capability=cap.token,
+        )
+        self.assertTrue(default_prev["ok"], default_prev)
+        preview_refs = [s["source_ref"] for s in default_prev["plans"][0]["steps"]]
+
+        svc = GameService(session)
+        rec = svc.command(
+            CommandEnvelope(
+                PROTOCOL_VERSION, session.state.game_id, "cast-1",
+                dec.decision_id, action_id, cap.token, session.state.revision,
+                {},
+            ),
+            principal="pilot:A",
+        )
+        self.assertTrue(rec.ok, rec.summary)
+        live_refs = [e.details["source"] for e in session.state.events if e.code == "mana.produce"]
+        self.assertEqual(preview_refs, live_refs)
+
+    def test_mana_undo_v2_from_dict_rejects_bool_and_bad_types(self):
+        from quorune.mana_undo import ManaUndoError
+
+        base = ReversibleManaActivation.create(
+            source_object_id="o1", source_logical_object_id="l1", source_ref="sr-1",
+            ability_id="ab1", bundle={"C": 2}, turn_sequence=1, phase="main1",
+            step="main1", priority_epoch=1,
+        ).to_dict()
+        bad_mutations = [
+            {"turn_sequence": True},
+            {"priority_epoch": False},
+            {"bundle": {"C": True}},
+            {"spent_allocation": {"C": True}},
+            {"produced_snow": 1},
+            {"produced_treasure": "yes"},
+            {"produced_restriction": 123},
+            {"spent_lots": ["not-a-dict"]},
+            {"source_ref": 42},
+        ]
+        for patch_data in bad_mutations:
+            with self.assertRaises(ManaUndoError, msg=str(patch_data)):
+                ReversibleManaActivation.from_dict({**base, **patch_data})
+
+    def test_prefer_lower_life_cost_false_and_max_life_loss_forwarded(self):
+        from quorune.mana import ManaPlanError
+
+        island = ManaSource("o-u", "Island-1", "Island", (ManaMode(normalize_mana_bundle({"U": 1})),))
+        pain = ManaSource(
+            "o-p", "Pain-1", "Pain Land",
+            (ManaMode(normalize_mana_bundle({"G": 1}), side_effects=({"op": "damage_self", "amount": 1},)),),
+        )
+        with self.assertRaises(ManaPlanError):
+            auto_plan_payment(
+                {"G": 1}, (pain,),
+                use_unified_solver=True,
+                prefer_lower_life_cost=True,
+                max_life_loss=0,
+            )
+        plan_safe = auto_plan_payment(
+            {"GENERIC": 1}, (island, pain),
+            use_unified_solver=True,
+            prefer_lower_life_cost=True,
+        )
+        self.assertEqual([s["source_ref"] for s in plan_safe.activations], ["Island-1"])
+        # With prefer_lower_life_cost=False and no max_life_loss, a pain source with lower
+        # flexibility/same generic coverage is admitted without life-loss penalty.
+        pain_c = ManaSource(
+            "o-pc", "Pain-C", "Pain C",
+            (ManaMode(normalize_mana_bundle({"C": 1}), side_effects=({"op": "damage_self", "amount": 1},)),),
+        )
+        plan_ignore = auto_plan_payment(
+            {"GENERIC": 1}, (island, pain_c),
+            use_unified_solver=True,
+            prefer_lower_life_cost=False,
+        )
+        self.assertEqual([s["source_ref"] for s in plan_ignore.activations], ["Pain-C"])
+
 
 if __name__ == "__main__":
     unittest.main()

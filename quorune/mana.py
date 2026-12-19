@@ -936,6 +936,8 @@ def _try_unified_rust_solver(
     funding: ManaPlanFunding | None,
     followups: tuple = (),
     color_scarcity: tuple[int, ...] | None = None,
+    prefer_lower_life_cost: bool = True,
+    max_life_loss: int | None = None,
 ) -> tuple[list[tuple[ManaSource, ManaMode, dict[str, int]]], dict[str, int], dict[str, int]] | None:
     solve = getattr(_quorune_rules_native, "solve_mana_plan", None)
     if solve is None or getattr(_quorune_rules_native, "MANA_SOLVER_ABI", None) != 1:
@@ -983,12 +985,13 @@ def _try_unified_rust_solver(
                 price = (tuple(int(reqs.get(c, 0)) for c in MANA_COLORS), int(reqs.get("GENERIC", 0)))
             else:
                 price = None
-            life_loss = (
+            life_pay_only = (
                 funding.life_debit(mode)
                 if funding is not None
-                else sum(int(eff.get("amount", 0)) for eff in mode.side_effects if eff.get("op") in {"damage_self", "pay_life"})
+                else sum(int(eff.get("amount", 0)) for eff in mode.side_effects if eff.get("op") == "pay_life")
             )
-            life_pay_only = sum(int(eff.get("amount", 0)) for eff in mode.side_effects if eff.get("op") == "pay_life")
+            damage_loss = sum(int(eff.get("amount", 0)) for eff in mode.side_effects if eff.get("op") == "damage_self")
+            life_loss = (life_pay_only + damage_loss) if (prefer_lower_life_cost or max_life_loss is not None) else 0
             has_colored = any(gain[i] > 0 for i in range(5))
             if not has_colored and gain[5] > 0:
                 flex = 0
@@ -1046,6 +1049,7 @@ def _try_unified_rust_solver(
         followups=list(followups) if followups else None,
         scarcity=scarcity_tuple,
         life_budget=life_budget,
+        max_life_loss=max_life_loss,
     )
     if result.get("status") != "optimal":
         return None
@@ -1075,6 +1079,8 @@ def auto_plan_payment(
     use_unified_solver: bool = False,
     followups: tuple = (),
     color_scarcity: tuple[int, ...] | None = None,
+    max_life_loss: int | None = None,
+    preferred_sources: Iterable[str] = (),
 ) -> ManaPlan:
     """Find a deterministic one-activation-per-source payment plan.
 
@@ -1102,6 +1108,23 @@ def auto_plan_payment(
     # DFS chooses at most one mode per source.  Commander boards are small enough
     # for this bounded search; pruning keeps it practical.
     sources = tuple(sources)
+    pref_rank: dict[str, int] = {}
+    for idx, token in enumerate(preferred_sources):
+        if token not in pref_rank:
+            pref_rank[token] = idx
+    if pref_rank:
+        sources = tuple(
+            sorted(
+                sources,
+                key=lambda src: (
+                    0 if (src.ref in pref_rank or src.object_id in pref_rank) else 1,
+                    min(
+                        pref_rank.get(src.ref, len(pref_rank)),
+                        pref_rank.get(src.object_id, len(pref_rank)),
+                    ),
+                ),
+            )
+        )
     if (use_unified_solver or followups) and spending_policy is None and snow_required == 0:
         unified = _try_unified_rust_solver(
             sources,
@@ -1113,6 +1136,8 @@ def auto_plan_payment(
             funding=funding,
             followups=followups,
             color_scarcity=color_scarcity,
+            prefer_lower_life_cost=prefer_lower_life_cost,
+            max_life_loss=max_life_loss,
         )
         if unified is not None:
             steps, pool, snow_pool = unified
@@ -1160,8 +1185,14 @@ def auto_plan_payment(
             grouped.append((source, modes))
     providers = {provider for source in sources for mode in source.modes for output in mode.triggered_mana
                  for provider in (output.provider_id, output.modifier_id)}
-    grouped.sort(key=lambda pair: (pair[0].object_id in providers and any(mode.consumes_source for mode in pair[1]),
-        len(pair[1]), -max(sum(mode.funding_output()[0].values()) for mode in pair[1]), pair[0].ref))
+    grouped.sort(key=lambda pair: (
+        pair[0].object_id in providers and any(mode.consumes_source for mode in pair[1]),
+        0 if (pair[0].ref in pref_rank or pair[0].object_id in pref_rank) else 1,
+        min(pref_rank.get(pair[0].ref, len(pref_rank)), pref_rank.get(pair[0].object_id, len(pref_rank))),
+        len(pair[1]),
+        -max(sum(mode.funding_output()[0].values()) for mode in pair[1]),
+        pair[0].ref,
+    ))
 
     best = _select_payment_sources(
         grouped,
@@ -1176,6 +1207,9 @@ def auto_plan_payment(
     )
     if (best is not None and funding is not None and funding.life_budget is not None
             and sum(funding.life_debit(mode) for _, mode in best) > funding.life_budget):
+        best = None
+    if (best is not None and max_life_loss is not None
+            and sum(mode.projected_controller_life_cost() for _, mode in best) > max_life_loss):
         best = None
     if best is None:
         if funding is None:

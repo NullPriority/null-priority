@@ -194,6 +194,9 @@ fn extract_followups(items: Option<&Bound<'_, PyList>>) -> PyResult<Vec<Followup
 fn score_to_dict<'py>(py: Python<'py>, score: PlanScore) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("missed_followup_weight", score.missed_followup_weight)?;
+    d.set_item("missed_followup_weight", score.missed_followup_weight)?;
+    d.set_item("total_life_loss", score.total_life_loss)?;
+    d.set_item("followup_life_loss", score.followup_life_loss)?;
     d.set_item("life_loss", score.life_loss)?;
     d.set_item("consumed_sources", score.consumed_sources)?;
     d.set_item("activations", score.activations)?;

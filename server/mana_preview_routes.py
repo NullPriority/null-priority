@@ -9,8 +9,11 @@ from typing import Any, Literal, Mapping, Protocol
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import Field
 
+from quorune.cost_payments import _plan_funding
 from quorune.mana import ManaPlanError, auto_plan_payment
-from quorune.mana_followup import extort_followup_specs
+from quorune.mana_followup import build_solver_followups, extort_followup_specs
+from quorune.mana_restrictions import is_spell_mana_spend_context
+from quorune.mana_source_counter_payment_model import MANA_AUTO_PAYMENT_PREFERENCE_VERSION
 from quorune.mana_source_discovery import available_mana_sources
 from quorune.mana_undo import mana_tag_for_ability
 from quorune.protocol import PROTOCOL_VERSION
@@ -97,6 +100,7 @@ def compute_mana_preview(
     decision_id: str,
     action_id: str,
     expected_view_revision: int,
+    capability: str | None = None,
     choices: Mapping[str, Any] | None = None,
     optional_payments: Mapping[str, bool] | None = None,
     preferred_sources: list[str] | None = None,
@@ -127,6 +131,19 @@ def compute_mana_preview(
             "available_optional_costs": [],
             "reason": "The decision is no longer active.",
         }
+    if capability is not None:
+        expected_cap = host.permissions.capability_for(f"pilot:{seat}", actor=seat)
+        if expected_cap is None or expected_cap.token != capability:
+            return {
+                "ok": False,
+                "code": "unsupported",
+                "expected_view_revision": state.revision,
+                "decision_id": decision_id,
+                "action_id": action_id,
+                "plans": [],
+                "available_optional_costs": [],
+                "reason": "Capability token does not match the active decision.",
+            }
     legal_actions = decision.payload_by_actor.get(seat, {}).get("legal", {}).get("actions", ())
     offer = next((row for row in legal_actions if row.get("id") == action_id), None)
     if offer is None:
@@ -154,14 +171,28 @@ def compute_mana_preview(
         }
 
     excluded = set(excluded_sources or ())
+    all_sources = tuple(available_mana_sources(host, seat, spend_context=spend_ctx))
+    exclude_oids = {
+        src.object_id for src in all_sources
+        if src.ref in excluded or src.object_id in excluded
+    }
     sources = tuple(
-        src for src in available_mana_sources(host, seat, spend_context=spend_ctx)
+        src for src in all_sources
         if src.ref not in excluded and src.object_id not in excluded
     )
     starting_pool = host._spendable_mana_pool(seat, spend_ctx)
     starting_snow = host._snow_mana_pool(seat, spend_ctx)
     enabled_map = dict(optional_payments or {})
     extort_specs = extort_followup_specs(host, seat)
+    preference_version = getattr(state, "mana_auto_payment_preference_version", None)
+    use_unified = bool(
+        preference_version is not None
+        and preference_version >= MANA_AUTO_PAYMENT_PREFERENCE_VERSION
+    )
+    is_spell = is_spell_mana_spend_context(spend_ctx) or offer.get("action") == "cast" or action_id.startswith("cast:")
+    followups = build_solver_followups(host, seat, exclude_oids, ()) if (use_unified and is_spell) else ()
+    funding = _plan_funding(host, seat, sources, spend_ctx)
+    prefer_lower_life = preference_version in (1, 2, MANA_AUTO_PAYMENT_PREFERENCE_VERSION)
 
     try:
         plan = auto_plan_payment(
@@ -170,7 +201,11 @@ def compute_mana_preview(
             starting_pool=starting_pool,
             snow_required=snow_req,
             starting_snow_pool=starting_snow,
-            prefer_lower_life_cost=True,
+            funding=funding,
+            prefer_lower_life_cost=prefer_lower_life,
+            use_unified_solver=use_unified,
+            followups=followups,
+            preferred_sources=preferred_sources or (),
         )
     except ManaPlanError as exc:
         return {
@@ -326,6 +361,9 @@ def register_mana_preview_routes(app: FastAPI) -> None:
         host = getattr(session, "engine", None)
         if host is None:
             raise HTTPException(status_code=503, detail="Game session is unavailable")
+        expected_cap = host.permissions.capability_for(f"pilot:{seat}", actor=seat)
+        if expected_cap is None or expected_cap.token != body.capability:
+            raise HTTPException(status_code=403, detail="Invalid capability token")
         opt_map = {item.id: item.enabled for item in body.optional_payments}
         return compute_mana_preview(
             host,
@@ -333,6 +371,7 @@ def register_mana_preview_routes(app: FastAPI) -> None:
             decision_id=body.decision_id,
             action_id=body.action_id,
             expected_view_revision=body.expected_view_revision,
+            capability=body.capability,
             choices=body.choices,
             optional_payments=opt_map,
             preferred_sources=body.preferred_sources,

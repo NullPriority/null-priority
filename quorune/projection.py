@@ -69,6 +69,7 @@ _NATIVE_MERGE_DISPLAY = getattr(_native, "merge_projected_card_display", None)
 def _public_mana_detail(player: Any) -> list[dict[str, Any]]:
     """Project public mana lot metadata without private source refs or identities."""
     from .mana_provenance import mana_origin_lots
+    from .mana_spend_rules import public_mana_restriction_label
 
     try:
         lots = mana_origin_lots(player)
@@ -79,7 +80,7 @@ def _public_mana_detail(player: Any) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, str, bool, bool, str | None], int] = {}
     for lot in lots:
         retention = lot.retention if lot.retention is not None else "step"
-        label = str(lot.restriction) if lot.restriction is not None else None
+        label = public_mana_restriction_label(lot.restriction)
         for color, amount in lot.bundle:
             if amount <= 0:
                 continue

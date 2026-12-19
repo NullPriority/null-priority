@@ -24,6 +24,11 @@ const MAX_FLOW_BUCKETS: usize = 128;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct PlanScore {
     pub missed_followup_weight: u16,
+    /// Immediate life loss plus minimum life loss needed to pay follow-ups.
+    /// Equal to `life_loss` when no follow-ups are evaluated.
+    pub total_life_loss: i64,
+    /// Prefer keeping pain-free follow-ups open when total life loss ties.
+    pub followup_life_loss: i64,
     pub life_loss: i64,
     pub consumed_sources: u16,
     pub activations: u16,
@@ -35,6 +40,8 @@ pub struct PlanScore {
 impl PlanScore {
     pub const ZERO: Self = Self {
         missed_followup_weight: 0,
+        total_life_loss: 0,
+        followup_life_loss: 0,
         life_loss: 0,
         consumed_sources: 0,
         activations: 0,
@@ -477,16 +484,54 @@ fn canonical_price_payments(
         results.push(payment);
     }
 
-    // Also include single-color-focused alternatives for small prices (e.g., Signet `{1}`
-    // spending `{W}` vs `{C}` vs `{B}` when distinct colors exist and could affect follow-ups).
-    if generic <= 2 {
+    // Also include single-color and distinct two-color alternatives for small prices
+    // (e.g., Signet `{1}` spending `{W}` vs `{C}` vs `{B}`, or `{2}` across `{W, B, U}`
+    // when distinct colors exist and could affect follow-ups).
+    if generic == 1 {
         for &c in &order {
-            if base_rem[c] >= generic {
+            if base_rem[c] >= 1 {
                 let mut alt = fixed;
-                alt[c] += generic;
+                alt[c] += 1;
                 let mut post = pool;
                 for i in 0..6 {
                     post[i] -= alt[i];
+                }
+                if !seen_post.contains(&post) {
+                    seen_post.push(post);
+                    results.push(alt);
+                }
+            }
+        }
+    } else if generic == 2 {
+        for &c in &order {
+            if base_rem[c] >= 2 {
+                let mut alt = fixed;
+                alt[c] += 2;
+                let mut post = pool;
+                for i in 0..6 {
+                    post[i] -= alt[i];
+                }
+                if !seen_post.contains(&post) {
+                    seen_post.push(post);
+                    results.push(alt);
+                }
+            }
+        }
+        for i in 0..order.len() {
+            let c1 = order[i];
+            if base_rem[c1] < 1 {
+                continue;
+            }
+            for &c2 in &order[i + 1..] {
+                if base_rem[c2] < 1 {
+                    continue;
+                }
+                let mut alt = fixed;
+                alt[c1] += 1;
+                alt[c2] += 1;
+                let mut post = pool;
+                for k in 0..6 {
+                    post[k] -= alt[k];
                 }
                 if !seen_post.contains(&post) {
                     seen_post.push(post);
@@ -534,11 +579,13 @@ fn color_waste_and_flex(
 
 #[derive(Clone, Eq, PartialEq, Hash)]
 struct VisitKey {
-    phase_b: bool,
+    phase: u8,
     bucket_idx: usize,
+    min_feeder: usize,
     counts: Vec<u8>,
     pool: Pool,
     life_loss: i64,
+    life_paid: i64,
 }
 
 struct SolverCtx<'a> {
@@ -627,10 +674,18 @@ impl SolverCtx<'_> {
         true
     }
 
-    fn compute_missed_followup_weight(&self, leftover_pool: Pool, counts: &[u8]) -> u16 {
+    fn evaluate_followup_cost(
+        &self,
+        leftover_pool: Pool,
+        counts: &[u8],
+        life_paid: i64,
+        life_loss: i64,
+    ) -> (u16, i64) {
         if !self.evaluate_followups || self.followups.is_empty() {
-            return 0;
+            return (0, 0);
         }
+        let rem_life_budget = self.life_budget.map(|b| (b - life_paid).max(0));
+        let rem_max_life_loss = self.max_life_loss.map(|b| (b - life_loss).max(0));
         // Build remaining sources from bucket counts.
         let mut remaining_sources: Vec<SolverSource> = Vec::new();
         for (bi, bucket) in self.buckets.iter().enumerate() {
@@ -649,32 +704,41 @@ impl SolverCtx<'_> {
             }
         }
         let mut missed = 0u16;
+        let mut followup_life = 0i64;
         for followup in self.followups {
-            let payable = followup.options.iter().any(|&opt| {
-                // Fast check directly against leftover pool first!
+            let mut best_opt_life: Option<i64> = None;
+            for &opt in &followup.options {
+                // Fast check directly against leftover pool first (costs 0 life).
                 if opt.satisfied_by(leftover_pool) {
-                    return true;
+                    best_opt_life = Some(0);
+                    break;
                 }
-                matches!(
-                    solve_inner(
-                        leftover_pool,
-                        &remaining_sources,
-                        opt,
-                        &[],
-                        self.scarcity,
-                        self.life_budget,
-                        self.max_life_loss,
-                        FOLLOWUP_VISIT_LIMIT,
-                        false,
-                    ),
-                    SolverOutcome::Optimal(_)
-                )
-            });
-            if !payable {
-                missed = missed.saturating_add(followup.weight);
+                if let SolverOutcome::Optimal(sol) = solve_inner(
+                    leftover_pool,
+                    &remaining_sources,
+                    opt,
+                    &[],
+                    self.scarcity,
+                    rem_life_budget,
+                    rem_max_life_loss,
+                    FOLLOWUP_VISIT_LIMIT,
+                    false,
+                ) {
+                    best_opt_life = Some(match best_opt_life {
+                        None => sol.score.life_loss,
+                        Some(prev) => prev.min(sol.score.life_loss),
+                    });
+                    if best_opt_life == Some(0) {
+                        break;
+                    }
+                }
+            }
+            match best_opt_life {
+                Some(cost) => followup_life = followup_life.saturating_add(cost),
+                None => missed = missed.saturating_add(followup.weight),
             }
         }
-        missed
+        (missed, followup_life)
     }
 
     fn leftover_after_primary(&self, pool: Pool) -> Pool {
@@ -703,9 +767,14 @@ impl SolverCtx<'_> {
         counts: &[u8],
         steps: &[SolverStep],
         mut score: PlanScore,
+        life_paid: i64,
     ) {
         let leftover = self.leftover_after_primary(pool);
-        score.missed_followup_weight = self.compute_missed_followup_weight(leftover, counts);
+        let (missed, fu_life) =
+            self.evaluate_followup_cost(leftover, counts, life_paid, score.life_loss);
+        score.missed_followup_weight = missed;
+        score.followup_life_loss = fu_life;
+        score.total_life_loss = score.life_loss.saturating_add(fu_life);
         let better = match &self.best {
             None => true,
             Some(prev) => score < prev.score,
@@ -721,11 +790,14 @@ impl SolverCtx<'_> {
 
     fn should_prune(&self, score: PlanScore) -> bool {
         if let Some(best) = &self.best {
-            // Only prune on (life_loss, consumed, ...) when follow-ups are empty or
-            // best already achieved missed_followup_weight == 0!
+            // Only prune when follow-ups are empty or best already achieved
+            // missed_followup_weight == 0. `followup_life_loss >= 0`, so
+            // `total_life_loss >= score.life_loss` is always a sound lower bound.
             if !self.evaluate_followups || self.followups.is_empty() || best.score.missed_followup_weight == 0 {
                 let lb = PlanScore {
                     missed_followup_weight: 0,
+                    total_life_loss: score.life_loss,
+                    followup_life_loss: 0,
                     ..score
                 };
                 if lb >= best.score {
@@ -768,11 +840,11 @@ impl SolverCtx<'_> {
             return;
         }
         if self.primary.satisfied_by(pool) {
-            self.consider_solution(pool, counts, steps, score);
+            self.consider_solution(pool, counts, steps, score, life_paid);
             // Still allow checking if activating a priced filter improves follow-ups
             // (e.g. Signet turning `{C}` into `{U}{B}` to preserve `{W}`), only if
             // we have follow-ups not yet satisfied.
-            if self.best.as_ref().is_some_and(|b| b.score.missed_followup_weight == 0)
+            if self.best.as_ref().is_some_and(|b| b.score.missed_followup_weight == 0 && b.score.followup_life_loss == 0)
                 || !self.evaluate_followups
                 || self.followups.is_empty()
             {
@@ -783,11 +855,13 @@ impl SolverCtx<'_> {
             return;
         }
         let key = VisitKey {
-            phase_b: false,
+            phase: 0,
             bucket_idx: start_pos,
+            min_feeder: 0,
             counts: counts.to_vec(),
             pool,
             life_loss: score.life_loss,
+            life_paid,
         };
         if !self.record_visit(key, score) {
             return;
@@ -834,6 +908,8 @@ impl SolverCtx<'_> {
                 let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
                 let next_score = PlanScore {
                     missed_followup_weight: 0,
+                    total_life_loss: next_life_loss,
+                    followup_life_loss: 0,
                     life_loss: next_life_loss,
                     consumed_sources: score.consumed_sources + u16::from(mode.consumed),
                     activations: score.activations + 1,
@@ -862,12 +938,13 @@ impl SolverCtx<'_> {
             }
         }
 
-        // If a Signet/filter is waiting on mana to activate (e.g., Sol Ring -> Dimir Signet),
-        // branch on activating one unpriced source before re-trying priced sources.
+        // If a Signet/filter is waiting on mana to activate (e.g., Sol Ring -> Dimir Signet,
+        // or 2x Forest -> {2}-priced filter), branch on activating unpriced feeders in
+        // canonical order before re-trying priced sources.
         if any_priced_unpayable && !self.unpriced_indices.is_empty() {
             // Prioritize feeders that produce colorless/high net mana first.
-            let mut feeders: Vec<(usize, usize, i64, i64)> = Vec::new();
-            for &bi in &self.unpriced_indices {
+            let mut feeders: Vec<(usize, usize, usize, i64, i64)> = Vec::new();
+            for (f_pos, &bi) in self.unpriced_indices.iter().enumerate() {
                 if counts[bi] == 0 {
                     continue;
                 }
@@ -877,11 +954,11 @@ impl SolverCtx<'_> {
                         continue;
                     }
                     let c_bonus = if mode.gain[5] > 0 { 10 } else { 0 };
-                    feeders.push((bi, mi, c_bonus + mode.net_total_gain(), -mode.life_loss));
+                    feeders.push((f_pos, bi, mi, c_bonus + mode.net_total_gain(), -mode.life_loss));
                 }
             }
-            feeders.sort_by(|a, b| (b.2, b.3).cmp(&(a.2, a.3)));
-            for (bi, mi, _, _) in feeders {
+            feeders.sort_by(|a, b| (b.3, b.4).cmp(&(a.3, a.4)));
+            for (f_pos, bi, mi, _, _) in feeders {
                 let bucket = &self.buckets[bi];
                 let mode = &bucket.modes[mi];
                 let next_life_paid = life_paid.saturating_add(mode.life_payment_only);
@@ -896,6 +973,8 @@ impl SolverCtx<'_> {
                 let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
                 let next_score = PlanScore {
                     missed_followup_weight: 0,
+                    total_life_loss: next_life_loss,
+                    followup_life_loss: 0,
                     life_loss: next_life_loss,
                     consumed_sources: score.consumed_sources + u16::from(mode.consumed),
                     activations: score.activations + 1,
@@ -913,8 +992,16 @@ impl SolverCtx<'_> {
                     mode_index: mi,
                     payment: [0; 6],
                 });
-                // Re-enter Phase A only to attempt a newly affordable priced source!
-                self.visit_phase_a_only_priced(start_pos, next_pool, counts, steps, next_score, next_life_paid);
+                // Re-enter Phase A only to attempt newly affordable priced sources (with multi-feeder retry).
+                self.visit_phase_a_only_priced(
+                    start_pos,
+                    f_pos,
+                    next_pool,
+                    counts,
+                    steps,
+                    next_score,
+                    next_life_paid,
+                );
                 steps.pop();
                 counts[bi] += 1;
                 if self.budget_exceeded {
@@ -924,9 +1011,11 @@ impl SolverCtx<'_> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn visit_phase_a_only_priced(
         &mut self,
         start_pos: usize,
+        min_feeder: usize,
         pool: Pool,
         counts: &mut [u8],
         steps: &mut Vec<SolverStep>,
@@ -941,6 +1030,22 @@ impl SolverCtx<'_> {
         if self.should_prune(score) {
             return;
         }
+        if !self.optimistic_reachable(pool, counts) {
+            return;
+        }
+        let key = VisitKey {
+            phase: 1,
+            bucket_idx: start_pos,
+            min_feeder,
+            counts: counts.to_vec(),
+            pool,
+            life_loss: score.life_loss,
+            life_paid,
+        };
+        if !self.record_visit(key, score) {
+            return;
+        }
+        let mut any_priced_unpayable = false;
         for pos in start_pos..self.priced_indices.len() {
             let bi = self.priced_indices[pos];
             if counts[bi] == 0 {
@@ -962,12 +1067,15 @@ impl SolverCtx<'_> {
                 let payments =
                     canonical_price_payments(pool, fixed_p, generic_p, self.required, self.scarcity);
                 if payments.is_empty() {
+                    any_priced_unpayable = true;
                     continue;
                 }
                 let needed_now = self.remaining_fixed_deficit(pool);
                 let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
                 let next_score = PlanScore {
                     missed_followup_weight: 0,
+                    total_life_loss: next_life_loss,
+                    followup_life_loss: 0,
                     life_loss: next_life_loss,
                     consumed_sources: score.consumed_sources + u16::from(mode.consumed),
                     activations: score.activations + 1,
@@ -987,6 +1095,70 @@ impl SolverCtx<'_> {
                         payment,
                     });
                     self.visit_phase_a(pos, next_pool, counts, steps, next_score, next_life_paid);
+                    steps.pop();
+                    counts[bi] += 1;
+                    if self.budget_exceeded {
+                        return;
+                    }
+                }
+            }
+        }
+        // Multi-feeder retry: if a priced activation still cannot be paid (e.g., `{2}`
+        // from empty pool needs two unpriced feeders), tap another feeder at or after
+        // `min_feeder` (canonical nondecreasing order prevents duplicate permutations).
+        if any_priced_unpayable && !self.primary.satisfied_by(pool) {
+            for f_pos in min_feeder..self.unpriced_indices.len() {
+                let bi = self.unpriced_indices[f_pos];
+                if counts[bi] == 0 {
+                    continue;
+                }
+                let bucket = &self.buckets[bi];
+                let mode_count = bucket.modes.len();
+                for mi in 0..mode_count {
+                    let mode = &bucket.modes[mi];
+                    if mode.price.is_some() {
+                        continue;
+                    }
+                    let next_life_paid = life_paid.saturating_add(mode.life_payment_only);
+                    let next_life_loss = score.life_loss.saturating_add(mode.life_loss);
+                    if self.life_budget.is_some_and(|b| next_life_paid > b)
+                        || self.max_life_loss.is_some_and(|b| next_life_loss > b)
+                    {
+                        continue;
+                    }
+                    let sid = bucket.source_ids[bucket.source_ids.len() - counts[bi] as usize];
+                    let needed_now = self.remaining_fixed_deficit(pool);
+                    let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
+                    let next_score = PlanScore {
+                        missed_followup_weight: 0,
+                        total_life_loss: next_life_loss,
+                        followup_life_loss: 0,
+                        life_loss: next_life_loss,
+                        consumed_sources: score.consumed_sources + u16::from(mode.consumed),
+                        activations: score.activations + 1,
+                        conditional_uses: score.conditional_uses + u16::from(mode.conditional),
+                        color_waste: score.color_waste.saturating_add(waste),
+                        flexibility_spent: score.flexibility_spent.saturating_add(flex),
+                    };
+                    let mut next_pool = pool;
+                    for c in 0..6 {
+                        next_pool[c] += mode.gain[c];
+                    }
+                    counts[bi] -= 1;
+                    steps.push(SolverStep {
+                        source_id: sid,
+                        mode_index: mi,
+                        payment: [0; 6],
+                    });
+                    self.visit_phase_a_only_priced(
+                        start_pos,
+                        f_pos,
+                        next_pool,
+                        counts,
+                        steps,
+                        next_score,
+                        next_life_paid,
+                    );
                     steps.pop();
                     counts[bi] += 1;
                     if self.budget_exceeded {
@@ -1026,7 +1198,7 @@ impl SolverCtx<'_> {
             return;
         }
         if self.primary.satisfied_by(pool) {
-            self.consider_solution(pool, counts, steps, score);
+            self.consider_solution(pool, counts, steps, score, life_paid);
             return;
         }
         if u_pos >= self.unpriced_indices.len() {
@@ -1036,11 +1208,13 @@ impl SolverCtx<'_> {
             return;
         }
         let key = VisitKey {
-            phase_b: true,
+            phase: 2,
             bucket_idx: u_pos,
+            min_feeder: 0,
             counts: counts.to_vec(),
             pool,
             life_loss: score.life_loss,
+            life_paid,
         };
         if !self.record_visit(key, score) {
             return;
@@ -1084,6 +1258,8 @@ impl SolverCtx<'_> {
             let (waste, flex) = color_waste_and_flex(mode, needed_now, self.scarcity);
             let next_score = PlanScore {
                 missed_followup_weight: 0,
+                total_life_loss: next_life_loss,
+                followup_life_loss: 0,
                 life_loss: next_life_loss,
                 consumed_sources: score.consumed_sources + u16::from(mode.consumed),
                 activations: score.activations + 1,
@@ -1476,5 +1652,301 @@ mod tests {
         };
         assert_eq!(sol.score.missed_followup_weight, 0);
         assert_eq!(sol.score.life_loss, 0);
+    }
+
+    #[test]
+    fn visit_key_distinguishes_life_paid_under_life_budget() {
+        // Two sources both cost 1 life_loss: source 0 is damage (life_payment_only=0),
+        // source 1 is pay_life (life_payment_only=1). A third source requires life_payment_only=1.
+        // With life_budget=1, reaching the same pool with life_paid=0 allows paying the final
+        // pay_life source, whereas life_paid=1 does not.
+        let dmg_g = SolverSource {
+            id: 0,
+            ref_rank: 0,
+            class_id: 1,
+            snow: false,
+            treasure: false,
+            consumed_matters: false,
+            modes: vec![SolverMode {
+                gain: [0, 0, 0, 0, 1, 0],
+                snow_gain: [0; 6],
+                price: None,
+                life_loss: 1,
+                life_payment_only: 0,
+                consumed: false,
+                conditional: false,
+                flexibility_cost: 2,
+            }],
+        };
+        let pay_g = SolverSource {
+            id: 1,
+            ref_rank: 1,
+            class_id: 2,
+            snow: false,
+            treasure: false,
+            consumed_matters: false,
+            modes: vec![SolverMode {
+                gain: [0, 0, 0, 0, 1, 0],
+                snow_gain: [0; 6],
+                price: None,
+                life_loss: 1,
+                life_payment_only: 1,
+                consumed: false,
+                conditional: false,
+                flexibility_cost: 2,
+            }],
+        };
+        let pay_u = SolverSource {
+            id: 2,
+            ref_rank: 2,
+            class_id: 3,
+            snow: false,
+            treasure: false,
+            consumed_matters: false,
+            modes: vec![SolverMode {
+                gain: [0, 1, 0, 0, 0, 0],
+                snow_gain: [0; 6],
+                price: None,
+                life_loss: 1,
+                life_payment_only: 1,
+                consumed: false,
+                conditional: false,
+                flexibility_cost: 2,
+            }],
+        };
+        // Both dmg_g and pay_g produce {G}, put pay_g first so it is visited first.
+        let sources = vec![pay_g, dmg_g, pay_u];
+        let demand = SolverDemand {
+            fixed: [0, 1, 0, 0, 1, 0],
+            generic: 0,
+            reserve: [0; 6],
+        };
+        let out = solve_mana_plan([0; 6], &sources, demand, &[], [2; 6], Some(1), None);
+        let SolverOutcome::Optimal(sol) = out else {
+            panic!("expected optimal solution using damage source + pay_life source, got {out:?}");
+        };
+        let ids: Vec<u16> = sol.steps.iter().map(|s| s.source_id).collect();
+        assert!(ids.contains(&0), "must use damage source (id 0), got {ids:?}");
+        assert!(ids.contains(&2), "must use pay_u source (id 2), got {ids:?}");
+    }
+
+    #[test]
+    fn followup_respects_remaining_life_budget_and_max_life_loss() {
+        // Primary needs {G} via either free Forest (0 life) or pay_life land (2 life).
+        // Follow-up needs {U} via pay_life land (2 life).
+        // With life_budget=2, only the free Forest primary leaves budget for the follow-up.
+        let free_g = basic_land(0, 1, 4);
+        let paid_g = SolverSource {
+            id: 1,
+            ref_rank: 1,
+            class_id: 2,
+            snow: false,
+            treasure: false,
+            consumed_matters: false,
+            modes: vec![SolverMode {
+                gain: [0, 0, 0, 0, 1, 0],
+                snow_gain: [0; 6],
+                price: None,
+                life_loss: 2,
+                life_payment_only: 2,
+                consumed: false,
+                conditional: false,
+                flexibility_cost: 0,
+            }],
+        };
+        let paid_u = SolverSource {
+            id: 2,
+            ref_rank: 2,
+            class_id: 3,
+            snow: false,
+            treasure: false,
+            consumed_matters: false,
+            modes: vec![SolverMode {
+                gain: [0, 1, 0, 0, 0, 0],
+                snow_gain: [0; 6],
+                price: None,
+                life_loss: 2,
+                life_payment_only: 2,
+                consumed: false,
+                conditional: false,
+                flexibility_cost: 0,
+            }],
+        };
+        let primary = SolverDemand {
+            fixed: [0, 0, 0, 0, 1, 0],
+            generic: 0,
+            reserve: [0; 6],
+        };
+        let followup = FollowupDemand {
+            weight: 10,
+            options: vec![SolverDemand {
+                fixed: [0, 1, 0, 0, 0, 0],
+                generic: 0,
+                reserve: [0; 6],
+            }],
+        };
+        // With life_budget=1, neither primary's leftover can pay paid_u (2 life).
+        let out_tight = solve_mana_plan([0; 6], &[paid_g.clone(), paid_u.clone()], primary, &[followup.clone()], [2; 6], Some(2), None);
+        let SolverOutcome::Optimal(sol_tight) = out_tight else {
+            panic!("expected optimal solution, got {out_tight:?}");
+        };
+        assert_eq!(sol_tight.score.missed_followup_weight, 10, "spent all 2 life_budget on primary, so follow-up must be missed");
+
+        // With max_life_loss=2, paid_g + paid_u exceeds max_life_loss=2 so follow-up must be missed.
+        let out_dmg = solve_mana_plan([0; 6], &[paid_g, paid_u.clone()], primary, &[followup.clone()], [2; 6], None, Some(2));
+        let SolverOutcome::Optimal(sol_dmg) = out_dmg else {
+            panic!("expected optimal solution, got {out_dmg:?}");
+        };
+        assert_eq!(sol_dmg.score.missed_followup_weight, 10);
+
+        // With free_g available and life_budget=2, follow-up stays payable!
+        let out_ok = solve_mana_plan([0; 6], &[free_g, paid_u], primary, &[followup], [2; 6], Some(2), Some(2));
+        let SolverOutcome::Optimal(sol_ok) = out_ok else {
+            panic!("expected optimal solution, got {out_ok:?}");
+        };
+        assert_eq!(sol_ok.score.missed_followup_weight, 0);
+    }
+
+    #[test]
+    fn canonical_price_payments_generates_distinct_pairs_for_generic_two() {
+        // Pool {W:1, U:1, B:1}, price generic=2. Must include all 3 pairs: {W,U}, {W,B}, {U,B}.
+        let pool = [1, 1, 1, 0, 0, 0];
+        let payments = canonical_price_payments(pool, [0; 6], 2, [0; 6], [2, 2, 2, 2, 2, 0]);
+        assert!(payments.contains(&[1, 1, 0, 0, 0, 0]), "missing W+U in {payments:?}");
+        assert!(payments.contains(&[1, 0, 1, 0, 0, 0]), "missing W+B in {payments:?}");
+        assert!(payments.contains(&[0, 1, 1, 0, 0, 0]), "missing U+B in {payments:?}");
+        assert_eq!(payments.len(), 3);
+    }
+
+    #[test]
+    fn multi_feeder_unlocks_generic_two_priced_source_from_empty_pool() {
+        // Two Forests + `{2}: {U}{B}{R}` filter from empty pool, need {U}{B}.
+        let filter = SolverSource {
+            id: 2,
+            ref_rank: 2,
+            class_id: 300,
+            snow: false,
+            treasure: false,
+            consumed_matters: false,
+            modes: vec![SolverMode {
+                gain: [0, 1, 1, 1, 0, 0],
+                snow_gain: [0; 6],
+                price: Some(([0; 6], 2)),
+                life_loss: 0,
+                life_payment_only: 0,
+                consumed: false,
+                conditional: false,
+                flexibility_cost: 0,
+            }],
+        };
+        let sources = vec![basic_land(0, 1, 4), basic_land(1, 1, 4), filter];
+        let demand = SolverDemand {
+            fixed: [0, 1, 1, 0, 0, 0],
+            generic: 0,
+            reserve: [0; 6],
+        };
+        let out = solve_mana_plan([0; 6], &sources, demand, &[], [2; 6], None, None);
+        let SolverOutcome::Optimal(sol) = out else {
+            panic!("expected optimal solution using 2 feeders -> {{2}}-priced source, got {out:?}");
+        };
+        assert_eq!(sol.steps.len(), 3);
+        assert_eq!(sol.steps[2].source_id, 2);
+        assert_eq!(sol.steps[2].payment, [0, 0, 0, 0, 2, 0]);
+    }
+
+    #[test]
+    fn followup_prefers_pain_free_followup_when_total_life_loss_ties() {
+        // Pathway (0-life {G}), Bog ({B}), Takenuma ({B}), Peatland (1-life {B} or {G}),
+        // Twilight Mire ({C} or {B/G}: {BB}/{BG}/{GG}). Cast {2}{G}{G} with {G} follow-up.
+        // Leaving Pathway open has total_life_loss=1 (imm=1, fu=0), beating leaving Peatland
+        // open which also has total_life_loss=1 (imm=0, fu=1).
+        let pathway = basic_land(0, 1, 4); // {G} 0-life
+        let bog = basic_land(1, 2, 2); // {B}
+        let peatland = SolverSource {
+            id: 2,
+            ref_rank: 2,
+            class_id: 3,
+            snow: false,
+            treasure: false,
+            consumed_matters: false,
+            modes: vec![
+                SolverMode {
+                    gain: [0, 0, 1, 0, 0, 0],
+                    snow_gain: [0; 6],
+                    price: None,
+                    life_loss: 1,
+                    life_payment_only: 1,
+                    consumed: false,
+                    conditional: false,
+                    flexibility_cost: 6,
+                },
+                SolverMode {
+                    gain: [0, 0, 0, 0, 1, 0],
+                    snow_gain: [0; 6],
+                    price: None,
+                    life_loss: 1,
+                    life_payment_only: 1,
+                    consumed: false,
+                    conditional: false,
+                    flexibility_cost: 6,
+                },
+            ],
+        };
+        let takenuma = basic_land(3, 4, 2); // {B}
+        let mire = SolverSource {
+            id: 4,
+            ref_rank: 4,
+            class_id: 5,
+            snow: false,
+            treasure: false,
+            consumed_matters: false,
+            modes: vec![
+                SolverMode {
+                    gain: [0, 0, 0, 0, 2, 0],
+                    snow_gain: [0; 6],
+                    price: Some(([0, 0, 1, 0, 0, 0], 0)),
+                    life_loss: 0,
+                    life_payment_only: 0,
+                    consumed: false,
+                    conditional: false,
+                    flexibility_cost: 6,
+                },
+                SolverMode {
+                    gain: [0, 0, 1, 0, 1, 0],
+                    snow_gain: [0; 6],
+                    price: Some(([0, 0, 1, 0, 0, 0], 0)),
+                    life_loss: 0,
+                    life_payment_only: 0,
+                    consumed: false,
+                    conditional: false,
+                    flexibility_cost: 6,
+                },
+            ],
+        };
+        let sources = vec![pathway, bog, mire, peatland, takenuma];
+        let primary = SolverDemand {
+            fixed: [0, 0, 0, 0, 2, 0],
+            generic: 2,
+            reserve: [0; 6],
+        };
+        let followup = FollowupDemand {
+            weight: 8,
+            options: vec![SolverDemand {
+                fixed: [0, 0, 0, 0, 1, 0],
+                generic: 0,
+                reserve: [0; 6],
+            }],
+        };
+        let out = solve_mana_plan([0; 6], &sources, primary, &[followup], [2, 2, 2, 2, 4, 0], None, None);
+        let SolverOutcome::Optimal(sol) = out else {
+            panic!("expected optimal solution, got {out:?}");
+        };
+        let ids: Vec<u16> = sol.steps.iter().map(|s| s.source_id).collect();
+        assert!(!ids.contains(&0), "pathway (id 0) must stay untapped, got {ids:?}");
+        assert!(ids.contains(&2), "peatland (id 2) must be tapped, got {ids:?}");
+        assert!(ids.contains(&4), "mire (id 4) must be tapped, got {ids:?}");
+        assert_eq!(sol.score.followup_life_loss, 0);
+        assert_eq!(sol.score.life_loss, 1);
+        assert_eq!(sol.score.total_life_loss, 1);
     }
 }

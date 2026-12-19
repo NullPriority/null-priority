@@ -754,6 +754,7 @@ def undo_chain_balance(
     produced_snow: bool = False,
     produced_treasure: bool = False,
     produced_restriction: str | None = None,
+    source_order: tuple[str, ...] = (),
 ) -> PlanningManaPool | None:
     """Preview CR 734.1 v2 chain reversal (removing produced lot and restoring spent lots)."""
     lots = list(mana_origin_lots(player))
@@ -789,16 +790,32 @@ def undo_chain_balance(
     # Restore spent mana units and provenance lots in original order.
     for color, count in spent_allocation:
         pool[color] += count
+    order_rank = {ref: idx for idx, ref in enumerate(source_order)}
     for raw_lot in spent_lots:
         restored = ManaProvenanceLot.from_dict(raw_lot)
-        if lots and replace(lots[-1], bundle=restored.bundle) == restored:
-            merged = normalize_mana_bundle(dict(lots[-1].bundle))
+        match_idx = next(
+            (i for i, lot in enumerate(lots) if replace(lot, bundle=restored.bundle) == restored),
+            None,
+        )
+        if match_idx is not None:
+            merged = normalize_mana_bundle(dict(lots[match_idx].bundle))
             for color, amount in restored.bundle:
                 merged[color] += amount
-            lots[-1] = replace(
+            lots[match_idx] = replace(
                 restored,
                 bundle=tuple((c, merged[c]) for c in _COLORS if merged[c]),
             )
+        elif order_rank:
+            target_rank = order_rank.get(restored.source_ref)
+            insert_at = len(lots)
+            for i, lot in enumerate(lots):
+                existing_rank = order_rank.get(lot.source_ref)
+                if existing_rank is None:
+                    continue
+                if target_rank is None or existing_rank > target_rank:
+                    insert_at = i
+                    break
+            lots.insert(insert_at, restored)
         else:
             lots.append(restored)
     result = PlanningManaPool(pool, {})
@@ -816,6 +833,7 @@ def reverse_mana_production_with_restore(
     produced_snow: bool = False,
     produced_treasure: bool = False,
     produced_restriction: str | None = None,
+    source_order: tuple[str, ...] = (),
 ) -> None:
     result = undo_chain_balance(
         player,
@@ -826,6 +844,7 @@ def reverse_mana_production_with_restore(
         produced_snow=produced_snow,
         produced_treasure=produced_treasure,
         produced_restriction=produced_restriction,
+        source_order=source_order,
     )
     if result is None:
         raise ManaProvenanceError("Mana production is no longer reversible")
