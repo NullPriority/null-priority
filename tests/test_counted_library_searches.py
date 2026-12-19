@@ -37,9 +37,13 @@ class CountedLibrarySearchTests(unittest.TestCase):
         loader = DeckLoader(cls.db)
         cls.mishra = loader.load(ROOT / "examples/mishra-eminent-one.txt", commander="Mishra, Eminent One")
         cls.zimone = loader.load(ROOT / "examples/zimone-and-dina.txt", commander="Zimone and Dina")
+        cls._capability_registry = load_default_capability_registry()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
+        cls._capability_registry = None
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -57,7 +61,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
         engine.state.players[owner].zones[zone].append(card.object_id)
         register_generated_programs(
             self.db, engine.semantics, (record,),
-            capability_registry=load_default_capability_registry(),
+            capability_registry=self._capability_registry,
             capability_profile="commander_review", promote_exact_runtime_handlers=True,
             promote_exact_trigger_programs=True, promote_exact_effect_programs=True,
             promote_exact_capability_declarations=True,
@@ -65,7 +69,10 @@ class CountedLibrarySearchTests(unittest.TestCase):
         return card
 
     def setup_cast(self, name, seed):
-        session = make_session(self.db, self.mishra, self.zimone, players=4, seed=seed, auto_pass_empty=False)
+        session = make_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed, auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
+        )
         keep_all(session)
         spell = self.card(session, name)
         engine = session.engine

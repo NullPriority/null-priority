@@ -31,9 +31,11 @@ class CodexArenaBoundaryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def test_runtime_and_distribution_versions_match(self):
@@ -115,7 +117,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_profile_validation_survives_record_reload(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=411
+            self.db, self.mishra, self.zimone, players=2, seed=411,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         with tempfile.TemporaryDirectory() as temporary:
             game_dir = Path(temporary) / "game"
@@ -141,7 +144,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_fixed_seat_task_has_no_capability_and_never_routes_other_seat(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=401
+            self.db, self.mishra, self.zimone, seed=401,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         tools_a = SeatScopedPilotTools(session, "A")
         tools_b = SeatScopedPilotTools(session, "B")
@@ -153,7 +157,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_tool_surface_has_no_checkpoint_or_analyst_access(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=402
+            self.db, self.mishra, self.zimone, seed=402,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         tools = SeatScopedPilotTools(session, "A")
         self.assertEqual(PILOT_TOOL_NAMES, tools.tool_names())
@@ -175,7 +180,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_pilot_cannot_forge_identity_or_another_seat(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=403
+            self.db, self.mishra, self.zimone, seed=403,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         identity = PilotInvocationIdentity(
             provider="trusted-test-provider",
@@ -212,7 +218,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_fixed_seat_tool_accepts_ordered_pilot_response_schema(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=406
+            self.db, self.mishra, self.zimone, seed=406,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         tools = SeatScopedPilotTools(session, "A")
         accepted = tools.submit_action(
@@ -233,6 +240,7 @@ class CodexArenaBoundaryTests(unittest.TestCase):
             self.zimone,
             players=2,
             seed=410,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -296,7 +304,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_nested_transport_identity_is_rejected(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=407
+            self.db, self.mishra, self.zimone, seed=407,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         tools = SeatScopedPilotTools(session, "A")
         result = tools.submit_action(
@@ -311,7 +320,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_codex_response_requires_auditable_reason_and_confidence(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=408
+            self.db, self.mishra, self.zimone, seed=408,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         tools = SeatScopedPilotTools(
             session,
@@ -334,7 +344,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_codex_submission_requires_invocation_evidence(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=412
+            self.db, self.mishra, self.zimone, seed=412,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         tools = SeatScopedPilotTools(
             session,
@@ -362,7 +373,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_codex_submission_rejects_dropped_thread_identity(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=413
+            self.db, self.mishra, self.zimone, seed=413,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         session.decisions.append(
             {
@@ -444,7 +456,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_pilot_memory_is_seat_isolated(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=404
+            self.db, self.mishra, self.zimone, seed=404,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         with tempfile.TemporaryDirectory() as temporary:
             game_dir = Path(temporary) / "game"
@@ -525,7 +538,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
             )
 
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=405
+            self.db, self.mishra, self.zimone, seed=405,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         coordinator = CoordinatorTools(session)
         self.assertFalse(hasattr(coordinator, "submit_action"))
@@ -535,7 +549,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     def test_duplicated_four_player_fixture_is_not_matchup_evidence(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, seed=409
+            self.db, self.mishra, self.zimone, seed=409,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         with tempfile.TemporaryDirectory() as temporary:
             game_dir = Path(temporary) / "duplicate-fixture"
