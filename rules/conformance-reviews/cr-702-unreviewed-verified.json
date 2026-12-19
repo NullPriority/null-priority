@@ -6391,6 +6391,1229 @@
       "notes": [
         "Directly verified in Batch 2: Retrace permits casting from graveyard with land-card discard as an additional cost on the normal cost route, rejects non-land/invalid discards privately without mutation, and allows retry with a different land."
       ]
+    },
+    {
+      "rule_id": "702.84a",
+      "rule_text_sha256": "84129bec676b045242050be3849d6c12a9d78ebc2891c2e84ae297e6cdc50248",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.unearth",
+        "quorune.semantic_runtime.unearth"
+      ],
+      "executable_test_ids": [
+        "tests.test_unearth_rules.OrdinaryUnearthRuntimeTests.test_unearth_offer_resolution_haste_and_delayed_exile_replay",
+        "tests.test_unearth_rules.OrdinaryUnearthRuntimeTests.test_unearthed_leave_replacement_precedes_competing_destination",
+        "tests.test_unearth_rules.OrdinaryUnearthRuntimeTests.test_countered_or_stale_unearth_activation_leaves_card_in_graveyard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_unearth_rules (13/13 OK). Covers graveyard sorcery-speed activation, haste, delayed end-step exile, leave-battlefield exile replacement, and countered/stale negative paths."
+      ]
+    },
+    {
+      "rule_id": "702.88a",
+      "rule_text_sha256": "450685a6d53a2b5bcb5327ceedf5d14f9d14757437f2877ba856a17acc482fd2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_lifecycles"
+      ],
+      "executable_test_ids": [
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_rebound_schedules_identity_pinned_optional_free_cast",
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_all_targets_illegal_and_nonhand_rebound_do_not_apply",
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_countered_and_stale_rebound_cards_do_not_receive_a_cast"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_fixed_zone_cast_lifecycles rebound runtime tests (OK). Covers cast-from-hand exile replacement, delayed upkeep cast without paying mana cost, non-hand/countered/stale rejections."
+      ]
+    },
+    {
+      "rule_id": "702.88b",
+      "rule_text_sha256": "e9d881eb202e68c9d6dda0ddeb58dc7a85af921cd67db3311638d7f68a6a8bcd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_lifecycles"
+      ],
+      "executable_test_ids": [
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_rebound_schedules_identity_pinned_optional_free_cast",
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_declined_rebound_cast_leaves_the_exiled_incarnation",
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_rebound_competing_exile_choices_checkpoint_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_fixed_zone_cast_lifecycles rebound runtime tests (OK). Covers optional free alternative-cost casting from exile on next upkeep and decline path."
+      ]
+    },
+    {
+      "rule_id": "702.94a",
+      "rule_text_sha256": "4f50038ecb28510d74517c967238a578cbd8bfd479dd8e55023ecfd39a23316c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.drawing.miracle_model",
+        "quorune.drawing.miracle_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_miracle_rules.MiracleCompilerTests.test_fixed_miracle_produces_both_linked_nodes_with_complete_lifecycle_closure",
+        "tests.test_miracle_rules.MiracleRuntimeTests.test_original_miracle_waits_for_draw_completion_then_casts_pays_and_replays",
+        "tests.test_miracle_rules.MiracleRuntimeTests.test_declining_intrinsic_reveal_keeps_the_draw_private_and_continues",
+        "tests.test_miracle_rules.MiracleRuntimeTests.test_unpayable_miracle_offers_decline_and_keeps_the_card_in_hand"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_miracle_rules (18/18 OK). Covers linked static/triggered ability, first-draw-this-turn condition, miracle alternative cost, decline and unpayable negative paths."
+      ]
+    },
+    {
+      "rule_id": "702.94b",
+      "rule_text_sha256": "0c5d1ce98002b10ac22be033e2c3dfc31386a086f820730f8061e7950ca849e2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.drawing.miracle_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_miracle_rules.MiracleRuntimeTests.test_first_off_turn_draw_only_and_reveal_through_resolution",
+        "tests.test_miracle_rules.MiracleRuntimeTests.test_wrong_trigger_source_or_kind_cannot_disclose_hand",
+        "tests.test_miracle_rules.MiracleRuntimeTests.test_miracle_post_payment_abort_restores_reveal_and_mana"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_miracle_rules (18/18 OK). Covers revealed hand state persisting until card leaves hand or ability resolves/leaves stack, plus wrong-source privacy rejection."
+      ]
+    },
+    {
+      "rule_id": "702.96a",
+      "rule_text_sha256": "53cc3f248babed63d40ec053cbcdb7c2e2d83ab0e179f4a501335d08267bdf0e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.overload_model",
+        "quorune.rules.casting.overload_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_overload.FixedOverloadModelCompilerTests.test_overload_changes_every_word_but_never_substrings",
+        "tests.test_fixed_overload.FixedOverloadRuntimeTests.test_actual_electrickery_overload_ignores_hexproof_and_affects_later_creature",
+        "tests.test_fixed_overload.FixedOverloadRuntimeTests.test_actual_normal_electrickery_remains_targeted_and_pays_only_printed_price"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_fixed_overload (21/21 OK). Covers overload alternative cost, replacing target with each, normal vs overloaded paths, and cost enforcement."
+      ]
+    },
+    {
+      "rule_id": "702.96b",
+      "rule_text_sha256": "872d09c138bdb933cbf2b0504858308b25875170becdd9e78b44f21781a8ea92",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.overload_model",
+        "quorune.rules.casting.overload_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_overload.FixedOverloadRuntimeTests.test_actual_electrickery_overload_ignores_hexproof_and_affects_later_creature",
+        "tests.test_fixed_overload.FixedOverloadRuntimeTests.test_only_overloaded_option_is_offered_when_all_opposing_creatures_are_untargetable",
+        "tests.test_fixed_overload.FixedOverloadRuntimeTests.test_counterspell_counters_target_free_overloaded_spell_without_applying_each_body"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_fixed_overload (21/21 OK). Covers target-free overloaded spell affecting hexproof/untargetable objects and remaining counterable."
+      ]
+    },
+    {
+      "rule_id": "702.97a",
+      "rule_text_sha256": "53a6cc1f890e18b6c18f071b6867b22307d5e255873605480bb510d24a2039b5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_counter_activation_costs_precede_resolution_only_at_sorcery_speed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_05 (17/17 OK). Covers Scavenge graveyard activation cost payment before resolution, sorcery timing restriction, and counter placement."
+      ]
+    },
+    {
+      "rule_id": "702.101a",
+      "rule_text_sha256": "123441169285e0be5df459ff65eb720ed6141c6c834bd90aa695433c7916f5cc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.extort"
+      ],
+      "executable_test_ids": [
+        "tests.test_extort_rules.ExtortRuntimeTests.test_actual_extort_white_and_black_payments_transfer_total_opponent_loss_and_replay",
+        "tests.test_extort_rules.ExtortRuntimeTests.test_decline_or_unpayable_extort_does_not_lose_life",
+        "tests.test_extort_rules.ExtortRuntimeTests.test_prevented_opponent_loss_contributes_zero_to_gain",
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_extort_rejects_unavailable_hybrid_branch_then_resolves_once"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_extort_rules (16/16 OK) + test_recovered265_05 (OK). Covers cast trigger, {W/B} optional payment, each-opponent 1 life loss, gain equal to total lost, decline/unpayable/prevented paths."
+      ]
+    },
+    {
+      "rule_id": "702.101b",
+      "rule_text_sha256": "51455f1f632eee40483a3085892f75fb8ddec323d9072932b0a2b3234f991824",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.extort"
+      ],
+      "executable_test_ids": [
+        "tests.test_extort_rules.ExtortCompilerTests.test_each_keyword_instance_has_independent_cast_trigger_and_fixed_hybrid_choice",
+        "tests.test_extort_rules.ExtortRuntimeTests.test_two_actual_sources_choose_independent_payments_for_one_cast",
+        "tests.test_recovered265_05.RepeatedTriggerTests.test_multiline_extort_reloads_between_different_payment_decisions"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_extort_rules (16/16 OK) + test_recovered265_05 (OK). Covers multiple extort instances triggering separately with independent payments."
+      ]
+    },
+    {
+      "rule_id": "702.104a",
+      "rule_text_sha256": "3589a157f14bb53e8d6f272c70927f0c09ceaf89aaabaec7e17fcca63d6e3c9d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.tribute_model",
+        "quorune.semantic_runtime.tribute"
+      ],
+      "executable_test_ids": [
+        "tests.test_tribute_entry.TributeEntryNativeTests.test_actual_snake_chosen_opponent_pays_or_declines_before_entry_and_life_trigger",
+        "tests.test_tribute_entry.TributeEntryNativeTests.test_actual_untargeted_original_results_and_paid_alternatives",
+        "tests.test_tribute_entry.TributeEntryNativeTests.test_solemnity_makes_tribute_unpayable_and_preserves_the_unpaid_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_tribute_entry (18/18 OK). Covers choosing opponent on entry, optional N +1/+1 counters placement, decline/Solemnity negative paths."
+      ]
+    },
+    {
+      "rule_id": "702.104b",
+      "rule_text_sha256": "282791d82bdea5062138e88622f2e8881afc259cb557378a8dcacdb8b533770f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.tribute_entry_results"
+      ],
+      "executable_test_ids": [
+        "tests.test_tribute_entry.TributeEntryCompilerTests.test_intrinsic_and_unpaid_result_retain_separate_owned_programs",
+        "tests.test_tribute_entry.TributeEntryNativeTests.test_actual_targeted_results_select_after_entry_and_paid_entries_never_offer_a_target",
+        "tests.test_tribute_entry.TributeEntryNativeTests.test_fresh_paid_entry_witness_kills_an_unconditionally_unpaid_event_provider"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_tribute_entry (18/18 OK). Covers triggered abilities checking tribute_unpaid only when opponent did not pay counters."
+      ]
+    },
+    {
+      "rule_id": "702.107a",
+      "rule_text_sha256": "1f19ceee0bb5dfb95c0db415b44f7020727ef556a0d2784ec4fbae48e551aed6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_counter_activation_costs_precede_resolution_only_at_sorcery_speed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_05 (17/17 OK). Covers Outlast activation cost payment before resolution and sorcery-only timing restriction."
+      ]
+    },
+    {
+      "rule_id": "702.109a",
+      "rule_text_sha256": "7e781d29120b4433fac55bff16b205ba471e942c560e4646d42c5bc376dc047e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_dash_haste_and_return_are_conditional_on_payment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_05 (17/17 OK). Covers Dash alternative cost granting haste and end-step return trigger only when dash cost was paid."
+      ]
+    },
+    {
+      "rule_id": "702.110a",
+      "rule_text_sha256": "47eb8e3ebe284b789c8a2fa7239228d950ebdefb44618a8770e181a4fafabab4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_exploit_cannot_sacrifice_foreign_body_or_commit_two_victims"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_05 (17/17 OK). Covers Exploit ETB optional sacrifice of one controlled creature and rejects foreign sacrifice."
+      ]
+    },
+    {
+      "rule_id": "702.113a",
+      "rule_text_sha256": "761c5c94cb40168baa5cc7a3f603abcc479c042770fe0c1154804ebb05eb7a71",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.awaken_model",
+        "quorune.rules.awaken_shapes"
+      ],
+      "executable_test_ids": [
+        "tests.test_awaken_casting.AwakenNativeTests.test_actual_animation_retains_old_subtypes_and_abilities_across_cleanup_then_ends_on_blink",
+        "tests.test_awaken_casting.AwakenNativeTests.test_actual_underpayment_foreign_land_and_paid_price_omission_cannot_admit_free_awaken",
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_awaken_target_cannot_cross_between_price_choices"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_awaken_casting (13/13 OK) + test_recovered265_05 (OK). Covers awaken alternative cost, +1/+1 counters on target land, 0/0 Elemental creature with haste retaining land type, underpayment/foreign-land rejections."
+      ]
+    },
+    {
+      "rule_id": "702.113b",
+      "rule_text_sha256": "ecd2458559cf16fde5a6ffdf30d4d20c90ccea7072b4e4b87a158f603a2512df",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.awaken_model",
+        "quorune.rules.awaken_shapes"
+      ],
+      "executable_test_ids": [
+        "tests.test_awaken_casting.AwakenNativeTests.test_actual_mixed_spell_and_land_targets_resolve_each_legal_role_and_reject_a_returned_incarnation",
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_awaken_target_cannot_cross_between_price_choices"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_awaken_casting (13/13 OK) + test_recovered265_05 (OK). Covers selecting land target only when awaken cost is chosen and rejecting target crossing between price options."
+      ]
+    },
+    {
+      "rule_id": "702.115a",
+      "rule_text_sha256": "9be0dfc786c6a9bc1078de9cb00adc30d63e2646885daa5b671fda423542b9bd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_ingest_damage_quantity_does_not_multiply_exile"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_05 (17/17 OK). Covers combat damage to player exiling exactly one top card of that player library regardless of damage amount."
+      ]
+    },
+    {
+      "rule_id": "702.115b",
+      "rule_text_sha256": "ee392119ed1c734c8d90519ca9bd473bd5cc1ae0c05ecb90d6a6b6afab787784",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_05.RepeatedTriggerTests.test_multiline_ingest_resolves_two_distinct_top_cards",
+        "tests.test_recovered265_05.RepeatedTriggerTests.test_separate_line_trigger_identity_survives_lowering_and_registration"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_05 (17/17 OK). Covers multiple Ingest instances triggering separately and exiling distinct top cards."
+      ]
+    },
+    {
+      "rule_id": "702.116a",
+      "rule_text_sha256": "e7cb398ded8099cd41f24dafd12d785d590e046dca24676546661a5a82b3ce47",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_myriad_keyword_composition.MyriadKeywordCompositionNativeTests.test_actual_scurry_has_two_independent_optional_triggers_and_both_copy_groups_exile",
+        "tests.test_myriad_keyword_composition.TriggeredTokenMovementProtectionTests.test_delayed_myriad_cleanup_still_triggers_without_exiling_the_created_tokens",
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_myriad_declining_one_instance_creates_no_delayed_cleanup_for_it"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_myriad_keyword_composition (11/11 OK; duplicate test name fixed on 1cb0d861b) + test_recovered265_05 (OK). Covers myriad attack trigger, optional copy tokens per other opponent, and end-of-combat exile."
+      ]
+    },
+    {
+      "rule_id": "702.116b",
+      "rule_text_sha256": "f3399a73c002af61fdffcc21e43a20c8da1bc1f180be6f8c71f3600d44a7494a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_myriad_keyword_composition.MyriadKeywordCompositionCompilerTests.test_each_myriad_instance_has_its_own_node_span_and_sibling_keywords",
+        "tests.test_myriad_keyword_composition.MyriadKeywordCompositionNativeTests.test_actual_scurry_has_two_independent_optional_triggers_and_both_copy_groups_exile",
+        "tests.test_recovered265_05.KeywordBoundaryTests.test_myriad_both_instances_keep_disjoint_batches_through_stack_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_myriad_keyword_composition (11/11 OK) + test_recovered265_05 (OK). Covers multiple myriad instances triggering separately with disjoint copy batches."
+      ]
+    },
+    {
+      "rule_id": "702.117a",
+      "rule_text_sha256": "8ea317b1b4e9acc4fc06eda6f7f9e80fca39ce7d1da4e28db46a8091248a6025",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_02.KeywordBoundaries.test_surge_and_spectacle_do_not_share_a_history_predicate",
+        "tests.test_recovered265_02.KeywordBoundaries.test_surge_and_spectacle_reject_ineligible_prices_then_cast_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_02 (33/33 OK). Covers Surge alternative cost conditioned on controller/teammate casting another spell this turn, rejecting ineligible casts."
+      ]
+    },
+    {
+      "rule_id": "702.120a",
+      "rule_text_sha256": "25f213389b4a00e63682ec7f1b6e08fc10c5207b25ccf607f6116c4856d9b9ca",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.escalate_mana_model",
+        "quorune.rules.casting.escalate_tap_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_escalate_mana.EscalateManaTests.test_affordable_options_retain_green_price_and_selected_target_groups",
+        "tests.test_escalate_mana.EscalateManaTests.test_paid_three_modes_resolve_legal_targets_and_grant_keywords_through_turn_end",
+        "tests.test_escalate_mana.EscalateManaTests.test_free_cast_pipeline_reprices_all_seven_mode_sets_at_each_affordability_boundary"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_escalate_mana (13/13 OK). Covers additional cost per mode beyond first, exact pricing, and invalid-mode/underpayment rejections."
+      ]
+    },
+    {
+      "rule_id": "702.127a",
+      "rule_text_sha256": "e3c83773e991e6c1763aed38b428a6e45c8d5ffdb33fff775f364775f3aa1c41",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_lifecycles"
+      ],
+      "executable_test_ids": [
+        "tests.test_aftermath_rules.AftermathCompilerTests.test_selected_half_has_bare_lifecycle_and_other_face_remains_ordinary",
+        "tests.test_aftermath_rules.AftermathRuntimeTests.test_actual_aftermath_only_offers_its_half_from_graveyard_resolves_and_replays",
+        "tests.test_aftermath_rules.AftermathRuntimeTests.test_hand_half_is_ordinary_and_aftermath_cannot_override_its_offer",
+        "tests.test_aftermath_rules.AftermathRuntimeTests.test_actual_countered_aftermath_exiles_and_uncast_copy_has_no_replacement"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_aftermath_rules (15/15 OK). Covers graveyard-only cast of aftermath half, prohibition from hand, and exile replacement when leaving stack (including countered)."
+      ]
+    },
+    {
+      "rule_id": "702.128a",
+      "rule_text_sha256": "2d85a4d784e694e3ebcc6de339f4dd4a8216ef5679f4f4cf01a32e7875afabcd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_02.KeywordBoundaries.test_embalmed_designation_depends_on_origin_not_zombie_type"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_02 (33/33 OK). Covers Embalm graveyard activation creating white Zombie copy without mana cost, distinct from Eternalize."
+      ]
+    },
+    {
+      "rule_id": "702.129a",
+      "rule_text_sha256": "c43d7c932eea7d83fd708b19ccd109e0e28cff423f85ff01a7a89d4e98644c34",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_02.KeywordBoundaries.test_embalmed_designation_depends_on_origin_not_zombie_type"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_02 (33/33 OK). Covers Eternalize graveyard activation creating 4/4 black Zombie copy without mana cost, distinct from Embalm."
+      ]
+    },
+    {
+      "rule_id": "702.130a",
+      "rule_text_sha256": "42270301acdfc1256066440757e7c88ca27e01c8a8451d1922eda47d135f4a60",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_02.KeywordBoundaries.test_afflict_once_for_two_blockers_and_only_the_defender",
+        "tests.test_recovered265_02.KeywordBoundaries.test_granted_afflict_adds_a_trigger_without_changing_the_defender"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_02 (33/33 OK). Covers Afflict triggering once on becoming blocked regardless of multiple blockers, causing defending player to lose N life."
+      ]
+    },
+    {
+      "rule_id": "702.130b",
+      "rule_text_sha256": "15c6c4caa7d15afc2880f1172d65d38450a0b1733c34f4768ad925cb67db642d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_02.KeywordBoundaries.test_afflict_instances_keep_their_own_amounts",
+        "tests.test_recovered265_02.KeywordBoundaries.test_granted_afflict_adds_a_trigger_without_changing_the_defender"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_02 (33/33 OK). Covers multiple Afflict instances triggering separately and preserving their individual N values."
+      ]
+    },
+    {
+      "rule_id": "702.133a",
+      "rule_text_sha256": "eabb2544a608576232abd99c8bfb74399f79f321ce740aebc0be751eca94e27a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_lifecycles"
+      ],
+      "executable_test_ids": [
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_jump_start_discards_then_self_exiles_when_countered",
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_jump_start_resolution_departure_replays_exactly",
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_jump_start_resulting_spell_rechecked_before_discard",
+        "tests.test_recovered265_02.KeywordBoundaries.test_jump_start_and_escape_have_different_stack_exit_rules"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_fixed_zone_cast_lifecycles (OK) + test_recovered265_02 (OK). Covers casting instant/sorcery from graveyard with discard additional cost and exile replacement leaving stack."
+      ]
+    },
+    {
+      "rule_id": "702.137a",
+      "rule_text_sha256": "b75df8927d01c149ff3475e133eea2255e66da07e9c08381911dcdb832ac7684",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_02.KeywordBoundaries.test_surge_and_spectacle_do_not_share_a_history_predicate",
+        "tests.test_recovered265_02.KeywordBoundaries.test_surge_and_spectacle_reject_ineligible_prices_then_cast_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_02 (33/33 OK). Covers Spectacle alternative cost conditioned on an opponent losing life this turn, distinct from Surge and rejecting ineligible casts."
+      ]
+    },
+    {
+      "rule_id": "702.139a",
+      "rule_text_sha256": "d3d813914bfdb6231e58d26d40035914e6d125a1a8b909647db9d35611be52a1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.activated_companion",
+        "quorune.rules.activated_companion_action"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_4_test_activated_companion.ActivatedCompanionTests.test_companion_rejects_wrong_movement_journal_before_mana_or_role_commit"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_a290_4_test_activated_companion (2/2 OK; avoids unrelated fastapi test in test_activated_companion). Covers paying {3} once during main phase to put companion into hand without using the stack."
+      ]
+    },
+    {
+      "rule_id": "702.139b",
+      "rule_text_sha256": "11d71d720e3ac75fef051cc88db1421de196a81ac5b6b46f544ac55078aaffe5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.activated_companion"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_4_test_activated_companion.ActivatedCompanionTests.test_companion_starting_deck_includes_commander_but_excludes_sideboard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_a290_4_test_activated_companion (2/2 OK). Covers Commander starting deck including designated commander and excluding sideboard."
+      ]
+    },
+    {
+      "rule_id": "702.140a",
+      "rule_text_sha256": "f4ffc9bfa5a4b174910886313e9b70805c7842af23361029e62f1aa881b96ce4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_metadata.MutateCastMetadataTests.test_alternative_cost_owner_requires_current_complete_face_bound_source",
+        "tests.test_mutate_cast_metadata.MutateCastMetadataTests.test_fixed_cost_codec_and_hybrid_choices_share_the_existing_mana_expander",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_mixed_hybrid_mutate_cost_uses_selected_payment_and_only_created_beast_enters"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (15/15 OK; duplicate test name fixed on 1cb0d861b). Covers mutate alternative cost targeting non-Human creature with same owner."
+      ]
+    },
+    {
+      "rule_id": "702.140b",
+      "rule_text_sha256": "69755e5f145b12c643ff6536cc4decb81d16f0ff71b6b913975c98a4f0357ffe",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_metadata.MutateResolutionOwnerTests.test_shared_revalidation_keeps_mutate_creature_fallback_and_generic_fizzle_distinct",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_blink_invalidates_incarnation_and_mutating_spell_enters_under_spell_control"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (15/15 OK). Covers illegal-target fallback entering battlefield as creature spell under spell controller."
+      ]
+    },
+    {
+      "rule_id": "702.140c",
+      "rule_text_sha256": "0c85f72285cb837c028d39d9bca93507fdedf3a82dc9baa041f8b244b49dfe2b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_metadata.MutateResolutionOwnerTests.test_spell_controller_chooses_both_positions_and_choice_survives_its_codec",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_countered_original_still_has_a_legal_mutating_copy_that_becomes_the_top_token",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_merge_retains_controller_and_duplicate_mutation_abilities_after_pending_load"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (15/15 OK). Covers merging on top/bottom into single mutated permanent chosen by spell controller."
+      ]
+    },
+    {
+      "rule_id": "702.140d",
+      "rule_text_sha256": "ce29cae3a4f7e18f3416617255cf6ea9e0b1668a641ee8f7223c500b77e0dcd0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_metadata.MutateResolutionOwnerTests.test_mutation_event_is_source_specific_and_retains_inferred_capability",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_porcuparrot_uses_current_mutations_or_departure_history_and_replays",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_porcuparrot_without_mutation_taps_and_deals_zero_with_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (15/15 OK). Covers mutation event triggering when spell merges and zero count without mutation."
+      ]
+    },
+    {
+      "rule_id": "702.140e",
+      "rule_text_sha256": "5ced8f15ba0a2a112fc21c34f33533584567308d3f2ca33fef60f564c675d113",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_merge_retains_controller_and_duplicate_mutation_abilities_after_pending_load",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_countered_original_still_has_a_legal_mutating_copy_that_becomes_the_top_token"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (15/15 OK). Covers mutated permanent retaining all abilities of components and top-card characteristics."
+      ]
+    },
+    {
+      "rule_id": "702.140f",
+      "rule_text_sha256": "ae59ad329fa73967cee7a6bc8a6983e589e623c89b8dcbcb8c1782e94a45d0ca",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_source_counter_mutations_affect_retained_object_and_never_its_blinked_incarnation",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_merged_exile_rejects_changed_principal_before_either_component_moves"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (15/15 OK). Covers effects modifying mutating spell/retained object across merge and isolating blinked incarnations."
+      ]
+    },
+    {
+      "rule_id": "702.142a",
+      "rule_text_sha256": "0dd6cfc3935a02809fc858071b3392f0bcc3fbc2c8000f6e1b5bfb58aa5f6248",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_boast_restrictions.BoastRestrictionTests.test_actual_duskwielder_rejects_boast_before_attacking_without_any_cost_or_effect",
+        "tests.test_boast_restrictions.BoastRestrictionTests.test_actual_broadside_boast_rejects_bad_cost_targets_and_second_use",
+        "tests.test_boast_restrictions.BoastRestrictionTests.test_native_blink_rejects_boast_for_a_returned_incarnation_that_did_not_attack",
+        "tests.test_boast_restrictions.BoastRestrictionTests.test_native_countered_boast_still_consumes_its_paid_once_per_turn_usage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_boast_restrictions (15/15 OK). Covers Boast attack-this-turn requirement, once-per-turn cap including when countered, and blink-incarnation reset."
+      ]
+    },
+    {
+      "rule_id": "702.143a",
+      "rule_text_sha256": "9be7623327ebf1a54369c0b760bbd3eaaa44a48d426c7f385be1fe5e2ff9a449",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_lifecycles"
+      ],
+      "executable_test_ids": [
+        "tests.test_recovered265_08.StagingBoundaries.test_foretell_denies_same_turn_then_accepts_only_owner_and_current_incarnation",
+        "tests.test_recovered265_08.StagingBoundaries.test_foretell_special_action_can_respond_on_own_turn_without_touching_the_stack",
+        "test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_foretell_private_staging_persists_without_current_ability_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_recovered265_08 (4/4 OK) + test_fixed_zone_cast_lifecycles (OK). Covers Foretell {2} face-down exile special action on own turn, same-turn cast denial, later-turn foretell cost cast, and owner privacy."
+      ]
+    },
+    {
+      "rule_id": "702.146a",
+      "rule_text_sha256": "a8f7a5492dca3c48ecffa00d60d60758e9397f5634454b97c692d7d8ecad5e34",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.disturb_model",
+        "quorune.semantic_runtime.disturb"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_disturb.FixedDisturbRuntimeTests.test_actual_disturb_cast_uses_back_face_and_its_alternative_cost",
+        "tests.test_fixed_disturb.FixedDisturbRuntimeTests.test_default_front_rejects_hand_back_and_late_switch_across_replay",
+        "tests.test_fixed_disturb.FixedDisturbRuntimeTests.test_actual_bounced_back_returns_front_and_does_not_cast_back_from_hand"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_fixed_disturb (29/29 OK). Covers casting card transformed from graveyard via Disturb alternative cost and rejecting hand back-face casts."
+      ]
+    },
+    {
+      "rule_id": "702.146b",
+      "rule_text_sha256": "1b8edbcaaa8661a271fefab76afa6a1a942e7cdb64e57f79048d7858d6124dad",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.disturb_model",
+        "quorune.semantic_runtime.disturb"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_disturb.FixedDisturbRuntimeTests.test_actual_disturb_cast_uses_back_face_and_its_alternative_cost",
+        "tests.test_fixed_disturb.FixedDisturbRuntimeTests.test_actual_disturb_aura_uses_back_targets_and_cost_modifier_type",
+        "tests.test_fixed_disturb.FixedDisturbRuntimeTests.test_actual_countered_disturb_back_spell_goes_to_exile"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_fixed_disturb (29/29 OK). Covers resolving Disturb spell entering back face up and back-face exile replacement."
+      ]
+    },
+    {
+      "rule_id": "702.148a",
+      "rule_text_sha256": "578c7e7e665066ded387cab91b78baba07290350c3983b55c5d1b082ea9af706",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cleave_model",
+        "quorune.compiler.cleave_spell_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_cleave.FixedCleaveModelCompilerTests.test_cleave_is_a_layer_three_change_before_later_replacements",
+        "tests.test_fixed_cleave.FixedCleaveRuntimeTests.test_actual_fierce_retribution_cleave_targets_nonattacker_with_empty_mode_list",
+        "tests.test_fixed_cleave.FixedCleaveRuntimeTests.test_wash_away_counters_a_copy_normally_and_a_spell_from_hand_when_cleaved",
+        "tests.test_fixed_cleave.FixedCleaveRuntimeTests.test_free_base_cannot_select_cleaved_body_and_cost_increase_applies_to_cleave"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_fixed_cleave (17/17 OK). Covers Cleave alternative cost removing bracketed text in Layer 3, target scope broadening, and free-base rejection."
+      ]
+    },
+    {
+      "rule_id": "702.151a",
+      "rule_text_sha256": "1325af8b4c7fb41e58190d11693e96849f4b8d8f3d906694a00611b64ae9c9d5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_reconfigure.ReconfigureTests.test_actual_rabbit_attach_and_unattach_pay_separately_and_preserve_tapped_state",
+        "tests.test_reconfigure.ReconfigureTests.test_sorcery_timing_and_a_target_incarnation_are_revalidated",
+        "tests.test_reconfigure.ReconfigureTests.test_generic_attachment_uses_reconfigure_but_rejects_self_and_ordinary_creature_equipment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6 live-verified GREEN: test_reconfigure (17/17 OK). Covers both attach and unattach activated abilities, sorcery timing, self-attach rejection, and creature-type loss/restore."
+      ]
     }
   ]
 }
