@@ -20,7 +20,7 @@ _SPELL_CAST_TRIGGER = re.compile(
     r"(?P<quality>a spell|a creature spell|an artifact spell|"
     r"an enchantment spell|an instant spell|a sorcery spell|"
     r"an instant or sorcery spell|a noncreature spell)"
-    r"(?: with (?P<keyword>flying|cascade))?, (?P<body>.+)$",
+    r"(?: with (?P<keyword>flying|cascade|infect))?, (?P<body>.+)$",
     re.IGNORECASE,
 )
 _CHARACTERISTIC_SPELL_CAST_TRIGGER = re.compile(
@@ -755,7 +755,7 @@ def _basic_spell_cast_binding(
         keyword = None
         if ordinary["keyword"] is not None:
             ability = ordinary["keyword"].casefold()
-            if ((ability == "flying" and quality is not FixedSpellCastQuality.CREATURE)
+            if ((ability in {"flying", "infect"} and quality is not FixedSpellCastQuality.CREATURE)
                     or (ability == "cascade" and (quality is not FixedSpellCastQuality.ANY
                                                   or ordinary["relation"].casefold() != "you cast"))):
                 return None

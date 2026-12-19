@@ -967,6 +967,121 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
         self.assertEqual(5, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
+    def test_venerated_teacher_level_up_counter_set_and_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+        from scripts.build_test_database import build_fixture_database
+
+        fixture_cards = [
+            {
+                "oracle_id": "be118a2d-a27e-4174-86db-d9a2d304da2f",
+                "name": "Venerated Teacher",
+                "mana_cost": "{2}{U}", "cmc": 3.0,
+                "type_line": "Creature — Human Wizard",
+                "oracle_text": "When this creature enters, put two level counters on each creature you control with level up.",
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2010-04-23",
+            },
+            {
+                "oracle_id": "0bc2875b-3a5a-4885-86b9-16ab7330ac10",
+                "name": "Student of Warfare",
+                "mana_cost": "{W}", "cmc": 1.0,
+                "type_line": "Creature — Human Knight",
+                "oracle_text": "Level up {W} ({W}: Put a level counter on this. Level up only as a sorcery.)\nLEVEL 2-6\n3/3\nFirst strike\nLEVEL 7+\n4/4\nDouble strike",
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": ["First strike", "Level Up", "Double strike"],
+                "produced_mana": [], "layout": "leveler", "legalities": {"commander": "legal"},
+                "released_at": "2021-09-25",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "venerated_teacher.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Venerated Teacher witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "venerated_teacher.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/scryfall-exact-lists.json",
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                fixture,
+            ], db_path)
+            db = CardDatabase(db_path)
+            try:
+                registry = load_default_capability_registry()
+                rec = db.lookup("Venerated Teacher", fuzzy=False)
+                options = {"capability_registry": registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(rec, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(db, rec, semantic_registry=SemanticRegistry(), **options)
+                bound = bind_card_program_runtime(prog, capability_registry=registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound)
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                # Negative: unknown keyword fails closed.
+                bad = replace(rec, oracle_text=rec.oracle_text.replace("with level up", "with foobarup"))
+                self.assertNotEqual("exact", compile_oracle_card(bad, **options).status)
+                self.assertIsNone(fixed_counter_placement_set_effect_template(
+                    "put two level counters on each creature you control with foobarup."
+                ))
+                template = fixed_counter_placement_set_effect_template(
+                    "put two level counters on each creature you control with level up."
+                )
+                self.assertIsNotNone(template)
+                saved_db = self.db
+                try:
+                    self.db = db
+                    session = self.session(12280899)
+                    engine = session.engine
+                    student = self.add_permanent(engine, seat="A", name="Student of Warfare", ref="vt-student")
+                    plain = self.add_permanent(engine, seat="A", name="Scute Swarm", ref="vt-nonleveler")
+                    opp_student = self.add_permanent(engine, seat="B", name="Student of Warfare", ref="vt-opp-student")
+                    sem_program = SemanticProgram(
+                        key="fixture:venerated-teacher-etb",
+                        label="Venerated Teacher ETB",
+                        effects=[{"op": "place_counters_on_set", "counter": "level", "amount": 2,
+                                  "set": template.spec.to_dict(), "source": "$source"}],
+                        trust_level="provisional",
+                    )
+                    engine.semantics.put(sem_program)
+                    engine.state.stack.append(
+                        StackItem(
+                            stack_id="venerated-teacher-etb",
+                            ref="S-venerated-teacher-etb",
+                            kind="triggered_ability",
+                            controller="A",
+                            label=sem_program.label,
+                            semantic_key=sem_program.key,
+                            visibility=list(engine.seats),
+                        )
+                    )
+                    engine.state.active_player = "A"
+                    engine.state.phase = "precombat_main"
+                    engine.state.step = "main"
+                    engine._grant_priority("A")
+                    engine._issue_priority("A")
+                    session.initial_checkpoint = checkpoint_envelope(engine.state)
+                    session.commands.clear()
+                    session.decisions.clear()
+                    for seat in engine.seats:
+                        res = session.act(f"pilot:{seat}", {"action_id": "pass"})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertEqual(2, student.counters.get("level", 0))
+                    self.assertEqual(0, plain.counters.get("level", 0))
+                    self.assertEqual(0, opp_student.counters.get("level", 0))
+                    expected_hash = authoritative_state_hash(engine.state)
+                    replay_dir = Path(tmp) / "vt-replay"
+                    session.save(replay_dir)
+                    replay = replay_record(replay_dir, db, verify=True)
+                    self.assertTrue(replay["ok"], replay)
+                    self.assertEqual(4, replay["commands"])
+                    self.assertEqual(expected_hash, replay["final_state_hash"])
+                finally:
+                    self.db = saved_db
+            finally:
+                db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

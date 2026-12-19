@@ -759,6 +759,20 @@ def _attachment_attack_or_damage_spec(
             ]},
             capabilities=("attachment.reference.current_or_lki",),
         )
+    self_or_enchanted = re.fullmatch(
+        r"Whenever this creature or enchanted creature attacks, (?P<body>.+)", material_line, re.IGNORECASE,
+    )
+    if self_or_enchanted is not None:
+        return _spec(
+            "creature.attacks", "public_attack_source_or_enchanted_creature",
+            self_or_enchanted["body"], "fixed-counter-public-attack-trigger-v1",
+            "trigger-event-normalized-public-action",
+            condition={"any": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            ]},
+            capabilities=("attachment.reference.current_or_lki",),
+        )
     attack = _ATTACHMENT_ATTACK_TRIGGER.fullmatch(material_line)
     if attack is not None:
         return _spec(

@@ -2918,3 +2918,109 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         with patch.object(owner.re, "fullmatch", side_effect=without_prefix):
             self.assertNotEqual("exact", compiled(row).status)
+
+    def test_hand_of_the_praetors_infect_cast_trigger_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+
+        fixture_cards = [
+            {
+                "oracle_id": "f595c7f6-783f-4825-9c1a-e7f8edd380fd",
+                "name": "Hand of the Praetors",
+                "mana_cost": "{3}{B}", "cmc": 4.0,
+                "type_line": "Creature — Phyrexian Zombie",
+                "oracle_text": (
+                    "Infect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)\n"
+                    "Other creatures you control with infect get +1/+1.\n"
+                    "Whenever you cast a creature spell with infect, target player gets a poison counter."
+                ),
+                "power": "3", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["B"], "color_identity": ["B"], "keywords": ["Infect"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2010-10-01",
+            },
+            {
+                "oracle_id": "047e761e-7bbe-403b-86d7-cb9fb0b20b21",
+                "name": "Plague Stinger",
+                "mana_cost": "{1}{B}", "cmc": 2.0,
+                "type_line": "Creature — Phyrexian Insect Horror",
+                "oracle_text": "Flying\nInfect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["B"], "color_identity": ["B"], "keywords": ["Flying", "Infect"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2023-02-10",
+            },
+            {
+                "oracle_id": "fixture:hotp-vanilla-bear",
+                "name": "Test Noninfect Bear",
+                "mana_cost": "{1}{G}", "cmc": 2.0,
+                "type_line": "Creature — Bear",
+                "oracle_text": "",
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "hotp.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Hand of the Praetors witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "hotp.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Hand of the Praetors", fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(rec, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(db, rec, semantic_registry=SemanticRegistry(), **options)
+                bound = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound)
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                # Negative: non-closed cast keyword fails closed, and infect on non-creature fails closed.
+                for bad_text in (
+                    rec.oracle_text.replace("with infect,", "with banding,"),
+                    rec.oracle_text.replace("a creature spell with infect", "a noncreature spell with infect"),
+                ):
+                    with self.subTest(bad_text=bad_text):
+                        self.assertNotEqual("exact", compile_oracle_card(replace(rec, oracle_text=bad_text), **options).status)
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("HotP witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    game = self.session(94828091)
+                    source = self.add(game.engine, "Hand of the Praetors", seat="A", ref="hotp-a")
+                    stinger = self.add(game.engine, "Plague Stinger", seat="A", zone="hand", ref="stinger-a")
+                    bear = self.add(game.engine, "Test Noninfect Bear", seat="A", zone="hand", ref="bear-a")
+                    self.assert_closed(game, source)
+                    self.prepare(game, mana={"C": 2, "B": 1, "G": 1})
+                    self.checkpoint(game)
+                    # Non-infect creature does not trigger.
+                    cast_bear = game.act("pilot:A", {"action_id": f"cast:{bear.ref}", "pay": "auto"})
+                    self.assertTrue(cast_bear.ok, cast_bear.summary)
+                    self.assertEqual([], self.triggers(game, source))
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(0, game.state.players["B"].poison)
+                    # Infect creature triggers and puts a poison counter on target player B.
+                    cast_stinger = game.act("pilot:A", {"action_id": f"cast:{stinger.ref}", "pay": "auto"})
+                    self.assertTrue(cast_stinger.ok, cast_stinger.summary)
+                    self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                    game = self.replay(game, load=True)
+                    choose = game.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
+                    self.assertTrue(choose.ok, choose.summary)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(1, game.state.players["B"].poison)
+                    self.replay(game, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()
