@@ -3866,7 +3866,9 @@ class CommanderEngine(
                         "op": "ward_counter_unless_pay",
                         "player": str(item.context["payer"]),
                         "stack": str(item.context["target_stack"]),
-                        "ward_spec": ward_price_on_resolution(self.state.players, item),
+                        "ward_spec": ward_price_on_resolution(
+                            self.state.players, item, host=self
+                        ),
                     }
                 ],
                 None,

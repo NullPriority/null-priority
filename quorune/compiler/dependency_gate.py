@@ -164,6 +164,7 @@ def _ward_dependency_gate(
     trusted_mechanics: frozenset[str],
     capability_registry: CapabilityRegistry | None,
     capability_profile: str,
+    source_name: str | None = None,
 ) -> DependencyGate | None:
     if "ward" not in mechanics:
         return None
@@ -172,7 +173,7 @@ def _ward_dependency_gate(
         for part in printed_keyword_parts(material_line)
         if part.strip().casefold().startswith("ward")
     )
-    specs = tuple(fixed_ward_spec(part) for part in ward_parts)
+    specs = tuple(fixed_ward_spec(part, source_name=source_name) for part in ward_parts)
     if (
         len(ward_parts) != mechanics.count("ward")
         or not ward_parts
@@ -340,6 +341,7 @@ def keyword_dependency_gate(
     trusted_mechanics: frozenset[str],
     capability_registry: CapabilityRegistry | None,
     capability_profile: str,
+    source_name: str | None = None,
 ) -> DependencyGate:
     """Select a reviewed keyword capability before generic mechanic gating."""
 
@@ -482,6 +484,7 @@ def keyword_dependency_gate(
         trusted_mechanics=trusted_mechanics,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        source_name=source_name,
     ):
         return ward
     if mechanics in {(_PERSIST_MECHANIC,), (_UNDYING_MECHANIC,)}:

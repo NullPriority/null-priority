@@ -16,6 +16,7 @@ from .fixed_effect_payment import complete_fixed_payment_cost, prepare_fixed_pay
 
 _MULTI_COSTS = {
     WardSacrificeScope.TWO_PERMANENTS: (2, "two permanents"),
+    WardSacrificeScope.THREE_PERMANENTS: (3, "three permanents"),
     WardSacrificeScope.THREE_NONLAND_PERMANENTS: (3, "three nonland permanents"),
 }
 
@@ -35,7 +36,14 @@ def prepare_ward_sacrifice(effect, context, scope):
     requirement = partial(ward_sacrifice_is_eligible, scope, payer=context.actor)
     prepared = prepare_fixed_payment_cost(_cost(context.actor, scope), effect, context, object_filter=requirement)
     request = prepared.request
-    _amount, label = _MULTI_COSTS.get(scope, (1, "one eligible permanent"))
+    if scope in _MULTI_COSTS:
+        _amount, label = _MULTI_COSTS[scope]
+    elif scope is WardSacrificeScope.LEGENDARY_ARTIFACT_OR_CREATURE:
+        label = "one legendary artifact or legendary creature"
+    elif scope is WardSacrificeScope.PERMANENT:
+        label = "one permanent"
+    else:
+        label = "one eligible permanent"
     return replace(prepared, request=replace(
         request,
         prompt=f"Sacrifice {label} to pay Ward, or choose none to decline.",

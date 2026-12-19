@@ -5,11 +5,15 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from ..trigger_participation import (
+    WARD_COLLECT_EVIDENCE_VERSION,
     WARD_DISCARD_CARD_TYPES,
+    WARD_DISCARD_OR_MANA_VERSION,
     WARD_EXPERIENCE_VERSION,
     WARD_MANA_AND_LIFE_VERSION,
+    WARD_POISON_VERSION,
     WARD_QUALIFIED_DISCARD_VERSION,
     WARD_RANDOM_DISCARD_VERSION,
+    WARD_SOURCE_POWER_LIFE_VERSION,
     WardSpec,
 )
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
@@ -71,6 +75,30 @@ _FIXED_BLIGHT_WARD = re.compile(r"Ward[—–-]Blight (?P<amount>[1-9]\d*)\.?", 
 _EXPERIENCE_WARD = re.compile(
     r"Ward\s+\{X\}, where X is the number of experience counters you have\.?", re.I,
 )
+_COLLECT_EVIDENCE_WARD = re.compile(
+    r"Ward[—–-]Collect evidence (?P<amount>[1-9]\d*)\.?", re.I,
+)
+_POISON_WARD = re.compile(
+    rf"Ward[—–-]Get (?P<amount>{FIXED_COUNT_PATTERN}) poison counters?\.?", re.I,
+)
+_DISCARD_OR_MANA_WARD = re.compile(
+    r"Ward[—–-]Discard a card or pay \{(?P<generic>[1-9]\d*)\}\.?", re.I,
+)
+_SOURCE_POWER_LIFE_WARD = re.compile(
+    r"Ward[—–-]Pay life equal to (?P<subject>this creature|[A-Za-z][A-Za-z' -]*)'s power\.?",
+    re.I,
+)
+
+
+def _matches_source_power_subject(subject: str, source_name: str | None) -> bool:
+    normalized = " ".join(subject.split()).casefold()
+    if normalized == "this creature":
+        return True
+    if not source_name:
+        return False
+    full = " ".join(source_name.split()).casefold()
+    short = source_name.split(",", 1)[0].strip().casefold()
+    return normalized in {full, short}
 
 
 def is_qualified_ward_clause(text: str) -> bool:
@@ -78,11 +106,15 @@ def is_qualified_ward_clause(text: str) -> bool:
     return bool(
         _FIXED_MANA_LIFE_WARD.fullmatch(material)
         or _EXPERIENCE_WARD.fullmatch(material)
+        or _COLLECT_EVIDENCE_WARD.fullmatch(material)
+        or _POISON_WARD.fullmatch(material)
+        or _DISCARD_OR_MANA_WARD.fullmatch(material)
+        or _SOURCE_POWER_LIFE_WARD.fullmatch(material)
         or _qualified_discard_ward_types(material) is not None
     )
 
 
-def fixed_ward_spec(text: str) -> WardSpec | None:
+def fixed_ward_spec(text: str, *, source_name: str | None = None) -> WardSpec | None:
     """Parse one represented fixed Ward cost."""
 
     material = text.strip()
@@ -91,6 +123,36 @@ def fixed_ward_spec(text: str) -> WardSpec | None:
         return WardSpec(schema_version=7,waterbend_cost=waterbend)
     if _EXPERIENCE_WARD.fullmatch(material):
         return WardSpec(schema_version=WARD_EXPERIENCE_VERSION, experience_cost=True)
+    if evidence := _COLLECT_EVIDENCE_WARD.fullmatch(material):
+        return WardSpec(
+            schema_version=WARD_COLLECT_EVIDENCE_VERSION,
+            collect_evidence_amount=int(evidence["amount"]),
+        )
+    if poison := _POISON_WARD.fullmatch(material):
+        amount = fixed_number(poison["amount"])
+        return (
+            WardSpec(
+                schema_version=WARD_POISON_VERSION,
+                poison_counters=amount,
+            )
+            if amount > 0
+            else None
+        )
+    if discard_or_mana := _DISCARD_OR_MANA_WARD.fullmatch(material):
+        return WardSpec(
+            schema_version=WARD_DISCARD_OR_MANA_VERSION,
+            discard_cards=1,
+            generic_cost=int(discard_or_mana["generic"]),
+        )
+    if power_life := _SOURCE_POWER_LIFE_WARD.fullmatch(material):
+        return (
+            WardSpec(
+                schema_version=WARD_SOURCE_POWER_LIFE_VERSION,
+                source_power_life=True,
+            )
+            if _matches_source_power_subject(power_life["subject"], source_name)
+            else None
+        )
     if combined := _FIXED_MANA_LIFE_WARD.fullmatch(material):
         life_amount = fixed_number(combined["life"])
         return WardSpec(schema_version=WARD_MANA_AND_LIFE_VERSION,

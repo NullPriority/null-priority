@@ -771,15 +771,43 @@ class TriggerProcessingOwner:
                 continue
             if permanent.controller == targeted_item.controller:
                 continue
+            from .rules.kw2_ward_grants import ward_abilities_suppressed
+
+            if ward_abilities_suppressed(self.host, permanent):
+                continue
+            effective_data = self.host._effective_card_data(permanent)
             fragments = canonical_ability_fragments(
-                self.host._effective_card_data(permanent).get(
-                    "ability_fragments", ()
-                )
+                effective_data.get("ability_fragments", ())
             )
+            raw_power = effective_data.get("power")
+            source_power: int | None = None
+            if type(raw_power) is int:
+                source_power = raw_power
+            elif isinstance(raw_power, str) and raw_power.lstrip("-").isdigit():
+                source_power = int(raw_power)
             for ward_spec in fragments:
                 if not isinstance(ward_spec, WardSpec):
                     continue
                 ref = self.host._next_ref("S")
+                context: dict[str, Any] = {
+                    "event": "object.became_target",
+                    "source_logical_object_id": (
+                        permanent.logical_object_id
+                    ),
+                    "source_zone": "battlefield",
+                    "target_stack": targeted_item.ref,
+                    "payer": targeted_item.controller,
+                    "cost": (
+                        {"GENERIC": ward_spec.generic_cost}
+                        if ward_spec.generic_cost is not None
+                        and not ward_spec.discard_cards
+                        else {}
+                    ),
+                    "targeted_permanent": permanent.ref,
+                    "ward_spec": ward_spec.to_dict(),
+                }
+                if ward_spec.source_power_life and source_power is not None:
+                    context["source_power"] = source_power
                 occurrences.append(
                     StackItem(
                         stack_id=self.host._stable_runtime_id("stack", ref),
@@ -792,22 +820,7 @@ class TriggerProcessingOwner:
                         source_object_id=permanent.object_id,
                         semantic_key="builtin:ward",
                         visibility=list(self.host.seats),
-                        context={
-                            "event": "object.became_target",
-                            "source_logical_object_id": (
-                                permanent.logical_object_id
-                            ),
-                            "source_zone": "battlefield",
-                            "target_stack": targeted_item.ref,
-                            "payer": targeted_item.controller,
-                            "cost": (
-                                {"GENERIC": ward_spec.generic_cost}
-                                if ward_spec.generic_cost is not None
-                                else {}
-                            ),
-                            "targeted_permanent": permanent.ref,
-                            "ward_spec": ward_spec.to_dict(),
-                        },
+                        context=context,
                     )
                 )
         enqueue_trigger_batch(self.host, occurrences)

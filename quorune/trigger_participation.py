@@ -166,8 +166,11 @@ class TriggerMultiplierSpec:
 class WardSacrificeScope(str, Enum):
     CREATURE = "creature"
     FOOD_ARTIFACT = "food_artifact"
+    PERMANENT = "permanent"
     TWO_PERMANENTS = "two_permanents"
+    THREE_PERMANENTS = "three_permanents"
     THREE_NONLAND_PERMANENTS = "three_nonland_permanents"
+    LEGENDARY_ARTIFACT_OR_CREATURE = "legendary_artifact_or_creature"
     PERMANENT_WITH_POSITIVE_MANA_VALUE = "permanent_with_positive_mana_value"
 
 
@@ -178,6 +181,10 @@ WARD_EXPERIENCE_CAPABILITY = "trigger.keyword.ward.controller_experience_mana"
 WARD_EXPERIENCE_HANDLER_ID = "ability.trigger.ward.controller-experience.v1"
 WARD_QUALIFIED_DISCARD_VERSION = 8
 WARD_RANDOM_DISCARD_VERSION = 9
+WARD_COLLECT_EVIDENCE_VERSION = 10
+WARD_SOURCE_POWER_LIFE_VERSION = 11
+WARD_POISON_VERSION = 12
+WARD_DISCARD_OR_MANA_VERSION = 13
 WARD_DISCARD_CARD_TYPES = frozenset({
     "artifact",
     "battle",
@@ -205,6 +212,9 @@ class WardSpec:
     waterbend_cost: int | None = None
     discard_types_any: tuple[str, ...] = ()
     discard_random: bool = False
+    collect_evidence_amount: int | None = None
+    source_power_life: bool = False
+    poison_counters: int | None = None
 
     def mana_payment_validation_error(self, *, requires_life: bool) -> str | None:
         if self.generic_cost is not None and (self.life_payment is not None) == requires_life:
@@ -223,19 +233,39 @@ class WardSpec:
                 self.blight_amount is not None,
                 self.experience_cost is True,
                 self.waterbend_cost is not None,
+                self.collect_evidence_amount is not None,
+                self.source_power_life is True,
+                self.poison_counters is not None,
             )
         )
         schema_version = self.schema_version
         combined = schema_version == WARD_MANA_AND_LIFE_VERSION
+        discard_or_mana = schema_version == WARD_DISCARD_OR_MANA_VERSION
         if combined:
             if kinds != 2 or type(self.generic_cost) is not int or self.generic_cost <= 0 or self.life_payment is None:
                 raise TriggerParticipationError("Combined Ward requires both fixed positive amounts")
+        elif discard_or_mana:
+            if (
+                kinds != 2
+                or type(self.generic_cost) is not int
+                or self.generic_cost <= 0
+                or self.discard_cards != 1
+                or self.discard_random
+                or self.discard_types_any
+            ):
+                raise TriggerParticipationError("Discard-or-mana Ward requires one card discard and positive generic mana")
         elif kinds != 1:
             raise TriggerParticipationError(
                 "Ward requires exactly one represented payment kind"
             )
         if schema_version is None:
-            if self.waterbend_cost is not None:
+            if self.collect_evidence_amount is not None:
+                schema_version = WARD_COLLECT_EVIDENCE_VERSION
+            elif self.source_power_life is True:
+                schema_version = WARD_SOURCE_POWER_LIFE_VERSION
+            elif self.poison_counters is not None:
+                schema_version = WARD_POISON_VERSION
+            elif self.waterbend_cost is not None:
                 schema_version = 7
             elif self.experience_cost is True:
                 schema_version = WARD_EXPERIENCE_VERSION
@@ -256,8 +286,27 @@ class WardSpec:
             WARD_EXPERIENCE_VERSION,
             WARD_QUALIFIED_DISCARD_VERSION,
             WARD_RANDOM_DISCARD_VERSION,
+            WARD_COLLECT_EVIDENCE_VERSION,
+            WARD_SOURCE_POWER_LIFE_VERSION,
+            WARD_POISON_VERSION,
+            WARD_DISCARD_OR_MANA_VERSION,
         }:
             raise TriggerParticipationError("Unsupported Ward schema version")
+        if (schema_version == WARD_COLLECT_EVIDENCE_VERSION) != (self.collect_evidence_amount is not None) or (
+            self.collect_evidence_amount is not None
+            and (type(self.collect_evidence_amount) is not int or self.collect_evidence_amount < 1)
+        ):
+            raise TriggerParticipationError("Collect-evidence Ward requires a positive count and schema version 10")
+        if (
+            type(self.source_power_life) is not bool
+            or (schema_version == WARD_SOURCE_POWER_LIFE_VERSION) != self.source_power_life
+        ):
+            raise TriggerParticipationError("Source-power-life Ward requires schema version 11")
+        if (schema_version == WARD_POISON_VERSION) != (self.poison_counters is not None) or (
+            self.poison_counters is not None
+            and (type(self.poison_counters) is not int or self.poison_counters < 1)
+        ):
+            raise TriggerParticipationError("Poison Ward requires a positive count and schema version 12")
         if type(self.discard_random) is not bool:
             raise TriggerParticipationError("Ward discard_random must be a boolean")
         if type(self.discard_types_any) is not tuple:
@@ -326,6 +375,14 @@ class WardSpec:
 
     @property
     def payment_kind(self) -> str:
+        if self.collect_evidence_amount is not None:
+            return "collect_evidence"
+        if self.source_power_life:
+            return "source_power_life"
+        if self.poison_counters is not None:
+            return "poison"
+        if self.schema_version == WARD_DISCARD_OR_MANA_VERSION:
+            return "discard_or_mana"
         if self.waterbend_cost is not None:return 'waterbend'
         if self.experience_cost:
             return "experience_mana"
@@ -346,8 +403,16 @@ class WardSpec:
     @property
     def fixed_query_grant_label(self) -> str | None:
         if self.waterbend_cost is not None:return None
-        if self.schema_version == WARD_MANA_AND_LIFE_VERSION:
+        if self.schema_version in {
+            WARD_MANA_AND_LIFE_VERSION,
+            WARD_COLLECT_EVIDENCE_VERSION,
+            WARD_SOURCE_POWER_LIFE_VERSION,
+            WARD_POISON_VERSION,
+            WARD_DISCARD_OR_MANA_VERSION,
+        }:
             return None
+        if self.sacrifice_scope is WardSacrificeScope.PERMANENT:
+            return "Ward—Sacrifice a permanent"
         if self.generic_cost is not None:
             return f"Ward {{{self.generic_cost}}}"
         if self.life_payment is not None:
@@ -356,6 +421,13 @@ class WardSpec:
 
     @property
     def capability_id(self) -> str:
+        if self.schema_version in {
+            WARD_COLLECT_EVIDENCE_VERSION,
+            WARD_SOURCE_POWER_LIFE_VERSION,
+            WARD_POISON_VERSION,
+            WARD_DISCARD_OR_MANA_VERSION,
+        }:
+            return "trigger.keyword.ward.fixed_nonmana"
         if self.waterbend_cost is not None:return 'trigger.keyword.ward.fixed_waterbend'
         if self.experience_cost:
             return WARD_EXPERIENCE_CAPABILITY
@@ -380,6 +452,27 @@ class WardSpec:
         return ("603.3", "702.21", "702.21a")
 
     def to_dict(self) -> dict[str, Any]:
+        if self.collect_evidence_amount is not None:
+            return {
+                "schema_version": WARD_COLLECT_EVIDENCE_VERSION,
+                "collect_evidence_amount": self.collect_evidence_amount,
+            }
+        if self.source_power_life:
+            return {
+                "schema_version": WARD_SOURCE_POWER_LIFE_VERSION,
+                "source_power_life": True,
+            }
+        if self.poison_counters is not None:
+            return {
+                "schema_version": WARD_POISON_VERSION,
+                "poison_counters": self.poison_counters,
+            }
+        if self.schema_version == WARD_DISCARD_OR_MANA_VERSION:
+            return {
+                "schema_version": WARD_DISCARD_OR_MANA_VERSION,
+                "discard_cards": self.discard_cards,
+                "generic_cost": self.generic_cost,
+            }
         if self.waterbend_cost is not None:return {'schema_version':7,'waterbend_cost':self.waterbend_cost}
         if self.experience_cost:
             return {"schema_version": WARD_EXPERIENCE_VERSION, "experience_cost": True}
@@ -476,6 +569,35 @@ class WardSpec:
                 schema_version=WARD_RANDOM_DISCARD_VERSION,
                 discard_cards=value["discard_cards"],
                 discard_random=value["discard_random"],
+            )
+        if (type(value.get("schema_version")) is int
+                and value["schema_version"] == WARD_COLLECT_EVIDENCE_VERSION
+                and set(value) == {"schema_version", "collect_evidence_amount"}):
+            return cls(
+                schema_version=WARD_COLLECT_EVIDENCE_VERSION,
+                collect_evidence_amount=value["collect_evidence_amount"],
+            )
+        if (type(value.get("schema_version")) is int
+                and value["schema_version"] == WARD_SOURCE_POWER_LIFE_VERSION
+                and set(value) == {"schema_version", "source_power_life"}):
+            return cls(
+                schema_version=WARD_SOURCE_POWER_LIFE_VERSION,
+                source_power_life=value["source_power_life"],
+            )
+        if (type(value.get("schema_version")) is int
+                and value["schema_version"] == WARD_POISON_VERSION
+                and set(value) == {"schema_version", "poison_counters"}):
+            return cls(
+                schema_version=WARD_POISON_VERSION,
+                poison_counters=value["poison_counters"],
+            )
+        if (type(value.get("schema_version")) is int
+                and value["schema_version"] == WARD_DISCARD_OR_MANA_VERSION
+                and set(value) == {"schema_version", "discard_cards", "generic_cost"}):
+            return cls(
+                schema_version=WARD_DISCARD_OR_MANA_VERSION,
+                discard_cards=value["discard_cards"],
+                generic_cost=value["generic_cost"],
             )
         raise TriggerParticipationError(
             "Ward fragments have a closed schema"

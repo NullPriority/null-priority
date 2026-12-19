@@ -143,16 +143,33 @@ def _attached_granted_abilities(
 
 def _fixed_query_granted_abilities(text, relation, predicate, exclude_source):
     from ..object_predicate import ObjectQuerySpec
-    from .ward_cost_templates import quoted_fixed_life_ward_spec
+    from ..trigger_participation import WardSacrificeScope
+    from .ward_cost_templates import fixed_ward_spec, quoted_fixed_life_ward_spec
 
     life_ward = quoted_fixed_life_ward_spec(text)
-    if life_ward is None:
-        return _attached_granted_abilities(text), ()
-    creatures = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
-    if (relation, predicate, exclude_source) != ("source_controller", creatures, True):
+    if life_ward is not None:
+        creatures = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+        artifacts = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",))
+        if (relation, predicate, exclude_source) not in {
+            ("source_controller", creatures, True),
+            ("source_controller", artifacts, False),
+        }:
+            return None, ()
+        abilities = (life_ward.fixed_query_grant_label,), (ability_fragment_to_dict(life_ward),)
+        return abilities, (life_ward.capability_id,)
+    quoted = re.fullmatch(r'"(?P<ward>Ward[—–-]Sacrifice a permanent\.)"', text.strip(), re.I)
+    if quoted is not None:
+        sac_ward = fixed_ward_spec(quoted["ward"])
+        permanents = ObjectQuerySpec(zones=("battlefield",))
+        if (
+            sac_ward is not None
+            and sac_ward.sacrifice_scope is WardSacrificeScope.PERMANENT
+            and (relation, predicate, exclude_source) == ("source_controller", permanents, False)
+        ):
+            abilities = (sac_ward.fixed_query_grant_label,), (ability_fragment_to_dict(sac_ward),)
+            return abilities, (sac_ward.capability_id,)
         return None, ()
-    abilities = (life_ward.fixed_query_grant_label,), (ability_fragment_to_dict(life_ward),)
-    return abilities, (life_ward.capability_id,)
+    return _attached_granted_abilities(text), ()
 
 
 def _attached_ability_capabilities(
@@ -166,6 +183,10 @@ def _attached_ability_capabilities(
             capabilities.add("damage.result.toxic")
         elif ability.startswith("Ward {"):
             capabilities.add("trigger.keyword.ward.fixed_generic")
+        elif ability.startswith("Ward—Pay "):
+            capabilities.add("trigger.keyword.ward.fixed_nonmana")
+        elif ability.startswith("Ward—Sacrifice "):
+            capabilities.add("trigger.keyword.ward.fixed_sacrifice")
         elif (triggered := triggered_keyword_grant(ability)) is not None:
             capabilities.add(triggered[2])
         else:
