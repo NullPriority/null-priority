@@ -994,6 +994,7 @@ def install_gideon_attack_requirement(
         raise LoyaltyResolutionError(f"Illegal target opponent {target_opponent!r}")
     req_id = _next_state_seq(state, "gideon-req")
     req = {
+        "kind": GIDEON_ATTACK_REQ_FIELD,
         "req_id": req_id,
         "source_ref": source_card.ref,
         "source_logical_object_id": source_card.logical_object_id,
@@ -1003,7 +1004,7 @@ def install_gideon_attack_requirement(
         "active_turn_sequence": None,
         "expired": False,
     }
-    state.annotations.append({"kind": GIDEON_ATTACK_REQ_FIELD, **req})
+    state.annotations.append(req)
     return req
 
 

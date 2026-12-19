@@ -340,6 +340,7 @@ class P2PlaneswalkerLoyaltyTests(unittest.TestCase):
         req = pw.install_gideon_attack_requirement(host, gideon, "A", "B")
         host.state.turn_sequence = 2
         pw.advance_gideon_requirements_on_turn_start(host.state, active_seat="B", current_turn_sequence=2)
+        self.assertEqual(2, req["active_turn_sequence"])
 
         # Dynamic: a creature entering during B's turn IS affected.
         new_creature = host.add_card("Hasty Goblin", owner="B", type_line="Creature — Goblin")
