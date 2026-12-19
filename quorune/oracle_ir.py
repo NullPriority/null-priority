@@ -957,6 +957,19 @@ def _trigger_node(
     )
 
 
+def _first_colon_inside_card_name(line: str, card_name: str) -> bool:
+    """Return True when the line's first ':' lies inside a literal reference to card_name."""
+    if not card_name or ":" not in card_name or ":" not in line:
+        return False
+    first_colon = line.find(":")
+    for match in re.finditer(re.escape(card_name), line, flags=re.IGNORECASE):
+        if match.start() <= first_colon < match.end():
+            return True
+        if match.start() > first_colon:
+            break
+    return False
+
+
 def _activated_or_fixed_event_trigger_node(
     *,
     node_id: str,
@@ -995,14 +1008,19 @@ def _activated_or_fixed_event_trigger_node(
             residuals=residuals, effect_template=effect_template, trigger_effect_template=trigger_effect_template, bargain_spec=bargain_spec))
     if limited is not None:
         return limited
-    activated = activated_oracle_node(
-        node_id=node_id, line=line, span=span,
-        parse_line=activation_parse_line,
-        card_name=card_name, type_line=type_line,
-        keywords=keywords, trusted_mechanics=trusted_mechanics,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile, residuals=residuals,
-        effect_template=effect_template,
+    activation_candidate = line if activation_parse_line is None else activation_parse_line
+    activated = (
+        None
+        if _first_colon_inside_card_name(activation_candidate, card_name)
+        else activated_oracle_node(
+            node_id=node_id, line=line, span=span,
+            parse_line=activation_parse_line,
+            card_name=card_name, type_line=type_line,
+            keywords=keywords, trusted_mechanics=trusted_mechanics,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=residuals,
+            effect_template=effect_template,
+        )
     )
     if activated is not None:
         return activated
@@ -1590,62 +1608,86 @@ def _finalize_p1_w2_card_faces(
     capability_registry: CapabilityRegistry | None,
     capability_profile: str,
 ) -> tuple[OracleFaceIR, ...]:
-    """Wire reviewed P1-W2 card-specific node lowerings under strict capability gating."""
+    """Wire reviewed P1-W2 card-specific node lowerings and modular P2 wire handlers."""
     face_names = {face.face_name for face in faces}
-    if not (face_names & _P1_W2_FACE_NAMES):
-        return faces
-    if "Memory Vampire" in face_names:
-        from .rules.memory_vampire import compile_memory_vampire_faces
-        faces = compile_memory_vampire_faces(
-            faces,
-            material_line_for=material_line_for,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-    if "Share the Spoils" in face_names:
-        from .rules.share_the_spoils import compile_share_the_spoils_faces
-        faces = compile_share_the_spoils_faces(
-            faces,
-            material_line_for=material_line_for,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-    if "Fblthp, Lost on the Range" in face_names:
-        from .rules.fblthp_lost_on_the_range import compile_fblthp_faces
-        faces = compile_fblthp_faces(
-            faces,
-            material_line_for=material_line_for,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-    if face_names & {"Invasion of Gobakhan", "Lightshield Array"}:
-        from .rules.invasion_of_gobakhan import compile_invasion_of_gobakhan_faces
-        faces = compile_invasion_of_gobakhan_faces(
-            faces,
-            material_line_for=material_line_for,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-    if "Master Warcraft" in face_names:
-        from .rules.master_warcraft import compile_master_warcraft_faces
-        faces = compile_master_warcraft_faces(
-            faces,
-            material_line_for=material_line_for,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-    if "Possibility Storm" in face_names:
-        from .rules.possibility_storm import compile_possibility_storm_faces
-        faces = compile_possibility_storm_faces(
-            faces,
-            material_line_for=material_line_for,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
+    if face_names & _P1_W2_FACE_NAMES:
+        if "Bilbo, Thief in the Night" in face_names:
+            from .rules.bilbo_thief_in_the_night import compile_bilbo_faces
+            faces = compile_bilbo_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Kellan, the Kid" in face_names:
+            from .rules.kellan_the_kid import compile_kellan_faces
+            faces = compile_kellan_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Memory Vampire" in face_names:
+            from .rules.memory_vampire import compile_memory_vampire_faces
+            faces = compile_memory_vampire_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Share the Spoils" in face_names:
+            from .rules.share_the_spoils import compile_share_the_spoils_faces
+            faces = compile_share_the_spoils_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Fblthp, Lost on the Range" in face_names:
+            from .rules.fblthp_lost_on_the_range import compile_fblthp_faces
+            faces = compile_fblthp_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if face_names & {"Invasion of Gobakhan", "Lightshield Array"}:
+            from .rules.invasion_of_gobakhan import compile_invasion_of_gobakhan_faces
+            faces = compile_invasion_of_gobakhan_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Master Warcraft" in face_names:
+            from .rules.master_warcraft import compile_master_warcraft_faces
+            faces = compile_master_warcraft_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Possibility Storm" in face_names:
+            from .rules.possibility_storm import compile_possibility_storm_faces
+            faces = compile_possibility_storm_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+    from .compiler.p2_face_registry import dispatch_p2_face_handlers
+    faces = dispatch_p2_face_handlers(
+        faces,
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
     return faces
 
 
 _P1_W2_FACE_NAMES: frozenset[str] = frozenset({
+    "Bilbo, Thief in the Night",
+    "Kellan, the Kid",
     "Memory Vampire",
     "Share the Spoils",
     "Fblthp, Lost on the Range",
