@@ -168,6 +168,31 @@ class Batch1F4Tests(unittest.TestCase):
         self.assertEqual(len(ir.faces[0].residuals), 1)
         self.assertEqual(ir.faces[0].residuals[0].kind, "trigger")
 
+    def test_self_entry_equipment_attachment_pronoun_matches_cloud(self) -> None:
+        from quorune.compiler.source_self_effect_templates import normalized_source_result_body
+
+        self.assertEqual(
+            normalized_source_result_body("attach up to one target Equipment you control to it."),
+            "attach up to one target Equipment you control to this creature.",
+        )
+        self.assertEqual(
+            normalized_source_result_body("Attach target Equipment an opponent controls to him."),
+            "Attach target Equipment an opponent controls to this creature.",
+        )
+        # Negative: must not rewrite new-object or unrelated attach clauses.
+        self.assertIsNone(normalized_source_result_body("Attach target Aura you control to it."))
+        self.assertIsNone(normalized_source_result_body("Attach it to target creature you control."))
+
+        record = self.db.lookup("Cloud, Ex-SOLDIER")
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        etb_node = next(n for n in ir.faces[0].nodes if n.kind == "triggered_ability" and "enters" in n.text)
+        self.assertTrue(etb_node.exact)
+        self.assertEqual(etb_node.template_id, "fixed-targeted-equipment-attachment-v1")
+        self.assertEqual(etb_node.effects[0]["target"], "$source.zone_object")
+        self.assertEqual(etb_node.effects[0]["source"], "$target_group.target_0")
+        self.assertIn("attachment.action.targeted_equipment", etb_node.capability_dependencies)
+        self.assertEqual(len(ir.faces[0].residuals), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
