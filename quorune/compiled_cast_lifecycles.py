@@ -74,6 +74,12 @@ def compiled_fixed_cast_lifecycle_specs(
             for spec in registry.lower(descriptor, None):
                 if spec.kind.value in printed:
                     result.append(spec)
+    if card.zone == "hand" and not any(spec.kind is FixedCastLifecycleKind.WARP for spec in result):
+        from .semantic_runtime.hand_warp_grants import granted_hand_warp_specs
+
+        granted = granted_hand_warp_specs(host, card)
+        if granted:
+            result.append(granted[0])
     identities = {(spec.kind, spec.ability_id) for spec in result}
     return tuple(result) if len(identities) == len(result) else ()
 

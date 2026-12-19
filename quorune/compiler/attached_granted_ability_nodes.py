@@ -647,6 +647,14 @@ def compile_fixed_query_granted_ability_nodes(
     )
     if hand is not None:
         return hand
+    from .hand_warp_grants import compile_hand_warp_nodes
+    hand_warp = compile_hand_warp_nodes(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    )
+    if hand_warp is not None:
+        return hand_warp
     from .granted_keyword_activation_nodes import compile_granted_keyword_activation_nodes
     activation_grant = compile_granted_keyword_activation_nodes(record=record, face_id=face_id,
         node_id=node_id, line=line, material_line=material_line, span=span, source_name=source_name,
