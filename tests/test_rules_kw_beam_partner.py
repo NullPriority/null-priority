@@ -127,7 +127,8 @@ def _db_card(engine, db, name: str, *, ref: str, seat: str = "A", zone: str = "b
         revealed_to=list(engine.seats),
     )
     engine.state.cards[card.object_id] = card
-    engine.state.players[seat].zones[zone].append(card.object_id)
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(card.object_id)
     return card
 
 
@@ -312,6 +313,7 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
         bear = add_fixture_permanent(engine, self.db, seat="A", name="Grizzly Bears", ref="kwbp-bear")
         marooned = _db_card(engine, self.db, MAROONED_NAME, ref="kwbp-marooned", seat="B", zone="battlefield")
         marooned.attached_to = bear.object_id
+        bear.attachments.append(marooned.object_id)
 
         # While Marooned is attached on battlefield, bear can't be beamed up (CR 702.196b).
         effects = active_cant_be_beamed_up_effects(engine, bear)
