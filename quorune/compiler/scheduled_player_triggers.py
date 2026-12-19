@@ -250,6 +250,19 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
             from ..rules.first_main_charge_removal_mana import MECHANICS, TEMPLATE, first_main_charge_mana_effect
 
             return (TEMPLATE, (first_main_charge_mana_effect(),), None, MECHANICS), True
+        if re.fullmatch(r"sacrifice this enchantment unless you pay \{E\}\.?", body.strip(), re.I):
+            from ..semantic_choices.energy_source_maintenance import (
+                ENERGY_SOURCE_MAINTENANCE_MECHANIC,
+                ENERGY_SOURCE_MAINTENANCE_TEMPLATE,
+                instruction as energy_maintenance_instruction,
+            )
+
+            return (
+                ENERGY_SOURCE_MAINTENANCE_TEMPLATE,
+                (energy_maintenance_instruction(1),),
+                None,
+                (ENERGY_SOURCE_MAINTENANCE_MECHANIC,),
+            ), True
     if binding.variant in {"each end step", "the end step"} and body == binding.body:
         from _quorune_rules_native import EventPlayerTargets
 
