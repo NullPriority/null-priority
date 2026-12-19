@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.46 — Fixed Adapt",
+  "family": "CR 701.46 \u2014 Fixed Adapt",
   "cases": [
     {
       "rule_id": "701.46",
@@ -11,26 +11,71 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_fixed_adapt_compiles_source_spanned_and_capability_closed"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_fixed_adapt_compiles_source_spanned_and_capability_closed"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-action heading; keyword_action.adapt.fixed owns the bounded fixed-value slice."]
+      "notes": [
+        "Keyword-action heading; keyword_action.adapt.fixed owns the bounded fixed-value slice."
+      ]
     },
     {
       "rule_id": "701.46a",
       "rule_text_sha256": "1d4c1dbe72a0026d06422a242e54f17ec7fb2b615093ece3f095d5c501ea0c37",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.self_counter_keyword_actions.fixed_self_counter_keyword_action_template", "quorune.semantic_choices.self_counter_keyword_actions.FixedSelfCounterKeywordActionHandler", "quorune.counter_placement.place_counters_on_refs"],
-      "executable_test_ids": ["tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_fixed_adapt_compiles_source_spanned_and_capability_closed", "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_unsupported_adapt_and_monstrosity_variants_remain_residuals", "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordRuleTests.test_adapt_condition_is_checked_only_on_resolution", "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_false_resolution_conditions_do_not_prevent_activation", "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_adapt_uses_canonical_counter_replacement_and_replays", "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_four_player_adapt_replacement_choice_is_seat_scoped"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["zero or variable Adapt values are not lowered", "compound Adapt instructions remain material residuals"],
-      "notes": ["The fixed positive slice checks the +1/+1-counter condition only on resolution and uses the replacement-aware counter transaction; unsupported value grammar fails closed."]
+      "implementation_components": [
+        "quorune.compiler.self_counter_keyword_actions.fixed_self_counter_keyword_action_template",
+        "quorune.semantic_choices.self_counter_keyword_actions.FixedSelfCounterKeywordActionHandler",
+        "quorune.counter_placement.place_counters_on_refs"
+      ],
+      "executable_test_ids": [
+        "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_fixed_adapt_compiles_source_spanned_and_capability_closed",
+        "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordCompilerTests.test_unsupported_adapt_and_monstrosity_variants_remain_residuals",
+        "tests.test_self_counter_keyword_actions.FixedSelfCounterKeywordRuleTests.test_adapt_condition_is_checked_only_on_resolution",
+        "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_false_resolution_conditions_do_not_prevent_activation",
+        "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_adapt_uses_canonical_counter_replacement_and_replays",
+        "tests.test_self_counter_keyword_actions.PermanentDesignationTests.test_four_player_adapt_replacement_choice_is_seat_scoped"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [
+        "zero or variable Adapt values are not lowered",
+        "compound Adapt instructions remain material residuals"
+      ],
+      "notes": [
+        "The fixed positive slice checks the +1/+1-counter condition only on resolution and uses the replacement-aware counter transaction; unsupported value grammar fails closed."
+      ],
+      "review_file": "rules/conformance-reviews/cr-701-46-adapt.json",
+      "new_status": "passing",
+      "add_executable_test_ids": [
+        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_adapt_zero_template_and_handler_noop",
+        "tests.test_rules_b14w6_adapt_monstr.RulesB14w6AdaptMonstrosityTests.test_b14w6_adapt_variable_and_compound_lowerings"
+      ],
+      "add_covered_scenarios": [],
+      "clear_blockers": true,
+      "note": "B14-w6: Added zero_adapt_effect_template, variable_self_counter_keyword_action_template, and compound_self_counter_keyword_action_template without widening fixed positive templates; fixed test_handler_rejects_malformed_or_stale_values after B14-w5 enabled adapt 0; verified 28/28 OK."
     }
   ]
 }
