@@ -241,3 +241,105 @@ class SourceAttackOrSpellTargetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("hand", game.state.cards[other.object_id].zone)
         self.assertEqual(1, len(self.treasures(game)))
         self.replay(game, load=True)
+
+    def test_shield_mare_enter_and_opponent_target_gain_life_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        fixture_cards = [
+            {
+                "oracle_id": "e07b6988-9ee7-4f20-8aa5-7dfa87ff507b",
+                "name": "Shield Mare",
+                "mana_cost": "{1}{W}{W}", "cmc": 3.0,
+                "type_line": "Creature — Horse",
+                "oracle_text": (
+                    "This creature can't be blocked by red creatures.\n"
+                    "When this creature enters or becomes the target of a spell or ability an opponent controls, you gain 3 life."
+                ),
+                "power": "2", "toughness": "3", "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2018-07-13",
+            },
+        ]
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "shield_mare.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Shield Mare witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            fixture_names = (
+                "source-attack-or-spell-target-cards", "opponent-spell-or-permanent-return-cards",
+                "ability-source-counter-cards", "target-announcements", "announced-x-source-sacrifice-cards",
+            )
+            db_path = Path(tmp) / "shield_mare.sqlite3"
+            build_fixture_database([*(ROOT / f"tests/fixtures/{name}.json" for name in fixture_names), fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Shield Mare", fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+                ir = compile_oracle_card(rec, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(db, rec, semantic_registry=SemanticRegistry(), **options)
+                bound = bind_card_program_runtime(prog, capability_registry=self.registry, profile=PROFILE)
+                self.assertTrue(bound["strict_capability_ready"], bound)
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                # Negative: broadening "another creature" fails closed.
+                bad = replace(rec, oracle_text=rec.oracle_text.replace("this creature enters", "another creature enters"))
+                self.assertNotEqual("exact", compile_oracle_card(bad, **options).status)
+
+                saved = self.db
+                try:
+                    self.db = db
+                    game = self.session(35990)
+                    source = self.add(game.engine, "Shield Mare", zone="hand", ref="mare-a")
+                    own_bounce = self.add(game.engine, "Unsummon", seat="A", zone="hand", ref="own-unsummon")
+                    opp_bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="opp-unsummon")
+                    pinger = self.add(game.engine, "Prodigal Sorcerer", seat="B", ref="opp-pinger")
+                    pinger.acquired_control_turn_count = -1
+                    self.assert_closed(game, source)
+                    self.prepare(game, mana={"C": 1, "W": 2, "U": 1})
+                    game.state.players["B"].mana_pool["U"] = 1
+                    self.checkpoint(game)
+                    life0 = game.state.players["A"].life
+                    # 1. Enters -> gains 3 life.
+                    self.cast(game, "A", source)
+                    self.resolve_top(game)
+                    self.assertEqual(1, self.trigger_count(game, source))
+                    self.resolve_top(game)
+                    self.assertEqual(life0 + 3, game.state.players["A"].life)
+                    # 2. Own spell targets Shield Mare -> does NOT trigger.
+                    self.cast(game, "A", own_bounce, [source.ref])
+                    self.assertEqual(0, self.trigger_count(game, source))
+                    # Pop own bounce by countering/re-casting? Better: test opp ability first, then opp bounce!
+                    game = self.session(35991)
+                    source = self.add(game.engine, "Shield Mare", seat="A", ref="mare-a2")
+                    own_bounce = self.add(game.engine, "Unsummon", seat="A", zone="hand", ref="own-unsummon2")
+                    opp_bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="opp-unsummon2")
+                    pinger = self.add(game.engine, "Prodigal Sorcerer", seat="B", ref="opp-pinger2")
+                    pinger.acquired_control_turn_count = -1
+                    self.assert_closed(game, source)
+                    self.prepare(game, mana={"U": 1})
+                    game.state.players["B"].mana_pool["U"] = 1
+                    self.checkpoint(game)
+                    life1 = game.state.players["A"].life
+                    # Opponent activated ability targets Shield Mare -> triggers +3 life!
+                    self.activate(game, "B", pinger, targets=[source.ref])
+                    self.assertEqual(1, self.trigger_count(game, source))
+                    game = self.replay(game, load=True)
+                    self.resolve_top(game)
+                    self.assertEqual(life1 + 3, game.state.players["A"].life)
+                    self.resolve_top(game)
+                    # Opponent spell targets Shield Mare -> triggers +3 life!
+                    self.priority(game, "B")
+                    self.cast(game, "B", opp_bounce, [source.ref])
+                    self.assertEqual(1, self.trigger_count(game, source))
+                    self.resolve_top(game)
+                    self.assertEqual(life1 + 6, game.state.players["A"].life)
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                    self.replay(game, load=True)
+                finally:
+                    self.db = saved
+            finally:
+                db.close()

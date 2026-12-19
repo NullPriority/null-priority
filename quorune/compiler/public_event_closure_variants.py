@@ -117,6 +117,7 @@ MULTI_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         COMBAT_PARTICIPANT_DAMAGE_VARIANT,
         SOURCE_POWER_OPPONENT_DAMAGE_VARIANT,
         SOURCE_ATTACK_OR_SPELL_TARGET_VARIANT,
+        "source_enters_or_opponent_target",
         "source_attacks_or_blocks_with_controlled_dinosaur",
     }
 )
