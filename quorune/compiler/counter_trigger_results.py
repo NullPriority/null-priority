@@ -112,6 +112,9 @@ def accepts_counter_binding_result(
 
     if {NONDEATH_EXPERIENCE_CAPABILITY, SUBTYPE_ATTACK_DEATH_EXPERIENCE}.intersection(binding.public_capabilities):
         return is_single_experience_reward(effects, target_schema)
+    from ..rules.rottenmouth_viper import uses_blight_punisher
+    if binding.variant == "source_enters_or_attacks" and len(effects) == 2 and uses_blight_punisher(effects[1]):
+        return True
     if binding.event.value == DISCARD_BATCH_EVENT:
         from ..rules.discarded_card_exile import discard_batch_counter_capabilities, discard_batch_damage_capabilities
 

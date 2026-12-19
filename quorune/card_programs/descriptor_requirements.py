@@ -704,6 +704,9 @@ def _scan_typed_result_mapping(value: Mapping, *, mechanics: tuple[str, ...]) ->
         or value.get('fact') == TOKEN_CREATION_FACT
     ) else ()
     if value.get('field')==QUALIFIED_SPELL_ORDINAL_FIELD:history=(*history,*qualified_spell_ordinal_dependencies(value))
+    from ..rules.x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, first_x_cost_trigger_dependencies
+    if value.get('field') == X_COST_SPELL_NUMBER_CONTEXT:
+        history = (*history, *first_x_cost_trigger_dependencies(value))
     if history:
         return tuple(sorted({*history,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
     from ..rules.modal_node_capabilities import modal_schema_runtime_dependencies

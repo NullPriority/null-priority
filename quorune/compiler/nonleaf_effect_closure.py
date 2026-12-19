@@ -86,6 +86,17 @@ def direct_effect_program_is_closed(program):
         except (TypeError, ValueError, KeyError):
             return False
         return bool(required) and set(required) <= set(program.capability_dependencies)
+    from ..rules.rottenmouth_viper import (
+        blight_punisher_runtime_dependencies,
+        uses_blight_punisher,
+    )
+
+    if any(uses_blight_punisher(e) for e in program.effects):
+        try:
+            required = blight_punisher_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     from ..extra_combat_model import is_closed_main_combat_spell
     from ..rules.event_damage_sources import is_closed_combat_damage_other_opponents_program
     from ..rules.commander_entry_counter_riders import FIELD as COMMANDER_COUNTER_RIDERS, program_dependencies

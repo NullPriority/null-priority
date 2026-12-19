@@ -624,7 +624,14 @@ class FixedCounterTriggerBinding:
         kicker = SOURCE_KICKED_CAST_CAPABILITIES if source_kicked_cast_condition_matches(cast_condition) else ()
         attacked_life = (ATTACKED_PLAYER_LIFE_CAPABILITY,) if self.attacked_player_life else ()
         attack_power = (DECLARED_ATTACK_POWER_CAPABILITY,) if self.minimum_declared_attack_power is not None else ()
-        return (*receiving,*self.public_capabilities,*condition_capabilities,*attacked_life,*attack_power,*cast_keywords,*other_spell,*kicker,*(ordinal.capability_dependencies if ordinal else ()),*public_history_query_dependencies(
+        from ..rules.x_cost_spell_history import FIRST_X_COST_TRIGGER_CAPABILITY
+
+        x_cost_ordinal = (
+            (FIRST_X_COST_TRIGGER_CAPABILITY,)
+            if self.spell_subject is not None and self.spell_subject.x_cost_spell_number is not None
+            else ()
+        )
+        return (*receiving,*self.public_capabilities,*condition_capabilities,*attacked_life,*attack_power,*cast_keywords,*other_spell,*kicker,*x_cost_ordinal,*(ordinal.capability_dependencies if ordinal else ()),*public_history_query_dependencies(
             self.public_state_condition.to_dict() if self.public_state_condition is not None else {}), *(("trigger.event.spell_cast_creature_target",)
             if self.spell_subject is not None and self.spell_subject.targets_creature else ()))
 
@@ -1341,6 +1348,10 @@ def fixed_counter_event_trigger_node(
         reward_capabilities = resolution_condition_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
+    from ..rules.rottenmouth_viper import BLIGHT_PUNISHER_DEPENDENCIES, uses_blight_punisher
+    blight_punisher_caps = (
+        BLIGHT_PUNISHER_DEPENDENCIES if any(uses_blight_punisher(e) for e in effects) else ()
+    )
     gate = dependency_gate(
         mechanics=mechanics,
         effects=effects,
@@ -1351,6 +1362,7 @@ def fixed_counter_event_trigger_node(
         explicit_capabilities=(
             *optional_public,
             *reward_capabilities,
+            *blight_punisher_caps,
             *(('counter.producer.fixed_public_source_event',)
               if 'fixed-public-event-source-counter' in body_mechanics else ()),
             *(('counter.producer.fixed_public_target_event',)

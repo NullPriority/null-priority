@@ -479,6 +479,7 @@ def _event_query_runtime_requirements(program):
     """Infer descriptor-owned subscriptions and normalized event queries."""
     from ..public_history_query_model import public_history_query_dependencies
     from ..spell_history_ordinal_model import qualified_spell_ordinal_dependencies
+    from ..rules.x_cost_spell_history import first_x_cost_trigger_dependencies
     from ..rules.qualified_attacks import qualified_attack_runtime_dependencies
     from ..rules.chosen_creature_departure import linked_creature_runtime_dependencies
     from ..saddle import saddle_activation_runtime_dependencies, saddled_attack_runtime_dependencies
@@ -543,6 +544,7 @@ def _event_query_runtime_requirements(program):
         (linked_creature_runtime_dependencies,program,'linked_creature_departure'),
         (public_history_query_dependencies,program.event_condition,'public_history'),
         (qualified_spell_ordinal_dependencies,program.event_condition,'qualified_spell_ordinal'),
+        (first_x_cost_trigger_dependencies,program.event_condition,'first_x_cost_spell_cast'),
         (qualified_attack_runtime_dependencies,program,'qualified_attack'),
         (saddle_activation_runtime_dependencies,program,'saddle_activation'),
         (entry_animation_runtime_dependencies,program,'entry_animation'),

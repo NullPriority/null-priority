@@ -408,6 +408,44 @@ def _fixed_v2_cost_modifier(normalized: str) -> PublicCastCostModifierV2Spec | N
     )
 
 
+_FIRST_X_SPELL_COUNTER_REDUCTION = re.compile(
+    r"^The first spell you cast with \{X\} in its mana cost each turn "
+    r"costs \{1\} less to cast for each \+1/\+1 counter on (?P<self>this creature|[A-Za-z][A-Za-z0-9,' -]*?)\.?$",
+    re.IGNORECASE,
+)
+
+
+def _matches_self_name(token: str, source_name: str) -> bool:
+    lowered = " ".join(token.casefold().split())
+    if lowered == "this creature":
+        return True
+    full = " ".join(str(source_name or "").casefold().split())
+    if not full or full == "source":
+        return False
+    short = full.split(",", 1)[0].strip()
+    return lowered in {full, short}
+
+
+def _first_x_spell_counter_reduction(text: str, *, source_name: str) -> PublicCastCostModifierV2Spec | None:
+    match = _FIRST_X_SPELL_COUNTER_REDUCTION.fullmatch(text)
+    if match is None or not _matches_self_name(match.group("self"), source_name):
+        return None
+    metric = CastReductionMetric(
+        kind=CastReductionMetricKind.SOURCE_COUNTER_COUNT,
+        counter_name="+1/+1",
+        schema_version=2,
+    )
+    return _build_v2_cost_modifier(
+        affected_controller=CastCostAffectedController.SOURCE_CONTROLLER,
+        predicates_any=(ObjectQuerySpec(),),
+        mana_adjustment=(("GENERIC", -1),),
+        ordinal=CastCostOrdinal.FIRST,
+        multiplier=metric.to_dict(),
+        schema_version=6,
+        requires_x_cost=True,
+    )
+
+
 def _own_turn_creature_power_reduction(text: str) -> PublicCastCostModifierV2Spec | None:
     match = _OWN_TURN_CREATURE_POWER_REDUCTION.fullmatch(text)
     if match is None:
@@ -436,6 +474,8 @@ def public_cast_cost_modifier_v2_template(
         "",
         " ".join(text.strip().split()),
     )
+    if first_x := _first_x_spell_counter_reduction(normalized, source_name=source_name):
+        return first_x
     if power_count := _own_turn_creature_power_reduction(normalized):
         return power_count
     if native.is_prior_spell_cast_surcharge(normalized):
