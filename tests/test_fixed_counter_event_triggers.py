@@ -6148,3 +6148,180 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w14_ran_and_shaw_etb_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+        from quorune.source_entry_cast_information import (
+            SOURCE_ENTRY_CAST_INFORMATION_FIELD, CastSpellReceipt, EntryCastInformation,
+            source_entry_cast_condition,
+        )
+
+        # Simulate unified where b1-f6 de0727737 already compiles 'Flying, firebending 2'.
+        rs_record = {
+            "oracle_id": "9a1c33d0-2e4b-4b11-9d21-c4d49100b001",
+            "name": "Ran and Shaw",
+            "mana_cost": "{3}{R}{R}", "cmc": 5.0,
+            "type_line": "Legendary Creature \u2014 Dragon",
+            "oracle_text": (
+                "Flying\n"
+                "When Ran and Shaw enter, if you cast them and there are three or more Dragon and/or Lesson "
+                "cards in your graveyard, create a token that's a copy of Ran and Shaw, except it's not legendary.\n"
+                "{3}{R}: Dragons you control get +2/+0 until end of turn."
+            ),
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Flying"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-04-01",
+        }
+        dragon_rec = {
+            **rs_record,
+            "oracle_id": "9a1c33d0-2e4b-4b11-9d21-c4d49100b002",
+            "name": "Cinder Dragon", "type_line": "Creature \u2014 Dragon", "oracle_text": "",
+            "power": "3", "toughness": "3", "keywords": [],
+        }
+        lesson_rec = {
+            **dragon_rec,
+            "oracle_id": "9a1c33d0-2e4b-4b11-9d21-c4d49100b003",
+            "name": "Fire Lesson", "type_line": "Sorcery \u2014 Lesson", "power": None, "toughness": None,
+        }
+        human_rec = {
+            **dragon_rec,
+            "oracle_id": "9a1c33d0-2e4b-4b11-9d21-c4d49100b004",
+            "name": "Ordinary Citizen", "type_line": "Creature \u2014 Human",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w14-rs.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [rs_record, dragon_rec, lesson_rec, human_rec], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w14-rs.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                rs_orig = local_db.lookup("Ran and Shaw")
+                ir = compile_oracle_card(rs_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, rs_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(
+                        replace(rs_orig, oracle_text=rs_orig.oracle_text.replace("Lesson", "Notarealsubtype")),
+                        capability_registry=self.registry,
+                    ).status,
+                )
+                for bad in (
+                    {"subtypes": ["lesson", "dragon"], "minimum": 3},
+                    {"subtypes": ["dragon", "dragon"], "minimum": 3},
+                    {"subtypes": ["dragon"], "minimum": 0},
+                    {"subtypes": [], "minimum": 1},
+                ):
+                    with self.assertRaises(ValueError):
+                        source_entry_cast_condition(graveyard_subtype_minimum=bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def fire_etb(session, card, *, cast=True, idx=0):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        receipt = (
+                            CastSpellReceipt("A", "hand", "A", f"stack:rs-{idx}", f"{card.object_id}@{idx}")
+                            if cast else None
+                        )
+                        info = EntryCastInformation(
+                            ContinuousObjectIdentity(card.object_id, card.logical_object_id), receipt,
+                        ).to_dict()
+                        batch = []
+                        sources = eng._semantic_event_sources(zones={"battlefield"})
+                        source_zones = {c.object_id: c.zone for c in sources}
+                        eng._dispatch_semantic_event(
+                            "permanent.enter",
+                            {
+                                "event_id": f"etb:rs-{idx}",
+                                "card": card.ref,
+                                "object_id": card.object_id,
+                                "logical_object_id": card.logical_object_id,
+                                "controller": card.controller,
+                                "source_object_id": card.object_id,
+                                "source_logical_object_id": card.logical_object_id,
+                                SOURCE_ENTRY_CAST_INFORMATION_FIELD: info,
+                            },
+                            sources=sources, source_zones=source_zones, trigger_batch=batch,
+                        )
+                        eng.state.stack.extend(batch)
+                        eng.pump()
+                        return batch
+
+                    def put_gy(eng, name, ref):
+                        c = self.add(eng, name, seat="A", ref=ref)
+                        eng.move_card(c.object_id, "graveyard", reason="fixture", semantic_events=False)
+                        return c
+
+                    def copy_tokens(eng):
+                        return [
+                            c for c in eng.state.cards.values()
+                            if c.zone == "battlefield" and c.controller == "A" and c.is_token
+                            and c.printed_name == "Ran and Shaw"
+                        ]
+
+                    s = self.session(374001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (rs_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    rs = self.add(eng, "Ran and Shaw", seat="A", ref="rs-main")
+                    put_gy(eng, "Cinder Dragon", "gy-d1")
+                    put_gy(eng, "Cinder Dragon", "gy-d2")
+                    put_gy(eng, "Ordinary Citizen", "gy-h1")
+
+                    # 1. Only 2 Dragon/Lesson cards (+1 Human) -> 0 triggers!
+                    self.assertEqual([], fire_etb(s, rs, cast=True, idx=1))
+
+                    # 2. Add a Lesson (total 3: 2 Dragons + 1 Lesson), but NOT cast -> 0 triggers!
+                    lesson = put_gy(eng, "Fire Lesson", "gy-l1")
+                    self.assertEqual([], fire_etb(s, rs, cast=False, idx=2))
+
+                    # 3. Cast with 3 Dragon/Lesson cards -> triggers & creates NONLEGENDARY token copy!
+                    b3 = fire_etb(s, rs, cast=True, idx=3)
+                    self.assertEqual(1, len(b3))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    toks = copy_tokens(eng)
+                    self.assertEqual(1, len(toks))
+                    eff = eng._effective_card_data(toks[0])
+                    self.assertNotIn("Legendary", str(eff.get("type_line") or ""))
+                    self.assertIn("Dragon", str(eff.get("type_line") or ""))
+                    self.replay(s, load=True)
+
+                    # 4. CR 603.4 intervening-if: exile the Lesson before resolution -> 0 new tokens!
+                    b4 = fire_etb(s, rs, cast=True, idx=4)
+                    self.assertEqual(1, len(b4))
+                    eng.move_card(lesson.object_id, "exile", reason="response-exile", semantic_events=False)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(1, len(copy_tokens(eng)))
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()

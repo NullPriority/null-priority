@@ -1384,6 +1384,7 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
                 spent_color=program.event_condition.get("spent_color"),
                 paid_treasure=program.event_condition.get("paid_treasure") is True,
                 minimum_other_creatures=program.event_condition.get("minimum_other_creatures"),
+                graveyard_subtype_minimum=program.event_condition.get("graveyard_subtype_minimum"),
                 origin=program.event_condition.get('origin'), any_caster=program.event_condition.get('caster')=='any')
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
