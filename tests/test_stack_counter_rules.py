@@ -749,10 +749,39 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         fixtures = ROOT / "tests" / "fixtures"
+        partial_fixture = Path(cls.temporary.name) / "partial-intrinsic-spell.json"
+        partial_fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "fixture_kind": "synthetic_partial_intrinsic_spell",
+            "cards": [{
+                "name": "Partial Intrinsic Spell",
+                "oracle_id": "00000000-0000-4000-8000-000000000603",
+                "mana_cost": "{4}{U}{U}",
+                "cmc": 6.0,
+                "colors": ["U"],
+                "color_identity": ["U"],
+                "type_line": "Instant",
+                "oracle_text": (
+                    "This spell can't be countered.\n"
+                    "Each player secretly bids life for an unsupported ritual effect."
+                ),
+                "keywords": [],
+                "power": None,
+                "toughness": None,
+                "loyalty": None,
+                "defense": None,
+                "produced_mana": [],
+                "layout": "normal",
+                "legalities": {"commander": "legal"},
+                "released_at": "2026-01-01",
+            }],
+            "rulings": [],
+        }), encoding="utf-8")
         path = Path(cls.temporary.name) / "intrinsic-empty-spell.sqlite3"
         build_fixture_database([
             fixtures / "bound-effect-program-cards.json",
             fixtures / "intrinsic-empty-spell-resolution-cards.json",
+            partial_fixture,
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -770,7 +799,7 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
     def test_partial_intrinsic_spell_pauses_and_replays_authorized_arbitration(self):
         session = self.session(128608220)
         session.state.config = replace(session.state.config, semantic_policy="arbitrate_or_pause")
-        spell = self.add(session.engine, "Commence the Endgame", zone="hand")
+        spell = self.add(session.engine, "Partial Intrinsic Spell", zone="hand")
         target = self.add(session.engine, "Generic Bound Body", seat="B")
         hidden = self.add(session.engine, "Void Rend", seat="D", zone="hand")
         target.tapped = True
@@ -818,7 +847,7 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
     def test_trusted_only_admits_the_complete_intrinsic_spell_and_keeps_its_target(self):
         session = self.session(128608221)
         session.state.config = replace(session.state.config, semantic_policy="trusted_only")
-        partial = self.add(session.engine, "Commence the Endgame", zone="hand")
+        partial = self.add(session.engine, "Partial Intrinsic Spell", zone="hand")
         spell = self.add(session.engine, "Void Rend", zone="hand")
         target = self.add(session.engine, "Generic Bound Body", seat="B")
         self.assertTrue(self.binding(session, spell)["strict_capability_ready"])
@@ -846,7 +875,7 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
 
     def test_unregistered_arbiter_resolution_replays_after_a_replacement_choice(self):
         session = self.session(128608222)
-        spell = self.add(session.engine, "Commence the Endgame", zone="hand")
+        spell = self.add(session.engine, "Partial Intrinsic Spell", zone="hand")
         target = self.add(session.engine, "Generic Bound Body")
         adder = self.add(session.engine, "Generic Bound Counter Adder")
         self.add(session.engine, "Generic Bound Counter Doubler")

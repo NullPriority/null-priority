@@ -644,11 +644,15 @@ def semantic_event_matches(
         return False
     provenance = getattr(program, "provenance", None)
     linked_paragraph = provenance.get("linked_static_paragraph") if isinstance(provenance, Mapping) else None
-    if linked_paragraph is not None and (
-        type(linked_paragraph) is not str or not linked_paragraph
-        or context.get("authorizing_paragraph") != linked_paragraph
-    ):
-        return False
+    if linked_paragraph is not None:
+        authorizing_paragraph = context.get("authorizing_paragraph")
+        if (
+            type(linked_paragraph) is not str
+            or not linked_paragraph.strip()
+            or type(authorizing_paragraph) is not str
+            or authorizing_paragraph != linked_paragraph
+        ):
+            return False
     from .rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
     if event == GRAVEYARD_DEPARTURE_LOOKBACK_EVENT and context.get("to") == "stack":
         from .rules.grouped_graveyard_departure import COVERAGE, DEPARTURE_DRAW_COVERAGE
@@ -866,6 +870,38 @@ def _uses_specialized_stack_spell_cast_owner(program: SemanticProgram) -> bool:
     )
 
 
+def _source_is_visible_to_all_players(
+    host: TriggerDiscoveryHost,
+    source: CardInstance,
+    active_zone: str,
+    event: str,
+    *,
+    event_context: Mapping[str, Any] | None = None,
+) -> bool:
+    """CR 603.2f: an object must be visible to all players in order to trigger."""
+    from .command_sources import may_observe
+
+    if source.face_down and active_zone in {"battlefield", "stack", "exile"}:
+        return False
+    if not may_observe(host, source, active_zone):
+        return False
+    if active_zone in {"hand", "library"}:
+        if event_context is not None and event_context.get("source_revealed") is True:
+            return True
+        if event in {
+            "card.cycled",
+            "card.cycled.self",
+            OPPONENT_SOURCE_DISCARD_EVENT,
+            "card.draw.miracle_revealed",
+        }:
+            return (
+                event_context is None
+                or str(event_context.get("card") or "") == source.ref
+            )
+        return False
+    return True
+
+
 def _event_programs_for_source(
     host: TriggerDiscoveryHost,
     source: CardInstance,
@@ -875,6 +911,7 @@ def _event_programs_for_source(
     source_characteristics: Mapping[
         str, Mapping[str, Any]
     ] | None,
+    event_context: Mapping[str, Any] | None = None,
 ) -> tuple[str, Mapping[str, Any], list[tuple[SemanticProgram, GrantedTriggeredAbilitySpec | None]]]:
     """Collect printed and individually bound granted abilities from one current source."""
 
@@ -896,10 +933,16 @@ def _event_programs_for_source(
         return active_zone, characteristics, [(p, None) for p in programs if p.event != 'characteristics.evaluate']
     from .command_sources import may_observe
 
+    if active_zone in {"hand", "library"} and not _source_is_visible_to_all_players(
+        host, source, active_zone, event, event_context=event_context,
+    ):
+        return active_zone, characteristics, []
     concealed = (
         (source.face_down and active_zone in {"battlefield", "stack", "exile"})
         or not may_observe(host, source, active_zone)
     )
+    if concealed and active_zone != "battlefield":
+        return active_zone, characteristics, []
     programs = (
         []
         if concealed
@@ -1494,7 +1537,9 @@ def _event_source_reader(host, event, discovery_context, *, source_zones, source
             return source.zone, {}, []
         def read():
             return _event_programs_for_source(
-                host, source, event, source_zones=source_zones, source_characteristics=source_characteristics,
+                host, source, event, source_zones=source_zones,
+                source_characteristics=source_characteristics,
+                event_context=discovery_context,
             )
 
         if (event in {"card.leave_graveyard", "card.enter_graveyard", STATE_TRIGGER_EVENT}
