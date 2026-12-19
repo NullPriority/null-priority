@@ -61,9 +61,13 @@ def apply_temporary_damage_prevention_prohibition(host, actor, effect):
 
 
 def collect_damage_prevention_permissions(host,*,sources=None,source_zones=None):
+    from ..maximum_hand_size import collect_game_rule_effects
     candidates = list(sources) if sources is not None else host._semantic_event_sources(zones={'battlefield'})
     journal = getattr(getattr(host, "state", None), "continuous_effects", None)
-    global_rule = any(isinstance(effect, ResolvedDamagePreventionProhibition) for effect in journal or ())
+    global_rule = any(
+        entry.kind == "damage_prevention_prohibition"
+        for entry in collect_game_rule_effects(journal or ())
+    )
     combat_rule = False
     controllers = set()
     for source in candidates:

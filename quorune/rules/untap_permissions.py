@@ -67,9 +67,13 @@ def commit_source_untap_restraint(host, pending, subjects):
 
 def resolved_restraint_step_participations(host):
     from ..control_effects import source_untap_restraint_is_current
+    from ..maximum_hand_size import collect_game_rule_effects
 
-    for effect in host.state.continuous_effects or ():
-        if not isinstance(effect, ResolvedSourceUntapRestraint) or not source_untap_restraint_is_current(host.state, effect):
+    for entry in collect_game_rule_effects(host.state.continuous_effects or ()):
+        if entry.kind != "source_untap_restraint":
+            continue
+        effect = entry.spec
+        if not source_untap_restraint_is_current(host.state, effect):
             continue
         source = host.state.cards[effect.source_id]
         for subject in effect.locked_objects:
