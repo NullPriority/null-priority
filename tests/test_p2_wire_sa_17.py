@@ -6,18 +6,16 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_17 import (
-    ANCIENT_CORNUCOPIA_CAPABILITY,
-    ANCIENT_CORNUCOPIA_CAPS,
-    GRUFF_TRIPLETS_CAPABILITY,
-    GRUFF_TRIPLETS_CAPS,
-    SOOTHSAYING_CAPABILITY,
-    SOOTHSAYING_CAPS,
-    SPACE_BELEREN_CAPABILITY,
-    SPACE_BELEREN_CAPS,
-    VESUVAN_DRIFTER_CAPABILITY,
-    VESUVAN_DRIFTER_CAPS,
-)
+ANCIENT_CORNUCOPIA_CAPABILITY = 'trigger.spell_cast.colored_gain_life_per_color_once_each_turn'
+ANCIENT_CORNUCOPIA_CAPS: tuple[str, ...] = ('life.gain.fixed_public_scope', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.spell_cast.colored_gain_life_per_color_once_each_turn')
+GRUFF_TRIPLETS_CAPABILITY = 'trigger.etb_nontoken_copy_two_and_dies_counters_named'
+GRUFF_TRIPLETS_CAPS: tuple[str, ...] = ('counter.placement.mixed_controlled_recipients_plus_one', 'token.copy.optional_controlled_set', 'token.creation.fixed_definition', 'trigger.etb_nontoken_copy_two_and_dies_counters_named', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SOOTHSAYING_CAPABILITY = 'activation.announced_x.look_top_x_reorder'
+SOOTHSAYING_CAPS: tuple[str, ...] = ('activation.announced_x.look_top_x_reorder', 'activation.mana_cost.announced_x', 'library.order.fixed_target_then_optional_shuffle')
+SPACE_BELEREN_CAPABILITY = 'planeswalker.space_sculptor.sector_abilities'
+SPACE_BELEREN_CAPS: tuple[str, ...] = ('activation.loyalty.committed_usage', 'activation.loyalty.positive_counter_cost', 'combat.block.bounded_as_though', 'counter.placement.mixed_controlled_recipients_plus_one', 'permanent.destroy.chosen_type_set', 'planeswalker.space_sculptor.sector_abilities')
+VESUVAN_DRIFTER_CAPABILITY = 'trigger.combat_begin.reveal_top_copy_until_eot_with_flying'
+VESUVAN_DRIFTER_CAPS: tuple[str, ...] = ('combat.block.flying', 'copy.card.retained_snapshot', 'trigger.combat_begin.reveal_top_copy_until_eot_with_flying', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_17 import (
