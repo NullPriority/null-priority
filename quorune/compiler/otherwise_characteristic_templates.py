@@ -107,8 +107,52 @@ def _named_equipment_additive_pair(text: str, *, source_name: str):
     return "attached-additive-named-equipment-v1", (base[1], conditional), tuple(sorted(required))
 
 
+def _attached_base_with_conditionals(text: str, *, source_name: str):
+    positions = _top_level_positions(text.strip(), ". ")
+    if not positions or not 1 <= len(positions) <= 3:
+        return None
+    parts = []
+    start = 0
+    for pos in positions:
+        parts.append(text.strip()[start:pos + 1].strip())
+        start = pos + 2
+    parts.append(text.strip()[start:].strip())
+    head = re.fullmatch(
+        r"(?P<subj>Equipped|Enchanted) creature (?:gets|has) [^.]+\.",
+        parts[0], re.IGNORECASE,
+    )
+    if head is None:
+        return None
+    subject = f"{head['subj'].capitalize()} creature"
+    base = attached_fixed_characteristics_handler(parts[0], source_name=source_name)
+    if base is None:
+        return None
+    handlers = [base[1]]
+    required = set(base[2])
+    for clause in parts[1:]:
+        cond = re.fullmatch(
+            r"As long as (?:it(?:'s|’s| is)|(?P<subj>equipped|enchanted) creature is) "
+            r"(?P<predicate>[^,]+), (?:it|(?P=subj) creature) (?P<tail>[^.]+\.?)",
+            clause, re.IGNORECASE,
+        )
+        if cond is None:
+            return None
+        if cond["subj"] and cond["subj"].casefold() != head["subj"].casefold():
+            return None
+        compiled = fixed_public_state_characteristics_handler(
+            f"As long as {subject} is {cond['predicate']}, {subject} {cond['tail']}",
+            source_name=source_name,
+        )
+        if compiled is None:
+            return None
+        handlers.append(compiled[1])
+        required.update(compiled[2])
+    return ("attached-base-with-conditionals-v1", tuple(handlers), tuple(sorted(required)))
+
+
 def composed_public_state_characteristics_handler(text: str, *, source_name: str):
     return (attached_otherwise_stat_handler(text, source_name=source_name)
         or _named_equipment_additive_pair(text, source_name=source_name)
+        or _attached_base_with_conditionals(text, source_name=source_name)
         or fixed_public_state_characteristics_handler(text, source_name=source_name)
         or _additive_public_state_pair(text, source_name=source_name))
