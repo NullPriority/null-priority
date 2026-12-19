@@ -54,6 +54,14 @@ def _build_extended_registry(base_registry):
         row["dependencies"] = list(deps)
         return row
 
+    raw["capabilities"] = [
+        row for row in raw["capabilities"]
+        if row["id"] not in {
+            TARGET_SPELL_COUNTER_PROTECTION_CAPABILITY,
+            CHOSEN_NAME_CAST_COST_CAPABILITY,
+            UPKEEP_HAND_REFILL.capability,
+        }
+    ]
     raw["capabilities"].extend([
         make_cap(
             TARGET_SPELL_COUNTER_PROTECTION_CAPABILITY,
@@ -133,9 +141,13 @@ class F5Pass2Tests(InheritedNativeFixture, unittest.TestCase):
         for name, capability, program_count in expected:
             with self.subTest(card=name):
                 record = self.db.lookup(name, fuzzy=False)
+                stripped_raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                stripped_raw["capabilities"] = [row for row in stripped_raw["capabilities"] if row["id"] != capability]
+                stripped_reg = CapabilityRegistry(stripped_raw)
+                stripped_reg.mark_evidence_verified(self.base_registry.evidence_fingerprint)
                 default_ir = compile_oracle_card(
                     record,
-                    capability_registry=self.base_registry,
+                    capability_registry=stripped_reg,
                     capability_profile="commander_review",
                 ).to_dict()
                 self.assertEqual("partial", default_ir["status"])
@@ -145,7 +157,7 @@ class F5Pass2Tests(InheritedNativeFixture, unittest.TestCase):
 
                 ext_ir = compile_oracle_card(
                     record,
-                    capability_registry=self.registry,
+                    capability_registry=self.base_registry,
                     capability_profile="commander_review",
                 ).to_dict()
                 self.assertEqual("exact", ext_ir["status"])

@@ -74,6 +74,7 @@ def _uba_mask_test_registry(default_reg: CapabilityRegistry) -> CapabilityRegist
         "quorune.semantic_runtime.linked_exile_play.controller_linked_exile_play_permissions",
     ]
     base["official_rules"] = ["121.2", "121.7", "400.7", "601.2", "607.2a", "614.1a", "614.6", "616.1"]
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != LINKED_DRAW_EXILE_PLAY_CAPABILITY]
     raw["capabilities"].append(base)
     registry = CapabilityRegistry(raw)
     registry.mark_evidence_verified(default_reg.evidence_fingerprint)
@@ -306,8 +307,14 @@ class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):
     def test_uba_mask_fail_closed_default_and_scoped_per_player_with_test_registry(self) -> None:
         record = self.db.lookup("Uba Mask", fuzzy=False)
 
-        # Fail-closed under unmodified default registry.
-        default_ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        # Exact under the registered default registry; fail-closed if the capability is removed.
+        registered_ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
+        stripped_raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        stripped_raw["capabilities"] = [row for row in stripped_raw["capabilities"] if row["id"] != LINKED_DRAW_EXILE_PLAY_CAPABILITY]
+        stripped_reg = CapabilityRegistry(stripped_raw)
+        stripped_reg.mark_evidence_verified(self.registry.evidence_fingerprint)
+        default_ir = compile_oracle_card(record, capability_registry=stripped_reg, capability_profile=PROFILE)
         self.assertEqual("unresolved", default_ir.status)
         self.assertEqual(2, len(default_ir.material_residuals))
 
