@@ -158,6 +158,7 @@ def bind_ability_resolution_ordinals(host, item, effects):
     from .rules.token_entry_resolution_ordinal import bind_token_entry_ordinal
     from .rules.landfall_resolution_ordinal import bind_landfall_ordinal
     from .rules.attached_attack_power_unblockable import bind_attached_attack_power_unblockable
+    from .rules.tap_enchanted_unattach_equipment import bind_tap_enchanted_unattach_equipment
 
     token_entry = bind_token_entry_ordinal(host, item, prepared, _preview_ability_resolution_ordinal)
     if token_entry is not None:
@@ -168,6 +169,9 @@ def bind_ability_resolution_ordinals(host, item, effects):
     attached_unblockable = bind_attached_attack_power_unblockable(host, item, prepared)
     if attached_unblockable is not None:
         return attached_unblockable
+    tap_unattach = bind_tap_enchanted_unattach_equipment(host, item, prepared)
+    if tap_unattach is not None:
+        return tap_unattach
 
     magecraft = bind_magecraft_result(host,item,prepared,_preview_ability_resolution_ordinal)
     if magecraft is not None:

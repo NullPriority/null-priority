@@ -107,6 +107,7 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.magecraft_rummage_ordinal import magecraft_ordinal_program_dependencies
     from ..rules.token_entry_resolution_ordinal import program_dependencies as token_entry_ordinal_dependencies
     from ..rules.landfall_resolution_ordinal import program_dependencies as landfall_ordinal_dependencies
+    from ..rules.tap_enchanted_unattach_equipment import program_dependencies as tap_enchanted_unattach_dependencies
     from ..rules.keep_three_sacrifice import keep_three_sacrifice_runtime_dependencies
     from ..rules.counter_marked_keep import keep_counter_runtime_dependencies
     from ..rules.colored_permanent_sacrifice import all_colored_sacrifice_program_dependencies
@@ -171,6 +172,7 @@ def _affected_player_choice_runtime_requirements(program):
         (magecraft_ordinal_program_dependencies, "magecraft_rummage_ordinal"),
         (token_entry_ordinal_dependencies, "token_entry_resolution_ordinal"),
         (landfall_ordinal_dependencies, "landfall_resolution_ordinal"),
+        (tap_enchanted_unattach_dependencies, "tap_enchanted_unattach_equipment"),
         (keep_three_sacrifice_runtime_dependencies, "keep_three_sacrifice"),
         (keep_counter_runtime_dependencies, "counter_marked_keep"),
         (ordered_type_sacrifice_program_dependencies, "ordered_type_sacrifice"),
