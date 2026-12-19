@@ -105,6 +105,35 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         from .fixed_resolution_mana import FIXED_RESOLUTION_MANA_MECHANIC
 
         return ("original-attacker-power-mana-v1", (attacker_effect(),), None, (FIXED_RESOLUTION_MANA_MECHANIC,)), False
+    if (binding.event.value == "creature.becomes_blocked"
+            and binding.variant == "a_creature_you_control_becomes_blocked"
+            and body == binding.body):
+        pump = re.fullmatch(
+            r"it gets \+(?P<power>[0-9]+)/\+(?P<toughness>[0-9]+) until end of turn\.",
+            " ".join(body.split()),
+            re.IGNORECASE,
+        )
+        if pump is not None:
+            power, toughness = int(pump["power"]), int(pump["toughness"])
+            if power or toughness:
+                return (
+                    "controlled-blocked-creature-stats-v1",
+                    ({
+                        "op": "apply_source_characteristics_until_end_of_turn",
+                        "card": "$event.permanent_object",
+                        "power": power,
+                        "toughness": toughness,
+                        "keywords": [],
+                        "set_card_types": None,
+                        "set_subtypes": None,
+                        "set_colors": None,
+                        "base_power": None,
+                        "base_toughness": None,
+                    },),
+                    None,
+                    ("cr-611-continuous-effects", "fixed-source-characteristics-until-end-of-turn",
+                     "trigger-event-normalized-public-action"),
+                ), False
     if (binding.variant == "source_combat_damage_player_or_planeswalker"
             and binding.event.value == "damage.dealt" and binding.active_zone == "battlefield"
             and body == binding.body and " ".join(body.replace("’", "'").split()).casefold() == (

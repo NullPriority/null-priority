@@ -568,10 +568,15 @@ def _attack_and_tap_occurrence_dependencies(program):
 
     if restraint := mana_tapped_land_untap_runtime_dependencies(program):
         return restraint
-    if program.event=='creature.attacks':
-        from .referenced_damage_shapes import referenced_damage_node_capabilities,referenced_damage_runtime_dependencies
-        if referenced_damage_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=('cr-120-damage',)):
-            return referenced_damage_runtime_dependencies(program)
+    if program.event in {'creature.attacks', 'creature.becomes_blocked'}:
+        if program.event == 'creature.attacks':
+            from .referenced_damage_shapes import referenced_damage_node_capabilities,referenced_damage_runtime_dependencies
+            if referenced_damage_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=('cr-120-damage',)):
+                return referenced_damage_runtime_dependencies(program)
+        if (program.event == 'creature.becomes_blocked'
+                and (len(program.effects) != 1
+                     or program.effects[0].get('op') != 'apply_source_characteristics_until_end_of_turn')):
+            raise ValueError('Blocked occurrence requires one closed stat characteristic result')
         from .attack_event_results import attack_event_characteristic_capabilities
         required=attack_event_characteristic_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
         if not required:raise ValueError('Attack occurrence characteristics require one closed untargeted result')
