@@ -99,49 +99,127 @@ fn read_builtin_shape<'py>(
     }
 
     let py = value.py();
-    let input = node(value);
-    if matches!(&input, Node::Unsupported | Node::Scalar) {
-        return Ok(None);
-    }
-    let keys = PySet::empty(py)?;
-    let mut effects = Vec::new();
-    if let Node::Mapping(dict) = &input {
+    let mut own_keys = Vec::new();
+    let mut children = Vec::new();
+    let mut has_parent_effect = false;
+    if let Ok(dict) = value.cast_exact::<PyDict>() {
+        own_keys.reserve(dict.len());
+        // Single pass validates exact string keys and collects non-scalar children.
+        for (dict_key, child) in dict.iter() {
+            if !dict_key.is_exact_instance_of::<PyString>() {
+                return Ok(None);
+            }
+            own_keys.push(dict_key);
+            if !is_exact_wire_scalar(&child) {
+                children.push(child);
+            }
+        }
         if let Some(operation) = dict.get_item(intern!(py, "op"))? {
             if operation.is_exact_instance_of::<PyString>() {
                 if operation.is_truthy()? {
-                    effects.push(value.clone());
+                    has_parent_effect = true;
                 }
             } else if !is_exact_wire_scalar(&operation) {
                 return Ok(None);
             }
         }
-        keys.call_method1(intern!(py, "update"), (*dict,))?;
-    }
-    if input
-        .visit_children(|child| {
-            if is_exact_wire_scalar(&child) {
-                return Ok(Some(false));
+    } else if let Ok(list) = value.cast_exact::<PyList>() {
+        for child in list.iter() {
+            if !is_exact_wire_scalar(&child) {
+                children.push(child);
             }
-            let Some(child_shape) = read_builtin_shape(&child, shapes, depth + 1)? else {
-                return Ok(None);
-            };
-            let child_shape = child_shape.borrow();
-            effects.extend(child_shape.effects.bind(py).iter());
-            keys.call_method1(intern!(py, "update"), (child_shape.keys.bind(py),))?;
-            Ok(Some(false))
-        })?
-        .is_none()
-    {
+        }
+    } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
+        for child in tuple.iter() {
+            if !is_exact_wire_scalar(&child) {
+                children.push(child);
+            }
+        }
+    } else {
         return Ok(None);
     }
+
+    let mut child_shapes = Vec::with_capacity(children.len());
+    let mut nonempty_effect_children = 0usize;
+    let mut last_effect_child = 0usize;
+    let mut nonempty_key_children = 0usize;
+    let mut last_key_child = 0usize;
+    for child in children {
+        let Some(child_shape) = read_builtin_shape(&child, shapes, depth + 1)? else {
+            return Ok(None);
+        };
+        let borrowed = child_shape.borrow();
+        let idx = child_shapes.len();
+        if !borrowed.effects.bind(py).is_empty() {
+            nonempty_effect_children += 1;
+            last_effect_child = idx;
+        }
+        if !borrowed.keys.bind(py).is_empty() {
+            nonempty_key_children += 1;
+            last_key_child = idx;
+        }
+        drop(borrowed);
+        child_shapes.push(child_shape);
+    }
+
+    let effects: Py<PyTuple> = if !has_parent_effect && nonempty_effect_children == 0 {
+        PyTuple::empty(py).unbind()
+    } else if !has_parent_effect && nonempty_effect_children == 1 {
+        child_shapes[last_effect_child].borrow().effects.clone_ref(py)
+    } else {
+        let mut combined = Vec::new();
+        if has_parent_effect {
+            combined.push(value.clone());
+        }
+        for child_shape in &child_shapes {
+            let child_effects = child_shape.borrow();
+            let tuple = child_effects.effects.bind(py);
+            if !tuple.is_empty() {
+                combined.extend(tuple.iter());
+            }
+        }
+        PyTuple::new(py, combined)?.unbind()
+    };
+
+    let keys: Py<PyFrozenSet> = if own_keys.is_empty() {
+        if nonempty_key_children == 0 {
+            PyFrozenSet::empty(py)?.unbind()
+        } else if nonempty_key_children == 1 {
+            child_shapes[last_key_child].borrow().keys.clone_ref(py)
+        } else {
+            let merged = PySet::empty(py)?;
+            for child_shape in &child_shapes {
+                let child_keys = child_shape.borrow();
+                for item in child_keys.keys.bind(py).iter() {
+                    merged.add(item)?;
+                }
+            }
+            PyFrozenSet::new(py, merged.iter())?.unbind()
+        }
+    } else if nonempty_key_children == 0 {
+        PyFrozenSet::new(py, own_keys.iter())?.unbind()
+    } else {
+        let merged = PySet::empty(py)?;
+        for own_key in &own_keys {
+            merged.add(own_key)?;
+        }
+        for child_shape in &child_shapes {
+            let child_keys = child_shape.borrow();
+            for item in child_keys.keys.bind(py).iter() {
+                merged.add(item)?;
+            }
+        }
+        PyFrozenSet::new(py, merged.iter())?.unbind()
+    };
+
     // Keep Python objects alive for the whole identity-keyed scope. Aliases
     // remain distinct occurrences in the output even when their scan is shared.
     let shape = Bound::new(
         py,
         DecodedEffectShape {
             source: value.clone().unbind(),
-            effects: PyTuple::new(py, effects)?.unbind(),
-            keys: PyFrozenSet::new(py, keys.iter())?.unbind(),
+            effects,
+            keys,
         },
     )?;
     shapes.set_item(key, &shape)?;
