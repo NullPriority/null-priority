@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/casting-spells.json"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
+      "implementation_components": [
+        "mechanics/contracts/casting-spells.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; every numbered CR 601 record is pinned by the Casting Spells contract."]
+      "notes": [
+        "Section heading; every numbered CR 601 record is pinned by the Casting Spells contract."
+      ]
     },
     {
       "rule_id": "601.1",
@@ -25,12 +31,19 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["CardDatabase", "mechanics/contracts/casting-spells.json"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
+      "implementation_components": [
+        "CardDatabase",
+        "mechanics/contracts/casting-spells.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Historical terminology note; the engine consumes current pinned Oracle text and records spell actions as casts."]
+      "notes": [
+        "Historical terminology note; the engine consumes current pinned Oracle text and records spell actions as casts."
+      ]
     },
     {
       "rule_id": "601.1a",
@@ -39,12 +52,19 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._play_land", "CommanderEngine._cast"],
-      "executable_test_ids": ["tests.test_rules_authority.RulesAuthorityRegressionTests.test_ordered_plan_executes_only_while_next_action_remains_legal"],
+      "implementation_components": [
+        "CommanderEngine._play_land",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_authority.RulesAuthorityRegressionTests.test_ordered_plan_executes_only_while_next_action_remains_legal"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Defines playing a card as either the distinct land-play procedure or the spell-casting procedure."]
+      "notes": [
+        "Defines playing a card as either the distinct land-play procedure or the spell-casting procedure."
+      ]
     },
     {
       "rule_id": "601.2",
@@ -53,12 +73,32 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.submit", "CommanderEngine.transaction", "CommanderEngine._cast"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["the supported casting path does not perform the CR 601.2a-i steps in their complete prescribed order", "every mode, target, division, cost, and opponent-choice family is not represented"],
-      "notes": ["Capability-submitted failures restore the authoritative snapshot, but the complete casting proposal grammar and all legal interruption restrictions remain incomplete."]
+      "implementation_components": [
+        "CommanderEngine.submit",
+        "CommanderEngine.transaction",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "the supported casting path does not perform the CR 601.2a-i steps in their complete prescribed order",
+        "every mode, target, division, cost, and opponent-choice family is not represented"
+      ],
+      "notes": [
+        "Capability-submitted failures restore the authoritative snapshot, but the complete casting proposal grammar and all legal interruption restrictions remain incomplete."
+      ]
     },
     {
       "rule_id": "601.2a",
@@ -67,12 +107,31 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast", "CardInstance", "StackItem"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_cast_trigger_is_queued_above_spell_before_priority_returns"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["the card remains in its origin zone while modes, targets, costs, and payments are computed, then moves to the stack", "prospective stack characteristics, controllers, copy objects, and face-down proposals are not generic"],
-      "notes": ["A completed supported cast creates the spell stack item under the caster's control, but not at the first announcement step required by CR 601.2a."]
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "CardInstance",
+        "StackItem"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_cast_trigger_is_queued_above_spell_before_priority_returns"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "the card remains in its origin zone while modes, targets, costs, and payments are computed, then moves to the stack",
+        "prospective stack characteristics, controllers, copy objects, and face-down proposals are not generic"
+      ],
+      "notes": [
+        "A completed supported cast creates the spell stack item under the caster's control, but not at the first announcement step required by CR 601.2a."
+      ]
     },
     {
       "rule_id": "601.2b",
@@ -81,12 +140,36 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast", "CommanderEngine._cast_cost_options", "CommanderEngine._validate_semantic_targets"],
-      "executable_test_ids": ["tests.test_preflight_v080.NormalizedZoneEventTests.test_hybrid_cast_cost_exposes_only_payable_variants", "tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets", "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalCompilerTests.test_unsupported_modal_grammars_remain_material_residuals", "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalRuntimeTests.test_compiled_modal_choice_resolves_only_selected_mode_and_replays"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["complete mode, splice, alternative/additional cost, X, hybrid, Phyrexian, and variable-choice grammar is absent", "the order and dependency of these choices is represented only by selected compiled cost schemas"],
-      "notes": ["Supported cost options and ordinary fixed Choose one mode selections are server-derived and validated atomically, but they remain a strict subset of CR 601.2b."]
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "CommanderEngine._cast_cost_options",
+        "CommanderEngine._validate_semantic_targets"
+      ],
+      "executable_test_ids": [
+        "tests.test_preflight_v080.NormalizedZoneEventTests.test_hybrid_cast_cost_exposes_only_payable_variants",
+        "tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets",
+        "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalCompilerTests.test_unsupported_modal_grammars_remain_material_residuals",
+        "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalRuntimeTests.test_compiled_modal_choice_resolves_only_selected_mode_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "complete mode, splice, alternative/additional cost, X, hybrid, Phyrexian, and variable-choice grammar is absent",
+        "the order and dependency of these choices is represented only by selected compiled cost schemas"
+      ],
+      "notes": [
+        "Supported cost options and ordinary fixed Choose one mode selections are server-derived and validated atomically, but they remain a strict subset of CR 601.2b."
+      ]
     },
     {
       "rule_id": "601.2c",
@@ -95,12 +178,39 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._validate_semantic_targets", "SemanticProgram", "StackItem.context"],
-      "executable_test_ids": ["tests.test_targeting_v070.ExactTargetingTests.test_modes_reb_and_pyroblast_use_actual_target_rules", "tests.test_targeting_v070.ExactTargetingTests.test_hidden_zones_are_rejected_by_target_schema", "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalRuntimeTests.test_compiled_modal_choice_resolves_only_selected_mode_and_replays", "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalRuntimeTests.test_modal_target_revalidation_fizzles_without_running_other_mode"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["conditional target counts, must-target effects, target-trigger timing, all distinct-target constraints, and variable counts are incomplete", "target choices by players other than the caster are not represented"],
-      "notes": ["Compiled target schemas validate represented targets and snapshot identities. Fixed Choose one spells bind only the selected mode's target plan and revalidate it on resolution, while unresolved mandatory targeting semantics fail closed."]
+      "implementation_components": [
+        "CommanderEngine._validate_semantic_targets",
+        "SemanticProgram",
+        "StackItem.context"
+      ],
+      "executable_test_ids": [
+        "tests.test_targeting_v070.ExactTargetingTests.test_modes_reb_and_pyroblast_use_actual_target_rules",
+        "tests.test_targeting_v070.ExactTargetingTests.test_hidden_zones_are_rejected_by_target_schema",
+        "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalRuntimeTests.test_compiled_modal_choice_resolves_only_selected_mode_and_replays",
+        "tests.test_fixed_choose_one_modal_spells.FixedChooseOneModalRuntimeTests.test_modal_target_revalidation_fizzles_without_running_other_mode"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [
+        "conditional target counts, must-target effects, target-trigger timing, all distinct-target constraints, and variable counts are incomplete",
+        "target choices by players other than the caster are not represented"
+      ],
+      "notes": [
+        "Compiled target schemas validate represented targets and snapshot identities. Fixed Choose one spells bind only the selected mode's target plan and revalidate it on resolution, while unresolved mandatory targeting semantics fail closed."
+      ]
     },
     {
       "rule_id": "601.2d",
@@ -109,12 +219,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["SemanticProgram", "CommanderEngine._validate_semantic_targets"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "implementation_components": [
+        "SemanticProgram",
+        "CommanderEngine._validate_semantic_targets"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["casting-time division and distribution are not represented as a generic typed choice", "the minimum-one-per-target rule lacks executable coverage"],
-      "notes": ["Unsupported division text remains residual rather than being guessed."]
+      "blockers": [
+        "casting-time division and distribution are not represented as a generic typed choice",
+        "the minimum-one-per-target rule lacks executable coverage"
+      ],
+      "notes": [
+        "Unsupported division text remains residual rather than being guessed."
+      ]
     },
     {
       "rule_id": "601.2e",
@@ -123,12 +249,31 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.transaction", "CommanderEngine.submit", "CommanderEngine._cast"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["the final legality check cannot evaluate every unsupported casting proposal", "full CR 734 illegal-action restoration and replay coverage across hidden choices is incomplete"],
-      "notes": ["Any exception in the authoritative submitted command rolls back the whole state, including spent mana and consumed capability."]
+      "implementation_components": [
+        "CommanderEngine.transaction",
+        "CommanderEngine.submit",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "the final legality check cannot evaluate every unsupported casting proposal",
+        "full CR 734 illegal-action restoration and replay coverage across hidden choices is incomplete"
+      ],
+      "notes": [
+        "Any exception in the authoritative submitted command rolls back the whole state, including spent mana and consumed capability."
+      ]
     },
     {
       "rule_id": "601.2f",
@@ -137,12 +282,42 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast_cost_options", "CommanderEngine._compiled_printed_cost_options", "mana.auto_plan_payment", "quorune.rules.casting_additional_costs.FixedCounterPlacementAdditionalCost", "quorune.rules.casting_additional_costs.FixedSacrificeAdditionalCost", "compiler.spell_additional_cost_nodes.typed_additional_cost_spell_node", "rules.casting.costs._apply_additional_costs"],
-      "executable_test_ids": ["tests.test_preflight_v080.NormalizedZoneEventTests.test_hybrid_cast_cost_exposes_only_payable_variants", "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_endurance_evoke_exiles_green_card_shuffles_target_and_sacrifices", "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostCompilerTests.test_counter_additional_cost_compiles_exact_source_spanned_node", "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostCompilerTests.test_counter_additional_cost_fails_closed_for_unsupported_grammar", "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostCompilerTests.test_fixed_sacrifice_cost_compiles_source_spanned_v2_program", "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostCompilerTests.test_fixed_sacrifice_cost_grammar_fails_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["the universal alternative-plus-additions-plus-increases-minus-reductions ordering is absent", "minimum, direct total-cost effects, order-sensitive reductions, and arbitrary payment-method changes are incomplete"],
-      "notes": ["Selected normal, alternate, additional, commander-tax, hybrid, affinity, convoke, and improvise costs are compiled. Bounded fixed counter-placement and one-permanent sacrifice additional-cost families are source-spanned and fail closed as one whole spell when their cost grammar or result is unsupported, but these slices do not establish the complete total-cost algorithm."]
+      "implementation_components": [
+        "CommanderEngine._cast_cost_options",
+        "CommanderEngine._compiled_printed_cost_options",
+        "mana.auto_plan_payment",
+        "quorune.rules.casting_additional_costs.FixedCounterPlacementAdditionalCost",
+        "quorune.rules.casting_additional_costs.FixedSacrificeAdditionalCost",
+        "compiler.spell_additional_cost_nodes.typed_additional_cost_spell_node",
+        "rules.casting.costs._apply_additional_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_preflight_v080.NormalizedZoneEventTests.test_hybrid_cast_cost_exposes_only_payable_variants",
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_endurance_evoke_exiles_green_card_shuffles_target_and_sacrifices",
+        "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostCompilerTests.test_counter_additional_cost_compiles_exact_source_spanned_node",
+        "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostCompilerTests.test_counter_additional_cost_fails_closed_for_unsupported_grammar",
+        "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostCompilerTests.test_fixed_sacrifice_cost_compiles_source_spanned_v2_program",
+        "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostCompilerTests.test_fixed_sacrifice_cost_grammar_fails_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "the universal alternative-plus-additions-plus-increases-minus-reductions ordering is absent",
+        "minimum, direct total-cost effects, order-sensitive reductions, and arbitrary payment-method changes are incomplete"
+      ],
+      "notes": [
+        "Selected normal, alternate, additional, commander-tax, hybrid, affinity, convoke, and improvise costs are compiled. Bounded fixed counter-placement and one-permanent sacrifice additional-cost families are source-spanned and fail closed as one whole spell when their cost grammar or result is unsupported, but these slices do not establish the complete total-cost algorithm."
+      ]
     },
     {
       "rule_id": "601.2g",
@@ -151,12 +326,27 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._pay_for_cost", "CommanderEngine._activate_mana_plan", "quorune.cost_payments.pay_for_cost"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_mana_abilities_run_after_cost_choice_and_before_payment", "tests.test_mana_abilities.ManaAbilityRuleTests.test_mana_ability_can_activate_during_spell_payment"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._pay_for_cost",
+        "CommanderEngine._activate_mana_plan",
+        "quorune.cost_payments.pay_for_cost"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_mana_abilities_run_after_cost_choice_and_before_payment",
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_mana_ability_can_activate_during_spell_payment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["After the authoritative cost option is chosen, automatic or explicit mana abilities can execute before the resulting mana is paid; the cast journal preserves the actual source and bundle."]
+      "notes": [
+        "After the authoritative cost option is chosen, automatic or explicit mana abilities can execute before the resulting mana is paid; the cast journal preserves the actual source and bundle."
+      ]
     },
     {
       "rule_id": "601.2h",
@@ -165,12 +355,42 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._pay_for_cost", "CommanderEngine._cast", "CommanderEngine.transaction", "rules.casting.commit._commit_counter_placement_additional_cost", "quorune.rules.casting.commit._fixed_zone_change_commit_entries", "mana_payment_continuations.execute_mana_choice_capable_priority_action"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment", "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_offer_revalidates_effective_creature", "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_replacement_suspends_before_mutation_and_replays", "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_offer_and_submission_share_effective_type_legality", "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_zone_replacement_suspends_cost_before_mutation_and_replays"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "blockers": ["the engine pays represented costs in a fixed implementation order rather than every legal caster-selected order", "not every nonmana cost and simultaneous payment interaction is represented"],
-      "notes": ["Represented costs are authoritative and an unpayable submission rolls back. Bounded mandatory fixed counter placement and one-permanent sacrifice costs can suspend for replacement ordering before mana, cost, or stack mutation and resume to exact replay, but complete payment-order choice is missing."]
+      "implementation_components": [
+        "CommanderEngine._pay_for_cost",
+        "CommanderEngine._cast",
+        "CommanderEngine.transaction",
+        "rules.casting.commit._commit_counter_placement_additional_cost",
+        "quorune.rules.casting.commit._fixed_zone_change_commit_entries",
+        "mana_payment_continuations.execute_mana_choice_capable_priority_action"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment",
+        "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_offer_revalidates_effective_creature",
+        "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_replacement_suspends_before_mutation_and_replays",
+        "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_offer_and_submission_share_effective_type_legality",
+        "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_zone_replacement_suspends_cost_before_mutation_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [
+        "the engine pays represented costs in a fixed implementation order rather than every legal caster-selected order",
+        "not every nonmana cost and simultaneous payment interaction is represented"
+      ],
+      "notes": [
+        "Represented costs are authoritative and an unpayable submission rolls back. Bounded mandatory fixed counter placement and one-permanent sacrifice costs can suspend for replacement ordering before mana, cost, or stack mutation and resume to exact replay, but complete payment-order choice is missing."
+      ]
     },
     {
       "rule_id": "601.2i",
@@ -179,12 +399,40 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast", "CommanderEngine._dispatch_semantic_event", "CommanderEngine._stabilize", "rules.casting.commit.commit_cast", "quorune.rules.casting.commit._fixed_zone_change_commit_entries"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_cast_trigger_is_queued_above_spell_before_priority_returns", "tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_sai_cast_trigger_and_two_artifact_draw_cost", "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_compiles_and_casts", "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_replacement_suspends_before_mutation_and_replays", "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_fixed_sacrifice_cost_commits_and_replays"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "interaction", "multiplayer", "replay"],
-      "blockers": ["as-cast characteristic modification and replacement coverage is incomplete", "not every trigger or effect that can intervene before priority is represented"],
-      "notes": ["For represented casts, the spell is on the stack before cast triggers are queued above it and stabilization precedes priority returning to the caster."]
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "CommanderEngine._dispatch_semantic_event",
+        "CommanderEngine._stabilize",
+        "rules.casting.commit.commit_cast",
+        "quorune.rules.casting.commit._fixed_zone_change_commit_entries"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_cast_trigger_is_queued_above_spell_before_priority_returns",
+        "tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_sai_cast_trigger_and_two_artifact_draw_cost",
+        "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_compiles_and_casts",
+        "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_replacement_suspends_before_mutation_and_replays",
+        "tests.test_fixed_sacrifice_additional_costs.FixedSacrificeAdditionalCostRuntimeTests.test_fixed_sacrifice_cost_commits_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "as-cast characteristic modification and replacement coverage is incomplete",
+        "not every trigger or effect that can intervene before priority is represented"
+      ],
+      "notes": [
+        "For represented casts, the spell is on the stack before cast triggers are queued above it and stabilization precedes priority returning to the caster."
+      ]
     },
     {
       "rule_id": "601.3",
@@ -193,12 +441,37 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast", "CommanderEngine._compiled_zone_cast_permission", "quorune.semantic_runtime.casting_activation_metadata.compiled_self_zone_cast_permission", "CommanderEngine._sorcery_timing"],
-      "executable_test_ids": ["tests.test_casting_activation_metadata.SelfZoneCastPermissionRuntimeTests.test_self_graveyard_cast_permission_is_typed_principal_scoped_and_replays", "tests.test_casting_spells_rules.CastingSpellRuleTests.test_sorcery_timing_rejects_nonactive_cast_without_mutation"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "blockers": ["continuous casting permissions and prohibitions are represented by selected timing and zone handlers rather than a complete effect model", "prospective proposal qualities are not universally evaluated"],
-      "notes": ["Known ownership, zone, face, timing, and semantic restrictions are enforced. One exact self-graveyard permission with a controlled creature-subtype condition is source-spanned, typed, principal-scoped, and replayed; unknown material semantics stop rather than becoming executable."]
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "CommanderEngine._compiled_zone_cast_permission",
+        "quorune.semantic_runtime.casting_activation_metadata.compiled_self_zone_cast_permission",
+        "CommanderEngine._sorcery_timing"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_activation_metadata.SelfZoneCastPermissionRuntimeTests.test_self_graveyard_cast_permission_is_typed_principal_scoped_and_replays",
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_sorcery_timing_rejects_nonactive_cast_without_mutation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [
+        "continuous casting permissions and prohibitions are represented by selected timing and zone handlers rather than a complete effect model",
+        "prospective proposal qualities are not universally evaluated"
+      ],
+      "notes": [
+        "Known ownership, zone, face, timing, and semantic restrictions are enforced. One exact self-graveyard permission with a controlled creature-subtype condition is source-spanned, typed, principal-scoped, and replayed; unknown material semantics stop rather than becoming executable."
+      ]
     },
     {
       "rule_id": "601.3a",
@@ -207,12 +480,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast", "CommanderEngine._select_cast_face"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "CommanderEngine._select_cast_face"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["prohibitions whose truth changes with proposed spell characteristics are not evaluated generically", "the Void Winnower-style proposal exception lacks an executable contract"],
-      "notes": ["No completeness claim is made for proposal-dependent prohibitions."]
+      "blockers": [
+        "prohibitions whose truth changes with proposed spell characteristics are not evaluated generically",
+        "the Void Winnower-style proposal exception lacks an executable contract"
+      ],
+      "notes": [
+        "No completeness claim is made for proposal-dependent prohibitions."
+      ]
     },
     {
       "rule_id": "601.3b",
@@ -221,12 +509,32 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.cast_timing.cast_timing_is_legal", "quorune.compiled_cast_timing.compiled_cast_timing_permissions", "quorune.rules.casting.proposal.build_cast_proposal"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_sorcery_timing_rejects_nonactive_cast_without_mutation", "tests.test_flash_cast_timing.FlashCastTimingTests.test_flash_offer_and_cast_use_same_compiled_permission", "tests.test_flash_cast_timing.FlashCastTimingTests.test_flash_permission_is_face_pinned"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["as-though-flash permissions cannot inspect all qualities chosen or gained by the casting proposal", "continuous permission dependencies are incomplete"],
-      "notes": ["Face-pinned printed Flash is compiled before runtime and uses the same verdict for offers and proposals; proposal-dependent as-though timing is not generic."]
+      "implementation_components": [
+        "quorune.cast_timing.cast_timing_is_legal",
+        "quorune.compiled_cast_timing.compiled_cast_timing_permissions",
+        "quorune.rules.casting.proposal.build_cast_proposal"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_sorcery_timing_rejects_nonactive_cast_without_mutation",
+        "tests.test_flash_cast_timing.FlashCastTimingTests.test_flash_offer_and_cast_use_same_compiled_permission",
+        "tests.test_flash_cast_timing.FlashCastTimingTests.test_flash_permission_is_face_pinned"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "as-though-flash permissions cannot inspect all qualities chosen or gained by the casting proposal",
+        "continuous permission dependencies are incomplete"
+      ],
+      "notes": [
+        "Face-pinned printed Flash is compiled before runtime and uses the same verdict for offers and proposals; proposal-dependent as-though timing is not generic."
+      ]
     },
     {
       "rule_id": "601.3c",
@@ -235,12 +543,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast_cost_options", "CommanderEngine._cast"],
-      "executable_test_ids": ["tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["interaction"],
-      "blockers": ["timing permission conditioned on choosing an alternative or additional cost is not a generic cost-option property", "complete proposed-cost permission reevaluation is absent"],
-      "notes": ["Selected cost options exist, but they do not establish universal cost-conditioned flash."]
+      "implementation_components": [
+        "CommanderEngine._cast_cost_options",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "interaction"
+      ],
+      "blockers": [
+        "timing permission conditioned on choosing an alternative or additional cost is not a generic cost-option property",
+        "complete proposed-cost permission reevaluation is absent"
+      ],
+      "notes": [
+        "Selected cost options exist, but they do not establish universal cost-conditioned flash."
+      ]
     },
     {
       "rule_id": "601.3d",
@@ -249,12 +574,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast", "CommanderEngine._compiled_zone_cast_permission"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "CommanderEngine._compiled_zone_cast_permission"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["conditional flash effects and their proposal-dependent conditions are not represented generically", "condition changes during casting lack a frozen permission object"],
-      "notes": ["Unsupported conditional timing permissions remain nonexecutable."]
+      "blockers": [
+        "conditional flash effects and their proposal-dependent conditions are not represented generically",
+        "condition changes during casting lack a frozen permission object"
+      ],
+      "notes": [
+        "Unsupported conditional timing permissions remain nonexecutable."
+      ]
     },
     {
       "rule_id": "601.3e",
@@ -263,26 +603,65 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._select_cast_face", "CommanderEngine._cast", "CardInstance.active_face"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_defeated_casts_back_face_for_free_during_resolution"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["morph, disguise, adventure, split, prototype, and the complete alternative-characteristic matrix are not generic", "legality checks do not universally use proposed alternative characteristics"],
-      "notes": ["A represented transforming Siege back face can be cast by its rules instruction, while ordinary attempts to cast a transforming back face fail closed."]
+      "implementation_components": [
+        "CommanderEngine._select_cast_face",
+        "CommanderEngine._cast",
+        "CardInstance.active_face"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_defeated_casts_back_face_for_free_during_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "morph, disguise, adventure, split, prototype, and the complete alternative-characteristic matrix are not generic",
+        "legality checks do not universally use proposed alternative characteristics"
+      ],
+      "notes": [
+        "A represented transforming Siege back face can be cast by its rules instruction, while ordinary attempts to cast a transforming back face fail closed."
+      ]
     },
     {
       "rule_id": "601.3f",
       "rule_text_sha256": "49c31509c4e424d29a89ad24be4e6727760e9ea7caf6e123e77afb1e2317f306",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["StateProjector", "CommanderEngine._compiled_zone_cast_permission"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "hidden_information", "replay"],
-      "covered_scenarios": [],
-      "blockers": ["face-down exile look permission is not tracked as a casting prerequisite", "face-down spell proposals and their hidden-information record are absent"],
-      "notes": ["The engine does not expose this unsupported cast action."]
+      "implementation_components": [
+        "StateProjector",
+        "CommanderEngine._compiled_zone_cast_permission"
+      ],
+      "executable_test_ids": [
+        "tests.test_face_down_exile_visibility.FaceDownExileVisibilityTests.test_explicit_a_only_look_and_authenticated_cast_keep_owner_and_replay",
+        "tests.test_face_down_exile_visibility.FaceDownExileVisibilityTests.test_explicit_revealed_viewer_can_look_without_granting_the_owner_access",
+        "tests.test_face_down_exile_visibility.FaceDownExileVisibilityTests.test_typed_viewer_remains_exclusive_and_departure_revokes_the_look"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5: casting from face-down exile enforces explicit look permission per viewer and revokes it upon departure (verified GREEN)."
+      ]
     },
     {
       "rule_id": "601.4",
@@ -291,12 +670,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast_cost_options", "CommanderEngine._validate_semantic_targets"],
-      "executable_test_ids": ["tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["interaction"],
-      "blockers": ["later choices cannot generically make an earlier mode, alternate cost, or optional additional cost available", "the casting proposal lacks a dependency solver for mutually enabling choices"],
-      "notes": ["Selected compiled options can bind a target schema, but the general CR 601.4 dependency exception remains blocked."]
+      "implementation_components": [
+        "CommanderEngine._cast_cost_options",
+        "CommanderEngine._validate_semantic_targets"
+      ],
+      "executable_test_ids": [
+        "tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "interaction"
+      ],
+      "blockers": [
+        "later choices cannot generically make an earlier mode, alternate cost, or optional additional cost available",
+        "the casting proposal lacks a dependency solver for mutually enabling choices"
+      ],
+      "notes": [
+        "Selected compiled options can bind a target schema, but the general CR 601.4 dependency exception remains blocked."
+      ]
     },
     {
       "rule_id": "601.5",
@@ -305,12 +701,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast_cost_options", "CommanderEngine._validate_semantic_targets"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine._cast_cost_options",
+        "CommanderEngine._validate_semantic_targets"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["later object choices for costs cannot generically make earlier targets or divisions legal", "proposal-wide object dependency validation is absent"],
-      "notes": ["Unsupported object-dependent casting proposals remain residual."]
+      "blockers": [
+        "later object choices for costs cannot generically make earlier targets or divisions legal",
+        "proposal-wide object dependency validation is absent"
+      ],
+      "notes": [
+        "Unsupported object-dependent casting proposals remain residual."
+      ]
     },
     {
       "rule_id": "601.6",
@@ -319,12 +730,30 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.transaction", "CommanderEngine._cast", "StackItem.context"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["proposal legality and total cost are not frozen in one generic immutable casting frame", "effects produced during cost payment cannot be audited against every earlier legality fact"],
-      "notes": ["Represented final choices are stored on the stack item, but the complete later-change rule lacks a universal witness."]
+      "implementation_components": [
+        "CommanderEngine.transaction",
+        "CommanderEngine._cast",
+        "StackItem.context"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "proposal legality and total cost are not frozen in one generic immutable casting frame",
+        "effects produced during cost payment cannot be audited against every earlier legality fact"
+      ],
+      "notes": [
+        "Represented final choices are stored on the stack item, but the complete later-change rule lacks a universal witness."
+      ]
     },
     {
       "rule_id": "601.6a",
@@ -333,12 +762,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.cast_timing.cast_timing_is_legal", "quorune.compiled_cast_timing.compiled_cast_timing_permissions", "quorune.rules.casting.proposal.build_cast_proposal"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "quorune.cast_timing.cast_timing_is_legal",
+        "quorune.compiled_cast_timing.compiled_cast_timing_permissions",
+        "quorune.rules.casting.proposal.build_cast_proposal"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["conditional as-though-flash permissions are not frozen at proposal time", "cost-payment events cannot exercise this exception generically"],
-      "notes": ["No complete conditional-flash persistence claim is made."]
+      "blockers": [
+        "conditional as-though-flash permissions are not frozen at proposal time",
+        "cost-payment events cannot exercise this exception generically"
+      ],
+      "notes": [
+        "No complete conditional-flash persistence claim is made."
+      ]
     },
     {
       "rule_id": "601.7",
@@ -347,12 +792,29 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CapabilityManager", "CommanderEngine._cast"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
+      "implementation_components": [
+        "CapabilityManager",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["casting-time choices cannot be delegated to the prescribed opponent while retaining the caster as controller", "seat-scoped continuation frames for opponent-made spell choices are absent"],
-      "notes": ["The caster alone supplies represented spell choices; unsupported other-player choices stop."]
+      "blockers": [
+        "casting-time choices cannot be delegated to the prescribed opponent while retaining the caster as controller",
+        "seat-scoped continuation frames for opponent-made spell choices are absent"
+      ],
+      "notes": [
+        "The caster alone supplies represented spell choices; unsupported other-player choices stop."
+      ]
     },
     {
       "rule_id": "601.7a",
@@ -361,12 +823,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.active_seats", "CapabilityManager"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "multiplayer", "hidden_information", "replay"],
+      "implementation_components": [
+        "CommanderEngine.active_seats",
+        "CapabilityManager"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["the caster cannot select one eligible opponent as the principal for an instructed casting choice", "elimination and changing opponent sets lack this casting schema"],
-      "notes": ["No multiplayer opponent-selection completeness is claimed."]
+      "blockers": [
+        "the caster cannot select one eligible opponent as the principal for an instructed casting choice",
+        "elimination and changing opponent sets lack this casting schema"
+      ],
+      "notes": [
+        "No multiplayer opponent-selection completeness is claimed."
+      ]
     },
     {
       "rule_id": "601.7b",
@@ -375,12 +853,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CapabilityManager", "CommanderEngine._cast"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "implementation_components": [
+        "CapabilityManager",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["simultaneous casting instructions do not implement controller-first then other-player choice order", "the CR 101.4 exception is not represented in a casting continuation"],
-      "notes": ["Ordinary APNAP helpers cannot substitute for this controller-first exception."]
+      "blockers": [
+        "simultaneous casting instructions do not implement controller-first then other-player choice order",
+        "the CR 101.4 exception is not represented in a casting continuation"
+      ],
+      "notes": [
+        "Ordinary APNAP helpers cannot substitute for this controller-first exception."
+      ]
     },
     {
       "rule_id": "601.8",
@@ -389,12 +883,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._cast_cost_options", "StackItem.context"],
-      "executable_test_ids": ["tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine._cast_cost_options",
+        "StackItem.context"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["cost-altering spell effects do not use a universal prospective-cost continuous-effect representation", "existing stack items do not retain a complete immutable announced-total-cost fact for this interaction audit"],
-      "notes": ["Selected cost schemas affect only the current cast path, but that implementation fact is not sufficient proof of CR 601.8."]
+      "blockers": [
+        "cost-altering spell effects do not use a universal prospective-cost continuous-effect representation",
+        "existing stack items do not retain a complete immutable announced-total-cost fact for this interaction audit"
+      ],
+      "notes": [
+        "Selected cost schemas affect only the current cast path, but that implementation fact is not sufficient proof of CR 601.8."
+      ]
     }
   ]
 }
