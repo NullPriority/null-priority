@@ -108,7 +108,39 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
             return apply_sacrifice_reveal_lesser(
                 host, effect, actor=actor, operation=op, reason=reason,
             )
+        from ..rules.industrial_advancement import (
+            SACRIFICE_FIELD as IND_ADV_SACRIFICE_FIELD, apply_sacrifice as apply_industrial_advancement_sacrifice,
+        )
+
+        if IND_ADV_SACRIFICE_FIELD in effect:
+            return apply_industrial_advancement_sacrifice(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
     if op == "move":
+        from ..rules.industrial_advancement import (
+            APPLY_FIELD as IND_ADV_APPLY_FIELD, apply_select as apply_industrial_advancement_select,
+        )
+
+        if IND_ADV_APPLY_FIELD in effect:
+            return apply_industrial_advancement_select(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.boonweaver_giant import (
+            APPLY_FIELD as BOONWEAVER_APPLY_FIELD, apply_aura_attach as apply_boonweaver_aura_attach,
+        )
+
+        if BOONWEAVER_APPLY_FIELD in effect:
+            return apply_boonweaver_aura_attach(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.sycorax_commander import (
+            APPLY_FIELD as SYCORAX_APPLY_FIELD, apply_branch as apply_sycorax_branch,
+        )
+
+        if SYCORAX_APPLY_FIELD in effect:
+            return apply_sycorax_branch(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
         from ..rules.selected_commander_entry import FIELD, apply_selected_commander_entry
         from ..rules.mixed_owner_library_choice import MOVE_FIELD
 

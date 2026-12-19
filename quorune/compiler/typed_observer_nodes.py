@@ -27,6 +27,9 @@ from .end_step_total_toughness import end_step_total_toughness_node
 from .sacrifice_reveal_creature_demon import sacrifice_reveal_creature_demon_node
 from .attack_exile_until_nonland import attack_exile_until_nonland_node
 from .end_step_sacrifice_reveal_lesser import end_step_sacrifice_reveal_lesser_node
+from .industrial_advancement import industrial_advancement_node
+from .boonweaver_giant import boonweaver_giant_node
+from .sycorax_commander import sycorax_commander_node
 
 
 def _optional_equipment_set_node(*, node_id, line, material_line, span, capability_registry,
@@ -221,6 +224,9 @@ def typed_observer_node(*, card_name, **source):
             or sacrifice_reveal_creature_demon_node(card_name=card_name, **source)
             or attack_exile_until_nonland_node(card_name=card_name, **source)
             or end_step_sacrifice_reveal_lesser_node(**source)
+            or industrial_advancement_node(**source)
+            or boonweaver_giant_node(**source)
+            or sycorax_commander_node(**source)
             or _optional_second_cast_token_attachment_node(**source)
             or bounty_node(**source)
             or fight_block_node(**source)
