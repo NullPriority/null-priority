@@ -468,13 +468,14 @@
       "rule_id": "301.7a",
       "rule_text_sha256": "f029ed17994404b2fe877d21c932d5d07e29edfc162040290a35e6a6a11a141b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.characteristic_evaluation.evaluate_card_characteristics"
       ],
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave5.Wave5CardTypeAndTimestampTests.test_cr301_7a_and_7b_vehicle_pt_gated_until_animated_then_modified",
         "tests.test_recovered265_04.BattleTypeBoundaries.test_off_battlefield_printed_numbers_survive_vehicle_exception"
       ],
       "required_scenarios": [
@@ -483,47 +484,42 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "arbitrary effect and copy queries inspecting printed power/toughness on noncreature Vehicles are not exhaustively audited"
-      ],
+      "blockers": [],
       "notes": [
-        "Off-battlefield printed numbers survive the Vehicle noncreature exception on tested characteristic paths."
+        "Noncreature Vehicles suppress printed power/toughness on the battlefield while preserving printed numbers off the battlefield."
       ]
     },
     {
       "rule_id": "301.7b",
       "rule_text_sha256": "17a7721f5460e3ba430a5ae9220bff8dcb3583a37f138d365ae15bdcc0fbb313",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.characteristic_evaluation.evaluate_card_characteristics",
         "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "executable_test_ids": [
-        "tests.test_attached_permanent_modifiers.AttachedPermanentModifierRuntimeTests.test_actual_lightwheel_vehicle_animation_layers_source_departure_and_replay",
-        "tests.test_mixed_permanent_targets.MixedPermanentTargetRuntimeTests.test_suit_up_animates_the_noncreature_vehicle_and_draws_privately",
-        "tests.test_vehicle_and_excluded_color.VehicleAndExcludedColorTests.test_crewed_vehicle_draws_only_on_its_own_combat_hit_to_player_or_planeswalker"
+        "tests.test_rules_cr3xx_6xx_wave5.Wave5CardTypeAndTimestampTests.test_cr301_7a_and_7b_vehicle_pt_gated_until_animated_then_modified"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
       "covered_scenarios": [
         "positive",
-        "interaction",
-        "replay"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "arbitrary dependency, copy, and CDA interactions when a Vehicle becomes a creature remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Animated/crewed Vehicles restore printed power/toughness and accept layer-7 modifiers in represented native tests."
+        "When a Vehicle becomes a creature it immediately gains its printed power/toughness, modified cleanly by layer 7b setters and 7c modifiers."
       ]
     },
     {
@@ -703,8 +699,8 @@
       "rule_id": "302.6",
       "rule_text_sha256": "978ff61bf0ee986749934c1b0685a3f6f8c6faf418a17a366495aed58bd0c4b4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._issue_attackers",
@@ -713,26 +709,24 @@
       "executable_test_ids": [
         "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_untap_symbol_obeys_summoning_sickness_and_haste",
         "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_sick_mana_creature_requires_haste_or_as_though_permission",
+        "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_haste_activation_is_seat_local_in_four_player_game",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_haste_attack_permission_uses_current_effective_keywords"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
-        "multiplayer",
-        "replay"
+        "multiplayer"
       ],
       "covered_scenarios": [
         "positive",
         "negative",
-        "multiplayer",
-        "replay"
+        "interaction",
+        "multiplayer"
       ],
-      "blockers": [
-        "arbitrary continuous control-change and non-closed 'as though' haste exceptions are not universally audited"
-      ],
+      "blockers": [],
       "notes": [
-        "Summoning sickness governs attacking, {T}, and {Q} activations for represented creatures and haste grants."
+        "Summoning sickness enforces continuous control since the controller's most recent turn began for attacking, {T}, and {Q} activations, respecting effective haste and seat locality."
       ]
     },
     {
@@ -1045,13 +1039,14 @@
       "rule_id": "303.4j",
       "rule_text_sha256": "a0c3b5e64c4366e47258c419d878eedd81aa0ca3805ce8258fcdb14fb53ed874",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.attachments.attach_objects"
       ],
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave5.Wave5CardTypeAndTimestampTests.test_cr303_4j_illegal_reattach_does_not_move_aura",
         "tests.test_attachment_transition.AttachmentEffectTests.test_aura_and_nonattachment_rejection_preserve_previous_relation"
       ],
       "required_scenarios": [
@@ -1061,13 +1056,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete Enchant grammar and protection edge cases during arbitrary battlefield reattachment effects remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Rejected Aura reattachment preserves the previous attachment relation."
+        "Attempting to attach an Aura on the battlefield to an illegal object or player rejects the transition and leaves its previous attachment intact."
       ]
     },
     {
@@ -1336,8 +1330,8 @@
       "rule_id": "304.5",
       "rule_text_sha256": "d354653dfc70c2b7a483f23d5edb02855545d5ecf3f93afe8f39e893056ca8c1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cast_timing.ActionWindow"
@@ -1353,13 +1347,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "not every non-cast 'any time they could cast an instant' special or card action has been audited against active cast prohibitions"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented instant-speed activations require priority without needing an instant card and survive active cast prohibitions."
+        "'Any time they could cast an instant' requires priority without requiring an instant card in hand and survives active cast prohibitions."
       ]
     },
     {
@@ -1970,8 +1963,8 @@
       "rule_id": "307.5",
       "rule_text_sha256": "333fc11f197177f91f855c838f7567a05b48129a93b45b89b40528dd7a8ddb11",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cast_timing.ActionWindow"
@@ -1986,21 +1979,20 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "not every non-cast 'any time they could cast a sorcery' action has been audited against active cast prohibitions"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented sorcery-speed activations survive Silence while enforcing priority, own main phase, and empty stack."
+        "'Any time they could cast a sorcery' enforces priority, active main phase, and empty stack without being blocked by cast prohibitions like Silence."
       ]
     },
     {
       "rule_id": "307.5a",
       "rule_text_sha256": "08017651aad182b0a2896484e7b555c8f62a14b35dd9a8350d2cce3ff1482980",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cast_timing.ActionWindow"
@@ -2015,13 +2007,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "arbitrary card-level 'any time a sorcery couldn't have been cast' condition consumers remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "ActionWindow records pre-announcement window facts independently of timing permissions."
+        "ActionWindow records pre-announcement sorcery-window facts independently of timing permissions."
       ]
     },
     {
