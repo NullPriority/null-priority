@@ -9,31 +9,32 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+# Constants migrated from retired quorune.compiler.p2_wire_b44 handlers to p2_wire_specs/sb_2.json.
+KUJATA_CH3_TEMPLATE_ID = 'summon-kujata-chapter-3-v1'
+MOG_XII_CH23_TEMPLATE_ID = 'summon-good-king-mog-xii-chapter-23-v1'
+P2_WIRE_B44_CAPABILITIES = {'Suffer the Past': 'spell.graveyard.exile_x_target_life_swing', 'Summon: Esper Valigarmanda': 'saga.valigarmanda.linked_exile_mana_cast', 'Summon: Good King Mog XII': 'saga.good_king_mog_xii.delayed_copy_non_saga_token', 'Summon: Kujata': 'saga.kujata.chapters_and_reflexive_discard_burn', 'Summon: Magus Sisters': 'saga.magus_sisters.random_modal_shield_fight', 'Summon: Valefor': 'saga.valefor.turn_order_greatest_mv_bounce_stun', "Summoner's Sending": 'trigger.end_step.exile_creature_gy_spirit_mv4'}
+P2_WIRE_B44_ORACLE_IDS = {'Suffer the Past': 'edf46ef0-159d-4f0b-ae14-14e0c8446382', 'Summon: Esper Valigarmanda': 'cecd2f49-8ccb-472d-9cf1-fd0f4d93546d', 'Summon: Good King Mog XII': '2148820c-85b6-4598-adf2-10873001a779', 'Summon: Kujata': '9fe77f70-85cf-4a18-9451-2fad4c341f07', 'Summon: Magus Sisters': '06f11ff8-cc99-411d-b00b-464ba4b7b87d', 'Summon: Valefor': '67d29e56-9ca8-46bc-9ee0-20184e867ce4', "Summoner's Sending": '46b01055-4839-4b95-aa53-b954e9669e03'}
+SUFFER_THE_PAST_CAPABILITY = 'spell.graveyard.exile_x_target_life_swing'
+SUFFER_THE_PAST_NAME = 'Suffer the Past'
+SUFFER_THE_PAST_TEMPLATE_ID = 'suffer-the-past-exile-x-life-swing-v1'
+SUMMONERS_SENDING_CAPABILITY = 'trigger.end_step.exile_creature_gy_spirit_mv4'
+SUMMONERS_SENDING_NAME = "Summoner's Sending"
+SUMMONERS_SENDING_TEMPLATE_ID = 'summoners-sending-end-step-spirit-v1'
+SUMMON_ESPER_VALIGARMANDA_CAPABILITY = 'saga.valigarmanda.linked_exile_mana_cast'
+SUMMON_ESPER_VALIGARMANDA_NAME = 'Summon: Esper Valigarmanda'
+SUMMON_GOOD_KING_MOG_XII_CAPABILITY = 'saga.good_king_mog_xii.delayed_copy_non_saga_token'
+SUMMON_GOOD_KING_MOG_XII_NAME = 'Summon: Good King Mog XII'
+SUMMON_KUJATA_CAPABILITY = 'saga.kujata.chapters_and_reflexive_discard_burn'
+SUMMON_KUJATA_NAME = 'Summon: Kujata'
+SUMMON_VALEFOR_CAPABILITY = 'saga.valefor.turn_order_greatest_mv_bounce_stun'
+SUMMON_VALEFOR_NAME = 'Summon: Valefor'
+VALEFOR_CH1_TEMPLATE_ID = 'summon-valefor-chapter-1-v1'
+VALIGARMANDA_CH1_TEMPLATE_ID = 'summon-esper-valigarmanda-chapter-1-v1'
+VALIGARMANDA_CH234_TEMPLATE_ID = 'summon-esper-valigarmanda-chapter-234-v1'
 from quorune.compiler.p2_wire_b44 import (
-    KUJATA_CH3_TEMPLATE_ID,
     MAGUS_SISTERS_MODAL_TEMPLATE_ID,
-    MOG_XII_CH23_TEMPLATE_ID,
-    P2_WIRE_B44_CAPABILITIES,
-    P2_WIRE_B44_ORACLE_IDS,
-    SUFFER_THE_PAST_CAPABILITY,
-    SUFFER_THE_PAST_NAME,
-    SUFFER_THE_PAST_TEMPLATE_ID,
-    SUMMONERS_SENDING_CAPABILITY,
-    SUMMONERS_SENDING_NAME,
-    SUMMONERS_SENDING_TEMPLATE_ID,
-    SUMMON_ESPER_VALIGARMANDA_CAPABILITY,
-    SUMMON_ESPER_VALIGARMANDA_NAME,
-    SUMMON_GOOD_KING_MOG_XII_CAPABILITY,
-    SUMMON_GOOD_KING_MOG_XII_NAME,
-    SUMMON_KUJATA_CAPABILITY,
-    SUMMON_KUJATA_NAME,
     SUMMON_MAGUS_SISTERS_CAPABILITY,
     SUMMON_MAGUS_SISTERS_NAME,
-    SUMMON_VALEFOR_CAPABILITY,
-    SUMMON_VALEFOR_NAME,
-    VALEFOR_CH1_TEMPLATE_ID,
-    VALIGARMANDA_CH1_TEMPLATE_ID,
-    VALIGARMANDA_CH234_TEMPLATE_ID,
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry

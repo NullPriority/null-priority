@@ -6,24 +6,23 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_b38 import (
-    MERCIFUL_MANDATE_CAPABILITY,
-    MERCIFUL_MANDATE_CAPS,
-    MIRROR_MATCH_CAPABILITY,
-    MIRROR_MATCH_CAPS,
-    NEW_BLOOD_CAPABILITY,
-    NEW_BLOOD_CAPS,
-    NILS_ATTACK_TAX_CAPABILITY,
-    NILS_ATTACK_TAX_CAPS,
-    NILS_END_STEP_CAPABILITY,
-    NILS_END_STEP_CAPS,
-    OBSERVED_STASIS_CAPABILITY,
-    OBSERVED_STASIS_CAPS,
-    OCCULT_EPIPHANY_CAPABILITY,
-    OCCULT_EPIPHANY_CAPS,
-    O_KAGACHI_CAPABILITY,
-    O_KAGACHI_CAPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_b38 handlers to p2_wire_specs/sb_2.json.
+MERCIFUL_MANDATE_CAPABILITY = 'spell.untap.all_creatures_optional_end_combat'
+MERCIFUL_MANDATE_CAPS = ('permanent.untap.all_creatures', 'spell.untap.all_creatures_optional_end_combat', 'turn.end_combat')
+MIRROR_MATCH_CAPABILITY = 'spell.token.copy_attackers_blocking_exile_eoc'
+MIRROR_MATCH_CAPS = ('spell.token.copy_attackers_blocking_exile_eoc', 'token.creation.fixed_copy', 'trigger.placement.apnap', 'zone.change.destination_replacement')
+NEW_BLOOD_CAPABILITY = 'spell.control.tap_vampire_cost_text_replace_creature_type'
+NEW_BLOOD_CAPS = ('continuous.control.fixed_resolution', 'cost.tap.controlled_untapped_resolution', 'spell.control.tap_vampire_cost_text_replace_creature_type')
+NILS_ATTACK_TAX_CAPABILITY = 'combat.declaration.counter_scaled_attack_tax'
+NILS_ATTACK_TAX_CAPS = ('combat.declaration.bound_static_rules', 'combat.declaration.counter_scaled_attack_tax')
+NILS_END_STEP_CAPABILITY = 'trigger.end_step.per_player_optional_plus_one_counter'
+NILS_END_STEP_CAPS = ('trigger.end_step.per_player_optional_plus_one_counter', 'trigger.placement.apnap')
+OBSERVED_STASIS_CAPABILITY = 'trigger.etb.aura_remove_from_combat_draw_tapped'
+OBSERVED_STASIS_CAPS = ('trigger.etb.aura_remove_from_combat_draw_tapped', 'trigger.placement.apnap')
+OCCULT_EPIPHANY_CAPABILITY = 'spell.draw_discard_x.spirit_flyers_per_card_type'
+OCCULT_EPIPHANY_CAPS = ('spell.draw_discard_x.spirit_flyers_per_card_type', 'token.creation.fixed_definition')
+O_KAGACHI_CAPABILITY = 'trigger.combat_damage.attacked_last_turn_exile_nonland'
+O_KAGACHI_CAPS = ('permanent.exile.effect', 'trigger.combat_damage.attacked_last_turn_exile_nonland', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b38 import (

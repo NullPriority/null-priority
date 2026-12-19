@@ -1,0 +1,3972 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "b34-saboteur-util-deekah-fractal-theorist",
+      "card_name": "Deekah, Fractal Theorist",
+      "face_name": "Deekah, Fractal Theorist",
+      "source": "p2_wire_b34_saboteur_util",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Magecraft — Whenever you cast or copy an instant or sorcery spell, create a 0/0 green and blue Fractal creature token. Put X +1/+1 counters on it, where X is that spell's mana value."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "deekah-magecraft-fractal-token-mv-counters-v1",
+          "effects": [
+            {
+              "op": "deekah_magecraft_fractal_token",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.magecraft.deekah_fractal_token_mv_counters"
+          ],
+          "reason": "Deekah, Fractal Theorist requires magecraft instant/sorcery cast or stack-copy trigger creating a 0/0 Fractal token with mana-value +1/+1 counters.",
+          "event": "cast_or_copy_instant_or_sorcery",
+          "mechanics": [
+            "magecraft",
+            "deekah-fractal-token",
+            "cr-707-10-copy-spell"
+          ],
+          "event_condition": {
+            "controller": "you",
+            "spell_types": [
+              "instant",
+              "sorcery"
+            ],
+            "copy_zone": "stack"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "b34-saboteur-util-fandaniel-telophoroi-ascian",
+      "card_name": "Fandaniel, Telophoroi Ascian",
+      "face_name": "Fandaniel, Telophoroi Ascian",
+      "source": "p2_wire_b34_saboteur_util",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, each opponent may sacrifice a nontoken creature of their choice. Each opponent who doesn't loses 2 life for each instant and sorcery card in your graveyard."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "fandaniel-end-step-nontoken-sac-or-life-loss-v1",
+          "effects": [
+            {
+              "op": "fandaniel_end_step_sac_or_life_loss",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.end_step.fandaniel_nontoken_sacrifice_or_life_loss"
+          ],
+          "reason": "Fandaniel, Telophoroi Ascian requires APNAP nontoken creature sacrifice choice, simultaneous sacrifice, and 2 life loss per instant/sorcery card in graveyard.",
+          "event": "beginning_of_end_step",
+          "mechanics": [
+            "fandaniel-end-step",
+            "apnap-simultaneous-sacrifice",
+            "graveyard-count-life-loss"
+          ],
+          "event_condition": {
+            "turn_owner": "you",
+            "step": "end_step"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "b34-saboteur-util-guiltfeeder",
+      "card_name": "Guiltfeeder",
+      "face_name": "Guiltfeeder",
+      "source": "p2_wire_b34_saboteur_util",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks and isn't blocked, defending player loses 1 life for each card in their graveyard."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "guiltfeeder-unblocked-graveyard-life-loss-v1",
+          "effects": [
+            {
+              "op": "guiltfeeder_unblocked_graveyard_life_loss",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.unblocked.guiltfeeder_graveyard_life_loss"
+          ],
+          "reason": "Guiltfeeder requires an attacks-and-isn't-blocked declare-blockers trigger causing the defending player to lose 1 life for each card in their graveyard.",
+          "event": "attacks_and_isnt_blocked",
+          "mechanics": [
+            "guiltfeeder-unblocked",
+            "cr-509-1h-unblocked-attacker"
+          ],
+          "event_condition": {
+            "step": "declare_blockers",
+            "blockers_declared_count": 0
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "b34-saboteur-util-heidegger-shinra-executive",
+      "card_name": "Heidegger, Shinra Executive",
+      "face_name": "Heidegger, Shinra Executive",
+      "source": "p2_wire_b34_saboteur_util",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, create a number of 1/1 white Soldier creature tokens equal to the number of opponents who control more creatures than you."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "heidegger-end-step-soldier-tokens-opponents-v1",
+          "effects": [
+            {
+              "op": "heidegger_end_step_soldier_tokens",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.end_step.heidegger_soldier_tokens_opponent_creatures"
+          ],
+          "reason": "Heidegger, Shinra Executive requires an end-step trigger creating 1/1 white Soldier tokens equal to opponents controlling more creatures than you.",
+          "event": "beginning_of_end_step",
+          "mechanics": [
+            "heidegger-end-step",
+            "soldier-token-catch-up"
+          ],
+          "event_condition": {
+            "turn_owner": "you",
+            "step": "end_step"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "b34-saboteur-util-hunter-s-prowess",
+      "card_name": "Hunter's Prowess",
+      "face_name": "Hunter's Prowess",
+      "source": "p2_wire_b34_saboteur_util",
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Until end of turn, target creature gets +3/+3 and gains trample and \"Whenever this creature deals combat damage to a player, draw that many cards.\""
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "hunters-prowess-pump-trample-combat-draw-v1",
+          "effects": [
+            {
+              "op": "hunters_prowess_pump_trample_combat_draw",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.pump.hunters_prowess_trample_combat_draw"
+          ],
+          "reason": "Hunter's Prowess requires granting +3/+3, trample, and a combat-damage-to-player draw trigger until end of turn.",
+          "event": "resolve",
+          "mechanics": [
+            "hunters-prowess",
+            "granted-combat-damage-draw-eot",
+            "cr-702-19-trample"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b35-incite-rebellion",
+      "card_name": "Incite Rebellion",
+      "face_name": "Incite Rebellion",
+      "source": "p2_wire_b35",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "For each player, Incite Rebellion deals damage to that player and each creature that player controls equal to the number of creatures they control."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b35-incite-rebellion-v1",
+          "effects": [
+            {
+              "op": "p2_b35_incite_rebellion",
+              "p2_b35_version": 1
+            }
+          ],
+          "capability_deps": [
+            "damage.amount.positive",
+            "spell.damage.each_player_and_their_creatures_equal_creature_count"
+          ],
+          "reason": "Incite Rebellion requires simultaneous damage to each player and each creature they control equal to their creature count.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b35-simultaneous-creature-count-damage",
+            "cr-104-4a-draw",
+            "cr-120-8-zero-damage"
+          ],
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b35-infernal-offering",
+      "card_name": "Infernal Offering",
+      "face_name": "Infernal Offering",
+      "source": "p2_wire_b35",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Choose an opponent. You and that player each sacrifice a creature. Each player who sacrificed a creature this way draws two cards."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b35-infernal-offering-sacrifice-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b35_infernal_offering_sacrifice_draw",
+              "p2_b35_version": 1
+            }
+          ],
+          "capability_deps": [
+            "choice.affected_player.fixed_sacrifice",
+            "spell.offering.choose_opponents_sacrifice_draw_sequential_reanimate",
+            "zone.reanimate.fixed_target"
+          ],
+          "reason": "Infernal Offering requires a non-targeting opponent choice on resolution with mandatory sacrifice and conditional draw 2.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b35-non-targeting-opponent-choice",
+            "cr-115-1-no-targets",
+            "cr-701-17a-sacrifice"
+          ],
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Choose an opponent. Return a creature card from your graveyard to the battlefield, then that player returns a creature card from their graveyard to the battlefield."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b35-infernal-offering-reanimate-v1",
+          "effects": [
+            {
+              "op": "p2_b35_infernal_offering_reanimate",
+              "p2_b35_version": 1
+            }
+          ],
+          "capability_deps": [
+            "choice.affected_player.fixed_sacrifice",
+            "spell.offering.choose_opponents_sacrifice_draw_sequential_reanimate",
+            "zone.reanimate.fixed_target"
+          ],
+          "reason": "Infernal Offering requires sequential non-targeting graveyard creature returns (caster first, then chosen opponent).",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b35-non-targeting-opponent-choice",
+            "p2-b35-sequential-graveyard-return",
+            "cr-608-2d-non-targeting-choice"
+          ],
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b35-intellectual-offering",
+      "card_name": "Intellectual Offering",
+      "face_name": "Intellectual Offering",
+      "source": "p2_wire_b35",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Choose an opponent. You and that player each draw three cards."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b35-intellectual-offering-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b35_intellectual_offering_draw",
+              "p2_b35_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.untap.effect",
+            "spell.offering.choose_opponents_draw_three_untap_nonlands"
+          ],
+          "reason": "Intellectual Offering requires a non-targeting opponent choice on resolution for mutual draw 3.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b35-non-targeting-opponent-choice",
+            "cr-115-1-no-targets"
+          ],
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Choose an opponent. Untap all nonland permanents you control and all nonland permanents that player controls."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b35-intellectual-offering-untap-v1",
+          "effects": [
+            {
+              "op": "p2_b35_intellectual_offering_untap",
+              "p2_b35_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.untap.effect",
+            "spell.offering.choose_opponents_draw_three_untap_nonlands"
+          ],
+          "reason": "Intellectual Offering requires a non-targeting opponent choice on resolution to untap all nonland permanents for both players.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b35-non-targeting-opponent-choice",
+            "cr-701-21b-untap"
+          ],
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b35-intet-the-dreamer",
+      "card_name": "Intet, the Dreamer",
+      "face_name": "Intet, the Dreamer",
+      "source": "p2_wire_b35",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Intet deals combat damage to a player, you may pay {2}{U}. If you do, exile the top card of your library face down. You may look at that card for as long as it remains exiled. You may play that card without paying its mana cost for as long as Intet remains on the battlefield."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b35-intet-the-dreamer-exile-play-v1",
+          "effects": [
+            {
+              "op": "p2_b35_intet_the_dreamer_trigger",
+              "p2_b35_version": 1,
+              "pay_cost": "{2}{U}"
+            }
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.pay_exile_top_face_down_linked_free_play",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.exile.linked_library_face_down"
+          ],
+          "reason": "Intet, the Dreamer requires a combat-damage-to-player trigger with optional {2}{U} payment, persistent look permission, and instance-linked free play permission.",
+          "event": "damage.dealt.self",
+          "mechanics": [
+            "p2-b35-intet-linked-face-down-exile",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-400-7-instance-linked-permission",
+            "cr-406-3-face-down-exile-look"
+          ],
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b35-ixidron",
+      "card_name": "Ixidron",
+      "face_name": "Ixidron",
+      "source": "p2_wire_b35",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "As this creature enters, turn all other nontoken creatures face down. (They're 2/2 creatures.)"
+          },
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "template_id": "p2-b35-ixidron-as-enters-face-down-v1",
+          "effects": [
+            {
+              "op": "p2_b35_ixidron_as_enters",
+              "p2_b35_version": 1
+            }
+          ],
+          "capability_deps": [
+            "replacement.etb.turn_other_nontoken_creatures_face_down",
+            "state_query.permanent.face_down_creature",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Ixidron requires an as-enters replacement turning all other already-present nontoken creatures face down as 2/2 colorless creatures.",
+          "event": "replace",
+          "mechanics": [
+            "p2-b35-ixidron-as-enters-face-down",
+            "cr-614-1c-as-enters-replacement",
+            "cr-708-2-face-down-characteristics",
+            "cr-708-6-differentiation"
+          ],
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b35-kaalia-of-the-vast",
+      "card_name": "Kaalia of the Vast",
+      "face_name": "Kaalia of the Vast",
+      "source": "p2_wire_b35",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Kaalia attacks an opponent, you may put an Angel, Demon, or Dragon creature card from your hand onto the battlefield tapped and attacking that opponent."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b35-kaalia-of-the-vast-attack-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b35_kaalia_of_the_vast_trigger",
+              "p2_b35_version": 1,
+              "subtypes": [
+                "Angel",
+                "Demon",
+                "Dragon"
+              ]
+            }
+          ],
+          "capability_deps": [
+            "trigger.attack_opponent.optional_angel_demon_dragon_hand_attacking",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Kaalia of the Vast requires an attack-opponent-only trigger putting an Angel/Demon/Dragon from hand onto the battlefield tapped and attacking that original defended player.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-b35-kaalia-attack-opponent-only",
+            "cr-508-3a-attacks-player",
+            "cr-508-4-enters-attacking",
+            "cr-508-4c-not-declared-attacker"
+          ],
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b35-keen-duelist",
+      "card_name": "Keen Duelist",
+      "face_name": "Keen Duelist",
+      "source": "p2_wire_b35",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of your upkeep, you and target opponent each reveal the top card of your library. You each lose life equal to the mana value of the card revealed by the other player. You each put the card you revealed into your hand."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b35-keen-duelist-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b35_keen_duelist_upkeep",
+              "p2_b35_version": 1
+            }
+          ],
+          "capability_deps": [
+            "library.reveal.top_mana_value_opponent_life",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.upkeep.mutual_reveal_top_cross_mana_value_life_loss_hand"
+          ],
+          "reason": "Keen Duelist requires an upkeep trigger targeting an opponent for mutual top-card reveal, cross mana-value life loss, and put to hand.",
+          "event": "step.begin",
+          "mechanics": [
+            "p2-b35-keen-duelist-mutual-reveal",
+            "cr-202-3-mana-value",
+            "cr-503-1-upkeep",
+            "cr-701-16a-reveal"
+          ],
+          "node_id": "front:n1",
+          "target_schema": {
+            "kind": "player",
+            "filter": "opponent",
+            "count": 1
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b36-kefka-dancing-mad",
+      "card_name": "Kefka, Dancing Mad",
+      "face_name": "Kefka, Dancing Mad",
+      "source": "p2_wire_b36",
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of your end step, exile a card at random from each opponent's graveyard. You may cast any number of spells from among cards exiled this way without paying their mana costs. Then each player who owns a spell you cast this way loses life equal to its mana value."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b36-kefka-end-step-graveyard-cast-v1",
+          "effects": [
+            {
+              "op": "p2_b36_kefka_end_step_cast",
+              "p2_b36_version": 1
+            }
+          ],
+          "capability_deps": [
+            "card.exile.public_graveyard",
+            "trigger.end_step.random_opponent_graveyard_free_cast_owner_lifeloss",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Kefka, Dancing Mad requires random opponent graveyard exile, optional free-cast with X=0 and no alternative costs, and owner life loss equal to mana value.",
+          "event": "phase.end_step.begin",
+          "mechanics": [
+            "p2-b36-random-opponent-gy-free-cast",
+            "cr-107-3b-x-equals-zero",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-608-2g-lifo-cast-order"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b36-kirri-talented-sprout",
+      "card_name": "Kirri, Talented Sprout",
+      "face_name": "Kirri, Talented Sprout",
+      "source": "p2_wire_b36",
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of each of your postcombat main phases, return target Plant, Treefolk, or land card from your graveyard to your hand."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b36-kirri-postcombat-regrow-v1",
+          "effects": [
+            {
+              "op": "p2_b36_kirri_postcombat_regrow",
+              "p2_b36_version": 1
+            }
+          ],
+          "capability_deps": [
+            "card.return.own_graveyard_to_owner_hand",
+            "static.tribal_lord_nonstacking_and_postcombat_regrow",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Kirri, Talented Sprout requires a postcombat main phase trigger returning target Plant, Treefolk, or land card from graveyard to hand.",
+          "event": "phase.postcombat_main.begin",
+          "mechanics": [
+            "p2-b36-postcombat-main-tribal-land-regrow",
+            "cr-505-1-postcombat-main-phase",
+            "cr-603-2-triggered-ability"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b36-kynaios-and-tiro-of-meletis",
+      "card_name": "Kynaios and Tiro of Meletis",
+      "face_name": "Kynaios and Tiro of Meletis",
+      "source": "p2_wire_b36",
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of your end step, draw a card. Each player may put a land card from their hand onto the battlefield, then each opponent who didn't draws a card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b36-kynaios-group-land-drop-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b36_kynaios_end_step",
+              "p2_b36_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.end_step.simultaneous_secret_land_drop_opponent_draw",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Kynaios and Tiro of Meletis requires controller draw, secret APNAP land selection with simultaneous entry, and draw for each opponent who did not put a land.",
+          "event": "phase.end_step.begin",
+          "mechanics": [
+            "p2-b36-simultaneous-secret-land-drop",
+            "cr-101-4-apnap-choices",
+            "cr-121-1-draw",
+            "cr-608-2f-simultaneous-entry"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b36-lazotep-quarry",
+      "card_name": "Lazotep Quarry",
+      "face_name": "Lazotep Quarry",
+      "source": "p2_wire_b36",
+      "nodes": [
+        {
+          "match": {
+            "equals": "{X}{2}, {T}, Sacrifice a Desert: Exile target creature card with mana value X from your graveyard. Create a token that's a copy of it, except it's a 4/4 black Zombie. Activate only as a sorcery."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b36-lazotep-quarry-eternalize-v1",
+          "effects": [
+            {
+              "op": "p2_b36_lazotep_quarry_eternalize",
+              "p2_b36_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activated.sorcery.exile_mv_x_creature_create_zombie_copy",
+            "card.exile.public_graveyard",
+            "token.creation.fixed_copy",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Lazotep Quarry requires sorcery-speed activation sacrificing a Desert to exile a creature card of mana value X and create a 4/4 black Zombie token copy.",
+          "event": "activate",
+          "mechanics": [
+            "p2-b36-sorcery-eternalize-mv-x",
+            "cr-107-3b-copied-x-zero",
+            "cr-307-5-sorcery-speed",
+            "cr-707-9b-707-9d-copiable-overrides"
+          ],
+          "cost": {
+            "mana": "{X}{2}",
+            "tap": true,
+            "sacrifice_subtype": "Desert"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b36-legions-to-ashes",
+      "card_name": "Legions to Ashes",
+      "face_name": "Legions to Ashes",
+      "source": "p2_wire_b36",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Exile target nonland permanent an opponent controls and all tokens that player controls with the same name as that permanent."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b36-legions-to-ashes-exile-v1",
+          "effects": [
+            {
+              "op": "p2_b36_legions_to_ashes_resolve",
+              "p2_b36_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.exile.effect",
+            "spell.exile_target_nonland_and_same_name_tokens",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Legions to Ashes requires exiling target opponent-controlled nonland permanent and all same-name tokens controlled by that player, fizzling if target is illegal.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b36-exile-target-and-same-name-tokens",
+            "cr-111-1-tokens",
+            "cr-201-2-card-name",
+            "cr-608-2b-fizzle-illegal-target"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b36-loamcrafter-faun",
+      "card_name": "Loamcrafter Faun",
+      "face_name": "Loamcrafter Faun",
+      "source": "p2_wire_b36",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When this creature enters, you may discard one or more land cards. When you do, return up to that many target nonland permanent cards from your graveyard to your hand."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b36-loamcrafter-faun-reflexive-regrow-v1",
+          "effects": [
+            {
+              "op": "p2_b36_loamcrafter_faun_etb",
+              "p2_b36_version": 1
+            }
+          ],
+          "capability_deps": [
+            "card.return.own_graveyard_to_owner_hand",
+            "trigger.etb.optional_land_discard_reflexive_regrow",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Loamcrafter Faun requires an ETB optional land discard emitting a CR 603.12 reflexive trigger whose targets are chosen when stacked.",
+          "event": "permanent.enters_battlefield",
+          "mechanics": [
+            "p2-b36-optional-land-discard-reflexive-regrow",
+            "cr-603-12-reflexive-triggered-abilities",
+            "cr-608-2b-partial-resolution",
+            "cr-701-8-discard"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b36-loaming-shaman",
+      "card_name": "Loaming Shaman",
+      "face_name": "Loaming Shaman",
+      "source": "p2_wire_b36",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When this creature enters, target player shuffles any number of target cards from their graveyard into their library."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b36-loaming-shaman-shuffle-v1",
+          "effects": [
+            {
+              "op": "p2_b36_loaming_shaman_etb",
+              "p2_b36_version": 1
+            }
+          ],
+          "capability_deps": [
+            "library.shuffle.target_player_selected_graveyard_cards",
+            "trigger.etb.target_player_shuffle_targeted_graveyard_cards",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Loaming Shaman requires targeting a player and any number of cards in their graveyard, still shuffling on 0 or all-illegal card targets but fizzling if target player is illegal.",
+          "event": "permanent.enters_battlefield",
+          "mechanics": [
+            "p2-b36-target-player-graveyard-shuffle",
+            "cr-608-2b-partial-resolution",
+            "cr-701-20-shuffle"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b37-magma-opus",
+      "card_name": "Magma Opus",
+      "face_name": "Magma Opus",
+      "source": "p2_wire_b37",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Magma Opus deals 4 damage divided as you choose among any number of targets. Tap two target permanents. Create a 4/4 blue and red Elemental creature token. Draw two cards."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "magma-opus-divided-damage-tap-token-draw-v1",
+          "effects": [
+            {
+              "op": "magma_opus_divided_damage_tap_token_draw",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.mixed.magma_opus_damage_tap_elemental_draw"
+          ],
+          "reason": "Magma Opus requires cast-time divided 4 damage across 1-4 targets, 2 distinct target permanents to tap, full-fizzle check, 4/4 U/R Elemental token creation, and drawing two cards.",
+          "event": "resolve",
+          "mechanics": [
+            "magma-opus-divided-damage",
+            "cr-601-2d-divided-damage",
+            "cr-608-2b-illegal-targets"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "b37-mana-charged-dragon",
+      "card_name": "Mana-Charged Dragon",
+      "face_name": "Mana-Charged Dragon",
+      "source": "p2_wire_b37",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Join forces — Whenever this creature attacks or blocks, each player starting with you may pay any amount of mana. This creature gets +X/+0 until end of turn, where X is the total amount of mana paid this way."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "mana-charged-dragon-join-forces-pump-v1",
+          "effects": [
+            {
+              "op": "mana_charged_dragon_join_forces_pump",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.join_forces.mana_charged_dragon_attack_block_pump"
+          ],
+          "reason": "Mana-Charged Dragon requires Join forces APNAP mana payments on attack or block granting +X/+0 until end of turn.",
+          "event": "creature.attacks_or_blocks",
+          "mechanics": [
+            "mana-charged-dragon-join-forces",
+            "cr-101-4-apnap-order",
+            "cr-207-2c-ability-word-join-forces"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "b37-manaform-hellkite",
+      "card_name": "Manaform Hellkite",
+      "face_name": "Manaform Hellkite",
+      "source": "p2_wire_b37",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a noncreature spell, create an X/X red Dragon Illusion creature token with flying and haste, where X is the amount of mana spent to cast that spell. Exile that token at the beginning of the next end step."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "manaform-hellkite-noncreature-illusion-token-v1",
+          "effects": [
+            {
+              "op": "manaform_hellkite_noncreature_illusion_token",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.spell_cast.manaform_hellkite_mana_spent_dragon_illusion"
+          ],
+          "reason": "Manaform Hellkite requires tracking actual mana spent on a noncreature spell cast to create an X/X flying haste Dragon Illusion token and exile it at the beginning of the next end step.",
+          "event": "spell.cast",
+          "mechanics": [
+            "manaform-hellkite-mana-spent-token",
+            "cr-601-2h-mana-spent",
+            "cr-603-7-delayed-trigger"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "b37-manifold-insights",
+      "card_name": "Manifold Insights",
+      "face_name": "Manifold Insights",
+      "source": "p2_wire_b37",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Reveal the top ten cards of your library. Starting with the next opponent in turn order, each opponent chooses a different nonland card from among them. Put the chosen cards into your hand and the rest on the bottom of your library in a random order."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "manifold-insights-opponent-nonland-pick-v1",
+          "effects": [
+            {
+              "op": "manifold_insights_opponent_nonland_pick",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.library_reveal.manifold_insights_opponent_nonland_pick"
+          ],
+          "reason": "Manifold Insights requires revealing the top ten cards, turn-order distinct nonland opponent choices (with shortage auto-hand rule), and random-order bottom placement atomically.",
+          "event": "resolve",
+          "mechanics": [
+            "manifold-insights-reveal-pick",
+            "cr-101-4-turn-order",
+            "cr-701-16-reveal"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "b37-marshland-bloodcaster",
+      "card_name": "Marshland Bloodcaster",
+      "face_name": "Marshland Bloodcaster",
+      "source": "p2_wire_b37",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}{B}, {T}: Rather than pay the mana cost of the next spell you cast this turn, you may pay life equal to that spell's mana value."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "marshland-bloodcaster-next-spell-life-v1",
+          "effects": [
+            {
+              "op": "marshland_bloodcaster_next_spell_life",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.alt_cost.marshland_bloodcaster_next_spell_life"
+          ],
+          "reason": "Marshland Bloodcaster requires a one-shot next-spell alternative cost allowing life equal to mana value (forcing X=0, incompatible with other alternative costs, consumed even if declined).",
+          "event": "activate",
+          "mechanics": [
+            "marshland-bloodcaster-life-alt-cost",
+            "cr-118-9-alternative-costs",
+            "cr-107-3b-x-zero-alternative"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "b37-marvo-deep-operative",
+      "card_name": "Marvo, Deep Operative",
+      "face_name": "Marvo, Deep Operative",
+      "source": "p2_wire_b37",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Marvo attacks, clash with defending player."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "marvo-deep-operative-attack-clash-v1",
+          "effects": [
+            {
+              "op": "marvo_attack_clash",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.attack.marvo_clash_and_win_free_cast"
+          ],
+          "reason": "Marvo, Deep Operative requires clash resolution with the defending player on attack (top-card reveal, optional top/bottom placement, MV comparison).",
+          "event": "creature.attacks",
+          "mechanics": [
+            "marvo-attack-clash",
+            "cr-701-30-clash"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you win a clash, draw a card. Then you may cast a spell from your hand with mana value 8 or less without paying its mana cost."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "marvo-deep-operative-win-clash-free-cast-v1",
+          "effects": [
+            {
+              "op": "marvo_win_clash_draw_free_cast",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.attack.marvo_clash_and_win_free_cast"
+          ],
+          "reason": "Marvo, Deep Operative requires drawing a card on winning a clash and optionally casting a spell from hand with mana value 8 or less without paying its mana cost.",
+          "event": "clash.won",
+          "mechanics": [
+            "marvo-win-clash-free-cast",
+            "cr-701-30-clash",
+            "cr-118-9-without-paying-mana-cost"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "b38-merciful-mandate",
+      "card_name": "Merciful Mandate",
+      "face_name": "Merciful Mandate",
+      "source": "p2_wire_b38",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Untap all creatures you control. If it's a combat phase, you may end the combat phase."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b38-merciful-mandate-v1",
+          "effects": [
+            {
+              "op": "p2_b38_merciful_mandate_resolve",
+              "p2_b38_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.untap.all_creatures",
+            "spell.untap.all_creatures_optional_end_combat",
+            "turn.end_combat"
+          ],
+          "reason": "Merciful Mandate requires untapping all controlled creatures and optionally ending the combat phase (exiling the stack, running SBAs, skipping EOC).",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b38-merciful-mandate",
+            "cr-701-21b-untap",
+            "cr-725-2-end-combat-phase"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b38-mirror-match",
+      "card_name": "Mirror Match",
+      "face_name": "Mirror Match",
+      "source": "p2_wire_b38",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each creature attacking you or a planeswalker you control, create a token that's a copy of that creature and that's blocking that creature. Exile those tokens at end of combat."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b38-mirror-match-v1",
+          "effects": [
+            {
+              "op": "p2_b38_mirror_match_resolve",
+              "p2_b38_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.token.copy_attackers_blocking_exile_eoc",
+            "token.creation.fixed_copy",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Mirror Match requires creating blocking copy tokens for each creature attacking you or a planeswalker you control and exiling those tokens at end of combat.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b38-mirror-match",
+            "cr-509-blocking-tokens",
+            "cr-603-7-delayed-triggered-abilities",
+            "cr-707-2-copiable-values"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b38-new-blood",
+      "card_name": "New Blood",
+      "face_name": "New Blood",
+      "source": "p2_wire_b38",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, tap an untapped Vampire you control.\nGain control of target creature. Change the text of that creature by replacing all instances of one creature type with Vampire."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b38-new-blood-v1",
+          "effects": [
+            {
+              "op": "p2_b38_new_blood_resolve",
+              "p2_b38_version": 1
+            }
+          ],
+          "capability_deps": [
+            "continuous.control.fixed_resolution",
+            "cost.tap.controlled_untapped_resolution",
+            "spell.control.tap_vampire_cost_text_replace_creature_type"
+          ],
+          "reason": "New Blood requires tapping an untapped Vampire as an additional cost, gaining control of target creature, and replacing one creature type with Vampire in printed text.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b38-new-blood",
+            "cr-118-8-additional-cost",
+            "cr-612-text-changing-effects",
+            "cr-613-1b-layer-2-control"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b38-nils-discipline-enforcer",
+      "card_name": "Nils, Discipline Enforcer",
+      "face_name": "Nils, Discipline Enforcer",
+      "source": "p2_wire_b38",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, for each player, put a +1/+1 counter on up to one target creature that player controls."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b38-nils-end-step-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b38_nils_end_step_trigger",
+              "p2_b38_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.end_step.per_player_optional_plus_one_counter",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Nils, Discipline Enforcer requires an end-step trigger putting a +1/+1 counter on up to one target creature each player controls.",
+          "event": "step.begin",
+          "mechanics": [
+            "p2-b38-nils-end-step",
+            "cr-122-1-counters",
+            "cr-603-2-triggered-abilities"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Each creature with one or more counters on it can't attack you or planeswalkers you control unless its controller pays {X}, where X is the number of counters on that creature."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b38-nils-attack-tax-v1",
+          "effects": [
+            {
+              "op": "p2_b38_nils_attack_tax",
+              "p2_b38_version": 1
+            }
+          ],
+          "capability_deps": [
+            "combat.declaration.bound_static_rules",
+            "combat.declaration.counter_scaled_attack_tax"
+          ],
+          "reason": "Nils, Discipline Enforcer requires a variable attack tax equal to the total number of counters on each attacking creature targeting you or your planeswalkers.",
+          "event": "combat.declare_attackers.cost",
+          "mechanics": [
+            "p2-b38-nils-attack-tax",
+            "cr-508-1d-attack-costs",
+            "cr-122-1-counters"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b38-o-kagachi-vengeful-kami",
+      "card_name": "O-Kagachi, Vengeful Kami",
+      "face_name": "O-Kagachi, Vengeful Kami",
+      "source": "p2_wire_b38",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever O-Kagachi deals combat damage to a player, if that player attacked you during their last turn, exile target nonland permanent that player controls."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b38-o-kagachi-exile-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b38_o_kagachi_trigger",
+              "p2_b38_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.exile.effect",
+            "trigger.combat_damage.attacked_last_turn_exile_nonland",
+            "trigger.placement.apnap"
+          ],
+          "reason": "O-Kagachi, Vengeful Kami requires an intervening-if combat damage trigger checking declared-player-attack history from the damaged player's last turn.",
+          "event": "creature.combat_damage.player",
+          "mechanics": [
+            "p2-b38-o-kagachi",
+            "cr-508-3a-declared-attacker-history",
+            "cr-603-4-intervening-if"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b38-observed-stasis",
+      "card_name": "Observed Stasis",
+      "face_name": "Observed Stasis",
+      "source": "p2_wire_b38",
+      "expected_node_count": 4,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this Aura enters, remove enchanted creature from combat. Then draw a card for each tapped creature its controller controls."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b38-observed-stasis-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b38_observed_stasis_etb",
+              "p2_b38_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.etb.aura_remove_from_combat_draw_tapped",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Observed Stasis requires an ETB trigger removing the enchanted creature from combat (without untapping) and drawing a card per tapped creature its controller controls.",
+          "event": "permanent.enter.self",
+          "mechanics": [
+            "p2-b38-observed-stasis",
+            "cr-506-4-remove-from-combat",
+            "cr-121-1-draw"
+          ],
+          "node_id": "front:n3",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b38-occult-epiphany",
+      "card_name": "Occult Epiphany",
+      "face_name": "Occult Epiphany",
+      "source": "p2_wire_b38",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw X cards, then discard X cards. Create a 1/1 white Spirit creature token with flying for each card type among cards discarded this way."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b38-occult-epiphany-v1",
+          "effects": [
+            {
+              "op": "p2_b38_occult_epiphany_resolve",
+              "p2_b38_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.draw_discard_x.spirit_flyers_per_card_type",
+            "token.creation.fixed_definition"
+          ],
+          "reason": "Occult Epiphany requires drawing X cards, discarding X cards, and creating a 1/1 white Spirit token with flying for each distinct CR 205.2a card type discarded.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b38-occult-epiphany",
+            "cr-205-2a-card-types",
+            "cr-111-tokens"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b39-oona-queen-of-the-fae",
+      "card_name": "Oona, Queen of the Fae",
+      "face_name": "Oona, Queen of the Fae",
+      "source": "p2_wire_b39",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{X}{U/B}: Choose a color. Target opponent exiles the top X cards of their library. For each card of the chosen color exiled this way, create a 1/1 blue and black Faerie Rogue creature token with flying."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b39-oona-queen-of-the-fae-v1",
+          "effects": [
+            {
+              "op": "p2_b39_oona_activate",
+              "p2_b39_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.mana_cost.announced_x",
+            "activation.x_hybrid.choose_color_exile_top_faerie_tokens",
+            "token.creation.fixed_definition",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Oona, Queen of the Fae requires an {X}{U/B} activated ability targeting an opponent, choosing a color on resolution, exiling top X cards, and creating 1/1 blue and black Faerie Rogue tokens with flying.",
+          "event": "activate",
+          "mechanics": [
+            "p2-b39-oona-x-hybrid-exile-tokens",
+            "cr-107-3a-announced-x",
+            "cr-602-2-activate-ability",
+            "cr-608-2d-resolution-color-choice"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b39-oros-the-avenger",
+      "card_name": "Oros, the Avenger",
+      "face_name": "Oros, the Avenger",
+      "source": "p2_wire_b39",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Oros deals combat damage to a player, you may pay {2}{W}. If you do, Oros deals 3 damage to each nonwhite creature."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b39-oros-the-avenger-v1",
+          "effects": [
+            {
+              "op": "p2_b39_oros_trigger",
+              "p2_b39_version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.optional_pay_nonwhite_creature_sweep",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Oros, the Avenger requires a combat-damage-to-player trigger with an optional {2}{W} payment dealing 3 damage to each nonwhite creature.",
+          "event": "damage.dealt.self",
+          "mechanics": [
+            "p2-b39-oros-combat-damage-optional-sweep",
+            "cr-120-3-damage",
+            "cr-603-2-triggered-ability",
+            "cr-603-5-optional-cost-on-resolution"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b39-parapet-thrasher",
+      "card_name": "Parapet Thrasher",
+      "face_name": "Parapet Thrasher",
+      "source": "p2_wire_b39",
+      "expected_node_count": 5,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more Dragons you control deal combat damage to an opponent, choose one that hasn't been chosen this turn —"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b39-parapet-thrasher-modal-v1",
+          "effects": [
+            {
+              "op": "p2_b39_parapet_thrasher_trigger",
+              "p2_b39_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.destroy.effect",
+            "trigger.combat_damage.dragon_modal_once_per_turn_three_modes",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Parapet Thrasher requires a Dragon combat-damage modal trigger with per-turn unique mode tracking across three modes.",
+          "event": "damage.dealt",
+          "mechanics": [
+            "p2-b39-parapet-thrasher-unique-turn-modal",
+            "cr-603-2-triggered-ability",
+            "cr-700-2-modal-abilities",
+            "cr-700-2d-choose-not-chosen-this-turn"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "• Destroy target artifact that opponent controls."
+          },
+          "kind": "modal_choice",
+          "active_zone": "stack",
+          "template_id": "p2-b39-parapet-thrasher-mode-1-v1",
+          "effects": [
+            {
+              "op": "p2_b39_parapet_thrasher_mode_destroy_artifact",
+              "p2_b39_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.destroy.effect",
+            "trigger.combat_damage.dragon_modal_once_per_turn_three_modes",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Parapet Thrasher requires a Dragon combat-damage modal trigger with per-turn unique mode tracking across three modes.",
+          "event": "modal.mode",
+          "mechanics": [
+            "p2-b39-parapet-thrasher-unique-turn-modal",
+            "cr-603-2-triggered-ability",
+            "cr-700-2-modal-abilities",
+            "cr-700-2d-choose-not-chosen-this-turn"
+          ],
+          "node_id": "front:n3",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "• This creature deals 4 damage to each other opponent."
+          },
+          "kind": "modal_choice",
+          "active_zone": "stack",
+          "template_id": "p2-b39-parapet-thrasher-mode-2-v1",
+          "effects": [
+            {
+              "op": "p2_b39_parapet_thrasher_mode_damage_other_opponents",
+              "p2_b39_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.destroy.effect",
+            "trigger.combat_damage.dragon_modal_once_per_turn_three_modes",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Parapet Thrasher requires a Dragon combat-damage modal trigger with per-turn unique mode tracking across three modes.",
+          "event": "modal.mode",
+          "mechanics": [
+            "p2-b39-parapet-thrasher-unique-turn-modal",
+            "cr-603-2-triggered-ability",
+            "cr-700-2-modal-abilities",
+            "cr-700-2d-choose-not-chosen-this-turn"
+          ],
+          "node_id": "front:n4",
+          "node_index": 3,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "• Exile the top card of your library. You may play it this turn."
+          },
+          "kind": "modal_choice",
+          "active_zone": "stack",
+          "template_id": "p2-b39-parapet-thrasher-mode-3-v1",
+          "effects": [
+            {
+              "op": "p2_b39_parapet_thrasher_mode_impulse_exile",
+              "p2_b39_version": 1
+            }
+          ],
+          "capability_deps": [
+            "permanent.destroy.effect",
+            "trigger.combat_damage.dragon_modal_once_per_turn_three_modes",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Parapet Thrasher requires a Dragon combat-damage modal trigger with per-turn unique mode tracking across three modes.",
+          "event": "modal.mode",
+          "mechanics": [
+            "p2-b39-parapet-thrasher-unique-turn-modal",
+            "cr-603-2-triggered-ability",
+            "cr-700-2-modal-abilities",
+            "cr-700-2d-choose-not-chosen-this-turn"
+          ],
+          "node_id": "front:n5",
+          "node_index": 4,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b39-parting-thoughts",
+      "card_name": "Parting Thoughts",
+      "face_name": "Parting Thoughts",
+      "source": "p2_wire_b39",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy target creature. You draw X cards and you lose X life, where X is the number of counters on that creature."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b39-parting-thoughts-v1",
+          "effects": [
+            {
+              "op": "p2_b39_parting_thoughts_resolve",
+              "p2_b39_version": 1
+            }
+          ],
+          "capability_deps": [
+            "library.draw.current_turn_settlement",
+            "life.change.effect",
+            "permanent.destroy.effect",
+            "spell.destroy_creature.draw_and_lose_life_per_counter"
+          ],
+          "reason": "Parting Thoughts requires destroying a target creature and counting all counters after +1/+1 and -1/-1 SBA cancellation to draw X and lose X life.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b39-parting-thoughts-counter-draw-life",
+            "cr-122-1-counters",
+            "cr-701-7-destroy",
+            "cr-704-5q-plus-minus-counter-cancellation"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b39-praetor-s-counsel",
+      "card_name": "Praetor's Counsel",
+      "face_name": "Praetor's Counsel",
+      "source": "p2_wire_b39",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return all cards from your graveyard to your hand. Exile Praetor's Counsel. You have no maximum hand size for the rest of the game."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b39-praetors-counsel-v1",
+          "effects": [
+            {
+              "op": "p2_b39_praetors_counsel_resolve",
+              "p2_b39_version": 1
+            }
+          ],
+          "capability_deps": [
+            "hand.cleanup.no_maximum_for_game",
+            "spell.return_all_graveyard.exile_self_no_max_hand_size",
+            "zone.change.destination_replacement",
+            "zone.return.own_graveyard_choice"
+          ],
+          "reason": "Praetor's Counsel requires returning all cards from your graveyard to hand, exiling itself, and applying a timestamped no-maximum-hand-size modifier.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b39-praetors-counsel-return-all-no-max-hand",
+            "cr-402-2-maximum-hand-size",
+            "cr-608-2-resolve-spell",
+            "cr-613-7-timestamp-order"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b39-predators-hour",
+      "card_name": "Predators' Hour",
+      "face_name": "Predators' Hour",
+      "source": "p2_wire_b39",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Until end of turn, creatures you control gain menace and \"Whenever this creature deals combat damage to a player, exile the top card of that player's library face down. You may look at and play that card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast that spell.\""
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b39-predators-hour-v1",
+          "effects": [
+            {
+              "op": "p2_b39_predators_hour_resolve",
+              "p2_b39_version": 1
+            }
+          ],
+          "capability_deps": [
+            "combat.block.menace",
+            "spell.grant_menace_and_face_down_impulse_any_color_eot",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Predators' Hour requires snapshotting controlled creatures at resolution to grant menace and a face-down impulse exile combat-damage trigger.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b39-predators-hour-menace-face-down-impulse",
+            "cr-406-3-face-down-exile",
+            "cr-608-2-resolve-spell",
+            "cr-702-111-menace"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b40-primordial-mist",
+      "card_name": "Primordial Mist",
+      "face_name": "Primordial Mist",
+      "source": "p2_wire_b40",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, you may manifest the top card of your library."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b40-primordial-mist-end-step-manifest-v1",
+          "effects": [
+            {
+              "op": "p2_b40_primordial_mist_manifest",
+              "p2_b40_version": 1
+            }
+          ],
+          "capability_deps": [
+            "keyword_action.manifest.card",
+            "permanent.exile.effect",
+            "permanent.manifest.end_step_optional_and_exile_play",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Primordial Mist requires optional end-step manifest with privacy-safe face-down permanent tracking.",
+          "event": "step.end.begin",
+          "mechanics": [
+            "p2-b40-primordial-mist",
+            "cr-701-40-manifest",
+            "cr-708-2-face-down-permanents"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Exile a face-down permanent you control face up: You may play that card this turn."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b40-primordial-mist-exile-play-v1",
+          "effects": [
+            {
+              "op": "p2_b40_primordial_mist_exile_play",
+              "p2_b40_version": 1
+            }
+          ],
+          "capability_deps": [
+            "keyword_action.manifest.card",
+            "permanent.exile.effect",
+            "permanent.manifest.end_step_optional_and_exile_play",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Primordial Mist requires exiling a face-down permanent face up as a cost and granting play permission for this turn under normal timing rules.",
+          "event": "ability.activated",
+          "mechanics": [
+            "p2-b40-primordial-mist",
+            "cr-708-9-exile-face-up",
+            "cr-601-2-play-permission-timing"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b40-professor-hojo",
+      "card_name": "Professor Hojo",
+      "face_name": "Professor Hojo",
+      "source": "p2_wire_b40",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "The first activated ability you activate during your turn that targets a creature you control costs {2} less to activate."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b40-professor-hojo-ability-discount-v1",
+          "effects": [
+            {
+              "op": "p2_b40_professor_hojo_discount",
+              "p2_b40_version": 1
+            }
+          ],
+          "capability_deps": [
+            "creature.activated_target.first_discount_and_once_turn_draw",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Professor Hojo requires tracking the first activated ability activated during your turn targeting a creature you control for a {2} generic discount.",
+          "mechanics": [
+            "p2-b40-professor-hojo",
+            "cr-601-2f-generic-cost-reduction",
+            "once-per-turn-activated-ability-discount"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Whenever one or more creatures you control become the target of an activated ability, draw a card. This ability triggers only once each turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b40-professor-hojo-target-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b40_professor_hojo_draw",
+              "p2_b40_version": 1
+            }
+          ],
+          "capability_deps": [
+            "creature.activated_target.first_discount_and_once_turn_draw",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Professor Hojo requires a once-per-turn trigger when one or more creatures you control become the target of an activated ability.",
+          "event": "permanent.targeted_by_activated_ability",
+          "mechanics": [
+            "p2-b40-professor-hojo",
+            "cr-603-2-triggered-abilities",
+            "once-per-turn-trigger-limit"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b40-progenitor-s-icon",
+      "card_name": "Progenitor's Icon",
+      "face_name": "Progenitor's Icon",
+      "source": "p2_wire_b40",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: The next spell of the chosen type you cast this turn can be cast as though it had flash."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b40-progenitors-icon-flash-grant-v1",
+          "effects": [
+            {
+              "op": "p2_b40_progenitors_icon_flash",
+              "p2_b40_version": 1
+            }
+          ],
+          "capability_deps": [
+            "artifact.chosen_type.next_spell_flash_grant",
+            "casting.permission.classic_flash_cleanup"
+          ],
+          "reason": "Progenitor's Icon requires granting flash to the next spell of the chosen creature type cast this turn (no-op if no type was chosen).",
+          "event": "ability.activated",
+          "mechanics": [
+            "p2-b40-progenitors-icon",
+            "cr-702-8-flash-grant",
+            "cr-601-3-next-spell-permission"
+          ],
+          "node_id": "front:n3",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b40-reaper-s-scythe",
+      "card_name": "Reaper's Scythe",
+      "face_name": "Reaper's Scythe",
+      "source": "p2_wire_b40",
+      "expected_node_count": 4,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, put a soul counter on this Equipment for each player who lost life this turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b40-reapers-scythe-soul-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b40_reapers_scythe_end_step",
+              "p2_b40_version": 1
+            }
+          ],
+          "capability_deps": [
+            "equipment.end_step.soul_counter_per_player_life_loss",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Reaper's Scythe requires an end-step trigger counting distinct players who lost life this turn and adding that many soul counters.",
+          "event": "step.end.begin",
+          "mechanics": [
+            "p2-b40-reapers-scythe",
+            "cr-603-2-triggered-abilities",
+            "cr-122-1-counters-per-player-life-loss"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b40-reef-worm",
+      "card_name": "Reef Worm",
+      "face_name": "Reef Worm",
+      "source": "p2_wire_b40",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature dies, create a 3/3 blue Fish creature token with \"When this token dies, create a 6/6 blue Whale creature token with 'When this token dies, create a 9/9 blue Kraken creature token.'\""
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b40-reef-worm-death-chain-v1",
+          "effects": [
+            {
+              "op": "p2_b40_reef_worm_death_chain",
+              "p2_b40_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.death.token_chain_fish_whale_kraken",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Reef Worm requires a chained dies trigger creating Fish, Whale, and Kraken tokens with nested dies triggers.",
+          "event": "permanent.dies",
+          "mechanics": [
+            "p2-b40-reef-worm",
+            "cr-700-4-dies",
+            "cr-111-1-token-creation-nested-death-trigger"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b40-reign-of-the-pit",
+      "card_name": "Reign of the Pit",
+      "face_name": "Reign of the Pit",
+      "source": "p2_wire_b40",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player sacrifices a creature of their choice. Create an X/X black Demon creature token with flying, where X is the total power of the creatures sacrificed this way."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b40-reign-of-the-pit-v1",
+          "effects": [
+            {
+              "op": "p2_b40_reign_of_the_pit",
+              "p2_b40_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.sacrifice.each_player_creature_demon_token_lki_power",
+            "token.creation.fixed_definition",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Reign of the Pit requires turn-order sacrifice choices executed simultaneously and creating an X/X Demon token using the sum of last-known powers (including negatives).",
+          "event": "spell.resolved",
+          "mechanics": [
+            "p2-b40-reign-of-the-pit",
+            "cr-101-4-apnap-simultaneous-sacrifice",
+            "cr-608-2h-last-known-information-power"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b40-rejoin-the-fight",
+      "card_name": "Rejoin the Fight",
+      "face_name": "Rejoin the Fight",
+      "source": "p2_wire_b40",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Mill three cards. Then starting with the next opponent in turn order, each opponent chooses a creature card in your graveyard that hasn't been chosen. Return each card chosen this way to the battlefield under your control."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b40-rejoin-the-fight-v1",
+          "effects": [
+            {
+              "op": "p2_b40_rejoin_the_fight",
+              "p2_b40_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.mill.opponent_distinct_graveyard_creature_return",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Rejoin the Fight requires milling three cards, then each opponent in turn order choosing a distinct creature card in caster's graveyard to return.",
+          "event": "spell.resolved",
+          "mechanics": [
+            "p2-b40-rejoin-the-fight",
+            "cr-701-13-mill",
+            "cr-608-2d-opponent-distinct-graveyard-choice"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b41-reyhan-last-of-the-abzan",
+      "card_name": "Reyhan, Last of the Abzan",
+      "face_name": "Reyhan, Last of the Abzan",
+      "source": "p2_wire_b41",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control dies or is put into the command zone, if it had one or more +1/+1 counters on it, you may put that many +1/+1 counters on target creature."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b41-reyhan-counter-transfer-v1",
+          "effects": [
+            {
+              "op": "p2_b41_reyhan_counter_transfer_trigger",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "counters.zone_change.transfer_plus_one_counters_dies_or_command",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Reyhan, Last of the Abzan requires a dies-or-command-zone trigger transferring pre-SBA +1/+1 counters onto target creature.",
+          "event": "zone.change",
+          "mechanics": [
+            "p2-b41-reyhan-counter-transfer",
+            "cr-122-1a-plus-one-counters",
+            "cr-603-4-intervening-if",
+            "cr-704-5q-sba-annihilation",
+            "cr-903-9a-command-zone"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b41-rose-room-treasurer",
+      "card_name": "Rose Room Treasurer",
+      "face_name": "Rose Room Treasurer",
+      "source": "p2_wire_b41",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Alliance — Whenever another creature you control enters, create a Treasure token if this is the first or second time this ability has resolved this turn. Otherwise, you may pay {X}. When you do, this creature deals X damage to any target."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b41-rose-room-treasurer-alliance-v1",
+          "effects": [
+            {
+              "op": "p2_b41_rose_room_alliance_trigger",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "damage.amount.positive",
+            "token.creation.fixed_definition",
+            "trigger.alliance.resolution_count_treasure_or_reflexive_x_damage",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Rose Room Treasurer requires per-turn resolution counting to create a Treasure token on resolutions 1-2 and offer an optional {X} reflexive damage trigger thereafter.",
+          "event": "zone.change",
+          "mechanics": [
+            "p2-b41-rose-room-alliance",
+            "cr-111-10a-treasure-token",
+            "cr-603-12-reflexive-triggered-abilities",
+            "cr-608-2h-resolution-count"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b41-ruinous-intrusion",
+      "card_name": "Ruinous Intrusion",
+      "face_name": "Ruinous Intrusion",
+      "source": "p2_wire_b41",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile target artifact or enchantment. Put X +1/+1 counters on target creature you control, where X is the mana value of the permanent exiled this way."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b41-ruinous-intrusion-exile-mv-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b41_ruinous_intrusion_resolve",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "permanent.exile.effect",
+            "removal.exile.artifact_or_enchantment_and_lki_mv_counters",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Ruinous Intrusion requires exiling target artifact or enchantment and placing X +1/+1 counters using the exiled permanent's last-known battlefield mana value.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b41-ruinous-intrusion",
+            "cr-202-3-mana-value",
+            "cr-608-2b-partial-resolution",
+            "cr-608-2h-last-known-information"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b41-scrap-mastery",
+      "card_name": "Scrap Mastery",
+      "face_name": "Scrap Mastery",
+      "source": "p2_wire_b41",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player exiles all artifact cards from their graveyard, then sacrifices all artifacts they control, then puts all cards they exiled this way onto the battlefield."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b41-scrap-mastery-mass-swap-v1",
+          "effects": [
+            {
+              "op": "p2_b41_scrap_mastery_resolve",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "card.exile.public_graveyard",
+            "zone.change.destination_replacement",
+            "zone.mass_swap.graveyard_artifacts_exile_sacrifice_return"
+          ],
+          "reason": "Scrap Mastery requires three strict sequential steps returning only artifact cards exiled by step 1, excluding artifacts exiled by replacement during step 2.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b41-scrap-mastery",
+            "cr-101-4-apnap",
+            "cr-400-7-exiled-this-way",
+            "cr-608-2f-sequential-steps",
+            "cr-701-17a-sacrifice"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b41-sephiroth-fallen-hero",
+      "card_name": "Sephiroth, Fallen Hero",
+      "face_name": "Sephiroth, Fallen Hero",
+      "source": "p2_wire_b41",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Jenova Cells — Whenever Sephiroth attacks, you may put a cell counter on target creature. Until end of turn, each modified creature you control has base power and toughness 7/5."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b41-sephiroth-jenova-cells-v1",
+          "effects": [
+            {
+              "op": "p2_b41_sephiroth_jenova_cells_trigger",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "combat.modified.jenova_base_pt_and_graveyard_reunion",
+            "counter.producer.fixed_effect",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "zone.self_move.activated"
+          ],
+          "reason": "Sephiroth, Fallen Hero's Jenova Cells requires an optional cell counter and Layer 7b base P/T 7/5 on modified creatures you control until end of turn.",
+          "event": "creature.attacks",
+          "mechanics": [
+            "p2-b41-sephiroth-jenova-cells",
+            "cr-613-4b-layer-7b-set-pt",
+            "cr-613-4c-layer-7c-modify-pt",
+            "cr-700-9-modified"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "The Reunion — {3}, Sacrifice a modified creature: Return this card from your graveyard to the battlefield tapped."
+          },
+          "kind": "activated_ability",
+          "active_zone": "graveyard",
+          "template_id": "p2-b41-sephiroth-the-reunion-v1",
+          "effects": [
+            {
+              "op": "p2_b41_sephiroth_the_reunion_activate",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "combat.modified.jenova_base_pt_and_graveyard_reunion",
+            "counter.producer.fixed_effect",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "zone.self_move.activated"
+          ],
+          "reason": "Sephiroth, Fallen Hero's The Reunion requires a graveyard-only {3} plus sacrifice-modified-creature activation returning Sephiroth tapped.",
+          "event": "activate",
+          "mechanics": [
+            "p2-b41-sephiroth-the-reunion",
+            "cr-113-6m-graveyard-activation",
+            "cr-700-9-modified"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b41-setzer-wandering-gambler",
+      "card_name": "Setzer, Wandering Gambler",
+      "face_name": "Setzer, Wandering Gambler",
+      "source": "p2_wire_b41",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When Setzer enters, create The Blackjack, a legendary 3/3 colorless Vehicle artifact token with flying and crew 2."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b41-setzer-etb-blackjack-v1",
+          "effects": [
+            {
+              "op": "p2_b41_setzer_etb_blackjack_trigger",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "token.creation.fixed_vehicle_crew",
+            "token.vehicle_blackjack_and_coin_flip_win_treasures",
+            "trigger.event.qualified_damage_singular",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Setzer, Wandering Gambler requires ETB creation of The Blackjack, a legendary 3/3 colorless Vehicle artifact token with flying and crew 2.",
+          "event": "zone.change",
+          "mechanics": [
+            "p2-b41-setzer-blackjack",
+            "cr-702-122-crew"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a Vehicle you control deals combat damage to a player, flip a coin."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b41-setzer-vehicle-coin-flip-v1",
+          "effects": [
+            {
+              "op": "p2_b41_setzer_vehicle_coin_flip_trigger",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "token.creation.fixed_vehicle_crew",
+            "token.vehicle_blackjack_and_coin_flip_win_treasures",
+            "trigger.event.qualified_damage_singular",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Setzer, Wandering Gambler requires a Vehicle combat-damage-to-player trigger that flips a coin.",
+          "event": "damage.dealt",
+          "mechanics": [
+            "p2-b41-setzer-vehicle-coin-flip",
+            "cr-705-1-coin-flip"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you win a coin flip, create two tapped Treasure tokens."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b41-setzer-coin-win-treasures-v1",
+          "effects": [
+            {
+              "op": "p2_b41_setzer_coin_win_treasures_trigger",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "token.creation.fixed_vehicle_crew",
+            "token.vehicle_blackjack_and_coin_flip_win_treasures",
+            "trigger.event.qualified_damage_singular",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Setzer, Wandering Gambler requires creating two tapped Treasure tokens on winning a coin flip while ignoring heads/tails-only flips with no winner.",
+          "event": "coin.flip.won",
+          "mechanics": [
+            "p2-b41-setzer-coin-win-treasures",
+            "cr-111-10a-treasure-token",
+            "cr-705-2-win-coin-flip"
+          ],
+          "node_id": "front:n3",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b41-seven-of-nine-tertiary-adjunct",
+      "card_name": "Seven of Nine, Tertiary Adjunct",
+      "face_name": "Seven of Nine, Tertiary Adjunct",
+      "source": "p2_wire_b41",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "That Is Irrelevant — {T}: Draw a card, then discard a card. When you discard a nonland card this way, put two charge counters on up to one target artifact."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b41-seven-of-nine-that-is-irrelevant-v1",
+          "effects": [
+            {
+              "op": "p2_b41_seven_of_nine_loot_activate",
+              "p2_b41_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activated.loot.reflexive_nonland_discard_charge_counters",
+            "counter.producer.fixed_effect",
+            "trigger.placement.apnap",
+            "zone.discard.typed_cause",
+            "zone.draw.library_to_hand"
+          ],
+          "reason": "Seven of Nine, Tertiary Adjunct requires a {T} draw-then-discard ability whose nonland discard triggers a reflexive ability targeting up to one artifact.",
+          "event": "activate",
+          "mechanics": [
+            "p2-b41-seven-of-nine-loot",
+            "cr-302-6-summoning-sickness",
+            "cr-602-1-activated-abilities",
+            "cr-603-12-reflexive-triggered-abilities",
+            "cr-701-8a-discard"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b42-shared-trauma",
+      "card_name": "Shared Trauma",
+      "face_name": "Shared Trauma",
+      "source": "p2_wire_b42",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Join forces — Starting with you, each player may pay any amount of mana. Each player mills X cards, where X is the total amount of mana paid this way."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b42-shared-trauma-v1",
+          "effects": [
+            {
+              "op": "shared_trauma_join_forces_mill",
+              "p2_b42_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.join_forces.each_player_pay_mana_mill_total",
+            "zone.mill.fixed"
+          ],
+          "reason": "Shared Trauma requires join forces mana payment in seating order followed by each player milling the total mana paid.",
+          "event": "spell.resolves",
+          "mechanics": [
+            "p2-b42-shared-trauma",
+            "cr-101-4-apnap-order",
+            "cr-701-13-mill"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b42-shield-broker",
+      "card_name": "Shield Broker",
+      "face_name": "Shield Broker",
+      "source": "p2_wire_b42",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature enters, put a shield counter on target noncommander creature you don't control. You gain control of that creature for as long as it has a shield counter on it."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b42-shield-broker-v1",
+          "effects": [
+            {
+              "op": "shield_broker_etb_control",
+              "p2_b42_version": 1
+            }
+          ],
+          "capability_deps": [
+            "continuous.control.fixed_owner_restoration",
+            "continuous.control.fixed_resolution",
+            "counter.producer.fixed_effect",
+            "trigger.etb.noncommander_shield_counter_control_duration",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Shield Broker requires a shield counter ETB trigger with continuous control lasting for as long as the target noncommander creature has a shield counter.",
+          "event": "permanent.enters_battlefield",
+          "mechanics": [
+            "p2-b42-shield-broker",
+            "cr-122-1c-shield-counter",
+            "cr-603-handling-triggered-abilities",
+            "cr-613-1b-control-changing-effects"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "target_schema": {
+            "zone": "battlefield",
+            "types": [
+              "creature"
+            ],
+            "noncommander": true,
+            "not_controller": "self",
+            "count": 1
+          },
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b42-silkguard",
+      "card_name": "Silkguard",
+      "face_name": "Silkguard",
+      "source": "p2_wire_b42",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put a +1/+1 counter on each of up to X target creatures you control."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b42-silkguard-counters-v1",
+          "effects": [
+            {
+              "op": "silkguard_plus_one_counters",
+              "p2_b42_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_target_set_effect",
+            "spell.counters_x.modified_auras_equipment_hexproof_eot",
+            "target.protection.hexproof_permanent"
+          ],
+          "reason": "Silkguard requires putting +1/+1 counters on up to X target creatures you control before evaluating modified creatures.",
+          "event": "spell.resolves",
+          "mechanics": [
+            "p2-b42-silkguard",
+            "cr-107-3a-x-value",
+            "cr-608-2-resolving-spells"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "target_schema": {
+            "zone": "battlefield",
+            "types": [
+              "creature"
+            ],
+            "controller": "self",
+            "up_to_x": true
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Auras, Equipment, and modified creatures you control gain hexproof until end of turn."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b42-silkguard-hexproof-v1",
+          "effects": [
+            {
+              "op": "silkguard_modified_hexproof",
+              "p2_b42_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_permanent_target_set_effect",
+            "spell.counters_x.modified_auras_equipment_hexproof_eot",
+            "target.protection.hexproof_permanent"
+          ],
+          "reason": "Silkguard requires granting hexproof until end of turn to Auras, Equipment, and modified creatures you control.",
+          "event": "spell.resolves",
+          "mechanics": [
+            "p2-b42-silkguard",
+            "cr-700-9-modified",
+            "cr-702-11b-hexproof"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b42-silverquill-lecturer",
+      "card_name": "Silverquill Lecturer",
+      "face_name": "Silverquill Lecturer",
+      "source": "p2_wire_b42",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creature spells you cast have demonstrate."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b42-silverquill-lecturer-v1",
+          "effects": [
+            {
+              "op": "silverquill_lecturer_grant_demonstrate",
+              "p2_b42_version": 1
+            }
+          ],
+          "capability_deps": [
+            "keyword.demonstrate.intrinsic",
+            "static.spell_grant.controlled_creatures_demonstrate",
+            "token.creation.fixed_copy",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Silverquill Lecturer requires granting demonstrate to creature spells you cast with token-copy resolution order.",
+          "event": "static.continuous",
+          "mechanics": [
+            "p2-b42-silverquill-lecturer",
+            "cr-613-1f-ability-grants",
+            "cr-702-144a-demonstrate"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b42-slippery-bogbonder",
+      "card_name": "Slippery Bogbonder",
+      "face_name": "Slippery Bogbonder",
+      "source": "p2_wire_b42",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature enters, put a hexproof counter on target creature. Then move any number of counters from among creatures you control onto that creature."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b42-slippery-bogbonder-etb-v1",
+          "effects": [
+            {
+              "op": "slippery_bogbonder_hexproof_and_move_counters",
+              "p2_b42_version": 1
+            }
+          ],
+          "capability_deps": [
+            "counter.producer.chosen_movement",
+            "counter.producer.fixed_effect",
+            "trigger.etb.hexproof_counter_move_counters_from_controlled",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Slippery Bogbonder requires putting a hexproof counter on target creature and moving any number of counters from other creatures you control onto it.",
+          "event": "permanent.enters_battlefield",
+          "mechanics": [
+            "p2-b42-slippery-bogbonder",
+            "cr-122-1b-keyword-counter",
+            "cr-122-5-move-counters",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "node_id": "front:n3",
+          "node_index": 2,
+          "target_schema": {
+            "zone": "battlefield",
+            "types": [
+              "creature"
+            ],
+            "count": 1
+          },
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b42-soldier-military-program",
+      "card_name": "SOLDIER Military Program",
+      "face_name": "SOLDIER Military Program",
+      "source": "p2_wire_b42",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, choose one. If you control a commander, you may choose both instead."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b42-soldier-military-program-v1",
+          "effects": [
+            {
+              "op": "soldier_military_program_modal_trigger",
+              "p2_b42_version": 1
+            }
+          ],
+          "capability_deps": [
+            "choice.modal.commander_cast_both",
+            "counter.producer.fixed_permanent_target_set_effect",
+            "token.creation.fixed_definition",
+            "trigger.begin_combat.modal_commander_both_soldier_token_or_buff",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "SOLDIER Military Program requires a beginning-of-combat modal trigger allowing both modes while you control a commander.",
+          "event": "step.beginning_of_combat",
+          "mechanics": [
+            "p2-b42-soldier-military-program",
+            "cr-507-beginning-of-combat",
+            "cr-700-2-modal-abilities",
+            "cr-903-3-commander"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "event_condition": {
+            "field": "active_seat",
+            "op": "eq",
+            "value": "$controller"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "• Create a 1/1 white Soldier creature token."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b42-soldier-military-program-mode-token-v1",
+          "effects": [
+            {
+              "op": "soldier_military_program_create_token",
+              "p2_b42_version": 1,
+              "mode_index": 0
+            }
+          ],
+          "capability_deps": [
+            "choice.modal.commander_cast_both",
+            "counter.producer.fixed_permanent_target_set_effect",
+            "token.creation.fixed_definition",
+            "trigger.begin_combat.modal_commander_both_soldier_token_or_buff",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "SOLDIER Military Program mode 1 creates a 1/1 white Soldier token.",
+          "event": "step.beginning_of_combat",
+          "mechanics": [
+            "p2-b42-soldier-military-program",
+            "cr-700-2-modal-abilities"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "• Put a +1/+1 counter on each of up to two Soldiers you control."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b42-soldier-military-program-mode-buff-v1",
+          "effects": [
+            {
+              "op": "soldier_military_program_buff_soldiers",
+              "p2_b42_version": 1,
+              "mode_index": 1
+            }
+          ],
+          "capability_deps": [
+            "choice.modal.commander_cast_both",
+            "counter.producer.fixed_permanent_target_set_effect",
+            "token.creation.fixed_definition",
+            "trigger.begin_combat.modal_commander_both_soldier_token_or_buff",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "SOLDIER Military Program mode 2 buffs up to two Soldiers you control.",
+          "event": "step.beginning_of_combat",
+          "mechanics": [
+            "p2-b42-soldier-military-program",
+            "cr-700-2-modal-abilities"
+          ],
+          "node_id": "front:n3",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b42-spectacular-showdown",
+      "card_name": "Spectacular Showdown",
+      "face_name": "Spectacular Showdown",
+      "source": "p2_wire_b42",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put a double strike counter on target creature, then goad each creature that had a double strike counter put on it this way."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b42-spectacular-showdown-effect-v1",
+          "effects": [
+            {
+              "op": "spectacular_showdown_counter_and_goad",
+              "p2_b42_version": 1
+            }
+          ],
+          "capability_deps": [
+            "casting.alternative_cost.overload_fixed_mana",
+            "combat.goad.fixed_instruction",
+            "counter.producer.fixed_effect",
+            "spell.overload.double_strike_counter_then_goad_added"
+          ],
+          "reason": "Spectacular Showdown requires placing a double strike counter and goading each creature that actually received one.",
+          "event": "spell.resolves",
+          "mechanics": [
+            "p2-b42-spectacular-showdown",
+            "cr-122-1b-keyword-counter",
+            "cr-701-38a-goad"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Overload {4}{R}{R}{R}"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b42-spectacular-showdown-overload-v1",
+          "effects": [
+            {
+              "op": "spectacular_showdown_overload",
+              "p2_b42_version": 1
+            }
+          ],
+          "capability_deps": [
+            "casting.alternative_cost.overload_fixed_mana",
+            "combat.goad.fixed_instruction",
+            "counter.producer.fixed_effect",
+            "spell.overload.double_strike_counter_then_goad_added"
+          ],
+          "reason": "Spectacular Showdown requires overload alternative cost {4}{R}{R}{R} replacing 'target' with 'each'.",
+          "event": "spell.resolves",
+          "mechanics": [
+            "p2-b42-spectacular-showdown",
+            "cr-702-96a-overload"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b43-stick-together",
+      "card_name": "Stick Together",
+      "face_name": "Stick Together",
+      "source": "p2_wire_b43",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player chooses a party from among creatures they control, then sacrifices the rest."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b43-stick-together-party-sacrifice-v1",
+          "effects": [
+            {
+              "op": "p2_b43_stick_together_resolve",
+              "p2_b43_version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.sacrifice.each_player_chooses_party_rest",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Stick Together requires APNAP party choice (Cleric, Rogue, Warrior, Wizard) followed by simultaneous sacrifice of all non-chosen creatures.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b43-apnap-party-choice-simultaneous-sacrifice",
+            "cr-700-8-party",
+            "cr-701-17-sacrifice"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b43-stitcher-geralf",
+      "card_name": "Stitcher Geralf",
+      "face_name": "Stitcher Geralf",
+      "source": "p2_wire_b43",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{2}{U}, {T}: Each player mills three cards. Exile up to two creature cards put into graveyards this way. Create an X/X blue Zombie creature token, where X is the total power of the cards exiled this way."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b43-stitcher-geralf-mill-exile-zombie-v1",
+          "effects": [
+            {
+              "op": "p2_b43_stitcher_geralf_activate",
+              "p2_b43_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.mill.each_player_three_exile_two_creatures_zombie_x",
+            "card.exile.public_graveyard",
+            "token.creation.fixed_definition",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Stitcher Geralf requires each player milling three cards, tracking cards actually put into graveyards (respecting replacement effects), exiling up to two creature cards milled this way, and creating an X/X blue Zombie token.",
+          "event": "activate",
+          "mechanics": [
+            "p2-b43-mill-each-exile-milled-creatures-zombie-token",
+            "cr-701-13-mill",
+            "cr-111-1-token-creation"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b43-stolen-goods",
+      "card_name": "Stolen Goods",
+      "face_name": "Stolen Goods",
+      "source": "p2_wire_b43",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target opponent exiles cards from the top of their library until they exile a nonland card. Until end of turn, you may cast that card without paying its mana cost."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b43-stolen-goods-exile-free-cast-v1",
+          "effects": [
+            {
+              "op": "p2_b43_stolen_goods_resolve",
+              "p2_b43_version": 1
+            }
+          ],
+          "capability_deps": [
+            "casting.permission.one_shot_exile_without_mana",
+            "spell.exile.opponent_top_until_nonland_free_cast_eot",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Stolen Goods requires exiling from target opponent's library until a nonland card and granting an until-end-of-turn free-cast permission following normal timing.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b43-exile-until-nonland-free-cast-eot",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-406-exile"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b43-stolen-strategy",
+      "card_name": "Stolen Strategy",
+      "face_name": "Stolen Strategy",
+      "source": "p2_wire_b43",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, exile the top card of each opponent's library. Until end of turn, you may cast spells from among those exiled cards, and you may spend mana as though it were mana of any color to cast those spells."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b43-stolen-strategy-upkeep-exile-cast-v1",
+          "effects": [
+            {
+              "op": "p2_b43_stolen_strategy_trigger",
+              "p2_b43_version": 1
+            }
+          ],
+          "capability_deps": [
+            "mana.spending.as_though",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.upkeep.exile_each_opponent_top_cast_any_color_eot"
+          ],
+          "reason": "Stolen Strategy requires an upkeep trigger that exiles the top card of each opponent's library and grants until-end-of-turn cast permission spending mana as any color.",
+          "event": "beginning_of_upkeep",
+          "mechanics": [
+            "p2-b43-upkeep-exile-opponents-top-any-color-cast",
+            "cr-603-2-triggered-ability",
+            "cr-609-4-spend-mana-as-any-color"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b43-stoneshock-giant",
+      "card_name": "Stoneshock Giant",
+      "face_name": "Stoneshock Giant",
+      "source": "p2_wire_b43",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature becomes monstrous, creatures without flying your opponents control can't block this turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b43-stoneshock-giant-monstrous-block-restriction-v1",
+          "effects": [
+            {
+              "op": "p2_b43_stoneshock_giant_trigger",
+              "p2_b43_version": 1
+            }
+          ],
+          "capability_deps": [
+            "combat.block.flying",
+            "permanent.designation.monstrous",
+            "trigger.event.normalized_public_action",
+            "trigger.monstrous.opponents_nonflyers_cant_block_this_turn",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Stoneshock Giant's becomes-monstrous trigger requires a turn-scoped blocking restriction preventing opponents' nonflying creatures from blocking.",
+          "event": "becomes_monstrous",
+          "mechanics": [
+            "p2-b43-monstrous-opponents-nonflyers-cant-block",
+            "cr-701-31-monstrosity",
+            "cr-509-1b-blocking-restrictions"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b43-storm-of-souls",
+      "card_name": "Storm of Souls",
+      "face_name": "Storm of Souls",
+      "source": "p2_wire_b43",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return all creature cards from your graveyard to the battlefield. Each of them is a 1/1 Spirit with flying in addition to its other types. Exile Storm of Souls."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b43-storm-of-souls-reanimate-spirits-v1",
+          "effects": [
+            {
+              "op": "p2_b43_storm_of_souls_resolve",
+              "p2_b43_version": 1
+            }
+          ],
+          "capability_deps": [
+            "combat.block.flying",
+            "spell.reanimate.all_creatures_1_1_spirit_flying_exile_self",
+            "zone.change.destination_replacement",
+            "zone.change.self_graveyard_exile"
+          ],
+          "reason": "Storm of Souls requires returning all creature cards from your graveyard as 1/1 Spirits with flying in addition to their other types, then exiling itself.",
+          "event": "resolve",
+          "mechanics": [
+            "p2-b43-mass-reanimate-1-1-spirit-flying-exile-self",
+            "cr-613-1d-layer-4-type",
+            "cr-613-1f-layer-6-ability",
+            "cr-613-4b-layer-7b-base-pt"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b43-strago-and-relm",
+      "card_name": "Strago and Relm",
+      "face_name": "Strago and Relm",
+      "source": "p2_wire_b43",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Sketch and Lore — {2}{R}, {T}: Target opponent exiles cards from the top of their library until they exile an instant, sorcery, or creature card. You may cast that card without paying its mana cost. If you cast a creature spell this way, it gains haste and \"At the beginning of the end step, sacrifice this creature.\" Activate only as a sorcery."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b43-strago-and-relm-sketch-and-lore-v1",
+          "effects": [
+            {
+              "op": "p2_b43_strago_and_relm_activate",
+              "p2_b43_version": 1
+            }
+          ],
+          "capability_deps": [
+            "activation.exile.opponent_top_until_isc_free_cast_creature_haste_sac",
+            "casting.permission.one_shot_exile_without_mana",
+            "combat.attack.haste",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Strago and Relm requires sorcery-speed activation, exiling until an instant, sorcery, or creature card, immediate free cast ignoring type timing, and granting haste plus an end-step sacrifice trigger to creature spells cast this way.",
+          "event": "activate",
+          "mechanics": [
+            "p2-b43-sorcery-speed-exile-until-isc-immediate-free-cast",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-702-10-haste",
+            "cr-603-7-delayed-triggered-ability"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b44-suffer-the-past",
+      "card_name": "Suffer the Past",
+      "face_name": "Suffer the Past",
+      "source": "p2_wire_b44",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile X target cards from target player's graveyard. For each card exiled this way, that player loses 1 life and you gain 1 life."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "suffer-the-past-exile-x-life-swing-v1",
+          "effects": [
+            {
+              "op": "p2_b44_suffer_the_past",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "spell.graveyard.exile_x_target_life_swing"
+          ],
+          "reason": "Suffer the Past requires X-target graveyard exile with life loss/gain equal to actually exiled count as a single life-gain event.",
+          "mechanics": [
+            "p2-b44-suffer-the-past",
+            "cr-115-targets",
+            "cr-608-resolving-spells-and-abilities"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "b44-summon-esper-valigarmanda",
+      "card_name": "Summon: Esper Valigarmanda",
+      "face_name": "Summon: Esper Valigarmanda",
+      "source": "p2_wire_b44",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — Exile an instant or sorcery card from each graveyard."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "summon-esper-valigarmanda-chapter-1-v1",
+          "effects": [
+            {
+              "op": "p2_b44_valigarmanda_ch1",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "saga.valigarmanda.linked_exile_mana_cast"
+          ],
+          "reason": "Summon: Esper Valigarmanda Chapter I requires linked exile of an instant or sorcery card from each graveyard.",
+          "event": "saga.chapter",
+          "mechanics": [
+            "p2-b44-summon-esper-valigarmanda",
+            "cr-607-linked-abilities",
+            "cr-714-saga-cards"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "event_condition": {
+            "chapters": [
+              1
+            ]
+          }
+        },
+        {
+          "match": {
+            "exact_material": "II, III, IV — Add {R} for each lore counter on this Saga. You may cast an instant or sorcery card exiled with this Saga, and mana of any type can be spent to cast that spell."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "summon-esper-valigarmanda-chapter-234-v1",
+          "effects": [
+            {
+              "op": "p2_b44_valigarmanda_ch234",
+              "version": 1,
+              "uses_stack": true,
+              "is_mana_ability": false
+            }
+          ],
+          "capability_deps": [
+            "saga.valigarmanda.linked_exile_mana_cast"
+          ],
+          "reason": "Summon: Esper Valigarmanda Chapters II-IV require non-mana-ability mana addition and casting a linked exiled spell during resolution.",
+          "event": "saga.chapter",
+          "mechanics": [
+            "p2-b44-summon-esper-valigarmanda",
+            "cr-603-handling-triggered-abilities",
+            "cr-607-linked-abilities",
+            "cr-714-saga-cards"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "event_condition": {
+            "chapters": [
+              2,
+              3,
+              4
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "b44-summon-good-king-mog-xii",
+      "card_name": "Summon: Good King Mog XII",
+      "face_name": "Summon: Good King Mog XII",
+      "source": "p2_wire_b44",
+      "expected_node_count": 4,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "II, III — Whenever you cast a noncreature spell this turn, create a token that's a copy of a non-Saga token you control."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "summon-good-king-mog-xii-chapter-23-v1",
+          "effects": [
+            {
+              "op": "p2_b44_mog_xii_ch23",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "saga.good_king_mog_xii.delayed_copy_non_saga_token"
+          ],
+          "reason": "Summon: Good King Mog XII Chapters II-III require a turn-scoped delayed trigger that copies a non-Saga token on noncreature spell cast.",
+          "event": "saga.chapter",
+          "mechanics": [
+            "p2-b44-summon-good-king-mog-xii",
+            "cr-603-handling-triggered-abilities",
+            "cr-707-copying-objects",
+            "cr-714-saga-cards"
+          ],
+          "node_id": "front:n2",
+          "node_index": 1,
+          "event_condition": {
+            "chapters": [
+              2,
+              3
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "b44-summon-kujata",
+      "card_name": "Summon: Kujata",
+      "face_name": "Summon: Kujata",
+      "source": "p2_wire_b44",
+      "expected_node_count": 4,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "III — Fire — Discard a card, then draw two cards. When you discard a card this way, this creature deals damage equal to that card's mana value to each opponent."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "summon-kujata-chapter-3-v1",
+          "effects": [
+            {
+              "op": "p2_b44_kujata_ch3",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "saga.kujata.chapters_and_reflexive_discard_burn"
+          ],
+          "reason": "Summon: Kujata Chapter III requires discard-then-draw with a reflexive trigger dealing discarded mana value damage to each opponent.",
+          "event": "saga.chapter",
+          "mechanics": [
+            "p2-b44-summon-kujata",
+            "cr-603-handling-triggered-abilities",
+            "cr-714-saga-cards"
+          ],
+          "node_id": "front:n3",
+          "node_index": 2,
+          "event_condition": {
+            "chapters": [
+              3
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "b44-summon-valefor",
+      "card_name": "Summon: Valefor",
+      "face_name": "Summon: Valefor",
+      "source": "p2_wire_b44",
+      "expected_node_count": 5,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — Sonic Wings — Each opponent chooses a creature with the greatest mana value among creatures they control. Return those creatures to their owners' hands."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "summon-valefor-chapter-1-v1",
+          "effects": [
+            {
+              "op": "p2_b44_valefor_ch1",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "saga.valefor.turn_order_greatest_mv_bounce_stun"
+          ],
+          "reason": "Summon: Valefor Chapter I requires turn-order opponent choice of greatest-mana-value creature with simultaneous return to owners' hands.",
+          "event": "saga.chapter",
+          "mechanics": [
+            "p2-b44-summon-valefor",
+            "cr-603-handling-triggered-abilities",
+            "cr-714-saga-cards"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "event_condition": {
+            "chapters": [
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "b44-summoner-s-sending",
+      "card_name": "Summoner's Sending",
+      "face_name": "Summoner's Sending",
+      "source": "p2_wire_b44",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, you may exile target creature card from a graveyard. If you do, create a 1/1 white Spirit creature token with flying. Put a +1/+1 counter on it if the exiled card's mana value is 4 or greater."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "summoners-sending-end-step-spirit-v1",
+          "effects": [
+            {
+              "op": "p2_b44_summoners_sending",
+              "version": 1
+            }
+          ],
+          "capability_deps": [
+            "trigger.end_step.exile_creature_gy_spirit_mv4"
+          ],
+          "reason": "Summoner's Sending requires an end-step optional creature graveyard exile creating a 1/1 flying Spirit with a conditional +1/+1 counter at MV >= 4.",
+          "event": "step.end",
+          "mechanics": [
+            "p2-b44-summoners-sending",
+            "cr-111-tokens",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "node_id": "front:n1",
+          "node_index": 0,
+          "event_condition": {
+            "player": "controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "b45-surge-to-victory",
+      "card_name": "Surge to Victory",
+      "face_name": "Surge to Victory",
+      "source": "p2_wire_b45",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Exile target instant or sorcery card from your graveyard. Creatures you control get +X/+0 until end of turn, where X is that card's mana value. Whenever a creature you control deals combat damage to a player this turn, copy the exiled card. You may cast the copy without paying its mana cost."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b45-surge-to-victory-v1",
+          "effects": [
+            {
+              "op": "p2_b45_surge_to_victory",
+              "p2_b45_version": 1,
+              "forced_x": 0,
+              "allow_alternative_costs": false
+            }
+          ],
+          "capability_deps": [
+            "card.exile.public_graveyard",
+            "spell.exile_gy.pump_mv_delayed_combat_copy_free_cast",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Surge to Victory requires graveyard exile, +X/+0 pump by mana value, and a turn-scoped delayed combat-damage trigger copying and casting the exiled card free.",
+          "event": "spell.resolve",
+          "mechanics": [
+            "p2-b45-surge-to-victory",
+            "cr-603-delayed-triggers",
+            "cr-707-copying-spells"
+          ],
+          "target_schema": {
+            "count": 1,
+            "zone": "graveyard",
+            "owner": "controller",
+            "card_types": [
+              "instant",
+              "sorcery"
+            ]
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b45-sword-of-hours",
+      "card_name": "Sword of Hours",
+      "face_name": "Sword of Hours",
+      "source": "p2_wire_b45",
+      "require_siblings_exact": true,
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever equipped creature deals combat damage, roll a d12. If the result is greater than the damage dealt or the result is 12, double the number of +1/+1 counters on that creature."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b45-sword-of-hours-d12-v1",
+          "effects": [
+            {
+              "op": "p2_b45_sword_of_hours_d12",
+              "p2_b45_version": 1,
+              "die_sides": 12,
+              "rolls_even_if_dead": true
+            }
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.d12_double_plus_one_counters",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Sword of Hours requires rolling a d12 on equipped creature combat damage and doubling its +1/+1 counters if result > damage or result == 12.",
+          "event": "combat_damage.dealt",
+          "mechanics": [
+            "p2-b45-sword-of-hours",
+            "cr-706-rolling-a-die",
+            "cr-122-counters"
+          ],
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b45-tempt-with-glory",
+      "card_name": "Tempt with Glory",
+      "face_name": "Tempt with Glory",
+      "source": "p2_wire_b45",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Tempting offer — Put a +1/+1 counter on each creature you control. Each opponent may put a +1/+1 counter on each creature they control. For each opponent who does, put a +1/+1 counter on each creature you control."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b45-tempt-with-glory-v1",
+          "effects": [
+            {
+              "op": "p2_b45_tempt_with_glory",
+              "p2_b45_version": 1,
+              "counter_type": "+1/+1",
+              "opponent_resolution_simultaneous": true
+            }
+          ],
+          "capability_deps": [
+            "spell.tempting_offer.plus_one_counters_per_creature",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Tempt with Glory requires sequential turn-order tempting-offer decisions with simultaneous opponent counter placement followed by repeated caster bonuses.",
+          "event": "spell.resolve",
+          "mechanics": [
+            "p2-b45-tempt-with-glory",
+            "cr-101-4-apnap-decisions",
+            "cr-122-counters"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b45-temur-war-shaman",
+      "card_name": "Temur War Shaman",
+      "face_name": "Temur War Shaman",
+      "source": "p2_wire_b45",
+      "require_siblings_exact": true,
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever a permanent you control is turned face up, if it's a creature, you may have it fight target creature you don't control."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b45-temur-war-shaman-fight-v1",
+          "effects": [
+            {
+              "op": "p2_b45_temur_war_shaman_fight",
+              "p2_b45_version": 1,
+              "optional": true
+            }
+          ],
+          "capability_deps": [
+            "keyword_action.manifest.card",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.turned_face_up.optional_creature_fight"
+          ],
+          "reason": "Temur War Shaman requires a turned-face-up creature trigger with an optional fight against target creature you don't control.",
+          "event": "permanent.turned_face_up",
+          "mechanics": [
+            "p2-b45-temur-war-shaman",
+            "cr-701-34-manifest",
+            "cr-701-12-fight"
+          ],
+          "node_id": "front:n2",
+          "target_schema": {
+            "count": 1,
+            "zone": "battlefield",
+            "controller": "not_controller",
+            "card_types": [
+              "creature"
+            ]
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b45-thancred-waters",
+      "card_name": "Thancred Waters",
+      "face_name": "Thancred Waters",
+      "source": "p2_wire_b45",
+      "require_siblings_exact": true,
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Royal Guard — When Thancred Waters enters, another target legendary permanent you control gains indestructible for as long as you control Thancred Waters."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b45-thancred-royal-guard-v1",
+          "effects": [
+            {
+              "op": "p2_b45_thancred_royal_guard",
+              "p2_b45_version": 1,
+              "keyword": "indestructible",
+              "duration": "while_you_control_source"
+            }
+          ],
+          "capability_deps": [
+            "permanent.indestructible.ordinary",
+            "trigger.etb.royal_guard_legendary_indestructible_while_controlled",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "reason": "Thancred Waters requires Royal Guard ETB indestructible grant bounded by continuous control of Thancred Waters.",
+          "event": "permanent.enters_battlefield",
+          "mechanics": [
+            "p2-b45-thancred-waters",
+            "cr-611-2b-duration-while-controlled",
+            "cr-702-12-indestructible"
+          ],
+          "node_id": "front:n2",
+          "target_schema": {
+            "count": 1,
+            "zone": "battlefield",
+            "controller": "controller",
+            "supertypes": [
+              "legendary"
+            ],
+            "exclude_self": true
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b45-the-warring-triad",
+      "card_name": "The Warring Triad",
+      "face_name": "The Warring Triad",
+      "source": "p2_wire_b45",
+      "require_siblings_exact": true,
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "As long as there are fewer than eight cards in your graveyard, The Warring Triad isn't a creature."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b45-warring-triad-static-v1",
+          "effects": [
+            {
+              "op": "p2_b45_warring_triad_not_creature",
+              "p2_b45_version": 1,
+              "graveyard_threshold": 8,
+              "removes_types": [
+                "Creature",
+                "God"
+              ]
+            }
+          ],
+          "capability_deps": [
+            "mana.activated.fixed_output",
+            "static_activated.graveyard_threshold_not_creature_and_mill_mana_stack",
+            "zone.mill.fixed"
+          ],
+          "reason": "The Warring Triad requires a battlefield-only layer-4 type removal while fewer than eight cards are in your graveyard.",
+          "event": "continuous.layer4",
+          "mechanics": [
+            "p2-b45-the-warring-triad",
+            "cr-613-1d-type-changing",
+            "cr-506-4-removed-from-combat"
+          ],
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "{T}, Mill a card: Target player adds one mana of any color. (Activate only as an instant.)"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "template_id": "p2-b45-warring-triad-mill-mana-v1",
+          "effects": [
+            {
+              "op": "p2_b45_warring_triad_mill_mana",
+              "p2_b45_version": 1,
+              "is_mana_ability": false,
+              "uses_stack": true
+            }
+          ],
+          "capability_deps": [
+            "mana.activated.fixed_output",
+            "static_activated.graveyard_threshold_not_creature_and_mill_mana_stack",
+            "zone.mill.fixed"
+          ],
+          "reason": "The Warring Triad requires a non-mana stack-using activated ability with tap and mill cost granting target player one mana of any color.",
+          "event": "ability.activate",
+          "mechanics": [
+            "p2-b45-the-warring-triad",
+            "cr-605-1a-not-mana-ability",
+            "cr-701-13-mill"
+          ],
+          "node_id": "front:n3",
+          "cost": {
+            "tap": true,
+            "mill": 1
+          },
+          "target_schema": {
+            "count": 1,
+            "kind": "player"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "b45-theoretical-duplication",
+      "card_name": "Theoretical Duplication",
+      "face_name": "Theoretical Duplication",
+      "source": "p2_wire_b45",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever a nontoken creature an opponent controls enters this turn, create a token that's a copy of that creature."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b45-theoretical-duplication-v1",
+          "effects": [
+            {
+              "op": "p2_b45_theoretical_duplication",
+              "p2_b45_version": 1,
+              "nontoken_only": true,
+              "opponent_controlled": true
+            }
+          ],
+          "capability_deps": [
+            "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
+            "token.creation.fixed_copy",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement"
+          ],
+          "reason": "Theoretical Duplication requires a turn-scoped watcher creating a token copy whenever a nontoken creature an opponent controls enters.",
+          "event": "spell.resolve",
+          "mechanics": [
+            "p2-b45-theoretical-duplication",
+            "cr-603-delayed-triggers",
+            "cr-707-token-copies"
+          ],
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    }
+  ]
+}
