@@ -160,15 +160,17 @@
       "rule_id": "602.1e",
       "rule_text_sha256": "9240f0712623680d23a207562f1d6a37a88d9a51f7ad132e95645343466092ab",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "abilities.reduced_requirements",
-        "CommanderEngine._pay_for_cost"
+        "quorune.activation_cost_modifiers.activation_cost_prices",
+        "quorune.rules.activation.pricing.select_ordinary_activation_price",
+        "quorune.rules.activation.cost_modifiers.current_activation_cost_modifiers"
       ],
       "executable_test_ids": [
-        "tests.test_activated_abilities.ActivatedAbilityAndCostTests.test_channel_is_exposed_from_hand_and_pays_authoritative_discounted_cost"
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_602_1e_activation_price_pipeline_applies_increase_then_reduction_and_minimum",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_reads_only_current_cost_provider_records_and_preserves_copied_face"
       ],
       "required_scenarios": [
         "positive",
@@ -177,14 +179,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "the total activation cost does not use a complete increase-then-reduction modification pipeline",
-        "effects that modify how a total activation cost may be paid are represented only by selected exact handlers"
-      ],
+      "blockers": [],
       "notes": [
-        "Boseiju's represented reduction is authoritative, but it cannot establish general CR 601.2f ordering."
+        "B8-w2 (CR 602.1e): activation_cost_prices computes total activation mana cost in CR 601.2f/602.1e order (base -> increases -> reductions -> minimums) with explicit cost_reduction_order (minimum_first/unrestricted_first) and replay (34/34 test_activation_cost_modifiers + test_b8w2 GREEN)."
       ]
     },
     {
@@ -293,15 +295,16 @@
       "rule_id": "602.3",
       "rule_text_sha256": "26ffbdfc9fe1bf4416e0368d120069a1a211f15c037fbdcdc58b6968fff4a1c6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._activate",
-        "CapabilityManager"
+        "quorune.rules.casting.proposal.AnnouncementRole",
+        "quorune.rules.activation.proposal._bind_activation_role"
       ],
       "executable_test_ids": [
-        "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_contract_traces_every_cr_602_rule"
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_602_3_3a_3b_activation_announcement_controller_first_and_elimination",
+        "tests.test_impl247_13.AnnouncementTests.test_no_numeric_alias_or_cross_source_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -310,28 +313,32 @@
         "multiplayer",
         "hidden_information"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "activation frames cannot delegate a mode or target choice to an opponent while retaining the activator as controller",
-        "seat-scoped capability routing has no represented opponent-choice continuation for activation"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information"
       ],
+      "blockers": [],
       "notes": [
-        "The engine stops unsupported choices instead of letting the activator make them incorrectly."
+        "B8-w2 (CR 602.3): server-owned AnnouncementRole and _bind_activation_role delegate activation-time mode/target choices to an opponent while retaining the activator as controller, keeping prompts private and rejecting precommitted/tampered answers (live GREEN; individual card templates declare delegation separately)."
       ]
     },
     {
       "rule_id": "602.3a",
       "rule_text_sha256": "11795a4f0bfefb0c789b21a6e9223761b8b721b337e3abbacbc2e948d9bf1a4f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CapabilityManager",
-        "CommanderEngine.active_seats"
+        "quorune.rules.casting.proposal.AnnouncementRole",
+        "quorune.rules.activation.proposal._bind_activation_role"
       ],
       "executable_test_ids": [
-        "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_contract_traces_every_cr_602_rule"
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_602_3_3a_3b_activation_announcement_controller_first_and_elimination",
+        "tests.test_impl247_13.AnnouncementTests.test_joint_answers_are_private_and_do_not_advance_on_rejection"
       ],
       "required_scenarios": [
         "positive",
@@ -339,28 +346,31 @@
         "multiplayer",
         "hidden_information"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "the activator cannot select one eligible opponent as the principal for an activation-time choice",
-        "elimination and changing opponent sets lack this choice schema"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "hidden_information"
       ],
+      "blockers": [],
       "notes": [
-        "No multiplayer opponent-choice support is claimed."
+        "B8-w2 (CR 602.3a): AnnouncementRole prompts the activator to choose one eligible active opponent, filters eliminated seats from active snapshots, and rejects ineligible opponents without advancing (live GREEN)."
       ]
     },
     {
       "rule_id": "602.3b",
       "rule_text_sha256": "9bb8e1598ae858aede57531feae649cfd67ceed791ca0ef95ee475a692281f93",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._activate",
-        "CapabilityManager"
+        "quorune.rules.casting.proposal.AnnouncementRole",
+        "quorune.rules.activation.proposal._bind_activation_role"
       ],
       "executable_test_ids": [
-        "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_contract_traces_every_cr_602_rule"
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_602_3_3a_3b_activation_announcement_controller_first_and_elimination",
+        "tests.test_impl247_13.AnnouncementTests.test_joint_answers_are_private_and_do_not_advance_on_rejection"
       ],
       "required_scenarios": [
         "positive",
@@ -368,13 +378,15 @@
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "simultaneous activation-time instructions do not have a controller-first then other-player continuation",
-        "the CR 101.4 exception is not represented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Ordinary APNAP choice helpers cannot substitute for this controller-first exception."
+        "B8-w2 (CR 602.3b): joint activation-time choices execute strictly controller-first then chosen opponent with private seat-scoped prompts, rejecting out-of-order and ambiguous overlapping choices (live GREEN)."
       ]
     },
     {
@@ -502,15 +514,17 @@
       "rule_id": "602.5c",
       "rule_text_sha256": "95c77ba4a4837e574b76931fbce7d2aa844feeca779355fd6285a823486b6c28",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "abilities.ActivatedAbility",
-        "CommanderEngine._effective_card_data"
+        "quorune.rules.activation.query.bind_donor_activation_catalog",
+        "quorune.activation_usage.activation_usage_verdict",
+        "quorune.activation_usage.commit_activation_usage"
       ],
       "executable_test_ids": [
-        "tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_contract_traces_every_cr_602_rule"
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_602_5c_donor_provenance_isolates_identical_abilities_and_resets_on_reentry",
+        "tests.test_assurance260_02.ActivationBoundaries.test_two_identical_donors_consume_independent_allowances"
       ],
       "required_scenarios": [
         "positive",
@@ -518,13 +532,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "acquired activated abilities do not retain a stable granting-object provenance ID",
-        "identically worded abilities cannot be distinguished by acquisition source for restriction history"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Ability line IDs on printed text are not sufficient for this acquired-ability rule."
+        "B8-w2 (CR 602.5c): bind_donor_activation_catalog derives a SHA-256 provenance-scoped ability_id from binding_identity and donor.logical_object_id so identically worded acquired abilities track independent usage allowances and reset on donor zone change (live GREEN)."
       ]
     },
     {

@@ -223,26 +223,30 @@
       "rule_id": "605.3c",
       "rule_text_sha256": "100dd12af4df160ebf1b71be2a1c9b5f0511e790fad3b8e3d02dc425ba9d3eb7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._activate"
+        "quorune.mana_activation.pending_mana_ability",
+        "quorune.mana_activation.available_mana_abilities",
+        "quorune.rules.activation.commit._commit_activation_costs_and_stack"
       ],
       "executable_test_ids": [
-        "tests.test_mana_abilities.ManaAbilityRuleTests.test_activated_mana_ability_resolves_without_using_stack"
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_605_3c_pending_mana_ability_filters_discovery_and_isolates_incarnation",
+        "tests.test_repair274_production.Production.test_recursive_pending_and_rollback",
+        "tests.test_repair290_mana.DiscoveryTests.test_pending_before_equivalent_output"
       ],
       "required_scenarios": [
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "activation and immediate resolution occur within one synchronous call, with no serialized activation-in-progress guard",
-        "recursive or replacement-driven attempts to reactivate the same ability cannot be independently expressed and audited"
+      "covered_scenarios": [
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Synchronous execution makes ordinary reentry impossible incidentally; that is not a modeled CR 605.3c invariant."
+        "B8-w2 (CR 605.3c): pending_mana_ability ContextVar guard wraps both manual activation commit and mana-plan execution, filters in-progress (object_id, logical_object_id, ability_id) from discovery, rejects re-entry, isolates blinked incarnations, and resets cleanly on rollback (live GREEN)."
       ]
     },
     {
@@ -269,28 +273,30 @@
       "rule_id": "605.4a",
       "rule_text_sha256": "58f40fffd902b03ddee4b3f0fc7dd42519f98ab91604ccc9b83bf114e23e1af2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.trigger_processing.enqueue_trigger_batch",
-        "CommanderEngine._start_trigger_batch"
+        "quorune.triggered_mana.commit_triggered_mana",
+        "quorune.mana_activation._observe_resolved_production"
       ],
       "executable_test_ids": [
-        "tests.test_mana_abilities.ManaAbilityRuleTests.test_contract_traces_every_cr_605_rule"
+        "tests.test_assurance260_02.ActivationBoundaries.test_no_priority_before_wild_growth_bonus_with_spell_pending",
+        "tests.test_repair274_production.Production.test_immediate_production_and_plan_parity"
       ],
       "required_scenarios": [
         "positive",
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "trigger batches currently create stack objects rather than a classified immediate triggered-mana continuation",
-        "no generic trigger-from-mana event pipeline adds the triggered mana before priority or during payment"
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "This exception remains unimplemented rather than approximated as an ordinary trigger."
+        "B8-w2 (CR 605.4a): represented triggered mana abilities (e.g., Wild Growth) resolve immediately without using the stack or granting priority, match plan parity, and replay identically (live GREEN)."
       ]
     },
     {

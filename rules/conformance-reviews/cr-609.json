@@ -169,16 +169,16 @@
       "rule_id": "609.4b",
       "rule_text_sha256": "38a7e8738a98e0c5509774b4196c94a063025c7ba33d86b538ecb77fb84a087b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "mana.ManaMode",
-        "mana.ManaPlan",
-        "mana.auto_plan_payment"
+        "quorune.mana_spending_model.ManaSpendingPolicy",
+        "quorune.mana_spending_model.ManaSpendingMode"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_609_4b_as_though_mana_policy_preserves_actual_units_and_bounds",
+        "tests.test_effect_permission_boundaries.EffectPermissionTests.test_payment_modes_preserve_declared_cost_and_spent_units_across_retries"
       ],
       "required_scenarios": [
         "positive",
@@ -187,15 +187,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "mana-payment plans do not represent a scoped as-though spending permission",
-        "the payment record does not retain authoritative identity and actual type or color for every mana unit spent",
-        "cost requirements and payment permissions are not separately modeled for this family"
-      ],
+      "blockers": [],
       "notes": [
-        "Conditional mana modes are not silently auto-spent, but fail-closed behavior is not positive support for as-though payment."
+        "B8-w2 (CR 609.4b): ManaSpendingPolicy models scoped as-though spending modes (WHITE_AS_RED, ANY_COLOR, ANY_TYPE) while preserving declared cost and actual mana units spent, keeping C distinct from WUBRG under ANY_COLOR, and rejecting insufficient payments without mutation (live GREEN)."
       ]
     },
     {

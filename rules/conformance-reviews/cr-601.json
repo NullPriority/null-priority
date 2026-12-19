@@ -473,47 +473,17 @@
       "rule_id": "601.3a",
       "rule_text_sha256": "a26ad5d4c5d4f18ef1ab24fe3437882aa4a8e508f985ed227249e583c6b0193f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._cast",
-        "CommanderEngine._select_cast_face"
+        "quorune.semantic_runtime.static_cast_rules.static_cast_prohibition_reason",
+        "quorune.semantic_runtime.static_cast_rules.OPPONENT_EVEN_MANA_VALUE_CAPABILITY",
+        "quorune.rules.casting.proposal._static_cast_rule_state"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_contract_traces_every_cr_601_rule"
-      ],
-      "required_scenarios": [
-        "positive",
-        "negative",
-        "interaction",
-        "replay"
-      ],
-      "covered_scenarios": [],
-      "blockers": [
-        "prohibitions whose truth changes with proposed spell characteristics are not evaluated generically",
-        "the Void Winnower-style proposal exception lacks an executable contract"
-      ],
-      "notes": [
-        "No completeness claim is made for proposal-dependent prohibitions."
-      ]
-    },
-    {
-      "rule_id": "601.3b",
-      "rule_text_sha256": "bb0a5df403bae8334863abae0af831d1e706c79d128f7ee8b22aac893565f95e",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [
-        "quorune.cast_timing.cast_timing_is_legal",
-        "quorune.compiled_cast_timing.compiled_cast_timing_permissions",
-        "quorune.rules.casting.proposal.build_cast_proposal"
-      ],
-      "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_sorcery_timing_rejects_nonactive_cast_without_mutation",
-        "tests.test_flash_cast_timing.FlashCastTimingTests.test_flash_offer_and_cast_use_same_compiled_permission",
-        "tests.test_flash_cast_timing.FlashCastTimingTests.test_flash_permission_is_face_pinned"
+        "tests.test_fixed_noncreature_mana_cast_restrictions.OpponentEvenManaValueRestrictionTests.test_winnower_cast_offers_share_announced_x_parity_with_submission",
+        "tests.test_fixed_noncreature_mana_cast_restrictions.FixedNoncreatureManaCastRestrictionTests.test_actual_four_mana_and_printed_x_are_prohibited_for_the_controller_and_opponents"
       ],
       "required_scenarios": [
         "positive",
@@ -522,14 +492,47 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "as-though-flash permissions cannot inspect all qualities chosen or gained by the casting proposal",
-        "continuous permission dependencies are incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Face-pinned printed Flash is compiled before runtime and uses the same verdict for offers and proposals; proposal-dependent as-though timing is not generic."
+        "B8-w2 (CR 601.3a): proposal-dependent prohibitions (Void Winnower even/odd MV with announced X, Gaddock Teeg MV>=4 and {X}) evaluate against proposed spell characteristics, share parity between offers and submission, reject illegal proposals without mutation, and replay (44/44 live suite GREEN)."
+      ]
+    },
+    {
+      "rule_id": "601.3b",
+      "rule_text_sha256": "bb0a5df403bae8334863abae0af831d1e706c79d128f7ee8b22aac893565f95e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.casting.proposal._combined_cast_timing_permissions",
+        "quorune.rules.casting.proposal._paid_timing_sources",
+        "quorune.semantic_runtime.static_cast_rules.FIRST_CREATURE_TIMING_COST_CAPABILITY"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_601_3b_paid_timing_sources_control_proposal_flash_permissions",
+        "tests.test_radagast_of_rhosgobel.RadagastOfRhosgobelTests.test_radagast_keeps_both_first_creature_benefits_after_a_noncreature_on_an_opponent_turn"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "B8-w2 (CR 601.3b): proposal-dependent flash/timing permissions inspect selected cost options (classic, surcharge, offering, sneak) and first-creature static timing grants (Radagast of Rhosgobel), reject unavailable windows, and replay (live GREEN)."
       ]
     },
     {
@@ -732,16 +735,17 @@
       "rule_id": "601.6",
       "rule_text_sha256": "c39c6e1cdf1677a89328fd20f95c8077c2e8f3ec30a92db7a36eb54f112da821",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine.transaction",
-        "CommanderEngine._cast",
-        "StackItem.context"
+        "quorune.rules.casting.proposal.build_cast_proposal",
+        "quorune.rules.casting.proposal.validate_cast_commit_x",
+        "quorune.rules.casting.commit._StackPayment"
       ],
       "executable_test_ids": [
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_601_6_stack_payment_rejects_retroactive_mutation_allows_reorder",
+        "tests.test_impl247_13.CostBindingTests.test_cast_rejects_changed_declaration_before_stack_or_payment"
       ],
       "required_scenarios": [
         "positive",
@@ -750,14 +754,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "proposal legality and total cost are not frozen in one generic immutable casting frame",
-        "effects produced during cost payment cannot be audited against every earlier legality fact"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented final choices are stored on the stack item, but the complete later-change rule lacks a universal witness."
+        "B8-w2 (CR 601.6): CastProposal freezes legality/declaration before payment, validate_cast_commit_x rejects altered declarations before mutation, and _StackPayment.validate_stack protects historical payment facts across reordering/triggers while failing closed on retroactive mutation (live GREEN)."
       ]
     },
     {
