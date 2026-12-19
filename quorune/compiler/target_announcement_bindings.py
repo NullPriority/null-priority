@@ -70,6 +70,24 @@ def target_announcement_bound_result(binding, body: str, *, card_name: str):
 
     if phase_out := spell_target_occurrence_phase_out_result(binding, body):
         return phase_out
+    if binding.variant == 'enchanted_creature_target_announcement':
+        from ..attachment_references import AttachmentReferenceKind
+        from .attached_destruction import attached_destruction_template
+        if re.fullmatch(r"destroy (?:that creature|it)\.", body, re.I):
+            attached = attached_destruction_template(
+                "Destroy enchanted creature.",
+                source_attachment_relation=AttachmentReferenceKind.ENCHANTED,
+            )
+            if attached is not None:
+                return attached.compiled()
+        if re.fullmatch(r"exile (?:that creature|it)\.", body, re.I):
+            from .exile_templates import attached_exile_effect_template
+            exiled = attached_exile_effect_template(
+                "Exile enchanted creature.",
+                source_attachment_relation=AttachmentReferenceKind.ENCHANTED,
+            )
+            if exiled is not None:
+                return exiled.compiled()
     protected = binding.event.value == PROTECTED_TARGET_ANNOUNCEMENT_EVENT
     if (binding.variant in {'source_target_announcement', 'public_target_announcement'}
             and native_target_tax_text(body, re) == (1 if protected else 2)
@@ -98,14 +116,22 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
     if ' becomes the target of a ' not in material_line.casefold():
         return None
     enchanted = re.fullmatch(
-        r"(?:When|Whenever) enchanted creature becomes the target of a spell or ability, (?P<body>.+)",
+        r"(?:When|Whenever) enchanted creature becomes the target of a (?P<kind>spell or ability|spell|ability), (?P<body>.+)",
         material_line, re.I,
     )
     if enchanted is not None:
+        attach_cond = {'field': 'source_attachment_target_ref', 'op': 'eq', 'value': '$context.card'}
+        kind_key = enchanted['kind'].casefold()
+        if kind_key == 'spell':
+            cond = {'all': [attach_cond, {'field': 'stack_kind', 'op': 'in', 'value': ['spell', 'spell_copy']}]}
+        elif kind_key == 'ability':
+            cond = {'all': [attach_cond, {'field': 'stack_kind', 'op': 'in', 'value': ['activated_ability', 'triggered_ability']}]}
+        else:
+            cond = attach_cond
         return _spec(
             TARGET_ANNOUNCEMENT_EVENT, 'enchanted_creature_target_announcement', enchanted['body'],
             'fixed-counter-target-announcement-trigger-v1', 'trigger-event-normalized-target-announcement',
-            condition={'field': 'source_attachment_target_ref', 'op': 'eq', 'value': '$context.card'},
+            condition=cond,
             capabilities=(TARGET_ANNOUNCEMENT_CAPABILITY, 'attachment.reference.current_or_lki'),
         )
     match = native_target_occurrence_text(material_line, re)
