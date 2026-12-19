@@ -14,11 +14,11 @@ date: "2026-12-19"
 
 ## Context
 
-PR #616 integrates the Commander format readiness checkpoint (`6e120364c`),
+The Commander format readiness integration (`6e120364c`)
 closes all 2,588 capabilities to `trusted`, fixes Phase A-C semantic and
 fixture failures, clears all prohibited card-identity dispatches (`0`), and
 reduces direct `GameState` writes (`75 -> 64`) and engine-local direct writes
-(`43 -> 29`). Compared against the prior PR #577 architecture baseline
+(`43 -> 29`). Compared against the prior architecture baseline
 (`cd6691eb38`), several integration owners, read-only consumers, sticker-sheet
 UUID literals (`quorune/rules/name_stickers.py`), and compatibility sites
 exceed the previous baseline snapshot.
@@ -43,20 +43,20 @@ transition declaration in `platform/rules-subsystems.json`.
 Reclassify pure `damage_recipient_types.py` and `ninjutsu_reveal_version.py`
 as `domain`, and `command_sources.py`, `planar.py`, `team.py`, and
 `variant_setup.py` as `rules`, with explicit per-file layer allowances in
-`scripts/update_module_classifications.py` for the 43 remaining PR #616
+`scripts/update_module_classifications.py` for the 43 remaining
 cross-layer imports (e.g. `carddb` lookups and shared value helpers) so they
 can be retired individually in follow-up extractions.
 
 ## Alternatives
 
 Refactoring every oversized module, moving sticker-sheet identifiers, and
-replacing all 21 runtime Oracle-text compatibility reads inside PR #616 would
+replacing all 21 runtime Oracle-text compatibility reads during this integration would
 mix broad structural churn with the 2,588-capability closure and invalidate
 the verified test matrix. Tracking exact ceilings in `ARCH-EXC-0069` keeps
 every guard active against further growth.
 
 ## Consequences
 
-Subsequent PRs may remove entries from `ARCH-EXC-0069` as owners shrink below
+Future changes may remove entries from `ARCH-EXC-0069` as owners shrink below
 their thresholds, sticker UUIDs move into declarative data, and compatibility
 readers migrate onto compiled program fields. No new guard growth is allowed.
