@@ -6,7 +6,7 @@ from _quorune_rules_native import native_player_only_attack_tax
 
 from ..continuous_effect_model import Layer
 from ..continuous_effect_state import commit_continuous_effect
-from ..declaration_costs import DeclarationCost, lock_declaration_payment
+from ..declaration_costs import DeclarationCost, declaration_payment_order, lock_declaration_payment
 from ..errors import GameRuleError
 from ..life_state import LifeStateError, available_life_for_payment, pay_life_cost, prepare_life_payment
 from ..util import normalize_mana_bundle
@@ -87,12 +87,16 @@ def offered_attack_declaration_costs(host, payer, costs):
 
 def _declaration_payment_order(response: Mapping, *, mana: bool, life: int) -> tuple[str, ...]:
     """Order the two represented resource totals, preserving old receipts by default."""
-    due = tuple(kind for kind, required in (("mana", mana), ("life", life)) if required)
-    raw = response.get("declaration_payment_order", due)
-    if (not isinstance(raw, (list, tuple)) or len(raw) != len(due)
-            or any(type(kind) is not str for kind in raw) or set(raw) != set(due)):
-        raise GameRuleError("Order each required declaration payment exactly once")
-    return tuple(raw)
+    return declaration_payment_order(response, mana=mana, life=life)
+
+
+def commit_declaration_life_payment(host, payer: str, life: int) -> None:
+    """Validate and debit one locked declaration life total with canonical error translation."""
+    try:
+        prepare_life_payment(host, payer, life)
+        pay_life_cost(host, payer, life)
+    except LifeStateError as exc:
+        raise GameRuleError(str(exc)) from exc
 
 
 @dataclass(frozen=True, slots=True)

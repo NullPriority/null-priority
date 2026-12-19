@@ -17,7 +17,7 @@ import random
 import uuid
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 if TYPE_CHECKING:
     from .cost_payments import ManaCostPayment
@@ -298,7 +298,7 @@ from .rules.protected_attack_payments import (
     protected_attack_payment_costs,
     source_controls_planeswalker,
     offered_attack_declaration_costs,
-    LockedDeclarationPayment, pay_locked_declaration,
+    LockedDeclarationPayment, commit_declaration_life_payment, pay_locked_declaration,
 )
 from .cast_event_type_model import physical_card_event_context
 from .rules.event_subscriptions import LAND_PLAY_EVENT
@@ -5734,6 +5734,123 @@ class CommanderEngine(
         chosen.sort(key=lambda pair: (pair[0].ref, pair[0].object_id))
         return chosen, canonical
 
+    def _execute_declaration_payment_steps(
+        self,
+        *,
+        locked: LockedDeclarationPayment,
+        response: Mapping[str, Any],
+        enlist: Sequence[Any] = (),
+        exert: Sequence[Any] = (),
+        trigger_batch: list[StackItem] | None = None,
+        nonmana_steps: Mapping[str, Callable[[], Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Execute mana, life, enlist, exert, and custom non-mana declaration costs in player order."""
+        from .declaration_costs import declaration_payment_order, execute_declaration_payments
+
+        has_mana = any(amount for _, amount in locked.mana)
+        has_life = bool(locked.life)
+        response_without_order = (
+            {key: value for key, value in response.items() if key != "declaration_payment_order"}
+            if "declaration_payment_order" in response
+            else response
+        )
+        staged_triggers: list[StackItem] = []
+        steps: dict[str, Callable[[], Any]] = {}
+
+        if enlist:
+            steps["enlist"] = lambda: commit_enlist_costs(self, enlist)
+        if exert:
+            steps["exert"] = lambda: commit_exert_costs(self, exert, trigger_batch=staged_triggers)
+
+        mana_life_receipt: dict[str, Any] = {}
+        if has_mana:
+            steps["mana"] = lambda: None
+        if has_life:
+            steps["life"] = lambda: None
+
+        if nonmana_steps is not None:
+            if not isinstance(nonmana_steps, Mapping):
+                raise GameRuleError("Non-mana declaration payment steps must be a mapping")
+            for step_id, step_fn in nonmana_steps.items():
+                if type(step_id) is not str or not step_id.strip():
+                    raise GameRuleError("Declaration payment id must be a non-empty string")
+                if step_id in steps:
+                    raise GameRuleError(f"Duplicate declaration payment id {step_id!r}")
+                if not callable(step_fn):
+                    raise GameRuleError(f"Declaration payment handler for {step_id!r} is not callable")
+                steps[step_id] = step_fn
+
+        resolved_order = declaration_payment_order(response, required=tuple(steps))
+
+        if has_mana and has_life:
+            mana_idx = resolved_order.index("mana")
+            life_idx = resolved_order.index("life")
+            if abs(mana_idx - life_idx) == 1:
+                pair_order = [
+                    kind for kind in resolved_order if kind in ("mana", "life")
+                ]
+                pair_response = {**response_without_order, "declaration_payment_order": pair_order}
+
+                def _pay_pair() -> dict[str, Any]:
+                    receipt = pay_locked_declaration(self, locked, pair_response)
+                    mana_life_receipt.update(receipt)
+                    return receipt
+
+                first_key, second_key = pair_order[0], pair_order[1]
+                steps[first_key] = _pay_pair
+                steps[second_key] = lambda: None
+            else:
+                mana_only_plan = LockedDeclarationPayment(
+                    locked.payer, locked.mana, locked.selected, 0, locked.methods,
+                )
+
+                def _pay_split_life() -> None:
+                    commit_declaration_life_payment(self, locked.payer, locked.life)
+                    if locked.methods:
+                        mana_life_receipt["phyrexian_payments"] = dict(locked.methods)
+                        mana_life_receipt["life_payment"] = locked.life
+
+                def _pay_split_mana() -> dict[str, Any]:
+                    receipt = pay_locked_declaration(self, mana_only_plan, response_without_order)
+                    mana_life_receipt.update(receipt)
+                    return receipt
+
+                steps["life"] = _pay_split_life
+                steps["mana"] = _pay_split_mana
+        elif has_mana or has_life:
+            key = "mana" if has_mana else "life"
+
+            def _pay_single() -> dict[str, Any]:
+                receipt = pay_locked_declaration(self, locked, response_without_order)
+                mana_life_receipt.update(receipt)
+                return receipt
+
+            steps[key] = _pay_single
+
+        execute_declaration_payments(self, steps, order=resolved_order)
+
+        if not has_mana and not has_life:
+            receipt = pay_locked_declaration(self, locked, response_without_order)
+        else:
+            receipt = {
+                "costs": [cost.cost_id for cost in locked.selected],
+                "requirements": {key: value for key, value in dict(locked.mana).items() if value},
+                "payment": {},
+                "mana_sources": [],
+                **mana_life_receipt,
+            }
+            if locked.methods:
+                receipt["phyrexian_payments"] = dict(locked.methods)
+                receipt["life_payment"] = locked.life
+
+        if "declaration_payment_order" in response:
+            receipt["declaration_payment_order"] = list(resolved_order)
+        else:
+            receipt.pop("declaration_payment_order", None)
+        if trigger_batch is not None and staged_triggers:
+            trigger_batch.extend(staged_triggers)
+        return receipt
+
     def _complete_attackers(self, decision: Any) -> None:
         active = self.state.active_player
         sides = self._combat_sides()
@@ -5776,9 +5893,13 @@ class CommanderEngine(
             plans[seat] = enlist, exert, LockedDeclarationPayment.capture(seat, locked, mapping, response)
         payments = {}
         for seat, (enlist, exert, locked) in plans.items():
-            commit_enlist_costs(self, enlist)
-            commit_exert_costs(self, exert, trigger_batch=attack_triggers)
-            payments[seat] = pay_locked_declaration(self, locked, decision.responses[seat])
+            payments[seat] = self._execute_declaration_payment_steps(
+                locked=locked,
+                response=decision.responses[seat],
+                enlist=enlist,
+                exert=exert,
+                trigger_batch=attack_triggers,
+            )
         payment_details = {"team_payments": payments} if sides.shared else payments[active]
         required_cards = self._required_attacker_cards(sides)
         required = sorted(card.ref for card in required_cards)
@@ -5830,12 +5951,36 @@ class CommanderEngine(
             changed_players=list(sides.attacking),
         )
 
+    def _resolve_attacker_defending_players(
+        self,
+        attacker_ids: Sequence[str] | None = None,
+    ):
+        from .declaration_restrictions import resolve_attacker_defending_players
+
+        return resolve_attacker_defending_players(self, attacker_ids=attacker_ids)
+
+    def _choose_defending_player_for_effect(
+        self,
+        controller: str,
+        *,
+        attacker_ids: Sequence[str] | None = None,
+        chosen_defender: str | None = None,
+    ) -> str:
+        from .declaration_restrictions import choose_defending_player_for_effect
+
+        return choose_defending_player_for_effect(
+            self,
+            controller=controller,
+            attacker_ids=attacker_ids,
+            chosen_defender=chosen_defender,
+        )
+
     def _attacked_defending_players(self) -> list[str]:
         """Return only defenders whose player or permanent is attacked."""
 
         attacked = {
-            self._defending_player_for_attacker(attacker_id, target)
-            for attacker_id, target in self.state.combat.attackers.items()
+            binding.defending_player
+            for binding in self._resolve_attacker_defending_players()
         }
         return [
             seat
@@ -6050,7 +6195,10 @@ class CommanderEngine(
                                     requirements=dict(plan.mana), selected_costs=plan.selected)
                 return
         payments = {
-            seat: pay_locked_declaration(self, plan, submissions[seat][1])
+            seat: self._execute_declaration_payment_steps(
+                locked=plan,
+                response=submissions[seat][1],
+            )
             for seat, plan in plans.items()
         }
         payment_details = {"team_payments": payments} if sides.shared else payments[defender]
