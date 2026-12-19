@@ -205,6 +205,7 @@ def _is_closed_typed_instruction_family(program):
     from ..semantic_runtime.multi_zone_artifact_copy import is_closed_multi_zone_artifact_copy_program
     from ..semantic_runtime.ghost_vacuum import is_closed_ghost_vacuum_program
     from ..semantic_runtime.mass_sacrifice_reanimate_prior import is_closed_mass_sac_reanimate_prior_program
+    from ..semantic_runtime.graveyard_adventure import is_closed_graveyard_adventure_program
     from ..rules.fixed_damage_roles import is_closed_fixed_damage_role_program
     from ..rules.loyalty_damage import is_closed_loyalty_damage_program
     from ..rules.optional_source_damage import is_closed_optional_source_damage_program
@@ -250,6 +251,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_multi_zone_artifact_copy_program,
         is_closed_ghost_vacuum_program,
         is_closed_mass_sac_reanimate_prior_program,
+        is_closed_graveyard_adventure_program,
         is_closed_fixed_damage_role_program,
         is_closed_excess_treasure_program,
         is_closed_loyalty_damage_program,

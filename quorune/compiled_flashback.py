@@ -57,6 +57,10 @@ def compiled_ordinary_zone_cast_permission(
 
     if owned_graveyard_turn_play_permission(host, seat, card):
         return True
+    from .semantic_runtime.graveyard_adventure import graveyard_adventure_cast_permission
+
+    if card.zone == "graveyard" and graveyard_adventure_cast_permission(host, seat, card, require_face=True):
+        return True
     if card.zone in set(card.annotations.get("cast_from") or []):
         return True
     if compiled_self_zone_cast_permission(host, seat, card):

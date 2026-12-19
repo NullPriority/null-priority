@@ -79,6 +79,7 @@ VALID_EFFECT_OPERATIONS = {
     "exile_graveyard_card_for_ghost_vacuum",
     "return_ghost_vacuum_creatures_as_spirits",
     "sacrifice_other_creatures_then_return_prior_graveyard",
+    "grant_graveyard_adventure_permission",
     "choose_creature_type",
     "choose_objects",
     "choose_option",

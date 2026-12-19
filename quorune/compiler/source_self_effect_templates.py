@@ -277,6 +277,9 @@ def _departure_mana_or_damage_result(body, event_phrase):
 
         if mana := retained_event_mana_result(body, "creature.dies.self", None):
             return (*mana, None)
+        from ..semantic_runtime.graveyard_adventure import graveyard_adventure_template
+        if gy_adv := graveyard_adventure_template(body):
+            return (*gy_adv, None)
     if event_phrase == "dies" and re.fullmatch(
         r"you may pay any amount of \{r\}\. when you do, it deals that much damage to any target\.",
         " ".join(body.casefold().split()),

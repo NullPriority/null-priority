@@ -78,6 +78,7 @@ from .target_become_prepared import TargetBecomePreparedIntent
 from .multi_zone_artifact_copy import MultiZoneArtifactCopyIntent
 from .ghost_vacuum import ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent
 from .mass_sacrifice_reanimate_prior import MassSacrificeReanimatePriorIntent
+from .graveyard_adventure import GrantGraveyardAdventureIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from .random_graveyard_returns import execute_random_graveyard_return
@@ -905,7 +906,7 @@ PlayerIntent = (
     | DamageTargetAndControllerDrawXIntent | ScheduleTurnGraveyardLossIntent
     | GoadDrawAddRedIntent | RollD4TreasuresPassRightIntent | TargetBecomePreparedIntent
     | MultiZoneArtifactCopyIntent | ExileGraveyardCardForGhostVacuumIntent | ReturnGhostVacuumCreaturesIntent
-    | MassSacrificeReanimatePriorIntent | FixedSourceSacrificeIntent
+    | MassSacrificeReanimatePriorIntent | GrantGraveyardAdventureIntent | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | ProhibitLibrarySearchIntent | ScheduleTurnSkipIntent | ScheduleExtraCombatIntent
     | ScheduleAdditionalBeginningIntent | ScheduleAdditionalEndStepIntent | NoMaximumForGameIntent
     | TemporaryProtectedAttackPaymentIntent
@@ -921,6 +922,7 @@ PLAYER_INTENT_TYPES = (
     GoadDrawAddRedIntent, RollD4TreasuresPassRightIntent, TargetBecomePreparedIntent,
     MultiZoneArtifactCopyIntent, ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent,
     MassSacrificeReanimatePriorIntent,
+    GrantGraveyardAdventureIntent,
     TargetLandTypeSettingIntent, FixedSourceSacrificeIntent,
     TemporaryCastRestrictionIntent, TemporaryDrawRedirectIntent, TargetCombatDamageMultiplierIntent, ScheduleNextDrawResultIntent, ProhibitLibrarySearchIntent, ScheduleTurnSkipIntent, ScheduleExtraCombatIntent, ScheduleAdditionalBeginningIntent, ScheduleAdditionalEndStepIntent, NoMaximumForGameIntent,
     TemporaryProtectedAttackPaymentIntent,
@@ -994,6 +996,9 @@ def _execute_player_intent(
     if isinstance(intent, MassSacrificeReanimatePriorIntent):
         from .mass_sacrifice_reanimate_prior import execute_mass_sac_reanimate_prior
         return intent.actor, execute_mass_sac_reanimate_prior(sink, intent)
+    if isinstance(intent, GrantGraveyardAdventureIntent):
+        from .graveyard_adventure import execute_grant_graveyard_adventure
+        return intent.actor, execute_grant_graveyard_adventure(sink, intent)
     if isinstance(intent, TakeInitiativeIntent):
         from ..initiative_runtime import commit_take_initiative
 

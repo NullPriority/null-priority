@@ -1251,9 +1251,11 @@ class TurnStepOwner:
         )
         from .delayed_triggers import expire_same_turn_entry_draws
         from .semantic_runtime.turn_graveyard_loss import expire_turn_opponent_graveyard_losses
+        from .semantic_runtime.graveyard_adventure import expire_graveyard_adventure_permissions
 
         expire_same_turn_entry_draws(self.state)
         expire_turn_opponent_graveyard_losses(self.state)
+        expire_graveyard_adventure_permissions(self.state, active_player=active)
         expire_turn_attacker_untap_triggers(self._host)
         expire_opponent_library_exile_play_permissions(self.state, active_player=active)
         self._expire_card_cleanup_state()

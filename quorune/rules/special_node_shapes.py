@@ -676,9 +676,16 @@ def _protection_or_phase_out_capabilities(effects, target_schema, mechanics, cos
     from ..semantic_runtime.mass_sacrifice_reanimate_prior import (
         MASS_SAC_REANIMATE_PRIOR_MECHANIC, mass_sac_reanimate_prior_node_capabilities,
     )
+    from ..semantic_runtime.graveyard_adventure import (
+        GRAVEYARD_ADVENTURE_MECHANIC, graveyard_adventure_node_capabilities,
+    )
     from .occurrence_object_results import phase_out_node_capabilities
     from .targeted_opponent_protection import MECHANIC as OPPONENT_MECHANIC, node_capabilities as opponent_capabilities
 
+    if GRAVEYARD_ADVENTURE_MECHANIC in mechanics:
+        return graveyard_adventure_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        ) if cost_schema is None else ()
     if MASS_SAC_REANIMATE_PRIOR_MECHANIC in mechanics:
         return mass_sac_reanimate_prior_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
@@ -1075,6 +1082,9 @@ def special_node_covered_mechanics(supplied):
     from ..semantic_runtime.mass_sacrifice_reanimate_prior import (
         MASS_SAC_REANIMATE_PRIOR_CAPABILITY, MASS_SAC_REANIMATE_PRIOR_MECHANIC,
     )
+    from ..semantic_runtime.graveyard_adventure import (
+        GRAVEYARD_ADVENTURE_CAPABILITY, GRAVEYARD_ADVENTURE_MECHANIC,
+    )
     from ..goad_instruction import (
         HAND_COUNT_UNBLOCKABLE_CAPABILITY, HAND_COUNT_UNBLOCKABLE_MECHANIC,
         WATCHED_COMBAT_DRAW_CAPABILITY, WATCHED_COMBAT_DRAW_MECHANIC,
@@ -1104,6 +1114,7 @@ def special_node_covered_mechanics(supplied):
         PAID_WHITE_ENTRY_TARGET_CAPABILITY: PAID_WHITE_ENTRY_TARGET_MECHANIC,
         CAST_ENTRY_PROTECTION_CAPABILITY: CAST_ENTRY_PROTECTION_MECHANIC,
         MASS_SAC_REANIMATE_PRIOR_CAPABILITY: MASS_SAC_REANIMATE_PRIOR_MECHANIC,
+        GRAVEYARD_ADVENTURE_CAPABILITY: GRAVEYARD_ADVENTURE_MECHANIC,
         OPPOSING_OWNER_ENTRY_LIFE_CAPABILITY: OPPOSING_OWNER_ENTRY_LIFE_MECHANIC,
         OWNED_COMMANDER_AMOUNT_CAPABILITY: OWNED_COMMANDER_AMOUNT_MECHANIC,
         DRAW_STEP_SETTLEMENT_CAPABILITY: DRAW_STEP_SETTLEMENT_MECHANIC,
