@@ -896,6 +896,10 @@ def _source_bound_optional_trigger_result(binding, body, *, card_name):
     from ..permanent_event_state_model import COUNTERED_DAMAGE_SOURCE_VARIANT
 
     if binding.variant == COUNTERED_DAMAGE_SOURCE_VARIANT and body == binding.body:
+        if body.casefold().rstrip(".") == "that player discards a card":
+            from .affected_player_discard_templates import damage_player_discard_result
+
+            return damage_player_discard_result(binding, body)
         from .draw_templates import fixed_draw_effect_template
 
         return fixed_draw_effect_template(body), False

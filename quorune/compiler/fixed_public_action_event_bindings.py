@@ -932,7 +932,7 @@ def _public_damage_spec(
         return points
     countered = re.fullmatch(
         r"Whenever a creature you control with a \+1/\+1 counter on it deals combat damage to a player, "
-        r"(?P<body>you may draw a card[.]?)", material_line, re.IGNORECASE,
+        r"(?P<body>you may draw a card[.]?|that player discards a card[.]?)", material_line, re.IGNORECASE,
     )
     if countered is not None:
         from ..permanent_event_state_model import (
@@ -940,10 +940,14 @@ def _public_damage_spec(
             countered_creature_combat_damage_condition,
         )
 
-        return _spec("damage.dealt", COUNTERED_DAMAGE_SOURCE_VARIANT, countered["body"],
-                     "countered-creature-combat-damage-draw-v1", "trigger-event-normalized-damage",
-                     condition=countered_creature_combat_damage_condition(),
-                     capabilities=(COUNTERED_DAMAGE_SOURCE_CAPABILITY,))
+        is_discard = countered["body"].casefold().rstrip(".") == "that player discards a card"
+        return _spec(
+            "damage.dealt", COUNTERED_DAMAGE_SOURCE_VARIANT, countered["body"],
+            "countered-creature-combat-damage-discard-v1" if is_discard else "countered-creature-combat-damage-draw-v1",
+            "trigger-event-normalized-damage",
+            condition=countered_creature_combat_damage_condition(),
+            capabilities=(COUNTERED_DAMAGE_SOURCE_CAPABILITY,),
+        )
     batch = _PUBLIC_DAMAGE_BATCH_TRIGGER.fullmatch(material_line)
     if batch is not None:
         kind = batch.group("kind").casefold()
