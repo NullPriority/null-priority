@@ -351,6 +351,54 @@ def keyword_dependency_gate(
 
     if "fortify" in mechanics:
         return DependencyGate(blockers=("mechanic:fortify-dedicated-lowering-required",))
+    if mechanics == ("epic",):
+        from ..rules.epic import EPIC_CAPABILITY, parse_epic_line
+
+        if parse_epic_line(material_line):
+            return DependencyGate(
+                blockers=("mechanic:epic-dedicated-lowering-required",),
+                capabilities=(EPIC_CAPABILITY,),
+            )
+        return DependencyGate(
+            blockers=("mechanic:epic-unsupported-wording",),
+            capabilities=(EPIC_CAPABILITY,),
+        )
+    if mechanics == ("haunt",):
+        from ..rules.haunt import HAUNT_CAPABILITY, parse_haunt_line
+
+        if parse_haunt_line(material_line):
+            return DependencyGate(
+                blockers=("mechanic:haunt-dedicated-lowering-required",),
+                capabilities=(HAUNT_CAPABILITY,),
+            )
+        return DependencyGate(
+            blockers=("mechanic:haunt-unsupported-wording",),
+            capabilities=(HAUNT_CAPABILITY,),
+        )
+    if mechanics == ("aura swap",):
+        from ..rules.aura_swap import AURA_SWAP_CAPABILITY, parse_aura_swap_line
+
+        if parse_aura_swap_line(material_line) is not None:
+            return DependencyGate(
+                blockers=("mechanic:aura-swap-dedicated-lowering-required",),
+                capabilities=(AURA_SWAP_CAPABILITY,),
+            )
+        return DependencyGate(
+            blockers=("mechanic:aura-swap-unsupported-wording",),
+            capabilities=(AURA_SWAP_CAPABILITY,),
+        )
+    if mechanics == ("transfigure",):
+        from ..rules.transfigure import TRANSFIGURE_CAPABILITY, parse_transfigure_line
+
+        if parse_transfigure_line(material_line) is not None:
+            return DependencyGate(
+                blockers=("mechanic:transfigure-dedicated-lowering-required",),
+                capabilities=(TRANSFIGURE_CAPABILITY,),
+            )
+        return DependencyGate(
+            blockers=("mechanic:transfigure-unsupported-wording",),
+            capabilities=(TRANSFIGURE_CAPABILITY,),
+        )
     if "space sculptor" in mechanics:
         from ..rules.sectors import SCULPTOR_KEYWORD
         if mechanics != (SCULPTOR_KEYWORD,) or material_line.strip().removesuffix(".").casefold() != SCULPTOR_KEYWORD:
