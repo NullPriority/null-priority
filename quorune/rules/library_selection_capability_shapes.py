@@ -722,6 +722,7 @@ def fixed_library_selection_node_capabilities(
             return ()
         return (FIXED_LIBRARY_SELECTION_CAPABILITY, CHOSEN_TYPE_TOP_SELECTION_CAPABILITY)
     from ..library_battlefield_model import (
+        BUDGETED_NONLAND_ENTRY_VERSION,
         LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION,
         PRIVATE_TOP_LAND_VERSIONS, library_battlefield_payload_dependencies,
         RANDOM_REVEALED_CREATURE_ENTRY_VERSION, PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
@@ -734,6 +735,7 @@ def fixed_library_selection_node_capabilities(
         PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
         REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
         PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
+        BUDGETED_NONLAND_ENTRY_VERSION,
     ):
         try:required=library_battlefield_payload_dependencies(effect)
         except (TypeError,ValueError,KeyError):return ()
