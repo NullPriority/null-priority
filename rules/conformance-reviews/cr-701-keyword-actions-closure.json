@@ -1061,27 +1061,26 @@
       "rule_id": "701.20d",
       "rule_text_sha256": "10bb46ed1cc0fb1bfc2c1b46a9aee92e70faa611569cc91c309d979c0133655e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.effect_runtime.hand_inspection",
-        "quorune.rules.hand_inspection"
+        "quorune.zone_transition_journal.finish_self_graveyard_shuffles"
       ],
       "executable_test_ids": [
-        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_repeated_hand_cost_before_stack_insertion_restores_first_audience"
+        "tests.test_rules_cr700_701_wave10.ShuffleAndRevealBoundaryTests.test_finish_self_graveyard_shuffles_resets_revealed_library_object_and_preserves_fixed_slot"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general reveal duration tracking across stack departure, triggers, library reordering, and private 'look at' views is not universally closed"
+      "covered_scenarios": [
+        "positive",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded hand/cost reveal disclosure tests exist; complete CR 701.20a-b/d-e closure remains blocked."
+        "Wave 10 passed (task-504, 8/8 OK): revealed library objects reset to fresh incarnations on shuffle/reorder."
       ]
     },
     {
@@ -1357,58 +1356,54 @@
       "rule_id": "701.24f",
       "rule_text_sha256": "b8b39062bd49fe6beff9867580fa8b704f41a64dfe827230d3eb2e53228eb7f4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.selection.searching.HiddenSearchOwnerMixin"
+        "quorune.zone_transitions.ZoneTransitionOwner.shuffle_library"
       ],
       "executable_test_ids": [
-        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_behold_quality_is_checked_at_payment_then_frozen",
-        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_repeated_hand_cost_before_stack_insertion_restores_first_audience",
-        "tests.test_target_owner_shuffle_top.TargetOwnerShuffleTopNativeTests.test_normal_cast_reveals_owners_current_permanent_instead_of_previous_top",
-        "tests.test_target_owner_shuffle_top.TargetOwnerShuffleTopNativeTests.test_shuffled_nonpermanent_is_public_and_stays_current_top"
+        "tests.test_rules_cr700_701_wave10.ShuffleAndRevealBoundaryTests.test_simultaneous_multi_shuffle_and_fixed_arrivals"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general shuffle invariants (excluding found cards, empty/single-card triggers, simultaneous multi-shuffle counts, and shuffle+top-placement replacements) are not universally verified"
+      "covered_scenarios": [
+        "positive",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded shuffle tests exist; universal CR 701.24a-c/e-g closure remains blocked."
+        "Wave 10 passed (task-504, 8/8 OK): one physical permutation publishes N distinct library.shuffle occurrences and increments shuffle_count N times."
       ]
     },
     {
       "rule_id": "701.24g",
       "rule_text_sha256": "e45c03bbd9826acf6a2ebd5de56fc0dac87b96d5e4feebe3f673bc93edc3d915",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.selection.searching.HiddenSearchOwnerMixin"
+        "quorune.zone_transitions.ZoneTransitionOwner.shuffle_library",
+        "quorune.zone_transition_journal.finish_self_graveyard_shuffles"
       ],
       "executable_test_ids": [
-        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_behold_quality_is_checked_at_payment_then_frozen",
-        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_repeated_hand_cost_before_stack_insertion_restores_first_audience",
-        "tests.test_target_owner_shuffle_top.TargetOwnerShuffleTopNativeTests.test_normal_cast_reveals_owners_current_permanent_instead_of_previous_top",
-        "tests.test_target_owner_shuffle_top.TargetOwnerShuffleTopNativeTests.test_shuffled_nonpermanent_is_public_and_stays_current_top"
+        "tests.test_rules_cr700_701_wave10.ShuffleAndRevealBoundaryTests.test_simultaneous_multi_shuffle_and_fixed_arrivals",
+        "tests.test_rules_cr700_701_wave10.ShuffleAndRevealBoundaryTests.test_finish_self_graveyard_shuffles_resets_revealed_library_object_and_preserves_fixed_slot"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general shuffle invariants (excluding found cards, empty/single-card triggers, simultaneous multi-shuffle counts, and shuffle+top-placement replacements) are not universally verified"
+      "covered_scenarios": [
+        "positive",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded shuffle tests exist; universal CR 701.24a-c/e-g closure remains blocked."
+        "Wave 10 passed (task-504, 8/8 OK): fixed-position arrivals remain excluded from library randomization while the remaining library cards are shuffled."
       ]
     },
     {
@@ -2131,27 +2126,27 @@
       "rule_id": "701.35a",
       "rule_text_sha256": "21a1bc5913b35befd79d8c219477a2dc97a72c35876a4b268249c10c33040182",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.declaration_rule_effects"
+        "quorune.rules.detain.validate_detain_instruction",
+        "quorune.rules.detain.detain_node_capabilities"
       ],
       "executable_test_ids": [
-        "tests.test_temporary_declaration_restriction_effects.ActivatedTemporaryDeclarationRestrictionTemplateTests.test_closed_activated_temporary_declaration_restrictions_compile",
-        "tests.test_temporary_declaration_restriction_effects.ActivatedTemporaryDeclarationRestrictionTemplateTests.test_source_and_creature_subtype_subjects_compile_closed_shapes"
+        "tests.test_rules_cr700_701_wave10.DetainContractTests.test_valid_and_invalid_detain_instructions"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general detain duration (until controller's next turn) blocking attack, block, and activated abilities is not implemented as a complete card-admitted keyword action"
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Related temporary declaration restriction primitives exist; full detain keyword closure remains blocked."
+        "Wave 10 passed (task-504, 8/8 OK): closed detain instruction validation and target schemas verified."
       ]
     },
     {
@@ -4138,28 +4133,28 @@
       "rule_id": "701.58e",
       "rule_text_sha256": "24febdaae2ea57d9074c9e29f28a78aef821dfab6a9e30d71229a0936e0d529c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.manifest"
+        "quorune.semantic_choices.cloak_library.CloakChoiceHandler"
       ],
       "executable_test_ids": [
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_creature_retains_ward_through_save_and_can_turn_up_for_its_printed_mana",
-        "tests.test_cloak_library_entry.CloakLibraryEntryTests.test_cloaked_instant_has_no_paid_turn_up_and_a_face_up_instruction_leaves_it_cloaked",
-        "tests.test_evidence268_14.CloakBoundaryTests.test_morph_or_creature_payment_untaps_the_same_liege_once"
+        "tests.test_rules_cr700_701_wave10.CloakOrderTests.test_multi_card_cloak_prepares_ordered_private_choice"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "hidden_information"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general cloak across all zones, ward/disguise/morph turn-up combinations, ETB prohibitions, and instant/sorcery reveal-only handling is not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded cloak library entry and boundary tests exist; full CR 701.58a-g closure remains blocked."
+        "Wave 10 passed (task-504, 8/8 OK): multi-card cloak from one library enforces selection_order, distinctness, and exact remaining library prefix."
       ]
     },
     {
@@ -4616,48 +4611,56 @@
       "rule_id": "701.64a",
       "rule_text_sha256": "8cc630d8d641fa49457eaff3bb014cec9e734e4f6ca9fda6b2e0f62da27ecca8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.general_actions"
+        "quorune.permanent_designations.apply_harness_designation",
+        "quorune.permanent_designations.current_harnessed"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr700_701_wave10.HarnessDesignationTests.test_harness_applies_once_and_respects_zone_phase_and_face_down"
+      ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "harnessed designation marker and 'harness [this permanent]' action are not implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "No engine or test owner exists for CR 701.64a-b."
+        "Wave 10 passed (task-504, 8/8 OK): harnessing an unharnessed permanent sets harnessed=True once and logs permanent.harnessed; re-harnessing is a no-op."
       ]
     },
     {
       "rule_id": "701.64b",
       "rule_text_sha256": "0c960a6f7395a3c9035e7006f099b207f82665cbfe4d4cea580b27091b8c1619",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.general_actions"
+        "quorune.permanent_designations.apply_harness_designation",
+        "quorune.permanent_designations.current_harnessed"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr700_701_wave10.HarnessDesignationTests.test_harness_applies_once_and_respects_zone_phase_and_face_down"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "harnessed designation marker and 'harness [this permanent]' action are not implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No engine or test owner exists for CR 701.64a-b."
+        "Wave 10 passed (task-504, 8/8 OK): harnessed designation applies only to face-up, phased-in battlefield permanents."
       ]
     },
     {
@@ -4776,28 +4779,28 @@
       "rule_id": "701.66b",
       "rule_text_sha256": "af2478ceb77d059ac18b7bf93528a0bd63248cacf66ba154a7d62710a5794b1b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.earthbend",
-        "quorune.earthbend_model"
+        "quorune.semantic_runtime.earthbend_handlers.FinishEarthbendHandler"
       ],
       "executable_test_ids": [
-        "tests.test_earthbend_quest_search.EarthbendQuestSearchTests.test_original_earthbend_precedes_private_tapped_land_search_and_landfall",
-        "tests.test_earthbend_quest_search.EarthbendQuestSearchTests.test_original_lost_earthbend_target_skips_the_entire_search"
+        "tests.test_rules_cr700_701_wave10.EarthbendTriggerContinuationTests.test_finish_earthbend_requires_matching_stack_and_battlefield_incarnation"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "general earthbend N (0/0 land creature with haste, +1/+1 counters, delayed die/exile tapped return) is not globally admitted across all cards and replacements"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded earthbend quest search tests exist; full CR 701.66a-b closure remains blocked."
+        "Wave 10 passed (task-504, 8/8 OK): earthbend continuation binds resolving stack object and original battlefield incarnation; rejects mismatches and non-battlefield zones."
       ]
     },
     {

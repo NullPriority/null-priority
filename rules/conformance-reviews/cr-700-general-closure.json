@@ -832,24 +832,30 @@
       "rule_id": "700.17",
       "rule_text_sha256": "d2dce161fa4f248a6cbe8fee2c87d86d0161a043ac67e09f17f9285083a71efb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.general_actions"
+        "quorune.rules.general_actions.dilemmas_this_turn",
+        "quorune.rules.general_actions.committed_trigger_modes"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr700_701_wave10.DilemmaCountingTests.test_counts_distinct_modal_choices_per_seat_for_current_turn_only",
+        "tests.test_rules_cr700_701_wave10.DilemmaCountingTests.test_rejects_unknown_seat_future_turn_and_missing_stack_identity"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "dilemma trigger dispatch and per-turn dilemma counting across all modal spells and abilities are not implemented globally"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "General dilemma rule module exists, but comprehensive engine/trigger closure across all modal actions is absent."
+        "Wave 10 passed (task-504, 8/8 OK): counts distinct modal choices per player per turn, ignores stack copies and prior turns, rejects unknown seats/future turns/missing stack identity."
       ]
     }
   ]
