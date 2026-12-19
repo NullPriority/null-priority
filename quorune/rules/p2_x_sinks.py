@@ -654,6 +654,7 @@ def urianger_cast_cost_from_arcanum(
     permission: Mapping[str, Any],
     current_turn: int,
     is_land: bool = False,
+    land_plays_remaining: int | None = None,
 ) -> dict[str, Any]:
     """Check permission and apply `{2}` generic reduction (CR 601.2f) for a card played via Play Arcanum."""
     _require_nonempty_str(card_ref, "card_ref")
@@ -663,6 +664,10 @@ def urianger_cast_cost_from_arcanum(
     if card_ref not in set(permission.get("permitted_refs", ())):
         raise GameRuleError(f"Card {card_ref!r} was not exiled with this Urianger Augurelt incarnation")
     if is_land:
+        if land_plays_remaining is not None:
+            _require_int(land_plays_remaining, "land_plays_remaining", minimum=0)
+            if land_plays_remaining < 1:
+                raise GameRuleError("Urianger Play Arcanum cannot play a land without an available land play")
         return {"allowed": True, "is_land": True, "effective_cost": None, "triggers_life_gain": True}
     discount = int(permission.get("generic_discount", 2))
     return {
