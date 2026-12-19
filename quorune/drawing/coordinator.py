@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Protocol
 
 from ..model import GameState
@@ -992,14 +992,247 @@ def resume_after_draw(
     raise DrawError(f"Unsupported post-draw continuation {resume.kind!r}")
 
 
+_PROCESS_DRAW_KINDS = frozenset({"cast", "activate"})
+_PROCESS_DRAW_OUTCOMES = frozenset({"completed", "reversed"})
+
+
+@dataclass(frozen=True, slots=True)
+class PendingProcessDrawHold:
+    """CR 121.8 face-down holding record for a card drawn during casting/activation.
+
+    While ``resolved`` is False the card is kept face down, has no
+    characteristics, cannot pay characteristic-requiring costs, and defers any
+    reveal instruction until the enclosing spell/ability completes.  If the
+    enclosing process is reversed, any deferred reveal is suppressed.
+    """
+
+    process_kind: str
+    process_id: str
+    player: str
+    object_id: str
+    logical_object_id: str
+    ref: str
+    reveal_requested: bool = False
+    revealed: bool = False
+    resolved: bool = False
+    outcome: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.process_kind not in _PROCESS_DRAW_KINDS:
+            raise DrawError("Process draw hold requires process_kind 'cast' or 'activate'")
+        for field_name in ("process_id", "player", "object_id", "logical_object_id", "ref"):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value:
+                raise DrawError(f"Process draw hold requires non-empty {field_name}")
+        if type(self.reveal_requested) is not bool or type(self.revealed) is not bool or type(self.resolved) is not bool:
+            raise DrawError("Process draw hold boolean fields must be exact bools")
+        if not self.resolved:
+            if self.outcome is not None or self.revealed:
+                raise DrawError("Unresolved process draw hold cannot have an outcome or be revealed")
+        else:
+            if self.outcome not in _PROCESS_DRAW_OUTCOMES:
+                raise DrawError("Resolved process draw hold requires outcome 'completed' or 'reversed'")
+            if self.outcome == "reversed" and self.revealed:
+                raise DrawError("Reversed process draw hold must not reveal deferred cards")
+            if self.revealed and not self.reveal_requested:
+                raise DrawError("Process draw hold cannot reveal without reveal_requested")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "process_kind": self.process_kind,
+            "process_id": self.process_id,
+            "player": self.player,
+            "object_id": self.object_id,
+            "logical_object_id": self.logical_object_id,
+            "ref": self.ref,
+            "reveal_requested": self.reveal_requested,
+            "revealed": self.revealed,
+            "resolved": self.resolved,
+            "outcome": self.outcome,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> PendingProcessDrawHold:
+        expected = {
+            "process_kind",
+            "process_id",
+            "player",
+            "object_id",
+            "logical_object_id",
+            "ref",
+            "reveal_requested",
+            "revealed",
+            "resolved",
+            "outcome",
+        }
+        if not isinstance(raw, Mapping) or set(raw) != expected:
+            raise DrawError("Malformed process draw hold snapshot")
+        return cls(
+            process_kind=raw["process_kind"],
+            process_id=raw["process_id"],
+            player=raw["player"],
+            object_id=raw["object_id"],
+            logical_object_id=raw["logical_object_id"],
+            ref=raw["ref"],
+            reveal_requested=raw["reveal_requested"],
+            revealed=raw["revealed"],
+            resolved=raw["resolved"],
+            outcome=raw["outcome"],
+        )
+
+
+def hold_draw_during_process(
+    player: str,
+    *,
+    process_kind: str,
+    process_id: str,
+    object_id: str,
+    logical_object_id: str,
+    ref: str,
+    reveal_requested: bool = False,
+) -> PendingProcessDrawHold:
+    """Create a CR 121.8 face-down hold for a card drawn mid-cast or mid-activation."""
+    return PendingProcessDrawHold(
+        process_kind=process_kind,
+        process_id=process_id,
+        player=player,
+        object_id=object_id,
+        logical_object_id=logical_object_id,
+        ref=ref,
+        reveal_requested=reveal_requested,
+    )
+
+
+def characteristics_for_held_draw(
+    hold: PendingProcessDrawHold,
+    underlying: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    """Return no characteristics while held face down per CR 121.8."""
+    if not isinstance(hold, PendingProcessDrawHold):
+        raise DrawError("Expected a PendingProcessDrawHold")
+    if not hold.resolved:
+        return FrozenMap({})
+    return FrozenMap(dict(underlying))
+
+
+def can_pay_characteristic_cost_with_held_draw(
+    hold: PendingProcessDrawHold,
+    *,
+    requires_characteristics: bool,
+) -> bool:
+    """A face-down held draw cannot pay any cost requiring specific characteristics."""
+    if not isinstance(hold, PendingProcessDrawHold):
+        raise DrawError("Expected a PendingProcessDrawHold")
+    if type(requires_characteristics) is not bool:
+        raise DrawError("requires_characteristics must be an exact bool")
+    if requires_characteristics and not hold.resolved:
+        return False
+    return True
+
+
+def resolve_held_draws_for_process(
+    holds: tuple[PendingProcessDrawHold, ...],
+    *,
+    process_kind: str,
+    process_id: str,
+    outcome: str,
+) -> tuple[tuple[PendingProcessDrawHold, ...], tuple[PendingProcessDrawHold, ...]]:
+    """Release CR 121.8 holds on spell/ability completion or reversal.
+
+    Returns ``(updated_holds, newly_revealed_holds)``.
+    """
+    if process_kind not in _PROCESS_DRAW_KINDS:
+        raise DrawError("Process draw release requires process_kind 'cast' or 'activate'")
+    if type(process_id) is not str or not process_id:
+        raise DrawError("Process draw release requires a non-empty process_id")
+    if outcome not in _PROCESS_DRAW_OUTCOMES:
+        raise DrawError("Process draw release requires outcome 'completed' or 'reversed'")
+    updated: list[PendingProcessDrawHold] = []
+    newly_revealed: list[PendingProcessDrawHold] = []
+    matched = 0
+    for hold in holds:
+        if not isinstance(hold, PendingProcessDrawHold):
+            raise DrawError("Expected PendingProcessDrawHold entries")
+        if hold.process_kind == process_kind and hold.process_id == process_id:
+            if hold.resolved:
+                raise DrawError("Process draw hold was already resolved")
+            matched += 1
+            reveal_now = outcome == "completed" and hold.reveal_requested
+            resolved_hold = replace(
+                hold,
+                resolved=True,
+                outcome=outcome,
+                revealed=reveal_now,
+            )
+            updated.append(resolved_hold)
+            if reveal_now:
+                newly_revealed.append(resolved_hold)
+        else:
+            updated.append(hold)
+    if matched == 0:
+        raise DrawError("No pending process draw holds matched the specified process")
+    return tuple(updated), tuple(newly_revealed)
+
+
+def project_held_draw_for_viewer(
+    hold: PendingProcessDrawHold,
+    *,
+    viewer: str,
+    underlying: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Privacy-safe projection honoring CR 121.8 face-down and deferred-reveal rules."""
+    if not isinstance(hold, PendingProcessDrawHold):
+        raise DrawError("Expected a PendingProcessDrawHold")
+    if type(viewer) is not str or not viewer:
+        raise DrawError("Viewer seat must be a non-empty string")
+    if not hold.resolved:
+        # CR 121.8: while held face down, even a requested reveal is deferred;
+        # no characteristics or public identity may leak.
+        return {
+            "face_down": True,
+            "held_during": hold.process_kind,
+            "reveal_deferred": hold.reveal_requested,
+            "characteristics": {},
+            "owner_visible_slot": viewer == hold.player,
+        }
+    if hold.revealed:
+        return {
+            "face_down": False,
+            "revealed": True,
+            "ref": hold.ref,
+            "outcome": hold.outcome,
+            "characteristics": dict(underlying or {}),
+        }
+    if viewer == hold.player:
+        return {
+            "face_down": False,
+            "revealed": False,
+            "ref": hold.ref,
+            "outcome": hold.outcome,
+            "characteristics": dict(underlying or {}),
+        }
+    return {
+        "face_down": False,
+        "revealed": False,
+        "hidden": True,
+        "outcome": hold.outcome,
+    }
+
+
 __all__ = [
     "begin_draw_batch",
     "begin_draw_sequence",
+    "can_pay_characteristic_cost_with_held_draw",
+    "characteristics_for_held_draw",
     "commit_unreplaced_draws",
     "complete_draw_decision",
     "complete_draw_reveal",
     "complete_draw_replacement",
     "DrawCoordinatorHost",
     "draw_event_id",
+    "hold_draw_during_process",
+    "PendingProcessDrawHold",
+    "project_held_draw_for_viewer",
+    "resolve_held_draws_for_process",
     "resume_after_draw",
 ]
