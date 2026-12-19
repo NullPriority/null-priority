@@ -431,6 +431,26 @@ def _scope_linked_entry_targets(face: OracleFaceIR, designation, predicate, *, c
     choices = [node for node in face.nodes for descriptor in node.handlers
                if descriptor.get("handler_id") == ENTRY_DESIGNATION_HANDLER_ID
                and descriptor.get("designation") == designation]
+    if (not characteristics and len(choices) == 1 and choices[0].exact and choices[0].lowerable
+            and all(node.exact and node.lowerable for node in choices)):
+        if all(node.exact and node.lowerable for node in linked):
+            return face
+        residuals = list(face.residuals)
+        nodes = []
+        for node in face.nodes:
+            if node not in linked or (node.exact and node.lowerable):
+                nodes.append(node)
+                continue
+            residual = append_residual(
+                residuals, kind="target_predicate", text=node.text, span=node.span,
+                reason=f"A linked {designation.replace('_', '-')} target requires a represented source entry choice",
+                blockers=("linked entry designation ownership",),
+            )
+            nodes.append(replace(node, exact=False, lowerable=False, event="unresolved",
+                                 handlers=(), effects=(), target_schema=None, capability_dependencies=(),
+                                 capability_closure=(), capability_profile=None, capability_fingerprint=None,
+                                 residual_ids=(*node.residual_ids, residual)))
+        return replace(face, nodes=tuple(nodes), residuals=tuple(residuals))
     return _scope_linked_entry_pair(
         face, choices, [*linked, *characteristics], complete=len(characteristics) <= 1,
         residual_kind="target_predicate" if linked else "entry_designation",

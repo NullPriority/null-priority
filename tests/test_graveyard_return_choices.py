@@ -793,7 +793,8 @@ class TakenumaNativeTests(unittest.TestCase):
         self.add(engine, "Forest", zone="library", ref="takenuma-filler-a")
         self.add(engine, "Forest", zone="library", ref="takenuma-filler-b")
         self.add(engine, "Zimone and Dina", seat="B", ref="takenuma-foreign-legend")
-        self.add(engine, "Vraska, Golgari Queen", ref="takenuma-legendary-planeswalker")
+        vraska = self.add(engine, "Vraska, Golgari Queen", ref="takenuma-legendary-planeswalker")
+        vraska.counters["loyalty"] = 4
         land = self.add(engine, "Takenuma, Abandoned Mire", ref="takenuma-legendary-land")
         land.tapped = True
         foreign = self.add(engine, "Deathrite Shaman", seat="B", zone="graveyard", ref="takenuma-foreign-card")

@@ -1246,5 +1246,11 @@ def evaluate_card_characteristics(
         if not _defer_live_stats:
             from .rules.cross_zone_characteristics import project_live_stats
 
-            project_live_stats(card.zone, rendered)
+            has_pt_definition = any(
+                effect.characteristic_defining and effect.layer is Layer.POWER_TOUGHNESS
+                and effect.effect_id in evaluated.applied_effects
+                for effect in effects
+            )
+            if not has_pt_definition:
+                project_live_stats(card.zone, rendered)
     return rendered

@@ -67,7 +67,7 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
             self.assertIsNone(fixed_public_state_condition(text,source_name='Generic Source'))
         queries=fixed_public_state_condition('you control three or more creatures and you control four or more artifacts',source_name='Generic Source')
         self.assertIsNotNone(queries)
-        state=SimpleNamespace(players={'A':SimpleNamespace(zones={'hand':[],'graveyard':[]},life=40)},turn_order=['A'],active_player='A',cards={})
+        state=SimpleNamespace(players={'A':SimpleNamespace(zones={'hand':[],'graveyard':[]},life=40,in_game=True)},turn_order=['A'],active_player='A',cards={})
         source=SimpleNamespace(controller='A',ref='SOURCE',object_id='source',counters={})
         resolver=_FixedPublicStateSnapshotResolver(state,public_object_resolver=None,quantity_resolver=lambda source,q:3 if q.query.types_all==('creature',) else 1)
         snapshot=resolver.snapshot(source,queries)

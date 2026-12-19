@@ -572,10 +572,13 @@ class TypecyclingRuntimeTests(unittest.TestCase):
             for card in engine.state.cards.values()
             if card.owner == "A" and card.is_commander
         )
+        from quorune.designated_construction import IdentitySnapshot
+
         wizard = self.db.lookup("Azami, Lady of Scrolls")
         engine._remove_from_zone(commander)
         commander.oracle_id = wizard.oracle_id
         commander.printed_name = wizard.name
+        commander.initial_identity = IdentitySnapshot.capture(wizard)
         commander.controller = "A"
         commander.zone = "library"
         commander.zone_change_counter += 1

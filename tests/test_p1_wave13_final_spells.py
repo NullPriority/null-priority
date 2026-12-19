@@ -183,7 +183,7 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
             engine.state.players[seat].zones[zone].append(card.object_id)
         return card
 
-    def test_default_fails_closed_and_extended_compiles_exact(self):
+    def test_wave13_default_fails_closed_and_extended_compiles_exact(self):
         for name, expected_cap in (
             ("Chef's Kiss", CK_CAP),
             ("Murmurs from Beyond", MFB_CAP),
