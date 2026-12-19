@@ -335,7 +335,7 @@ def _source_permanent_participation_template(
                 "static_ability",
                 *(
                     (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
-                    if template_id in {"public-fixed-spell-cost-modifier-v1", "public-conditional-spell-cost-modifier-v1", "targeted-fixed-spell-cost-v1", "optional-life-colored-reduction-v1", CHOSEN_TYPE_CAST_COST_TEMPLATE, CHOSEN_NAME_CAST_COST_TEMPLATE, SPELL_MANA_FLOOR_TEMPLATE}
+                    if template_id in {"public-fixed-spell-cost-modifier-v1", "public-conditional-spell-cost-modifier-v1", "targeted-fixed-spell-cost-v1", "optional-life-colored-reduction-v1", "black-to-phyrexian-life-v1", CHOSEN_TYPE_CAST_COST_TEMPLATE, CHOSEN_NAME_CAST_COST_TEMPLATE, SPELL_MANA_FLOOR_TEMPLATE}
                     else ()
                 ),
             ),

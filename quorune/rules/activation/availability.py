@@ -223,7 +223,14 @@ def _activation_mana_availability(host, seat, card, ability):
         ))
         from ..class_level_restricted_mana import class_level_context
         spend_context=class_level_context(host,card,ability,spend_context)
-        if sum(requirements.values()) and not host._cost_is_affordable(
+        from ..casting.optional_life_costs import black_life_activation_options, payable_black_life_activation_options
+        if black_life_activation_options(host, seat, requirements):
+            if not payable_black_life_activation_options(
+                host, seat, card, ability, requirements,
+                exclude_sources=excluded, spend_context=spend_context,
+            ):
+                return "unpayable", "insufficient_mana"
+        elif sum(requirements.values()) and not host._cost_is_affordable(
             seat,
             requirements,
             exclude_sources=excluded,

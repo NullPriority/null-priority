@@ -255,6 +255,21 @@ def _revalidate_activation(
                 raise ValueError("Activation quote changed before payment")
             if ability.waterbend is not None:
                 expected = _recheck_waterbend(host, proposal.seat, source, ability, expected, details.get("waterbend_payment"))
+            raw_option = details.get("mana_cost_option")
+            if raw_option is not None:
+                from ..casting.optional_life_costs import (
+                    BLACK_LIFE_ACTIVATION_OPTION_PREFIX, select_black_life_activation_option,
+                )
+                proposed = ActivationManaCostOption.from_dict(raw_option)
+                if not proposed.option_id.startswith(BLACK_LIFE_ACTIVATION_OPTION_PREFIX):
+                    raise ValueError("The selected ability no longer has a complex mana cost")
+                mana_option = select_black_life_activation_option(
+                    host, proposal.seat, source, ability, expected, proposed.option_id,
+                    exclude_sources={source.object_id} if ability.tap_source else (),
+                )
+                if mana_option.to_dict() != proposed.to_dict():
+                    raise ValueError("The activation black-to-life cost changed after proposal construction")
+                expected = dict(mana_option.requirements)
             if expected != dict(thaw_json(proposal.requirements)):raise ValueError('Activation mana price changed after proposal')
             if ability.waterbend is None:validate_activation_x_payment(host,proposal.seat,source,ability,expected)
         except ValueError as exc:raise ActivationProposalError(str(exc),reason='stale_activation_price') from exc
@@ -293,10 +308,14 @@ def _revalidate_activation(
                 reason="stale_activation_mana_cost",
             )
     elif raw_option is not None:
-        raise ActivationProposalError(
-            "The selected ability no longer has a complex mana cost",
-            reason="stale_activation_mana_cost",
-        )
+        from ..casting.optional_life_costs import BLACK_LIFE_ACTIVATION_OPTION_PREFIX
+        proposed = ActivationManaCostOption.from_dict(raw_option)
+        if not proposed.option_id.startswith(BLACK_LIFE_ACTIVATION_OPTION_PREFIX):
+            raise ActivationProposalError(
+                "The selected ability no longer has a complex mana cost",
+                reason="stale_activation_mana_cost",
+            )
+        mana_option = proposed
     return source, ability, mana_option, original
 
 
