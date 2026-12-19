@@ -281,9 +281,19 @@ def split_spell_colors(context):
     return rest, tuple(colors)
 
 
+_CAST_FLAG_ORDER = "KDFGV"
+
+
+def _valid_cast_flags(cast_flags: str) -> bool:
+    return (
+        type(cast_flags) is str
+        and cast_flags == "".join(ch for ch in _CAST_FLAG_ORDER if ch in cast_flags)
+    )
+
+
 def with_spell_spend_colors(spend_context, colors, *, face_down=False, cast_flags="", nonhand=False, spell_cost=""):
     """Attach canonical color facts without changing other spending authorities."""
-    if cast_flags not in ("", "K", "D", "F", "KD", "KF", "DF", "KDF"):
+    if not _valid_cast_flags(cast_flags):
         raise ValueError("Unsupported spell payment flags")
     suffix = (";cast-flags=" + cast_flags if cast_flags else "") + (";face-down=1" if face_down else "")
     if nonhand:
@@ -352,7 +362,7 @@ def _context_facts(
         spend_context = spend_context.removesuffix(";face-down=1")
     if spend_context.startswith(_SPELL_CONTEXT) and ";cast-flags=" in spend_context:
         base, _, flags = spend_context.rpartition(";cast-flags=")
-        if flags in ("K", "D", "F", "KD", "KF", "DF", "KDF"):
+        if flags and _valid_cast_flags(flags):
             spend_context = base
     if spend_context.startswith(_SPELL_CONTEXT):
         spend_context = spend_context.removesuffix(";nonhand=1")
@@ -444,6 +454,7 @@ def mana_restriction_allows(
                        "face_down_or_turn_creature_up",
                        "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
                        "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only",
+                       "graveyard_spell_only", "devoid_spell_only",
                        "spell_five_or_x", "creature_four_or_x", "x_cost_only"}:
         from .native_rules import native
 

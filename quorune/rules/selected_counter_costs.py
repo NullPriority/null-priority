@@ -31,7 +31,8 @@ SELECTED_COUNTER_COST_CAPABILITIES = {
 
 def _payer_card_types(kind):
     if kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
-        return ("permanent", "nonland permanent", "creature", "other creature", "permanent:+1/+1|charge")
+        return ("permanent", "nonland permanent", "creature", "other creature",
+                "permanent:+1/+1|charge", "permanent:quest")
     if kind == DISTRIBUTED_PLUS_COUNTER_COST_KIND:
         return ("creature", "artifact")
     return ("creature",)
@@ -433,7 +434,7 @@ def selected_counter_runtime_dependencies(program):
         raise ValueError("A selected permanent counter payment cannot silently become a different cost")
     if (selected[0].get("k") == SELECTED_PERMANENT_COUNTER_COST_KIND
             and (getattr(program, "active_zone", None) != "battlefield"
-                 or (selected[0].get("t") not in ("other creature", "permanent:+1/+1|charge")
+                 or (selected[0].get("t") not in ("other creature", "permanent:+1/+1|charge", "permanent:quest")
                      and schema.get("tap_source") is not True))):
         raise ValueError("A selected permanent counter payment requires its battlefield tap activation")
     if declared_distributed and selected[0].get("k") != DISTRIBUTED_PLUS_COUNTER_COST_KIND:
@@ -456,10 +457,11 @@ def selected_counter_runtime_dependencies(program):
                     if (found := ActivationPriceCompiler.selected_any_counter_payer(clause)) is not None:
                         printed = found
                         break
-        if {"nonland permanent", "creature", "other creature", "permanent:+1/+1|charge"}.intersection({printed, selected[0]["t"]}) and printed != selected[0]["t"]:
+        if {"nonland permanent", "creature", "other creature", "permanent:+1/+1|charge", "permanent:quest"}.intersection({printed, selected[0]["t"]}) and printed != selected[0]["t"]:
             qualification = ("nonland" if "nonland permanent" in (printed, selected[0]["t"])
                              else "other creature" if "other creature" in (printed, selected[0]["t"])
                              else "counter pair" if "permanent:+1/+1|charge" in (printed, selected[0]["t"])
+                             else "quest" if "permanent:quest" in (printed, selected[0]["t"])
                              else "creature")
             raise ValueError(f"Selected counter payment must preserve its printed {qualification} qualification")
     if selected[0]["k"] == DISTRIBUTED_PLUS_COUNTER_COST_KIND:

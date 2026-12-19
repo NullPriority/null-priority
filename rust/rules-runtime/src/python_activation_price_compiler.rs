@@ -482,6 +482,7 @@ impl ActivationPriceCompiler {
             "remove a +1/+1 counter or a charge counter from a permanent you control" => {
                 Some("permanent:+1/+1|charge")
             }
+            "remove a quest counter from a permanent you control" => Some("permanent:quest"),
             _ => None,
         }
     }

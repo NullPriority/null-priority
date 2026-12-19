@@ -1,6 +1,6 @@
 use crate::python_canonical_wire::canonical_frozen_bytes;
 use crate::python_frozen_value::freeze_rules_value;
-use crate::python_scalar_bridge::{attr, get, map, string, truth, Value};
+use crate::python_scalar_bridge::{Value, attr, get, map, string, truth};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyModule, PyTuple, PyType};
@@ -240,6 +240,8 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
             Some("creature_four_or_x")
         }
         "cast a spell from anywhere other than your hand" => Some("nonhand_spell_only"),
+        "cast a spell from your graveyard" => Some("graveyard_spell_only"),
+        "cast a spell with devoid" => Some("devoid_spell_only"),
         "cast spells you don't own" => Some("nonowned_spell_only"),
         "cast an instant or sorcery spell or a kicked spell" => Some("instant_sorcery_or_kicked"),
         "pay a disturb cost or cast an instant or sorcery spell" => {
@@ -294,6 +296,8 @@ fn native_special_mana_allowed(
         "nonhand_spell_only" => {
             kind == "spell" && context.split(';').any(|field| field == "nonhand=1")
         }
+        "graveyard_spell_only" => kind == "spell" && flags.contains('G'),
+        "devoid_spell_only" => kind == "spell" && flags.contains('V'),
         "kicked_spell_only" => kind == "spell" && flags.contains('K'),
         "nonowned_spell_only" => kind == "spell" && flags.contains('F'),
         "instant_sorcery_or_kicked" => {
