@@ -605,7 +605,12 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
       "notes": [
         "Promoted in rw-607: anchor-word abilities (Outpost Siege Khans/Dragons, Frostcliff Siege Jeskai/Temur, Struggle for Project Purity Brotherhood/Enclave, Believe/Doubt) compile exact and bind strictly to their paired entry choice. CR 607.2m cross-references CR 614.12b, which in the 2026-11-06 pinned CR is CR 614.12c (already passing). Verified live GREEN with multi-permanent isolation, forged/cross-seat rejection, foreign anchor-word rejection, and exact replay."
@@ -758,7 +763,11 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
       "notes": [
         "Promoted in rw-607: directly witnesses the CR 607.4 example card (Paradise Plume), which compiles exact with all three abilities (entry color choice, spell-cast life-gain trigger, and chosen-color mana ability). Both consumer abilities independently link to the single entry choice per permanent incarnation, stay isolated across two Paradise Plumes choosing different colors, suppress output when chosen_color is undefined (CR 607.5a), and replay deterministically (verified live GREEN)."

@@ -25,7 +25,6 @@
       ]
     },
     {
-      "source_file": "cr-701-25-surveil.json",
       "rule_id": "701.25a",
       "rule_text_sha256": "8e0a47ee5164c8b9096a6b6e70d10e984022549d3c18f69356e74c810011d693",
       "classification": "behavioral",
@@ -62,10 +61,11 @@
         "hidden_information"
       ],
       "blockers": [],
-      "evidence": "Live CommanderEngine test verifies commit_surveil_arrangement partitions looked-at top N cards into graveyard and arbitrarily ordered top group, emits card.enter_graveyard strictly before player.surveilled, reproduces identical authoritative_state_hash across rollback/reapply, rejects stale arrangements with MissingObjectError/GameRuleError, handles Surveil 0 without choice/intents, and verifies optional/targeted Surveil template helpers and actor validation.",
       "notes": [
         "Verified live in B4w12 alongside existing FixedSurveil test suites.",
-        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK).",
+        "Evidence: Live CommanderEngine test verifies commit_surveil_arrangement partitions looked-at top N cards into graveyard and arbitrarily ordered top group, emits card.enter_graveyard strictly before player.surveilled, reproduces identical authoritative_state_hash across rollback/reapply, rejects stale arrangements with MissingObjectError/GameRuleError, handles Surveil 0 without choice/intents, and verifies optional/targeted Surveil template helpers and actor validation.",
+        "Provenance source_file: cr-701-25-surveil.json"
       ]
     },
     {

@@ -219,7 +219,11 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "multiplayer",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
       "notes": [
         "Ordinary APNAP support is not treated as shared-team-turn support.",

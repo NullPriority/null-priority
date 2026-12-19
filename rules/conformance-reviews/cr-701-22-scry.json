@@ -94,7 +94,6 @@
       ]
     },
     {
-      "source_file": "cr-701-22-scry.json",
       "rule_id": "701.22c",
       "rule_text_sha256": "c52278310a91bf7ebd03e4686a7476e581befccf50924c61663e9919e07b75bd",
       "classification": "behavioral",
@@ -116,21 +115,26 @@
       ],
       "required_scenarios": [
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "positive",
+        "interaction",
+        "replay",
+        "hidden_information"
       ],
       "covered_scenarios": [
-        "positive",
         "negative",
-        "interaction",
         "multiplayer",
+        "positive",
+        "interaction",
         "replay",
         "hidden_information"
       ],
       "blockers": [],
-      "evidence": "Live 4-player CommanderEngine test verifies LibraryPartitionRound.scry projects each player's top N privately at the same time (spectators see nothing), enforces strict APNAP decision order (rejecting out-of-order choices), leaves state unchanged until all decisions are collected, atomically moves all libraries before dispatching any player.scried event, round-trips JSON checkpoints with identical post-rollback authoritative_state_hash, and parses 'Each player scries 2.' via LibraryPartitionRound.begin_instruction.",
       "notes": [
         "Matches the promotion bar established for CR 701.29a (LibraryPartitionRound.fateseal + begin_instruction).",
-        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK).",
+        "Evidence: Live 4-player CommanderEngine test verifies LibraryPartitionRound.scry projects each player's top N privately at the same time (spectators see nothing), enforces strict APNAP decision order (rejecting out-of-order choices), leaves state unchanged until all decisions are collected, atomically moves all libraries before dispatching any player.scried event, round-trips JSON checkpoints with identical post-rollback authoritative_state_hash, and parses 'Each player scries 2.' via LibraryPartitionRound.begin_instruction.",
+        "Provenance source_file: cr-701-22-scry.json"
       ]
     },
     {

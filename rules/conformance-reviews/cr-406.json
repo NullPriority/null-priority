@@ -170,9 +170,11 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
         "interaction",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
       "blockers": [],
       "notes": [
@@ -278,9 +280,9 @@
       ],
       "blockers": [],
       "notes": [
-        "CR 406.4 face-down exile piles, privacy-safe pile-level choice decisions (exile.pile_choice with duplicate pile_id disambiguation and turn-control delegation), deterministic random selection with checkpoint-persisted RNG state and receipts in state.annotations, and atomic deferred post-payment reveal/cancel boundaries are wired into CommanderEngine and verified end-to-end across 4-player hidden-information projection, rollback, and mid-decision JSON checkpoint replay. Existing characterization test test_face_down_exile_piles_and_random_selection_are_not_represented remains passing for untagged ad-hoc face-down cards."
-      ],
-      "review_file": "rules/conformance-reviews/cr-406.json"
+        "CR 406.4 face-down exile piles, privacy-safe pile-level choice decisions (exile.pile_choice with duplicate pile_id disambiguation and turn-control delegation), deterministic random selection with checkpoint-persisted RNG state and receipts in state.annotations, and atomic deferred post-payment reveal/cancel boundaries are wired into CommanderEngine and verified end-to-end across 4-player hidden-information projection, rollback, and mid-decision JSON checkpoint replay. Existing characterization test test_face_down_exile_piles_and_random_selection_are_not_represented remains passing for untagged ad-hoc face-down cards.",
+        "Provenance review_file: rules/conformance-reviews/cr-406.json"
+      ]
     },
     {
       "rule_id": "406.5",
@@ -328,9 +330,9 @@
       ],
       "blockers": [],
       "notes": [
-        "CommanderEngine now supports incarnation-scoped CR 406.5 exile provenance tagging (RETURN_INSTRUCTION, OWN_ABILITY, FACE_DOWN_PILE, LINKED_EXILE, QUALITY_CAST_POOL) across move_card(..., exile_pile=...), apply_effect({'op': 'exile', 'exile_pile': ...}), tag_exile_provenance, and exile_cards_with_provenance. Multiple provenance tags coexist and partition cleanly per source/instruction, untagging one leaves others intact, malformed or non-exile inputs fail closed, _reset_zone_change eagerly prunes stale tags and pending reveals on CR 406.7 re-exile or zone exit, and JSON checkpoint/replay preserves exact tags and authoritative state hashes."
-      ],
-      "review_file": "rules/conformance-reviews/cr-406.json"
+        "CommanderEngine now supports incarnation-scoped CR 406.5 exile provenance tagging (RETURN_INSTRUCTION, OWN_ABILITY, FACE_DOWN_PILE, LINKED_EXILE, QUALITY_CAST_POOL) across move_card(..., exile_pile=...), apply_effect({'op': 'exile', 'exile_pile': ...}), tag_exile_provenance, and exile_cards_with_provenance. Multiple provenance tags coexist and partition cleanly per source/instruction, untagging one leaves others intact, malformed or non-exile inputs fail closed, _reset_zone_change eagerly prunes stale tags and pending reveals on CR 406.7 re-exile or zone exit, and JSON checkpoint/replay preserves exact tags and authoritative state hashes.",
+        "Provenance review_file: rules/conformance-reviews/cr-406.json"
+      ]
     },
     {
       "rule_id": "406.6",
@@ -361,7 +363,9 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
       "blockers": [],
       "notes": [

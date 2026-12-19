@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 405 \u2014 Stack",
+  "family": "CR 405 — Stack",
   "cases": [
     {
       "rule_id": "405",
@@ -133,9 +133,9 @@
       "blockers": [],
       "notes": [
         "Promoted B1-w5: verified 4-player rotated APNAP ordering (active player lowest, single-item groups auto-placed in sequence), same-controller bottom-to-top relative ordering, mixed ordinary+delayed simultaneous batching, negative fail-closed rejections (pre-start, non-owner, duplicate/missing/foreign/empty refs, stale/non-first continuations), and exact replay verification.",
-        "Scope note: arbitrary non-trigger effects creating simultaneous multi-object stack batches are not a generic engine operation and remain tracked as a follow-up leftover."
-      ],
-      "review_file": "rules/conformance-reviews/cr-405.json"
+        "Scope note: arbitrary non-trigger effects creating simultaneous multi-object stack batches are not a generic engine operation and remain tracked as a follow-up leftover.",
+        "Provenance review_file: rules/conformance-reviews/cr-405.json"
+      ]
     },
     {
       "rule_id": "405.4",

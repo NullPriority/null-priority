@@ -137,15 +137,13 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live against actual CR 702.29c text ('When you cycle this card' triggers from whatever zone the card winds up in after it is discarded to pay a cycling activation cost): fires on cycling from graveyard or redirected exile (Dauthi Voidwalker) before the draw resolves, does NOT fire on non-cycling discards (One with Nothing), rejects substituted incarnations before dispatch, and replays identically in 4-player games. Note: cr-702-cycling.json previously held stale Typecycling notes under 702.29c."
-      ],
-      "source_file": "cr-702-cycling.json",
-      "evidence": [
-        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5SelfCyclingTests.test_b1f5_702_29c_self_cycling_triggers_from_exile_when_discard_replaced",
-        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5SelfCyclingTests.test_b1f5_702_29c_non_cycling_discard_does_not_trigger_when_you_cycle",
-        "tests.test_self_cycling_and_dies_optional_results.SelfCyclingAndDiesOptionalResultsTests.test_actual_all_five_cycling_results_resolve_before_the_separate_draw",
-        "tests.test_repair287_cycle.CyclingPayment.test_replaced_discard_cannot_be_substituted_before_dispatch",
-        "tests.test_closure273_added_cycling.CyclingBoundaryTests.test_redirected_payment_requires_new_incarnation"
+        "Verified live against actual CR 702.29c text ('When you cycle this card' triggers from whatever zone the card winds up in after it is discarded to pay a cycling activation cost): fires on cycling from graveyard or redirected exile (Dauthi Voidwalker) before the draw resolves, does NOT fire on non-cycling discards (One with Nothing), rejects substituted incarnations before dispatch, and replays identically in 4-player games. Note: cr-702-cycling.json previously held stale Typecycling notes under 702.29c.",
+        "Evidence: tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5SelfCyclingTests.test_b1f5_702_29c_self_cycling_triggers_from_exile_when_discard_replaced",
+        "Evidence: tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5SelfCyclingTests.test_b1f5_702_29c_non_cycling_discard_does_not_trigger_when_you_cycle",
+        "Evidence: tests.test_self_cycling_and_dies_optional_results.SelfCyclingAndDiesOptionalResultsTests.test_actual_all_five_cycling_results_resolve_before_the_separate_draw",
+        "Evidence: tests.test_repair287_cycle.CyclingPayment.test_replaced_discard_cannot_be_substituted_before_dispatch",
+        "Evidence: tests.test_closure273_added_cycling.CyclingBoundaryTests.test_redirected_payment_requires_new_incarnation",
+        "Provenance source_file: cr-702-cycling.json"
       ]
     },
     {
@@ -183,16 +181,14 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live against actual CR 702.29d text ('cycles or discards' triggers only once when a card is cycled): cycle_or_discard_binding_spec binds exclusively to card.discarded so ordinary and replacement-redirected (exile) cycling each emit exactly one trigger occurrence, preserves 'another card' exclusion, handles non-cycling discard and departure boundaries, and replays identically in 4-player games. Note: cr-702-cycling.json previously held stale Typecycling notes under 702.29d."
-      ],
-      "source_file": "cr-702-cycling.json",
-      "evidence": [
-        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CycleOrDiscardTests.test_b1f5_702_29d_cycle_or_discard_triggers_exactly_once_and_respects_another",
-        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CycleOrDiscardTests.test_b1f5_702_29d_replaced_cycling_discard_still_triggers_once",
-        "tests.test_cycle_or_discard_events.CycleOrDiscardCompilerTests.test_combined_binding_uses_one_discard_occurrence_and_preserves_another",
-        "tests.test_cycle_or_discard_events.CycleOrDiscardRuntimeTests.test_actual_cycling_grows_only_the_controller_observer_once_before_private_draw",
-        "tests.test_cycle_or_discard_events.CycleOrDiscardRuntimeTests.test_actual_replaced_cycling_discard_still_triggers_once",
-        "tests.test_cycle_or_discard_events.CycleOrDiscardRuntimeTests.test_actual_whole_hand_discard_triggers_per_card_and_keeps_other_seats_separate"
+        "Verified live against actual CR 702.29d text ('cycles or discards' triggers only once when a card is cycled): cycle_or_discard_binding_spec binds exclusively to card.discarded so ordinary and replacement-redirected (exile) cycling each emit exactly one trigger occurrence, preserves 'another card' exclusion, handles non-cycling discard and departure boundaries, and replays identically in 4-player games. Note: cr-702-cycling.json previously held stale Typecycling notes under 702.29d.",
+        "Evidence: tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CycleOrDiscardTests.test_b1f5_702_29d_cycle_or_discard_triggers_exactly_once_and_respects_another",
+        "Evidence: tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CycleOrDiscardTests.test_b1f5_702_29d_replaced_cycling_discard_still_triggers_once",
+        "Evidence: tests.test_cycle_or_discard_events.CycleOrDiscardCompilerTests.test_combined_binding_uses_one_discard_occurrence_and_preserves_another",
+        "Evidence: tests.test_cycle_or_discard_events.CycleOrDiscardRuntimeTests.test_actual_cycling_grows_only_the_controller_observer_once_before_private_draw",
+        "Evidence: tests.test_cycle_or_discard_events.CycleOrDiscardRuntimeTests.test_actual_replaced_cycling_discard_still_triggers_once",
+        "Evidence: tests.test_cycle_or_discard_events.CycleOrDiscardRuntimeTests.test_actual_whole_hand_discard_triggers_per_card_and_keeps_other_seats_separate",
+        "Provenance source_file: cr-702-cycling.json"
       ]
     }
   ]

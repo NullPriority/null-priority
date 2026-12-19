@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 509 \u2014 Declare Blockers Step",
+  "family": "CR 509 — Declare Blockers Step",
   "cases": [
     {
       "rule_id": "509",
@@ -271,9 +271,9 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B6-w4: CR 509.1e routes locked block-cost mana payment through pay_for_cost(spend_context='combat_declaration') using the full CR 605 pipeline (all 9 behavioral CR 605 rules are passing in cr-605.json). Manual and automatic mana activations work after the block total is locked, declined allow_mana_abilities rolls back atomically, sacrificed mana sources do not become blockers (CR 509.1g), and Wild Growth triggered mana abilities (CR 605.4a) resolve immediately without using the stack and replay identically."
-      ],
-      "review_file": "rules/conformance-reviews/cr-509.json"
+        "Verified live in B6-w4: CR 509.1e routes locked block-cost mana payment through pay_for_cost(spend_context='combat_declaration') using the full CR 605 pipeline (all 9 behavioral CR 605 rules are passing in cr-605.json). Manual and automatic mana activations work after the block total is locked, declined allow_mana_abilities rolls back atomically, sacrificed mana sources do not become blockers (CR 509.1g), and Wild Growth triggered mana abilities (CR 605.4a) resolve immediately without using the stack and replay identically.",
+        "Provenance review_file: rules/conformance-reviews/cr-509.json"
+      ]
     },
     {
       "rule_id": "509.1f",
@@ -313,9 +313,9 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B6-w6: CommanderEngine._complete_blockers routes block declaration payment execution through _execute_declaration_payment_steps/execute_declaration_payments under CommanderEngine.transaction(), sharing the generalized declaration_payment_order validator with protected_attack_payments._declaration_payment_order. Mana, life, and custom non-mana step permutations validate strictly, execute atomically in player-chosen order, roll back completely on invalid orders or late failures, preserve legacy receipts when omitted, and replay identically."
-      ],
-      "review_file": "rules/conformance-reviews/cr-509.json"
+        "Verified live in B6-w6: CommanderEngine._complete_blockers routes block declaration payment execution through _execute_declaration_payment_steps/execute_declaration_payments under CommanderEngine.transaction(), sharing the generalized declaration_payment_order validator with protected_attack_payments._declaration_payment_order. Mana, life, and custom non-mana step permutations validate strictly, execute atomically in player-chosen order, roll back completely on invalid orders or late failures, preserve legacy receipts when omitted, and replay identically.",
+        "Provenance review_file: rules/conformance-reviews/cr-509.json"
+      ]
     },
     {
       "rule_id": "509.1g",

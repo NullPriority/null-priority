@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 300\u2013309 \u2014 Card Types",
+  "family": "CR 300–309 — Card Types",
   "cases": [
     {
       "rule_id": "300.1",
@@ -421,10 +421,10 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B4w11 (7/7 new tests + 143/143 existing tests passing)."
-      ],
-      "source_file": "cr-300-309.json",
-      "evidence": "Live CommanderEngine test compiles a non-Equipment Enchantment with 'Equipped creature gets +2/+2 and has flying.' to exact (0 residuals), applies +2/+2 and Flying when attached to a creature, grants nothing when attached to a non-creature Land, restores base stats when detached/moved to graveyard, resolves pinned LKI target via resolve_source_attachment, and rejects mismatched attachment relations. Also verified trigger compilation ('Whenever equipped creature attacks, draw a card.') to exact on a non-Equipment Enchantment."
+        "Verified live in B4w11 (7/7 new tests + 143/143 existing tests passing).",
+        "Evidence: Live CommanderEngine test compiles a non-Equipment Enchantment with 'Equipped creature gets +2/+2 and has flying.' to exact (0 residuals), applies +2/+2 and Flying when attached to a creature, grants nothing when attached to a non-creature Land, restores base stats when detached/moved to graveyard, resolves pinned LKI target via resolve_source_attachment, and rejects mismatched attachment relations. Also verified trigger compilation ('Whenever equipped creature attacks, draw a card.') to exact on a non-Equipment Enchantment.",
+        "Provenance source_file: cr-300-309.json"
+      ]
     },
     {
       "rule_id": "301.6",
@@ -1144,10 +1144,10 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B4w11 (7/7 new tests + 143/143 existing tests passing)."
-      ],
-      "source_file": "cr-300-309.json",
-      "evidence": "Live CommanderEngine test compiles non-Aura Artifact ('Enchanted creature gets +2/+2.'), Artifact \u2014 Equipment ('Enchanted creature gets +1/+1.\\nEquip {1}'), and non-Aura Artifact ('Creatures enchanted player controls attack each combat if able.') all to exact (0 residuals). Attaching boosts creatures and not Lands, detaching removes the bonus, attaching the non-Aura Artifact to player B applies enchanted_player_attacker_requirements to B's creature only (and clears on detach), and resolve_source_attachment resolves the pinned LKI target after source leaves the battlefield."
+        "Verified live in B4w11 (7/7 new tests + 143/143 existing tests passing).",
+        "Evidence: Live CommanderEngine test compiles non-Aura Artifact ('Enchanted creature gets +2/+2.'), Artifact — Equipment ('Enchanted creature gets +1/+1.\\nEquip {1}'), and non-Aura Artifact ('Creatures enchanted player controls attack each combat if able.') all to exact (0 residuals). Attaching boosts creatures and not Lands, detaching removes the bonus, attaching the non-Aura Artifact to player B applies enchanted_player_attacker_requirements to B's creature only (and clears on detach), and resolve_source_attachment resolves the pinned LKI target after source leaves the battlefield.",
+        "Provenance source_file: cr-300-309.json"
+      ]
     },
     {
       "rule_id": "303.5",
@@ -1816,9 +1816,9 @@
       "blockers": [],
       "notes": [
         "Cross-reference to CR 606 Loyalty Abilities.",
-        "B15-w5 audit: cr-606.json has 0 blocked rules (606.2-606.6 are all passing). Live-verified 4/4 CR 606 loyalty witness tests OK (timing/control/once-per-permanent, combined loyalty costs, modifier folding, and negative loyalty cost counter checks)."
-      ],
-      "review_file": "rules/conformance-reviews/cr-300-309.json"
+        "B15-w5 audit: cr-606.json has 0 blocked rules (606.2-606.6 are all passing). Live-verified 4/4 CR 606 loyalty witness tests OK (timing/control/once-per-permanent, combined loyalty costs, modifier folding, and negative loyalty cost counter checks).",
+        "Provenance review_file: rules/conformance-reviews/cr-300-309.json"
+      ]
     },
     {
       "rule_id": "306.7",

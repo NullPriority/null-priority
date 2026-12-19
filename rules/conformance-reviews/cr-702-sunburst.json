@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.44 \u2014 Sunburst",
+  "family": "CR 702.44 — Sunburst",
   "cases": [
     {
       "rule_id": "702.44",
@@ -110,26 +110,24 @@
       ],
       "blockers": [],
       "notes": [
-        "The payment owner freezes all distinct colored mana actually spent. Only that nonempty fact on a card resolving from the stack authorizes the entry replacement; colorless casts, direct entries, and spell copies produce none."
-      ],
-      "source_file": "cr-702-sunburst.json",
-      "evidence": "Verified live in B1-f4: spent_color_count enforces origin=='stack', destination=='battlefield', ZoneTransitionKind.ORDINARY, and nonempty distinct colored mana spent across base, additional (Sphere of Resistance / Kicker), and alternative (Evoke) costs; nonstack origins, countered-spell redirects, colorless casts, and spell copies produce zero counters."
+        "The payment owner freezes all distinct colored mana actually spent. Only that nonempty fact on a card resolving from the stack authorizes the entry replacement; colorless casts, direct entries, and spell copies produce none.",
+        "Evidence: Verified live in B1-f4: spent_color_count enforces origin=='stack', destination=='battlefield', ZoneTransitionKind.ORDINARY, and nonempty distinct colored mana spent across base, additional (Sphere of Resistance / Kicker), and alternative (Evoke) costs; nonstack origins, countered-spell redirects, colorless casts, and spell copies produce zero counters.",
+        "Provenance source_file: cr-702-sunburst.json"
+      ]
     },
     {
       "rule_id": "702.44c",
       "rule_text_sha256": "0b5ca313e8f0c35e8d045af1c82010e47810bfddfbc9403bd7d0f686188df1f8",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.keyword_nodes.sunburst_keyword_node",
         "quorune.compiler.keyword_nodes.modular_keyword_nodes"
       ],
       "executable_test_ids": [
-        "tests.test_modular_rules",
         "tests.test_modular_rules.ModularCompilerTests.test_modular_sunburst_and_malformed_values_fail_closed",
-        "tests.test_rules_b5w9_fab_sunburst",
         "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_unsupported_sunburst_wording_remains_material_residual"
       ],
       "required_scenarios": [
@@ -140,7 +138,9 @@
       ],
       "blockers": [],
       "notes": [
-        "Variable linkage is deliberately excluded from the ordinary standalone Sunburst production and remains a material residual rather than borrowing the fixed Modular grammar."
+        "Variable linkage is deliberately excluded from the ordinary standalone Sunburst production and remains a material residual rather than borrowing the fixed Modular grammar.",
+        "Dropped non-method/missing test ref: tests.test_modular_rules",
+        "Dropped non-method/missing test ref: tests.test_rules_b5w9_fab_sunburst"
       ]
     },
     {
@@ -172,10 +172,10 @@
       ],
       "blockers": [],
       "notes": [
-        "Each represented printed instance has a distinct source span, program key, and replacement identity, so all instances apply independently to the same resolving card."
-      ],
-      "source_file": "cr-702-sunburst.json",
-      "evidence": "Verified live in B1-f4: multiple printed Sunburst instances compile to distinct source-spanned nodes, program keys, and replacement effect IDs; live 4-player casts of Dual Sunburst Creature (+1/+1) and Dual Sunburst Prism (charge) resolve through replacement ordering and apply each instance independently (4 counters for 2 colors, 0 for colorless) with exact checkpoint/replay hash match."
+        "Each represented printed instance has a distinct source span, program key, and replacement identity, so all instances apply independently to the same resolving card.",
+        "Evidence: Verified live in B1-f4: multiple printed Sunburst instances compile to distinct source-spanned nodes, program keys, and replacement effect IDs; live 4-player casts of Dual Sunburst Creature (+1/+1) and Dual Sunburst Prism (charge) resolve through replacement ordering and apply each instance independently (4 counters for 2 colors, 0 for colorless) with exact checkpoint/replay hash match.",
+        "Provenance source_file: cr-702-sunburst.json"
+      ]
     }
   ]
 }

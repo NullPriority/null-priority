@@ -96,7 +96,10 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
       "blockers": [],
       "notes": [

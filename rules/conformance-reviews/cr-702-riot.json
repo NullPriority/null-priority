@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.136 \u2014 Riot",
+  "family": "CR 702.136 — Riot",
   "cases": [
     {
       "rule_id": "702.136",
@@ -29,7 +29,7 @@
       "rule_text_sha256": "6ecc5f3d8607cb541b10e1a666479e5c81cebe23fa4d3808160f4a1625512c5d",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_contract",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.keyword_nodes.riot_keyword_node",
@@ -68,7 +68,8 @@
       ],
       "blockers": [],
       "notes": [
-        "Both printed and granted Riot (including Rhythm of the Wild and Spider-Punk) offer a linked choice between a replacement-aware +1/+1 counter and an identity-pinned layer-6 Haste grant (forcing Haste when counters are prohibited), with destination-controller scoping, privacy, rollback, and replay."
+        "Both printed and granted Riot (including Rhythm of the Wild and Spider-Punk) offer a linked choice between a replacement-aware +1/+1 counter and an identity-pinned layer-6 Haste grant (forcing Haste when counters are prohibited), with destination-controller scoping, privacy, rollback, and replay.",
+        "Normalized assertion_kind from 'behavioral_contract' to 'executable_engine'."
       ]
     },
     {
@@ -76,7 +77,7 @@
       "rule_text_sha256": "7296f9239f346a61a9fab465003ffdc2180014db8fdd896c95c38aa2f8151d4a",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_contract",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.keyword_nodes.keyword_node_plans",
@@ -104,7 +105,8 @@
       ],
       "blockers": [],
       "notes": [
-        "Multiple printed and granted Riot instances (including stacked Rhythm of the Wild grants combined with intrinsic Riot) retain distinct source spans and replacement identities so each counter-or-Haste choice works independently."
+        "Multiple printed and granted Riot instances (including stacked Rhythm of the Wild grants combined with intrinsic Riot) retain distinct source spans and replacement identities so each counter-or-Haste choice works independently.",
+        "Normalized assertion_kind from 'behavioral_contract' to 'executable_engine'."
       ]
     }
   ]

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 508 \u2014 Declare Attackers Step",
+  "family": "CR 508 — Declare Attackers Step",
   "cases": [
     {
       "rule_id": "508",
@@ -390,9 +390,9 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B6-w4: CR 508.1i routes locked attack-cost mana payment through pay_for_cost(spend_context='combat_declaration') using the full CR 605 pipeline (all 9 behavioral CR 605 rules are passing in cr-605.json). Nonvigilant tapped attackers cannot self-fund, vigilant attackers can, declined allow_mana_abilities rolls back atomically, sacrificed mana sources do not become attackers, and Wild Growth triggered mana abilities (CR 605.4a) resolve immediately without using the stack and replay identically."
-      ],
-      "review_file": "rules/conformance-reviews/cr-508.json"
+        "Verified live in B6-w4: CR 508.1i routes locked attack-cost mana payment through pay_for_cost(spend_context='combat_declaration') using the full CR 605 pipeline (all 9 behavioral CR 605 rules are passing in cr-605.json). Nonvigilant tapped attackers cannot self-fund, vigilant attackers can, declined allow_mana_abilities rolls back atomically, sacrificed mana sources do not become attackers, and Wild Growth triggered mana abilities (CR 605.4a) resolve immediately without using the stack and replay identically.",
+        "Provenance review_file: rules/conformance-reviews/cr-508.json"
+      ]
     },
     {
       "rule_id": "508.1j",
@@ -441,9 +441,9 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B6-w6: protected_attack_payments._declaration_payment_order delegates to declaration_costs.declaration_payment_order, and CommanderEngine._complete_attackers executes enlist, exert, mana, life, and custom non-mana steps via _execute_declaration_payment_steps/execute_declaration_payments under CommanderEngine.transaction(). Both adjacent and split permutations across mana, life, enlist, exert, and custom steps execute in exact player-chosen order; default ordering preserves legacy receipts without declaration_payment_order; malformed/partial orders, mana-before-enlist donor conflicts, and late failures roll back state and staged triggers atomically; and full replay matches."
-      ],
-      "review_file": "rules/conformance-reviews/cr-508.json"
+        "Verified live in B6-w6: protected_attack_payments._declaration_payment_order delegates to declaration_costs.declaration_payment_order, and CommanderEngine._complete_attackers executes enlist, exert, mana, life, and custom non-mana steps via _execute_declaration_payment_steps/execute_declaration_payments under CommanderEngine.transaction(). Both adjacent and split permutations across mana, life, enlist, exert, and custom steps execute in exact player-chosen order; default ordering preserves legacy receipts without declaration_payment_order; malformed/partial orders, mana-before-enlist donor conflicts, and late failures roll back state and staged triggers atomically; and full replay matches.",
+        "Provenance review_file: rules/conformance-reviews/cr-508.json"
+      ]
     },
     {
       "rule_id": "508.1k",
@@ -723,9 +723,9 @@
       ],
       "blockers": [],
       "notes": [
-        "dispatch_player_attack_declaration now generalizes player.attacks dispatch beyond the two legacy mana/threshold capability checks so CR 508.3c qualifying declarations fire once with sealed attacker_count, attacker_refs, attack_types, attack_keywords, defending_players, and recipient_kinds filtered strictly to declared creatures controlled by event.active_player. Empty declarations, non-creatures, other-controller entries, and undeclared attacking entries never fire; existing mana and threshold capability guards and legacy mana context remain strictly intact."
-      ],
-      "review_file": "rules/conformance-reviews/cr-508.json"
+        "dispatch_player_attack_declaration now generalizes player.attacks dispatch beyond the two legacy mana/threshold capability checks so CR 508.3c qualifying declarations fire once with sealed attacker_count, attacker_refs, attack_types, attack_keywords, defending_players, and recipient_kinds filtered strictly to declared creatures controlled by event.active_player. Empty declarations, non-creatures, other-controller entries, and undeclared attacking entries never fire; existing mana and threshold capability guards and legacy mana context remain strictly intact.",
+        "Provenance review_file: rules/conformance-reviews/cr-508.json"
+      ]
     },
     {
       "rule_id": "508.3d",
@@ -1063,9 +1063,9 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B6-w6: CommanderEngine._resolve_attacker_defending_players and _choose_defending_player_for_effect wire the B6-w5 per-attacker defending-player binding and controller-choice helpers onto the engine, and _attacked_defending_players routes through _resolve_attacker_defending_players in APNAP order. Tested live in 4-player split combat across a player, a planeswalker controller, and a battle protector, including single-defender auto-resolution, mandatory explicit choice for multi-defender subsets, invalid/unknown-controller fail-closed errors, sealed removed-from-combat defender retention, and full replay."
-      ],
-      "review_file": "rules/conformance-reviews/cr-508.json"
+        "Verified live in B6-w6: CommanderEngine._resolve_attacker_defending_players and _choose_defending_player_for_effect wire the B6-w5 per-attacker defending-player binding and controller-choice helpers onto the engine, and _attacked_defending_players routes through _resolve_attacker_defending_players in APNAP order. Tested live in 4-player split combat across a player, a planeswalker controller, and a battle protector, including single-defender auto-resolution, mandatory explicit choice for multi-defender subsets, invalid/unknown-controller fail-closed errors, sealed removed-from-combat defender retention, and full replay.",
+        "Provenance review_file: rules/conformance-reviews/cr-508.json"
+      ]
     },
     {
       "rule_id": "508.6",
@@ -1250,10 +1250,10 @@
       ],
       "blockers": [],
       "notes": [
-        "Promoted in B6-w7: Attack.LEFT / Attack.RIGHT / Attack.MULTIPLE options and reselection boundaries are implemented and verified live across player, planeswalker, and battle targets."
-      ],
-      "source_file": "cr-508.json",
-      "evidence": "Verified live in B6-w7: VariantSpec configures Attack.LEFT, Attack.RIGHT, and Attack.MULTIPLE on state.config.multiplayer; TeamCombat.read narrows sides.defending to the single defending player for Attack.LEFT/RIGHT; CommanderEngine._combat_targets exposes only that player, planeswalkers they control, and battles they protect; and reselect_attack enforces sides.reachable_defenders across player, planeswalker, and battle reselection targets with atomic rollback on illegal targets while allowing cross-opponent reselection under Attack.MULTIPLE."
+        "Promoted in B6-w7: Attack.LEFT / Attack.RIGHT / Attack.MULTIPLE options and reselection boundaries are implemented and verified live across player, planeswalker, and battle targets.",
+        "Evidence: Verified live in B6-w7: VariantSpec configures Attack.LEFT, Attack.RIGHT, and Attack.MULTIPLE on state.config.multiplayer; TeamCombat.read narrows sides.defending to the single defending player for Attack.LEFT/RIGHT; CommanderEngine._combat_targets exposes only that player, planeswalkers they control, and battles they protect; and reselect_attack enforces sides.reachable_defenders across player, planeswalker, and battle reselection targets with atomic rollback on illegal targets while allowing cross-opponent reselection under Attack.MULTIPLE.",
+        "Provenance source_file: cr-508.json"
+      ]
     },
     {
       "rule_id": "508.7e",

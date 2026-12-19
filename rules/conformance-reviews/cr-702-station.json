@@ -107,7 +107,7 @@
       "rule_text_sha256": "fa1c97a6d8423565dfa485c8486c79f5f299bf98c0467f3394536c46c63c15de",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.station.station_resolution_power",
@@ -121,17 +121,18 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "negative",
+        "interaction"
       ],
       "blockers": [],
-      "notes": "StationModifier.GREATER_CHARACTERISTIC in quorune/station.py implements Tapestry Warden's exact CR 702.184c static substitution with controller scoping, phased-out exclusion, pinned LKI preservation, and replay verification. Other unprinted static substitutions fail closed.",
-      "source_file": "cr-702-station.json",
-      "evidence": [
-        "tests.test_station_rules.StationRuntimeTests.test_station_modifier_compares_current_stats_only_for_controller",
-        "tests.test_station_rules.StationRuntimeTests.test_station_modifier_source_shape_and_scope_before_departure",
-        "tests.test_station_rules.StationRuntimeTests.test_station_departure_freezes_modifier_before_source_changes",
-        "tests.test_station_rules.StationRuntimeTests.test_station_modifier_retry_public_stack_and_replay",
-        "tests.test_rules_cib_storm_station_ward.StationCibTests.test_cib_station_modifier_phased_out_and_lki_with_toughness"
+      "notes": [
+        "StationModifier.GREATER_CHARACTERISTIC in quorune/station.py implements Tapestry Warden's exact CR 702.184c static substitution with controller scoping, phased-out exclusion, pinned LKI preservation, and replay verification. Other unprinted static substitutions fail closed.",
+        "Evidence: tests.test_station_rules.StationRuntimeTests.test_station_modifier_compares_current_stats_only_for_controller",
+        "Evidence: tests.test_station_rules.StationRuntimeTests.test_station_modifier_source_shape_and_scope_before_departure",
+        "Evidence: tests.test_station_rules.StationRuntimeTests.test_station_departure_freezes_modifier_before_source_changes",
+        "Evidence: tests.test_station_rules.StationRuntimeTests.test_station_modifier_retry_public_stack_and_replay",
+        "Evidence: tests.test_rules_cib_storm_station_ward.StationCibTests.test_cib_station_modifier_phased_out_and_lki_with_toughness",
+        "Provenance source_file: cr-702-station.json"
       ]
     }
   ]

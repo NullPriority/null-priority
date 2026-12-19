@@ -25,7 +25,6 @@
       ]
     },
     {
-      "source_file": "cr-701-37-monstrosity.json",
       "rule_id": "701.37a",
       "rule_text_sha256": "0518f48edc58413af5c8e529703b157cc844c7fd90139791e957e7ccbc54b4d3",
       "classification": "behavioral",
@@ -65,10 +64,11 @@
         "replay"
       ],
       "blockers": [],
-      "evidence": "Live CommanderEngine test verifies fixed Monstrosity 3 places 3 +1/+1 counters and sets monstrous_value=3 with exact rollback/replay hash determinism, already-monstrous no-op even for larger N, zero Monstrosity 0 designation with no counter placement, variable/compound lowerings, and zone-change reset clearing monstrous_value on new incarnation.",
       "notes": [
         "Finalizes pending B14-w6 promotion verified live in B4w12.",
-        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK).",
+        "Evidence: Live CommanderEngine test verifies fixed Monstrosity 3 places 3 +1/+1 counters and sets monstrous_value=3 with exact rollback/replay hash determinism, already-monstrous no-op even for larger N, zero Monstrosity 0 designation with no counter placement, variable/compound lowerings, and zone-change reset clearing monstrous_value on new incarnation.",
+        "Provenance source_file: cr-701-37-monstrosity.json"
       ]
     },
     {
@@ -112,7 +112,6 @@
       ]
     },
     {
-      "source_file": "cr-701-37-monstrosity.json",
       "rule_id": "701.37c",
       "rule_text_sha256": "3e6539510cc4bc473b7dee2a13f6acead04cee85a3db00b3debe29e245fd73c1",
       "classification": "behavioral",
@@ -145,10 +144,11 @@
         "replay"
       ],
       "blockers": [],
-      "evidence": "Live CommanderEngine test verifies monstrosity_x, current_monstrosity_x, and permanent_numeric_designations preserve initial recorded value (0 and 4) independent of later counter additions/removals, ignore subsequent become_monstrous calls, return None for stale incarnation/phased-out/off-battlefield objects, and raise PermanentDesignationError on malformed negative values.",
       "notes": [
         "Finalizes pending B14-w6 promotion verified live in B4w12.",
-        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK).",
+        "Evidence: Live CommanderEngine test verifies monstrosity_x, current_monstrosity_x, and permanent_numeric_designations preserve initial recorded value (0 and 4) independent of later counter additions/removals, ignore subsequent become_monstrous calls, return None for stale incarnation/phased-out/off-battlefield objects, and raise PermanentDesignationError on malformed negative values.",
+        "Provenance source_file: cr-701-37-monstrosity.json"
       ]
     }
   ]

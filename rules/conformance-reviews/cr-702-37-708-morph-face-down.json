@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.37 and 708 \u2014 Fixed-mana Morph and face-down objects",
+  "family": "CR 702.37 and 708 — Fixed-mana Morph and face-down objects",
   "cases": [
     {
       "rule_id": "702.37",
@@ -154,10 +154,10 @@
       ],
       "blockers": [],
       "notes": [
-        "Hand, command, library-top, and permitted-exile face-down casting plus face-down characteristic prohibitions are verified; residual Morph cards remain excluded from cast-morph offers."
-      ],
-      "source_file": "cr-702-37-708-morph-face-down.json",
-      "evidence": "Verified live in 4-player CommanderEngine in B11-w7 and B14-w9: fixed-mana, fixed-nonmana, Megamorph, Disguise, and variable-{X} Morph cards (Warbreak Trumpeter) cast face down for {3} from hand/command/library-top/permitted-exile as anonymous 2/2 creatures with no name/subtypes/text/mana cost, enforce face-down characteristic prohibitions and CR 708.5 privacy, roll back on untrusted or stale contracts, resolve with identical 2/2 characteristics, preserve exact checkpoint hashes, and reset on CR 400.7 zone departure. Residual unparsed Morph costs and unrepresented external alternate-cost prohibitions remain fail-closed."
+        "Hand, command, library-top, and permitted-exile face-down casting plus face-down characteristic prohibitions are verified; residual Morph cards remain excluded from cast-morph offers.",
+        "Evidence: Verified live in 4-player CommanderEngine in B11-w7 and B14-w9: fixed-mana, fixed-nonmana, Megamorph, Disguise, and variable-{X} Morph cards (Warbreak Trumpeter) cast face down for {3} from hand/command/library-top/permitted-exile as anonymous 2/2 creatures with no name/subtypes/text/mana cost, enforce face-down characteristic prohibitions and CR 708.5 privacy, roll back on untrusted or stale contracts, resolve with identical 2/2 characteristics, preserve exact checkpoint hashes, and reset on CR 400.7 zone departure. Residual unparsed Morph costs and unrepresented external alternate-cost prohibitions remain fail-closed.",
+        "Provenance source_file: cr-702-37-708-morph-face-down.json"
+      ]
     },
     {
       "rule_id": "702.37d",
@@ -224,10 +224,10 @@
       ],
       "blockers": [],
       "notes": [
-        "Fixed-mana, hybrid, Megamorph, and fixed-nonmana (life/reveal/discard/return) turn-face-up special actions are verified without stack objects or response windows; variable X costs remain blocked."
-      ],
-      "source_file": "cr-702-37-708-morph-face-down.json",
-      "evidence": "Verified live in 4-player CommanderEngine in B11-w7 and B14-w9: fixed-mana, hybrid, Megamorph, fixed-nonmana (life/reveal/discard/return), and variable-{X} Morph/Megamorph/Disguise turn face up via stackless priority special action without creating a stack object or firing permanent.enter/permanent.enter.self events, preserving logical_object_id, retaining priority, lifting opponent privacy, binding announced_x, rejecting opponent/phased-out/copy-override/missing-X/tampered-X/stale requests without spending mana, and matching checkpoint replay hashes. Externally granted Morph without printed Morph remains fail-closed."
+        "Fixed-mana, hybrid, Megamorph, and fixed-nonmana (life/reveal/discard/return) turn-face-up special actions are verified without stack objects or response windows; variable X costs remain blocked.",
+        "Evidence: Verified live in 4-player CommanderEngine in B11-w7 and B14-w9: fixed-mana, hybrid, Megamorph, fixed-nonmana (life/reveal/discard/return), and variable-{X} Morph/Megamorph/Disguise turn face up via stackless priority special action without creating a stack object or firing permanent.enter/permanent.enter.self events, preserving logical_object_id, retaining priority, lifting opponent privacy, binding announced_x, rejecting opponent/phased-out/copy-override/missing-X/tampered-X/stale requests without spending mana, and matching checkpoint replay hashes. Externally granted Morph without printed Morph remains fail-closed.",
+        "Provenance source_file: cr-702-37-708-morph-face-down.json"
+      ]
     },
     {
       "rule_id": "702.37f",
@@ -274,12 +274,15 @@
       ],
       "required_scenarios": [
         "negative",
-        "interaction"
+        "interaction",
+        "positive",
+        "hidden_information",
+        "replay"
       ],
       "covered_scenarios": [
-        "positive",
         "negative",
         "interaction",
+        "positive",
         "hidden_information",
         "replay"
       ],

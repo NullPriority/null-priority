@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 506 \u2014 Combat Phase",
+  "family": "CR 506 — Combat Phase",
   "cases": [
     {
       "rule_id": "506",
@@ -650,9 +650,9 @@
       ],
       "blockers": [],
       "notes": [
-        "CombatState preserves declaration-time required_attackers and required_attacker_identities snapshots across both completed declarations and automatic no-offer passes, with CR 400.7-aware had_to_attack queries and backward-compatible serialization."
-      ],
-      "review_file": "rules/conformance-reviews/cr-506.json"
+        "CombatState preserves declaration-time required_attackers and required_attacker_identities snapshots across both completed declarations and automatic no-offer passes, with CR 400.7-aware had_to_attack queries and backward-compatible serialization.",
+        "Provenance review_file: rules/conformance-reviews/cr-506.json"
+      ]
     },
     {
       "rule_id": "506.8",

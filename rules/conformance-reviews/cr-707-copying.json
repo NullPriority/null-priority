@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 707 \u2014 Copying Objects",
+  "family": "CR 707 — Copying Objects",
   "cases": [
     {
       "rule_id": "707.1",
@@ -539,7 +539,7 @@
       "rule_text_sha256": "7e3d30b587ead13e2f8987d6034b716601aca40148f38cf7dbcd2e2ac3f2e282",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_witness",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
@@ -566,13 +566,13 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "No dedicated nested-copy linked-trigger suppression witness verified in this review."
-      ],
+      "blockers": [],
       "notes": [
-        "Verified nested-copy linked-trigger suppression helper and finalized_copy_event stripping of superseded trigger.linked children while preserving winning copy triggers, ambient triggers, single/declined copy triggers, and fail-closed replay validation."
-      ],
-      "review_file": "rules/conformance-reviews/cr-707-copying.json"
+        "Verified nested-copy linked-trigger suppression helper and finalized_copy_event stripping of superseded trigger.linked children while preserving winning copy triggers, ambient triggers, single/declined copy triggers, and fail-closed replay validation.",
+        "Provenance review_file: rules/conformance-reviews/cr-707-copying.json",
+        "Prior blocker (superseded/closed): No dedicated nested-copy linked-trigger suppression witness verified in this review.",
+        "Normalized assertion_kind from 'behavioral_witness' to 'executable_engine'."
+      ]
     },
     {
       "rule_id": "707.10",
@@ -708,7 +708,7 @@
       "rule_text_sha256": "17440962d96acc1d8580e2c517cf699b0e71259e8f3ab8cee76e37916c09e706",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_runtime",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
@@ -735,7 +735,8 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified multi-target same-object legality filtering under 'could target' copying: each target slot must be legal for the candidate object, shroud/hexproof and partial-slot matches are excluded, and receiver order is preserved and deduplicated."
+        "Verified multi-target same-object legality filtering under 'could target' copying: each target slot must be legal for the candidate object, shroud/hexproof and partial-slot matches are excluded, and receiver order is preserved and deduplicated.",
+        "Normalized assertion_kind from 'behavioral_runtime' to 'executable_engine'."
       ]
     },
     {

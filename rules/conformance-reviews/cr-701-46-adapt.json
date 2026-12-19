@@ -25,7 +25,6 @@
       ]
     },
     {
-      "source_file": "cr-701-46-adapt.json",
       "rule_id": "701.46a",
       "rule_text_sha256": "1d4c1dbe72a0026d06422a242e54f17ec7fb2b615093ece3f095d5c501ea0c37",
       "classification": "behavioral",
@@ -68,10 +67,11 @@
         "hidden_information"
       ],
       "blockers": [],
-      "evidence": "Live CommanderEngine test verifies Adapt 2 places 2 +1/+1 counters even when non-+1/+1 counters (shield, flying) are present, blocks once any +1/+1 counter is present, treats Adapt 0 as a no-op, rejects negative amounts, and lowers variable Adapt X and compound Adapt 2 then draw a card.",
       "notes": [
         "Finalizes pending B14-w6 promotion verified live in B4w12.",
-        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK)."
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK).",
+        "Evidence: Live CommanderEngine test verifies Adapt 2 places 2 +1/+1 counters even when non-+1/+1 counters (shield, flying) are present, blocks once any +1/+1 counter is present, treats Adapt 0 as a no-op, rejects negative amounts, and lowers variable Adapt X and compound Adapt 2 then draw a card.",
+        "Provenance source_file: cr-701-46-adapt.json"
       ]
     }
   ]

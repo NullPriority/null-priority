@@ -9,7 +9,7 @@
       "rule_text_sha256": "1e5702236b90f2c3ed3720313c183137bb8f9deb817f2f22c25b51a625d255d8",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.deck.DeckLoader",
@@ -23,13 +23,17 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "DeckLoader.validate_match, MatchBoards.reserve_slots, and CommanderDeckConstraints.copy_issue enforce constructed 60-card minimum, unlimited basic lands, 4-copy limit per English name, interchangeable names via oracle_id union-find (CR 201.3), and printed copy-limit overrides (Relentless Rats).",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w5_100_107.RulesCiaW5DeckSideboardTests.test_cia_w5_cr100_2a_constructed_size_basic_and_four_copy_limit",
-        "tests.test_repair275_rules.Setup.test_equivalent_printings"
+      "notes": [
+        "DeckLoader.validate_match, MatchBoards.reserve_slots, and CommanderDeckConstraints.copy_issue enforce constructed 60-card minimum, unlimited basic lands, 4-copy limit per English name, interchangeable names via oracle_id union-find (CR 201.3), and printed copy-limit overrides (Relentless Rats).",
+        "Evidence: tests.test_rules_cia_w5_100_107.RulesCiaW5DeckSideboardTests.test_cia_w5_cr100_2a_constructed_size_basic_and_four_copy_limit",
+        "Evidence: tests.test_repair275_rules.Setup.test_equivalent_printings",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -37,7 +41,7 @@
       "rule_text_sha256": "74c4e3017446a7a5e35d3812b180c9e14c9329e4ca810216aa2aac73ef10afa7",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.deck.DeckLoader",
@@ -51,13 +55,17 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "DeckLoader.validate_match, MatchBoards.reserve_slots, and MatchBoards.exchange enforce the 15-card constructed sideboard cap, combined mainboard+sideboard 4-copy limit, and between-games sideboarding boundary.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w5_100_107.RulesCiaW5DeckSideboardTests.test_cia_w5_cr100_4a_constructed_sideboard_cap_and_combined_limit",
-        "tests.test_repair275_rules.Setup.test_equivalent_printings"
+      "notes": [
+        "DeckLoader.validate_match, MatchBoards.reserve_slots, and MatchBoards.exchange enforce the 15-card constructed sideboard cap, combined mainboard+sideboard 4-copy limit, and between-games sideboarding boundary.",
+        "Evidence: tests.test_rules_cia_w5_100_107.RulesCiaW5DeckSideboardTests.test_cia_w5_cr100_4a_constructed_sideboard_cap_and_combined_limit",
+        "Evidence: tests.test_repair275_rules.Setup.test_equivalent_printings",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -249,7 +257,7 @@
       "rule_text_sha256": "a8dff14cd7cd0a36f2a9058602d29dd820de91efbe142ac3553af1a40ae42e07",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine",
@@ -263,16 +271,20 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "Simultaneous replacement choices by one player without a specified order expose event_order_options so the player chooses order (failing closed on tampered event_id and replaying identically); specified choice order is enforced by ordered_sacrifice_stages.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w5_100_107.RulesCiaW5ChoiceOrderingTests.test_cia_w5_cr101_4c_simultaneous_choice_order_and_specified_order",
-        "tests.test_rules_cia_w5_100_107.RulesCiaW5ChoiceOrderingTests.test_cia_w5_cr101_4c_live_combat_event_order_replays",
-        "tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_chooser_selects_which_simultaneous_event_uses_next_instance_shield",
-        "tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_event_order_selection_fails_closed_for_unknown_event",
-        "tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_combat_event_order_is_seat_scoped_and_replays_exactly"
+      "notes": [
+        "Simultaneous replacement choices by one player without a specified order expose event_order_options so the player chooses order (failing closed on tampered event_id and replaying identically); specified choice order is enforced by ordered_sacrifice_stages.",
+        "Evidence: tests.test_rules_cia_w5_100_107.RulesCiaW5ChoiceOrderingTests.test_cia_w5_cr101_4c_simultaneous_choice_order_and_specified_order",
+        "Evidence: tests.test_rules_cia_w5_100_107.RulesCiaW5ChoiceOrderingTests.test_cia_w5_cr101_4c_live_combat_event_order_replays",
+        "Evidence: tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_chooser_selects_which_simultaneous_event_uses_next_instance_shield",
+        "Evidence: tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_event_order_selection_fails_closed_for_unknown_event",
+        "Evidence: tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_combat_event_order_is_seat_scoped_and_replays_exactly",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -280,7 +292,7 @@
       "rule_text_sha256": "e45ce5eed5d773a5769abe80398b811d37e05383fbfe7de5c4e08c815ca0a8e0",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine",
@@ -294,15 +306,19 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "ApnapChoiceOwnerMixin._hand_obligation_cursor restarts APNAP order from the earliest seat with an available obligation whenever a nonactive player's choice activates a new obligation for an earlier nonactive seat or the active seat, keeping prior hidden choices private, failing closed on re-picking or malformed dependencies, and replaying deterministically.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6ApnapRestartTests.test_cia_w6_cr101_4d_restarts_for_earlier_nonactive_and_active_seats",
-        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6ApnapRestartTests.test_cia_w6_cr101_4d_rejects_unknown_after_dependency",
-        "tests.test_closure273_join_ordering.OrderingTests.test_restart_hidden_prefix",
-        "tests.test_repair288_order.OrderTests.test_exile_restarts_and_respects_order"
+      "notes": [
+        "ApnapChoiceOwnerMixin._hand_obligation_cursor restarts APNAP order from the earliest seat with an available obligation whenever a nonactive player's choice activates a new obligation for an earlier nonactive seat or the active seat, keeping prior hidden choices private, failing closed on re-picking or malformed dependencies, and replaying deterministically.",
+        "Evidence: tests.test_rules_cia_w6_wave5_tail.RulesCiaW6ApnapRestartTests.test_cia_w6_cr101_4d_restarts_for_earlier_nonactive_and_active_seats",
+        "Evidence: tests.test_rules_cia_w6_wave5_tail.RulesCiaW6ApnapRestartTests.test_cia_w6_cr101_4d_rejects_unknown_after_dependency",
+        "Evidence: tests.test_closure273_join_ordering.OrderingTests.test_restart_hidden_prefix",
+        "Evidence: tests.test_repair288_order.OrderTests.test_exile_restarts_and_respects_order",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -338,7 +354,7 @@
       "rule_text_sha256": "025bde04aa0393651bfefac14f2347b1e6dc11c408f294b6df76cc638e1e434c",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.session.CommanderSession",
@@ -352,13 +368,17 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "FirstChoice, commander._match_start, and SeatingPlan.rotate enforce game-1 mutually agreeable chooser, multi-game previous_loser chooser, draw fallback to previous_chooser, fail-closed rejection of unauthorized/missing prior decisions, and clockwise turn order from the starting seat.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_1_first_player_and_multi_game_chooser_rules",
-        "tests.test_repair276_match.Match.test_start"
+      "notes": [
+        "FirstChoice, commander._match_start, and SeatingPlan.rotate enforce game-1 mutually agreeable chooser, multi-game previous_loser chooser, draw fallback to previous_chooser, fail-closed rejection of unauthorized/missing prior decisions, and clockwise turn order from the starting seat.",
+        "Evidence: tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_1_first_player_and_multi_game_chooser_rules",
+        "Evidence: tests.test_repair276_match.Match.test_start",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -387,7 +407,7 @@
       "rule_text_sha256": "2402a5550c524b1dbc1ef49c8321c1b6a60c667e19190c50c109fc50bd332234",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.session.CommanderSession",
@@ -401,15 +421,19 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "initial_review_state emits SetupEvent(103.2a) per seat before commander registration and shuffling; sideboards stay out of starting libraries and only distinct DFC/meld starting slots may use substitute cards.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_2a_sideboards_and_substitutes_set_aside_before_shuffle",
-        "tests.test_repair276_match.Match.test_substitute",
-        "tests.test_repair278_integrated_session.Integrated.test_repair278_integrated_session_Integrated_match",
-        "tests.test_repair278_integrated_session.Integrated.test_repair278_integrated_session_Integrated_brawl"
+      "notes": [
+        "initial_review_state emits SetupEvent(103.2a) per seat before commander registration and shuffling; sideboards stay out of starting libraries and only distinct DFC/meld starting slots may use substitute cards.",
+        "Evidence: tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_2a_sideboards_and_substitutes_set_aside_before_shuffle",
+        "Evidence: tests.test_repair276_match.Match.test_substitute",
+        "Evidence: tests.test_repair278_integrated_session.Integrated.test_repair278_integrated_session_Integrated_match",
+        "Evidence: tests.test_repair278_integrated_session.Integrated.test_repair278_integrated_session_Integrated_brawl",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -417,7 +441,7 @@
       "rule_text_sha256": "dbfa7c9b4ade4365f222e25904f33bfb717665a20ef76009f4b4050c64960b38",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.session.CommanderSession",
@@ -431,13 +455,17 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "register_companion enforces at most one companion card, validates starting-deck qualification (activated-permanent condition for Zirda, the Dawnwaker; uncompiled companion clauses fail closed), and keeps the revealed card in the outside zone visible to all seats.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_2b_companion_reveal_stays_outside_and_enforces_rules",
-        "tests.test_repair276_match.Match.test_companion"
+      "notes": [
+        "register_companion enforces at most one companion card, validates starting-deck qualification (activated-permanent condition for Zirda, the Dawnwaker; uncompiled companion clauses fail closed), and keeps the revealed card in the outside zone visible to all seats.",
+        "Evidence: tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_2b_companion_reveal_stays_outside_and_enforces_rules",
+        "Evidence: tests.test_repair276_match.Match.test_companion",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -524,7 +552,7 @@
       "rule_text_sha256": "be8d6a97986d6a8c1537156f9cbdc0f37a30103c5b36d0f74455eb86e55cc8ce",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.session.CommanderSession",
@@ -538,13 +566,17 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "shuffle_opening supplement stream and VariantSetup.resolve shuffle each owner supplementary deck on an independent deterministic RNG stream, apply legal opponent shuffles/cuts, and reject self/duplicate/invalid-cut operations.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_3a_supplementary_deck_shuffle_and_opponent_cut",
-        "tests.test_repair276_match.Match.test_repair276_match_Match_pool"
+      "notes": [
+        "shuffle_opening supplement stream and VariantSetup.resolve shuffle each owner supplementary deck on an independent deterministic RNG stream, apply legal opponent shuffles/cuts, and reject self/duplicate/invalid-cut operations.",
+        "Evidence: tests.test_rules_cia_w5_100_107.RulesCiaW5StartGameTests.test_cia_w5_cr103_3a_supplementary_deck_shuffle_and_opponent_cut",
+        "Evidence: tests.test_repair276_match.Match.test_repair276_match_Match_pool",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -989,7 +1021,7 @@
       "rule_text_sha256": "e31a0ba91806cde63d4500a8c634d4d724c01f99214201e4c72213de716fd0f2",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine._eliminate_players",
@@ -1003,16 +1035,20 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "GameFrame and RestartInstruction align with CR 728 (already passing in cr-728-restarting-game.json): remaining in-game players begin a new game with fresh game_id and no predecessor outcome, eliminated seats are excluded, exempted commanders stay in exile with commander designation, and restart tails cannot end the game before turn 1.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w5_100_107.RulesCiaW5RestartGameTests.test_cia_w5_cr104_6_restart_starts_new_game_with_remaining_players",
-        "tests.test_subgame_transfer.TransferTests.test_restart_uses_controller_and_every_remaining_seat",
-        "tests.test_wave_b2e_subgame_restart_stickers.WaveB2eSubgameRestartTests.test_commander_exemption_keeps_commander_designation_in_exile",
-        "tests.test_wave_b2e_subgame_restart_stickers.WaveB2eSubgameRestartTests.test_restart_tail_cannot_end_game_before_first_turn",
-        "tests.test_wave_b2e_subgame_restart_stickers.WaveB2eSubgameRestartTests.test_nested_subgame_restart_keeps_parent_suspension_and_returns_once"
+      "notes": [
+        "GameFrame and RestartInstruction align with CR 728 (already passing in cr-728-restarting-game.json): remaining in-game players begin a new game with fresh game_id and no predecessor outcome, eliminated seats are excluded, exempted commanders stay in exile with commander designation, and restart tails cannot end the game before turn 1.",
+        "Evidence: tests.test_rules_cia_w5_100_107.RulesCiaW5RestartGameTests.test_cia_w5_cr104_6_restart_starts_new_game_with_remaining_players",
+        "Evidence: tests.test_subgame_transfer.TransferTests.test_restart_uses_controller_and_every_remaining_seat",
+        "Evidence: tests.test_wave_b2e_subgame_restart_stickers.WaveB2eSubgameRestartTests.test_commander_exemption_keeps_commander_designation_in_exile",
+        "Evidence: tests.test_wave_b2e_subgame_restart_stickers.WaveB2eSubgameRestartTests.test_restart_tail_cannot_end_game_before_first_turn",
+        "Evidence: tests.test_wave_b2e_subgame_restart_stickers.WaveB2eSubgameRestartTests.test_nested_subgame_restart_keeps_parent_suspension_and_returns_once",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -2802,7 +2838,7 @@
       "rule_text_sha256": "12aa794af213176c43525a199be0b82aa9a08d327d2c0b79f28a1cd9a32cbd09",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.carddb.CardDatabase",
@@ -2816,13 +2852,17 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "CardInstance.outside_owner and MatchBoards.reserve_owner enforce exact CR 108.3b precedence: involved game registration (CR 108.3) > sideboard starter (CR 100.4) > legal owner, failing closed on blank/missing owners and non-card objects.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CardsAndOwnershipTests.test_cia_w6_cr108_3b_outside_owner_precedence_and_fail_closed",
-        "tests.test_repair275_identity.IdentityTests.test_repair275_identity_IdentityTests_outside"
+      "notes": [
+        "CardInstance.outside_owner and MatchBoards.reserve_owner enforce exact CR 108.3b precedence: involved game registration (CR 108.3) > sideboard starter (CR 100.4) > legal owner, failing closed on blank/missing owners and non-card objects.",
+        "Evidence: tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CardsAndOwnershipTests.test_cia_w6_cr108_3b_outside_owner_precedence_and_fail_closed",
+        "Evidence: tests.test_repair275_identity.IdentityTests.test_repair275_identity_IdentityTests_outside",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -2888,7 +2928,7 @@
       "rule_text_sha256": "c17c65375aad324fe51b4a624128565fe27cb47344c5440a164e1fe67d4bdcc0",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.carddb.CardDatabase",
@@ -2902,13 +2942,17 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "quorune.deck._construction_issue prevents nontraditional cards from occupying non-command deck slots, and quorune.zone_object_state.outside_entry_allowed plus quorune.zone_transition_model._validate_outside_entry allow traditional cards (including Conspiracy per CR 108.2a/315) and dungeons while blocking Plane, Phenomenon, Scheme, Vanguard, Attraction, and Contraption entry from outside the game.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CardsAndOwnershipTests.test_cia_w6_cr108_5_nontraditional_start_and_outside_entry_guard",
-        "tests.test_repair279_objects.Objects.test_repair279_objects_Objects_outside"
+      "notes": [
+        "quorune.deck._construction_issue prevents nontraditional cards from occupying non-command deck slots, and quorune.zone_object_state.outside_entry_allowed plus quorune.zone_transition_model._validate_outside_entry allow traditional cards (including Conspiracy per CR 108.2a/315) and dungeons while blocking Plane, Phenomenon, Scheme, Vanguard, Attraction, and Contraption entry from outside the game.",
+        "Evidence: tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CardsAndOwnershipTests.test_cia_w6_cr108_5_nontraditional_start_and_outside_entry_guard",
+        "Evidence: tests.test_repair279_objects.Objects.test_repair279_objects_Objects_outside",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -3063,7 +3107,7 @@
       "rule_text_sha256": "64836b273e4d206de44b041c9df4dbb179592956cd088bbf10ff7e86897ef309",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.model.CardInstance",
@@ -3077,13 +3121,17 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "Triggered mana abilities record and log their controller from the source's controller (separate from the land tapper recipient) without entering the stack or granting intermediate priority, matching CR 113.8 as though the ability were on the stack.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6ManaControllerTests.test_cia_w6_cr109_4a_mana_ability_controller_matches_stack_rules",
-        "tests.test_assurance260_02.ActivationBoundaries.test_no_priority_before_wild_growth_bonus_with_spell_pending"
+      "notes": [
+        "Triggered mana abilities record and log their controller from the source's controller (separate from the land tapper recipient) without entering the stack or granting intermediate priority, matching CR 113.8 as though the ability were on the stack.",
+        "Evidence: tests.test_rules_cia_w6_wave5_tail.RulesCiaW6ManaControllerTests.test_cia_w6_cr109_4a_mana_ability_controller_matches_stack_rules",
+        "Evidence: tests.test_assurance260_02.ActivationBoundaries.test_no_priority_before_wild_growth_bonus_with_spell_pending",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -5257,9 +5305,9 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live entering-object self-only counter prohibition for Melira's Keepers and Tatterkite (positive: blocks EffectEntryCounter during prepare_zone_change_replacement with amount=0, prohibited=True, no applied replacement effects, and persists on battlefield with exact private_replay; negative: non-battlefield destinations and ordinary creatures without self-prohibition are unaffected; interaction: copied_entry_counter_permissions replaces only the entering object's self rule while preserving global rules like Solemnity, and zone.change refreshes entry counter permissions)."
-      ],
-      "review_file": "rules/conformance-reviews/cr-wave5-100-123.json"
+        "Verified live entering-object self-only counter prohibition for Melira's Keepers and Tatterkite (positive: blocks EffectEntryCounter during prepare_zone_change_replacement with amount=0, prohibited=True, no applied replacement effects, and persists on battlefield with exact private_replay; negative: non-battlefield destinations and ordinary creatures without self-prohibition are unaffected; interaction: copied_entry_counter_permissions replaces only the entering object's self rule while preserving global rules like Solemnity, and zone.change refreshes entry counter permissions).",
+        "Provenance review_file: rules/conformance-reviews/cr-wave5-100-123.json"
+      ]
     },
     {
       "rule_id": "113.6j",
@@ -5385,7 +5433,7 @@
       "rule_text_sha256": "ae500473246c20a017fe858be101ed0fc2923fe5f45685952b48d2f42f974097",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.ability_fragments",
@@ -5399,12 +5447,16 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "All five CR 113.6p command-zone objects (emblems, planes, vanguards, schemes, conspiracies) reside and function under their dedicated command-zone owners (emblems, planar, vanguard, schemes, conspiracies) and fail closed on wrong-owner, missing-planar-state, or non-command queries.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CommandZoneAbilitiesTests.test_cia_w6_cr113_6p_all_five_command_objects_function_in_command_zone"
+      "notes": [
+        "All five CR 113.6p command-zone objects (emblems, planes, vanguards, schemes, conspiracies) reside and function under their dedicated command-zone owners (emblems, planar, vanguard, schemes, conspiracies) and fail closed on wrong-owner, missing-planar-state, or non-command queries.",
+        "Evidence: tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CommandZoneAbilitiesTests.test_cia_w6_cr113_6p_all_five_command_objects_function_in_command_zone",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -6567,7 +6619,7 @@
       "rule_text_sha256": "91c426ca9fb915225991da62b993f4069fef4dc76ca446357f8722a514a36332",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.special_actions",
@@ -6581,14 +6633,18 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "quorune.rules.action_catalog and quorune.semantic_runtime.action_permissions expose and commit the Circling Vultures discard special action whenever the owner has priority with the card in hand, dispatching a DISCARD zone transition without using the stack and rejecting non-priority, copied, or out-of-hand requests.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CirclingVulturesTests.test_cia_w6_cr116_2e_circling_vultures_discard_requires_priority_and_hand",
-        "tests.test_granted_special_actions.GrantedSpecialTests.test_vultures_private_discard_over_spell",
-        "tests.test_repair277_special.SpecialTests.test_repair277_special_SpecialTests_copy"
+      "notes": [
+        "quorune.rules.action_catalog and quorune.semantic_runtime.action_permissions expose and commit the Circling Vultures discard special action whenever the owner has priority with the card in hand, dispatching a DISCARD zone transition without using the stack and rejecting non-priority, copied, or out-of-hand requests.",
+        "Evidence: tests.test_rules_cia_w6_wave5_tail.RulesCiaW6CirclingVulturesTests.test_cia_w6_cr116_2e_circling_vultures_discard_requires_priority_and_hand",
+        "Evidence: tests.test_granted_special_actions.GrantedSpecialTests.test_vultures_private_discard_over_spell",
+        "Evidence: tests.test_repair277_special.SpecialTests.test_repair277_special_SpecialTests_copy",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {
@@ -8577,7 +8633,7 @@
       "rule_text_sha256": "aa2e42b519ceaea1fa57147e8bb1bc0308c2efeb207c5e09d019f4de903b65ac",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.counter_placement",
@@ -8591,18 +8647,22 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": "quorune.rules.sacrificed_source_inheritance (C10Zack) captures all counter kinds/counts on the sacrificed source before it leaves the battlefield (even when a replacement exiles it instead of graveyard), places the same number of each kind onto the target rather than moving counters, rolls back atomically on tampered receipts, skips removed targets, and replays deterministically.",
-      "source_file": "cr-wave5-100-123.json",
-      "evidence": [
-        "tests.test_rules_cia_w6_wave5_tail.RulesCiaW6SacrificeCountersTests.test_cia_w6_cr122_9_sacrifice_cost_copies_counters_from_snapshot_and_replays",
-        "tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_original_exact_grammar_and_authority_mutation",
-        "tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_actual_sacrifice_retains_every_counter_and_original_equipment",
-        "tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_native_snapshot_rejects_duplicate_and_invalid_facts",
-        "tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_removed_target_counters_and_equipment_are_not_reassigned",
-        "tests.test_repair283_integrated_debit.PaidSourceTests.test_resumed",
-        "tests.test_repair283_integrated_debit.PaidSourceTests.test_bad_receipt_rolls_back_then_normal"
+      "notes": [
+        "quorune.rules.sacrificed_source_inheritance (C10Zack) captures all counter kinds/counts on the sacrificed source before it leaves the battlefield (even when a replacement exiles it instead of graveyard), places the same number of each kind onto the target rather than moving counters, rolls back atomically on tampered receipts, skips removed targets, and replays deterministically.",
+        "Evidence: tests.test_rules_cia_w6_wave5_tail.RulesCiaW6SacrificeCountersTests.test_cia_w6_cr122_9_sacrifice_cost_copies_counters_from_snapshot_and_replays",
+        "Evidence: tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_original_exact_grammar_and_authority_mutation",
+        "Evidence: tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_actual_sacrifice_retains_every_counter_and_original_equipment",
+        "Evidence: tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_native_snapshot_rejects_duplicate_and_invalid_facts",
+        "Evidence: tests.test_zack_fair_c10.ZackFairC10Tests.test_c289_removed_target_counters_and_equipment_are_not_reassigned",
+        "Evidence: tests.test_repair283_integrated_debit.PaidSourceTests.test_resumed",
+        "Evidence: tests.test_repair283_integrated_debit.PaidSourceTests.test_bad_receipt_rolls_back_then_normal",
+        "Provenance source_file: cr-wave5-100-123.json"
       ]
     },
     {

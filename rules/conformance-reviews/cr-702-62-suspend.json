@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.62 \u2014 Fixed ordinary-mana Suspend",
+  "family": "CR 702.62 — Fixed ordinary-mana Suspend",
   "cases": [
     {
       "rule_id": "702.62",
@@ -110,10 +110,10 @@
       ],
       "blockers": [],
       "notes": [
-        "A current capability-closed Suspend component, public exile zone, and positive time-counter count jointly determine the represented suspended state."
-      ],
-      "source_file": "cr-702-62-suspend.json",
-      "evidence": "Verified live in B1-f4: suspended_card_spec enforces all three CR 702.62b requirements (face-up card in exile, current printed or granted Suspend ability, positive integer time counter), respects CR 406.3a hidden exile, rechecks intervening-if on upkeep triggers, ignores unrelated counters, and fails closed on stale incarnations and ambiguous declarations."
+        "A current capability-closed Suspend component, public exile zone, and positive time-counter count jointly determine the represented suspended state.",
+        "Evidence: Verified live in B1-f4: suspended_card_spec enforces all three CR 702.62b requirements (face-up card in exile, current printed or granted Suspend ability, positive integer time counter), respects CR 406.3a hidden exile, rechecks intervening-if on upkeep triggers, ignores unrelated counters, and fails closed on stale incarnations and ambiguous declarations.",
+        "Provenance source_file: cr-702-62-suspend.json"
+      ]
     },
     {
       "rule_id": "702.62c",
@@ -146,10 +146,10 @@
       ],
       "blockers": [],
       "notes": [
-        "The special action shares ordinary type and compiled Flash timing while deliberately ignoring targets, printed mana payment, and other later casting steps."
-      ],
-      "source_file": "cr-702-62-suspend.json",
-      "evidence": "Verified live in B1-f4: _suspend_timing_is_legal, build_suspend_offer, and commit_suspend enforce priority, owner's hand, nonland prospective type, legendary restriction, static cast prohibitions (including Grand Abolisher \u2014 stale prior blocker resolved), and ordinary/Flash timing while bypassing the stack and ignoring targets and printed mana cost."
+        "The special action shares ordinary type and compiled Flash timing while deliberately ignoring targets, printed mana payment, and other later casting steps.",
+        "Evidence: Verified live in B1-f4: _suspend_timing_is_legal, build_suspend_offer, and commit_suspend enforce priority, owner's hand, nonland prospective type, legendary restriction, static cast prohibitions (including Grand Abolisher — stale prior blocker resolved), and ordinary/Flash timing while bypassing the stack and ignoring targets and printed mana cost.",
+        "Provenance source_file: cr-702-62-suspend.json"
+      ]
     },
     {
       "rule_id": "702.62d",
@@ -183,10 +183,10 @@
       ],
       "blockers": [],
       "notes": [
-        "The optional cast ignores normal timing and mana cost, disallows unrelated alternative costs, and otherwise delegates current targets, mandatory additional costs, and stack construction to the canonical casting owner."
-      ],
-      "source_file": "cr-702-62-suspend.json",
-      "evidence": "Verified live in B1-f4: OneShotExileCastChoiceOwnerMixin._one_shot_exile_cast_options delegates to _cast_cost_options with force_without_mana_cost=True and ignore_timing=True after _static_cast_rule_state prohibition checks, honoring mandatory additional costs/taxes (Sphere of Resistance), rejecting unrelated alternative costs (normal), and enforcing casting prohibitions (Grand Abolisher)."
+        "The optional cast ignores normal timing and mana cost, disallows unrelated alternative costs, and otherwise delegates current targets, mandatory additional costs, and stack construction to the canonical casting owner.",
+        "Evidence: Verified live in B1-f4: OneShotExileCastChoiceOwnerMixin._one_shot_exile_cast_options delegates to _cast_cost_options with force_without_mana_cost=True and ignore_timing=True after _static_cast_rule_state prohibition checks, honoring mandatory additional costs/taxes (Sphere of Resistance), rejecting unrelated alternative costs (normal), and enforcing casting prohibitions (Grand Abolisher).",
+        "Provenance source_file: cr-702-62-suspend.json"
+      ]
     }
   ]
 }

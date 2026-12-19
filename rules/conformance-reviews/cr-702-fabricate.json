@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.123 \u2014 Ordinary Fabricate triggers",
+  "family": "CR 702.123 — Ordinary Fabricate triggers",
   "cases": [
     {
       "rule_id": "702.123",
@@ -68,7 +68,7 @@
       "rule_text_sha256": "b37e8d5937a40abaf04ab606599335342c8f56539e6d1dc4c6039d915c579715",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_exact",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.keyword_nodes.keyword_node_plans",
@@ -94,7 +94,8 @@
       "blockers": [],
       "notes": [
         "Multiple positive-integer Fabricate instances in one printed keyword clause split into independent source-spanned triggered_ability nodes with distinct program keys (trigger:<face>:n<line>:fabricate:<k>), queue into one APNAP batch for controller trigger.order, and resolve independently.",
-        "Mixed valid and invalid Fabricate instances still fail closed on the invalid instance with mechanic:fabricate-unsupported-wording."
+        "Mixed valid and invalid Fabricate instances still fail closed on the invalid instance with mechanic:fabricate-unsupported-wording.",
+        "Normalized assertion_kind from 'behavioral_exact' to 'executable_engine'."
       ]
     }
   ]

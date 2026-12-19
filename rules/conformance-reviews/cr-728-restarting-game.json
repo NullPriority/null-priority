@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 728 \u2014 Restarting the Game",
+  "family": "CR 728 — Restarting the Game",
   "cases": [
     {
       "rule_id": "728",
@@ -247,7 +247,7 @@
       "rule_text_sha256": "0a7df15f849995b6699579447b4027646fcbf7c381eb0f86f078d6e2d3603c4f",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "behavioral_runtime",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.game_frame.GameFrame",
@@ -273,7 +273,8 @@
       "blockers": [],
       "notes": [
         "Verified limited-range-of-influence (radius=1) 4-seat Planechase FFA restart includes all active seats including out-of-range seats and excludes eliminated seats.",
-        "Fixed GameFrame.begin to narrow MultiplayerSetup.opening when active seats shrink after player elimination in non-team Free-for-All."
+        "Fixed GameFrame.begin to narrow MultiplayerSetup.opening when active seats shrink after player elimination in non-team Free-for-All.",
+        "Normalized assertion_kind from 'behavioral_runtime' to 'executable_engine'."
       ]
     }
   ]

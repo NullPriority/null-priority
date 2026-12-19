@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.21 \u2014 Fixed public Ward costs",
+  "family": "CR 702.21 — Fixed public Ward costs",
   "cases": [
     {
       "rule_id": "702.21",
@@ -74,7 +74,7 @@
       "rule_text_sha256": "b7d7fa11e44b8d97ccd447f050462e0a32e6b5da3686fb66c81c48ce81221d5d",
       "classification": "behavioral",
       "status": "passing",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.trigger_processing.TriggerProcessingOwner.collect_ward_occurrences",
@@ -97,12 +97,12 @@
         "replay"
       ],
       "blockers": [],
-      "notes": "Matches 2026-11-06 CR 702.21b (ward {X} determined at resolution, not locked in at trigger time; old cr-702-ward.json note referenced an outdated numbering about multiple Ward instances). Verified via quorune/rules/ward_experience.py: increasing controller experience counters from 1 to 3 after triggering quotes {GENERIC: 3} on resolution; unsupported non-experience X Ward definitions remain fail-closed.",
-      "source_file": "cr-702-ward.json",
-      "evidence": [
-        "tests.test_trigger_processing_owner.ExperienceWardNativeTests.test_experience_ward_uses_current_trigger_controller_and_replays_fixed_payment",
-        "tests.test_trigger_processing_owner.ExperienceWardNativeTests.test_experience_ward_wire_and_payment_mutation_are_closed",
-        "tests.test_rules_cib_storm_station_ward.WardCibTests.test_cib_experience_ward_determines_x_at_resolution_not_trigger"
+      "notes": [
+        "Matches 2026-11-06 CR 702.21b (ward {X} determined at resolution, not locked in at trigger time; old cr-702-ward.json note referenced an outdated numbering about multiple Ward instances). Verified via quorune/rules/ward_experience.py: increasing controller experience counters from 1 to 3 after triggering quotes {GENERIC: 3} on resolution; unsupported non-experience X Ward definitions remain fail-closed.",
+        "Evidence: tests.test_trigger_processing_owner.ExperienceWardNativeTests.test_experience_ward_uses_current_trigger_controller_and_replays_fixed_payment",
+        "Evidence: tests.test_trigger_processing_owner.ExperienceWardNativeTests.test_experience_ward_wire_and_payment_mutation_are_closed",
+        "Evidence: tests.test_rules_cib_storm_station_ward.WardCibTests.test_cib_experience_ward_determines_x_at_resolution_not_trigger",
+        "Provenance source_file: cr-702-ward.json"
       ]
     }
   ]
