@@ -279,17 +279,27 @@
       "rule_id": "509.1f",
       "rule_text_sha256": "f03538755ad7dd389b0f402fbaab333940bde752453962fad4b95286d0a7464f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine.transaction",
-        "CommanderEngine._pay_for_cost",
-        "CommanderEngine._complete_blockers"
+        "quorune.declaration_costs.declaration_payment_order",
+        "quorune.declaration_costs.execute_declaration_payments",
+        "quorune.rules.protected_attack_payments._declaration_payment_order",
+        "quorune.rules.protected_attack_payments.commit_declaration_life_payment",
+        "quorune.rules.protected_attack_payments.pay_locked_declaration",
+        "quorune.engine.CommanderEngine._execute_declaration_payment_steps",
+        "quorune.engine.CommanderEngine._complete_blockers",
+        "quorune.engine.CommanderEngine.transaction"
       ],
       "executable_test_ids": [
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_attacking_archangel_taxes_each_declared_blocker",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_intrinsic_attack_or_block_cost_is_paid_to_block"
+        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_intrinsic_attack_or_block_cost_is_paid_to_block",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5DeclarationOrderUnitTests.test_508_1j_509_1f_generalized_payment_order_defaults_and_permutations",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5DeclarationOrderUnitTests.test_508_1j_509_1f_payment_order_rejects_missing_duplicate_extra_and_malformed",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5LiveEngineTests.test_509_1f_live_block_declaration_payment_order_rollback_and_replay",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6BlockAndDefenderLiveTests.test_b6w6_509_1f_block_order_custom_nonmana_rollback_and_replay",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6BlockAndDefenderLiveTests.test_b6w6_509_1f_pay_locked_declaration_rejects_duplicate_step_and_malformed_nonmana"
       ],
       "required_scenarios": [
         "positive",
@@ -301,12 +311,11 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "nonmana_declaration_cost_ordering_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Fixed ordinary-mana block costs aggregate into one locked total; manual mana activations retain submitted order, automatic payment is deterministic, and any failed payment rolls the entire declaration back. Ordering among nonmana costs remains blocked."
-      ]
+        "Verified live in B6-w6: CommanderEngine._complete_blockers routes block declaration payment execution through _execute_declaration_payment_steps/execute_declaration_payments under CommanderEngine.transaction(), sharing the generalized declaration_payment_order validator with protected_attack_payments._declaration_payment_order. Mana, life, and custom non-mana step permutations validate strictly, execute atomically in player-chosen order, roll back completely on invalid orders or late failures, preserve legacy receipts when omitted, and replay identically."
+      ],
+      "review_file": "rules/conformance-reviews/cr-509.json"
     },
     {
       "rule_id": "509.1g",
