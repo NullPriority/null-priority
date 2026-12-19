@@ -279,9 +279,13 @@ def _artifact_counter_choice_node(*, node_id, line, material_line, span,
 def early_typed_event_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
     if "reselect" in material_line.casefold():
-        from .attack_reselection import reselection_node
-        node = reselection_node(node_id=node_id, line=line, material_line=material_line, span=span,
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+        from .attack_reselection import reselection_batch_node, reselection_node
+        node = (
+            reselection_node(node_id=node_id, line=line, material_line=material_line, span=span,
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+            or reselection_batch_node(node_id=node_id, line=line, material_line=material_line, span=span,
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+        )
         if node is not None:
             return node
     from .linked_damage_nodes import linked_damage_node

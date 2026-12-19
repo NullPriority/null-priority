@@ -649,7 +649,10 @@ def semantic_event_matches(
         if (not {COVERAGE, DEPARTURE_DRAW_COVERAGE}.intersection(program.coverage)
                 and not uses_distinct_turn_graveyard_modes(program.target_schema)):
             return False
-    if self_event and event == "permanent.enter" and "combat.attack.reselect_recipient" in program.capability_dependencies:
+    if self_event and event == "permanent.enter" and (
+        "combat.attack.reselect_recipient" in program.capability_dependencies
+        or "combat.attack.reselect_batch_recipients" in program.capability_dependencies
+    ):
         if host.state.step != "declare_attackers":
             return False
     if self_event and str(context.get("card") or "") != source.ref:

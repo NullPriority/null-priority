@@ -363,8 +363,11 @@ def _cast_trigger_sacrifice_counter_program_dependencies(program):
 
 
 def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .combat_damage_controller_reflection import reflection_node_capabilities
     from .received_damage_watch import watched_damage_node_capabilities
 
+    if required := reflection_node_capabilities(effects, target_schema):
+        return required
     if required := watched_damage_node_capabilities(effects, target_schema):
         return required
     del mechanic_ids
@@ -456,8 +459,11 @@ def event_outcome_runtime_dependencies(program):
 
     if dependencies := arrival_program_dependencies(program):
         return dependencies
+    from .combat_damage_controller_reflection import reflection_runtime_dependencies
     from .received_damage_watch import watched_damage_runtime_dependencies
 
+    if required := reflection_runtime_dependencies(program):
+        return required
     if required := watched_damage_runtime_dependencies(program):
         return required
     from .combat_receiving_life import combat_receiving_life_runtime_dependencies

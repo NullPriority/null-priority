@@ -754,6 +754,9 @@ class ChooseOptionHandler:
         if "reselect_attack" in effect:
             from .attack_reselection import prepare_reselection
             return prepare_reselection(effect, context)
+        if "reselect_attack_batch" in effect:
+            from .attack_reselection_batch import prepare_reselection_batch
+            return prepare_reselection_batch(effect, context)
         if "attacking_card_entry" in effect:
             from .attacking_card_entry import prepare_attacking_card_entry_choice
 
@@ -819,6 +822,9 @@ class ChooseOptionHandler:
         if "reselect_attack" in continuation.effect:
             from .attack_reselection import complete_reselection
             return complete_reselection(continuation, response, query)
+        if "reselect_attack_batch" in continuation.effect:
+            from .attack_reselection_batch import complete_reselection_batch
+            return complete_reselection_batch(continuation, response, query)
         if CREATURE_EXCHANGE_QUOTE in continuation.effect:
             from .creature_exchange_payment import complete_creature_exchange_payment
 

@@ -295,6 +295,12 @@ def _bind_event_resolution_results(host, item, raw_effect):
             return item, bind_reselection(host, item, raw_effect)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    if "reselect_attack_batch" in raw_effect:
+        from ..rules.attack_reselection_batch import bind_reselection_batch
+        try:
+            return item, bind_reselection_batch(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if ARTIFACT_COUNTER_CHOICE in raw_effect:
         try:
             return item, bind_artifact_counter_choice(host, item, raw_effect)

@@ -575,6 +575,251 @@ class Batch1F4Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 addt.bind_token(make_host(), bad_item, raw)
 
+    def test_windshaper_planetar_compiler_and_batch_reselection(self) -> None:
+        from types import SimpleNamespace
+        from quorune.attack_reselection import ReselectAttackIntent
+        from quorune.rules import attack_reselection_batch as batch
+        from quorune.semantic_choices import attack_reselection_batch as choice_mod
+        from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError
+        from quorune.replacement.immutable import FrozenMap
+
+        record = self.db.lookup("Windshaper Planetar")
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        trig = next(n for n in ir.faces[0].nodes if n.kind == "triggered_ability")
+        self.assertEqual(trig.template_id, batch.TEMPLATE)
+        self.assertEqual(trig.effects, (batch.EFFECT,))
+        self.assertIsNone(trig.target_schema)
+        self.assertEqual(set(trig.capability_dependencies), set(batch.DEPENDENCIES))
+
+        # Negative compiler mutations must fail closed.
+        for old, new in (
+            ("for each attacking creature, you may reselect which player or permanent that creature is attacking.",
+             "you may reselect which player or permanent target attacking creature is attacking."),
+            ("during the declare attackers step", "during combat"),
+        ):
+            with self.subTest(mutation=new):
+                from dataclasses import replace
+                mut = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                mut_ir = compile_oracle_card(mut, capability_registry=self.registry)
+                self.assertFalse(any(batch.CAPABILITY in n.capability_dependencies for n in mut_ir.faces[0].nodes))
+
+        # Fail-closed program dependency checks.
+        program = SimpleNamespace(
+            event="permanent.enter.self", active_zone="battlefield",
+            event_condition=None, cost_schema=None, trigger_limit=None,
+            target_schema=None, handlers=(), effects=(batch.EFFECT,),
+            capability_dependencies=batch.DEPENDENCIES,
+        )
+        self.assertEqual(batch.runtime_dependencies(program), batch.DEPENDENCIES)
+        for overrides in (
+            {"event": "creature.attacks"},
+            {"target_schema": {"count": 1}},
+            {"effects": ({"op": "choose_option", "player": "$controller", batch.FIELD: False},)},
+        ):
+            with self.assertRaises(ValueError):
+                batch.runtime_dependencies(SimpleNamespace(**{**program.__dict__, **overrides}))
+
+        # Behavioral sequential batch reselection: 2 attacking creatures -> reselect 1, decline 1.
+        atk1 = SimpleNamespace(
+            ref="atk-1", object_id="obj-1", logical_object_id="log-1",
+            controller="B", attacking="A", types=frozenset({"creature"}), phased_out=False,
+        )
+        atk2 = SimpleNamespace(
+            ref="atk-2", object_id="obj-2", logical_object_id="log-2",
+            controller="B", attacking="A", types=frozenset({"creature"}), phased_out=False,
+        )
+        by_ref = {"atk-1": atk1, "atk-2": atk2}
+
+        def make_query(cards, *, active=("A", "B", "C")):
+            return SimpleNamespace(
+                active_seats=set(active),
+                objects=lambda zones=("battlefield",): list(cards),
+                object=lambda ref, zones=("battlefield",): by_ref.get(ref),
+                legal_attacking_targets=lambda controller: tuple(s for s in active if s != controller),
+            )
+
+        from unittest.mock import patch
+        bound_effect = {**batch.EFFECT, "player": "A"}
+        # Empty battlefield -> AutoContinue.
+        empty_ctx = SimpleNamespace(actor="A", stack_controller="A", stack_ref="stack-wp", query=make_query([]))
+        empty_prep = choice_mod.prepare_reselection_batch(bound_effect, empty_ctx)
+        self.assertIsNone(empty_prep.request)
+        self.assertIsNotNone(empty_prep.auto_continue)
+
+        # Two attacking creatures -> step 1 prompts atk-1, reselects C; step 2 prompts atk-2, declines.
+        ctx = SimpleNamespace(actor="A", stack_controller="A", stack_ref="stack-wp", query=make_query([atk2, atk1]))
+        with patch("quorune.semantic_choices.attack_reselection.legal_attacking_destinations", return_value=("A", "C")):
+            prep1 = choice_mod.prepare_reselection_batch(bound_effect, ctx)
+            self.assertEqual(prep1.request.public_context["attacker"], "atk-1")
+            self.assertEqual(prep1.request.choice.legal_values, ("decline", "A", "C"))
+            cont1 = SimpleNamespace(effect=prep1.continuation_effect)
+            # Invalid choice rejected.
+            with self.assertRaises(SemanticChoiceError):
+                choice_mod.complete_reselection_batch(cont1, {"choice": "B"}, ctx.query)
+            comp1 = choice_mod.complete_reselection_batch(cont1, {"choice": "C"}, ctx.query)
+            self.assertEqual(len(comp1.intents), 1)
+            self.assertIsInstance(comp1.intents[0], ReselectAttackIntent)
+            self.assertEqual(comp1.intents[0].attacker_id, "obj-1")
+            self.assertEqual(comp1.intents[0].recipient.reference, "C")
+            self.assertIsNotNone(comp1.repeat_effect)
+
+            # Step 2 prompts atk-2 and declines cleanly with no repeat_effect.
+            prep2 = choice_mod.prepare_reselection_batch(comp1.repeat_effect, ctx)
+            self.assertEqual(prep2.request.public_context["attacker"], "atk-2")
+            cont2 = SimpleNamespace(effect=prep2.continuation_effect)
+            comp2 = choice_mod.complete_reselection_batch(cont2, {"choice": "decline"}, ctx.query)
+            self.assertEqual(comp2.intents, ())
+            self.assertIsNone(comp2.repeat_effect)
+
+    def test_harsh_justice_compiler_and_delayed_reflection(self) -> None:
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from quorune.rules import combat_damage_controller_reflection as refl
+        from quorune.trigger_processing import expire_watched_combat_draw_triggers
+
+        record = self.db.lookup("Harsh Justice")
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        static = next(n for n in ir.faces[0].nodes if n.kind == "static_ability")
+        self.assertTrue(static.exact)
+        spell = next(n for n in ir.faces[0].nodes if n.kind == "spell_ability")
+        self.assertEqual(spell.template_id, refl.TEMPLATE)
+        self.assertEqual(spell.effects, (refl.reflection_effect(),))
+        self.assertIsNone(spell.target_schema)
+        self.assertEqual(set(spell.capability_dependencies), set(refl.DEPENDENCIES))
+
+        # Negative compiler mutations must not match Harsh Justice's reflection owner.
+        for old, new in (
+            ("an attacking creature", "a creature"),
+            ("deals combat damage to you", "deals damage to you"),
+            ("to its controller", "to you"),
+        ):
+            with self.subTest(mutation=new):
+                mut = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                mut_ir = compile_oracle_card(mut, capability_registry=self.registry)
+                self.assertFalse(any(refl.CAPABILITY in n.capability_dependencies for n in mut_ir.faces[0].nodes))
+
+        # Fail-closed program dependency checks.
+        program = SimpleNamespace(
+            event="resolve", active_zone="stack", ability_id="spell:harsh-justice",
+            event_condition=None, cost_schema=None, target_schema=None, handlers=(),
+            effects=(refl.reflection_effect(),), capability_dependencies=refl.DEPENDENCIES,
+        )
+        self.assertEqual(refl.reflection_runtime_dependencies(program), refl.DEPENDENCIES)
+        for overrides in (
+            {"event": "creature.attacks"},
+            {"target_schema": {"count": 1}},
+            {"effects": ({"op": "delayed_trigger", "controller": "$controller", refl.FIELD: 2},)},
+        ):
+            with self.assertRaises(ValueError):
+                refl.reflection_runtime_dependencies(SimpleNamespace(**{**program.__dict__, **overrides}))
+
+        # Behavioral reflection_occurrence & bind_reflection_occurrence checks.
+        host = SimpleNamespace(
+            active_seats={"A", "B"},
+            state=SimpleNamespace(
+                combat=SimpleNamespace(attackers={"obj-atk": "A"}),
+                turn_sequence=3,
+                delayed_triggers=[
+                    SimpleNamespace(active=True, condition={refl.FIELD: 1, "combat": True, "player": "A"}, expires_turn_sequence=3),
+                    SimpleNamespace(active=True, condition={refl.FIELD: 1, "combat": True, "player": "A"}, expires_turn_sequence=2),
+                ],
+            ),
+        )
+        good_ctx = {
+            "combat": True, "target_kind": "player", "target": "A", "amount": 4,
+            "source": "atk-1", "source_object_id": "obj-atk", "source_controller": "B",
+            "source_types": ["creature"],
+        }
+        self.assertEqual(refl.reflection_occurrence(host, good_ctx, "A"), ("atk-1", "B", 4))
+        trigger = SimpleNamespace(controller="A")
+        item = SimpleNamespace(context={})
+        refl.bind_reflection_occurrence(host, trigger, item, good_ctx)
+        self.assertEqual(
+            item.context["dynamic_effects"],
+            [{"op": "damage", "source": "atk-1", "target": "B", "amount": 4}],
+        )
+        # Negative occurrences return None.
+        for bad_ctx in (
+            {**good_ctx, "combat": False},
+            {**good_ctx, "target": "C"},
+            {**good_ctx, "amount": 0},
+            {**good_ctx, "source_types": ["artifact"]},
+            {**good_ctx, "source_object_id": "obj-blocker"},
+            {**good_ctx, "source_controller": "C"},
+        ):
+            self.assertIsNone(refl.reflection_occurrence(host, bad_ctx, "A"))
+        # Turn-boundary expiration disables stale delayed triggers while keeping current-turn ones active.
+        expire_watched_combat_draw_triggers(host)
+        self.assertTrue(host.state.delayed_triggers[0].active)
+        self.assertFalse(host.state.delayed_triggers[1].active)
+
+    def test_trove_of_temptation_compiler_solver_and_teams(self) -> None:
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from quorune.combat_constraints import DeclarationProblem
+        from quorune.rules import opponent_must_attack_requirement as oma
+        from quorune.team import TeamLedger
+
+        record = self.db.lookup("Trove of Temptation")
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        static = next(n for n in ir.faces[0].nodes if n.kind == "static_ability")
+        self.assertEqual(static.template_id, oma.TEMPLATE)
+        self.assertEqual(set(static.capability_dependencies), set(oma.DEPENDENCIES))
+        trig = next(n for n in ir.faces[0].nodes if n.kind == "triggered_ability")
+        self.assertTrue(trig.exact)
+        self.assertEqual(trig.template_id, "fixed-typed-effect-step-trigger-v1")
+
+        # Negative compiler mutations must not match Trove's requirement owner.
+        for old, new in (
+            ("Each opponent", "Each player"),
+            (" or a planeswalker you control", ""),
+        ):
+            with self.subTest(mutation=new):
+                mut = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                mut_ir = compile_oracle_card(mut, capability_registry=self.registry)
+                self.assertFalse(any(oma.CAPABILITY in n.capability_dependencies for n in mut_ir.faces[0].nodes))
+
+        # Behavioral player-level requirement + real DeclarationProblem solver check.
+        trove = SimpleNamespace(
+            ref="trove-1", zone="battlefield", phased_out=False, controller="A",
+            logical_object_id="log-trove", oracle_id="oid-trove", type_line="Enchantment",
+        )
+        walker = SimpleNamespace(
+            ref="pw-a", zone="battlefield", phased_out=False, controller="A",
+            logical_object_id="log-pw", oracle_id="oid-pw", type_line="Legendary Planeswalker — Jace",
+        )
+        prog = SimpleNamespace(
+            event=oma.EVENT, active_zone="battlefield",
+            capability_dependencies=(oma.CAPABILITY,),
+        )
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards={"t": trove, "p": walker}, players={s: SimpleNamespace() for s in "ABC"}, config=None),
+            semantics=SimpleNamespace(programs_for_oracle=lambda oid: (prog,) if oid == "oid-trove" else ()),
+            semantic_program_is_current_trusted=lambda p: p is prog,
+            _effective_card_data=lambda c: {"type_line": c.type_line},
+            _type_parts=lambda tl: (frozenset(tl.lower().split(" — ")[0].split()), frozenset(), frozenset()),
+        )
+        domains = {"atk-b": ("A", "C", "pw-a")}
+        reqs = oma.opponent_must_attack_player_requirements(host, ("B",), domains=domains, active_seats=("A", "B", "C"))
+        self.assertEqual(len(reqs), 1)
+        self.assertEqual(reqs[0].kind, "option_used_in")
+        self.assertEqual(reqs[0].options, ("A", "pw-a"))
+
+        problem = DeclarationProblem(domains=domains, requirements=reqs)
+        self.assertTrue(problem.evaluate({"atk-b": "A"}).legal)
+        self.assertTrue(problem.evaluate({"atk-b": "pw-a"}).legal)
+        self.assertFalse(problem.evaluate({"atk-b": "C"}).legal)
+        self.assertFalse(problem.evaluate({}).legal)
+
+        # Teammates in 2HG are NOT forced to attack each other.
+        two_hg_ledger = TeamLedger(pairs=(("A", "A2"), ("B", "B2")))
+        with patch("quorune.team.TeamLedger.read", return_value=two_hg_ledger):
+            self.assertEqual(
+                oma.opponent_must_attack_player_requirements(host, ("A2",), domains={"atk-a2": ("B",)}, active_seats=("A", "A2", "B", "B2")),
+                (),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

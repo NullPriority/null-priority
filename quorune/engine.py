@@ -5249,6 +5249,13 @@ class CommanderEngine(
         domains, restrictions, restriction_gaps = (
             self._declaration_restrictions("attack", domains)
         )
+        from .rules.opponent_must_attack_requirement import opponent_must_attack_player_requirements
+
+        requirements.extend(
+            opponent_must_attack_player_requirements(
+                self, seats, domains=domains, active_seats=self.active_seats,
+            )
+        )
         costs, cost_gaps = sides.costs(self, seats, domains, self._attack_declaration_costs)
         problem = DeclarationProblem(
             domains=domains,

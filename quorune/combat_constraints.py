@@ -16,6 +16,7 @@ RequirementKind = Literal[
     "choose_option",
     "choose_option_in",
     "option_used",
+    "option_used_in",
 ]
 RestrictionKind = Literal[
     "minimum_variable_selections",
@@ -52,6 +53,8 @@ class DeclarationRequirement:
             return any(option in self.options for option in selected_options(declaration.get(str(self.variable))))
         if self.kind == "option_used":
             return any(self.option in selected_options(value) for value in declaration.values())
+        if self.kind == "option_used_in":
+            return any(option in self.options for value in declaration.values() for option in selected_options(value))
         raise DeclarationConstraintError(
             f"Unknown declaration requirement {self.kind!r}"
         )
