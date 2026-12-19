@@ -21,6 +21,25 @@ def _apply_variable_declaration_restriction(
     constraints: list[DeclarationRestriction],
     by_ref: dict[str, Any],
 ) -> None:
+    if template.mode in {
+        "minimum_total_selections",
+        "maximum_total_selections",
+        "minimum_matching_selections",
+    } and template.condition is not None:
+        condition_option = next(
+            iter(remaining.get(variable) or original.get(variable) or ()),
+            "",
+        )
+        condition_holds = engine._declaration_condition_holds(
+            template.condition,
+            kind=kind,
+            source=source,
+            variable=variable,
+            option=condition_option,
+            by_ref=by_ref,
+        )
+        if condition_holds != template.applies_when_condition:
+            return
     if template.mode == "minimum_total_selections":
         constraints.append(
             DeclarationRestriction(
@@ -51,6 +70,12 @@ def _apply_variable_declaration_restriction(
                 label=(
                     f"{engine.display_name(subject.object_id)} "
                     f"can only {kind} alone."
+                    if template.count == 1
+                    else (
+                        f"{engine.display_name(subject.object_id)} "
+                        f"allows at most {template.count} creature(s) "
+                        f"to {kind}."
+                    )
                 ),
             )
         )
@@ -210,7 +235,7 @@ def evaluate_declaration_restrictions(
             if not engine._restriction_is_relevant(template.scope, source, original):
                 continue
             variables = engine._restriction_variables(template, source, original)
-            if template.mode == "maximum_total_selections":
+            if template.mode == "maximum_total_selections" and template.scope == "global":
                 constraints.append(
                     DeclarationRestriction(
                         restriction_id=f"{kind}:restriction:{participant_id}:maximum",
