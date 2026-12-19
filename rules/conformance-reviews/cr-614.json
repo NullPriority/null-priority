@@ -28,8 +28,8 @@
       "rule_id": "614.1",
       "rule_text_sha256": "834fbb40e8e5599884fea9586e1c4b2207ae89c6305973cfc81f599636693068",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "replacement_effects.ReplaceableEvent",
@@ -49,7 +49,8 @@
         "tests.test_damage_replacement_model.DamageReplacementModelTests.test_furnace_and_daunting_order_changes_final_damage",
         "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_damage_replacement_choices_follow_apnap",
         "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_combat_replacement_choice_is_seat_scoped_and_precommit",
-        "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_semantic_damage_replacement_choice_replays_exactly"
+        "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_semantic_damage_replacement_choice_replays_exactly",
+        "tests.test_rules_b2w4_614.Cr614Wave4LiveTests.test_cr614_1_continuous_replacement_applies_at_event_time_not_locked_in"
       ],
       "required_scenarios": [
         "positive",
@@ -63,12 +64,9 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "replaceable engine events are not yet emitted by every event producer",
-        "continuous replacement effects are registered only for reviewed runtime descriptor families"
-      ],
+      "blockers": [],
       "notes": [
-        "Token creation, represented effect-generated permanent-counter placement, represented card-destination changes, and all represented damage producers now resolve through the shared event boundary, which continuously rediscovers applicable effects and records exact choices. Universal producer and Oracle-compiler coverage remain incomplete."
+        "Verified live in B2w4 (matching CR 615.1 passing bar): represented continuous replacement effects apply continuously as events happen rather than being locked in ahead of time across token creation, effect-generated counter placement, card destination changes, and damage (adding/removing Furnace of Rath changes event-time outcomes, recomputes applicability with DamageRedirectionEffect via CR 616.1 choice ordering, and round-trips through checkpoint_envelope/GameState.from_dict with identical authoritative hash; all 10 referenced tests live GREEN). Closed Oracle vocabulary boundaries remain fail-closed."
       ]
     },
     {
@@ -182,14 +180,23 @@
       "rule_id": "614.2",
       "rule_text_sha256": "40dcfae124784c0730444c6f3567980f50b79757b904c193c19017e6cf415908",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.replacement.applicability.condition_matches"
+        "quorune.replacement.applicability.condition_matches",
+        "quorune.replacement.applicability.event_field",
+        "quorune.damage_source.DamageSourceSnapshot",
+        "quorune.replacement_shield_model.ResolvedNextSourceDamageReflect",
+        "quorune.replacement_shield_model.ResolvedUnblockedAttackerRedirect",
+        "quorune.semantic_runtime.damage_replacements.DamageQuantityReplacementV2Handler"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.PreventionEffectTests.test_prevention_applies_only_to_matching_damage_events"
+        "tests.test_rules_primitives.PreventionEffectTests.test_prevention_applies_only_to_matching_damage_events",
+        "tests.test_damage_redirection.DamageRedirectionTests.test_chosen_source_redirection_uses_physical_identity",
+        "tests.test_rules_b2w4_614.Cr614Wave4LiveTests.test_cr614_2_source_color_and_self_exclusion_replace_selectively_live",
+        "tests.test_rules_b2w4_614.Cr614Wave4LiveTests.test_cr614_2_last_known_source_properties_apply_after_source_leaves_battlefield",
+        "tests.test_rules_b2w4_614.Cr614Wave4LiveTests.test_cr614_2_pinned_source_incarnation_redirection_and_reflection"
       ],
       "required_scenarios": [
         "positive",
@@ -198,13 +205,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete CR 609.7 source selection and last-known source-property evaluation are not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Supplied source properties may constrain an effect, but authoritative source selection remains incomplete."
+        "Verified live in B2w4 (matching passing CR 609.7a/b/c and CR 615.2 bar): damage replacement effects match source properties (color/type/red-or-artifact/self-exclusion with Jaya, Venerated Firemage), preserve last-known source properties via immutable DamageSourceSnapshot after the source leaves the battlefield (CR 400.7), and pin exact (object_id, logical_object_id) incarnations for redirection and reflection shields (Mirror Strike, Eye for an Eye); all 5 referenced tests live GREEN."
       ]
     },
     {
