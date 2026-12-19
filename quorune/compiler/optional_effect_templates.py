@@ -35,12 +35,17 @@ def _optional_source_departure_pair_is_closed(effects, target_schema, mechanics)
     from ..rules.linked_exile_return_shapes import linked_exile_return_node_capabilities
     from .direct_target import DirectPermanentTargetSpec
 
-    expected_target = DirectPermanentTargetSpec(
-        types_any=("creature",), controller_relation="opponent",
-    ).to_target_schema()
+    expected_targets = (
+        DirectPermanentTargetSpec(
+            types_any=("creature",), controller_relation="opponent",
+        ).to_target_schema(),
+        DirectPermanentTargetSpec(
+            types_none=("land",), controller_relation="opponent",
+        ).to_target_schema(),
+    )
     expected_spec = LinkedExileReturnSpec(schema_version=2, timing="source_departure").to_dict()
     return (
-        target_schema == expected_target
+        target_schema in expected_targets
         and effects[0].get("spec") == expected_spec
         and bool(linked_exile_return_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,

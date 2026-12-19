@@ -187,7 +187,7 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
 
         if AffectedSacrificeAlternative.fixed_food_token_qualifier(normalized):
             return _FOOD_TOKEN_PREDICATE
-    if normalized in {"nontoken artifact", "nontoken creature"}:
+    if normalized in {"nontoken artifact", "nontoken creature", "nontoken enchantment"}:
         return ObjectQuerySpec(
             zones=("battlefield",),
             types_all=(normalized.removeprefix("nontoken "),),
@@ -230,6 +230,7 @@ _CLOSED_PREDICATES = frozenset(
         "creature token",
         "nontoken artifact",
         "nontoken creature",
+        "nontoken enchantment",
         "nontoken creature or planeswalker",
         "nonartifact creature",
         "nonland permanent",

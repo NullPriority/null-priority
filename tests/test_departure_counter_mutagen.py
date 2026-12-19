@@ -79,6 +79,56 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(1, session.state.cards[plain.object_id].counters["+1/+1"])
                 self.replay(session, load=True)
 
+    def test_another_controlled_permanent_with_counters_leaving_triggers_investigate(self):
+        from quorune.carddb import CardRecord
+        from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
+        from quorune.oracle_ir import compile_oracle_card
+
+        text = (
+            "Flying\n"
+            "Whenever another permanent you control leaves the battlefield, "
+            "if it had counters on it, investigate."
+        )
+        binding = fixed_counter_trigger_binding(text.splitlines()[1], card_name="Angelic Sleuth")
+        self.assertIsNotNone(binding)
+        self.assertEqual("permanent.leave", binding.event.value)
+        self.assertEqual(
+            {
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                    {"field": "counter_names", "op": "truthy"},
+                ]
+            },
+            binding.public_condition,
+        )
+        card = CardRecord(
+            oracle_id="test-angelic-sleuth-oracle",
+            name="Angelic Sleuth",
+            mana_cost="{2}{W}",
+            mana_value=3.0,
+            type_line="Creature — Angel Advisor",
+            oracle_text=text,
+            power="2",
+            toughness="3",
+            loyalty=None,
+            defense=None,
+            colors=("W",),
+            color_identity=("W",),
+            keywords=("Flying",),
+            produced_mana=(),
+            layout="normal",
+            released_at="2022-04-29",
+            legalities={"commander": "legal"},
+            faces=(),
+            raw={},
+        )
+        compiled = compile_oracle_card(
+            card, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", compiled.status)
+        self.assertEqual((), tuple(r for f in compiled.faces for r in f.residuals))
+
     def test_ooze_requires_the_exact_departure_effect_dependency(self):
         self.assert_requires_capability("82a6fa6f-13c2-4ea3-bec2-c51b56b2783b", DEPARTURE_MUTAGEN_CAPABILITY)
 

@@ -1225,3 +1225,34 @@ class GroupedCreatureWalkerHandReturnTests(InheritedNativeFixture, unittest.Test
                     self.assertEqual("hand", game.state.cards[borrowed.object_id].zone)
                 self.assertEqual("graveyard", game.state.cards[old.object_id].zone)
                 self.replay(game, load=True)
+
+    def test_sequential_opponent_nontoken_enchantment_then_creature_sacrifice_compiles_closed(self):
+        from quorune.compiler.affected_player_sacrifice_templates import (
+            fixed_affected_player_sacrifice_effect_template,
+            fixed_affected_player_sacrifice_predicate_is_closed,
+        )
+        from quorune.compiler.fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
+        from quorune.object_predicate import ObjectQuerySpec
+
+        enchantment = ObjectQuerySpec(zones=("battlefield",), types_all=("enchantment",), token=False)
+        creature = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), token=False)
+        land = ObjectQuerySpec(zones=("battlefield",), types_all=("land",), token=False)
+        self.assertTrue(fixed_affected_player_sacrifice_predicate_is_closed(enchantment.to_dict()))
+        self.assertFalse(fixed_affected_player_sacrifice_predicate_is_closed(land.to_dict()))
+
+        def compile_clause(text):
+            tmpl = fixed_affected_player_sacrifice_effect_template(text)
+            return tmpl.compiled() if tmpl is not None else (None, (), None, ())
+
+        seq = fixed_effect_clause_sequence_template(
+            "Each opponent sacrifices a nontoken enchantment of their choice, "
+            "then sacrifices a nontoken creature of their choice.",
+            compile_clause=compile_clause,
+        )
+        self.assertIsNotNone(seq)
+        first, second = seq.compiled()[1]
+        self.assertEqual("choose_cards_apnap", first["op"])
+        self.assertEqual("choose_cards_apnap", second["op"])
+        self.assertEqual(enchantment.to_dict(), first["predicate"])
+        self.assertEqual(creature.to_dict(), second["predicate"])
+        self.assertIsNone(seq.compiled()[2])

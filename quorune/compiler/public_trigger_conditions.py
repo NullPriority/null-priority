@@ -379,7 +379,12 @@ def _departure_fact_binding(match, *, card_name, compile_binding):
     from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
     from .qualified_zone_event_bindings import public_binding_from_spec
 
-    fact = native_departure_predicate(match["condition"].casefold())
+    condition_text = match["condition"].casefold()
+    fact = (
+        {"field": "counter_names", "op": "truthy"}
+        if condition_text == "it had counters on it"
+        else native_departure_predicate(condition_text)
+    )
     if not fact:
         return None
     prefix = match["prefix"].casefold()
@@ -387,7 +392,11 @@ def _departure_fact_binding(match, *, card_name, compile_binding):
         event = "creature.dies"
         subject = {"field": "card", "op": "eq", "value": "$source.ref"}
         capabilities = ()
-    elif prefix.endswith(("creature you control dies", "creature you control leaves the battlefield")):
+    elif prefix.endswith((
+        "creature you control dies",
+        "creature you control leaves the battlefield",
+        "permanent you control leaves the battlefield",
+    )):
         base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
         if (base is None or base.event.value not in {"creature.dies", "permanent.leave"}
                 or base.active_zone != "battlefield" or not base.event_condition or base.public_state_condition is not None):
