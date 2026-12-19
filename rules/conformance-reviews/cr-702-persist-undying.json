@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.79 and 702.93 — Persist and Undying",
+  "family": "CR 702.79 and 702.93 \u2014 Persist and Undying",
   "cases": [
     {
       "rule_id": "702.79",
@@ -11,26 +11,63 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_persist_undying_rules.PersistUndyingCompilerTests.test_printed_persist_and_undying_lower_each_instance_with_exact_spans"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_persist_undying_rules.PersistUndyingCompilerTests.test_printed_persist_and_undying_lower_each_instance_with_exact_spans"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the bounded ordinary printed family is owned by counter.producer.persist."]
+      "notes": [
+        "Keyword heading; the bounded ordinary printed family is owned by counter.producer.persist."
+      ]
     },
     {
       "rule_id": "702.79a",
       "rule_text_sha256": "b4b88f393a44099ca5c9c337496a99e04fbc3336d249ce55f6c96adcc68e458d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "behavioral_contract",
       "reviewed": true,
-      "implementation_components": ["quorune.death_return.DeathReturnSpec", "quorune.compiler.keyword_nodes.death_return_keyword_node", "quorune.trigger_discovery.semantic_event_condition_matches", "quorune.semantic_choices.death_return.DeathReturnWithCounterHandler", "quorune.entry_counters.effect_entry_counter_effects"],
-      "executable_test_ids": ["tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_persist_returns_under_owner_with_replacement_aware_counter", "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_existing_minus_counter_prevents_persist_trigger", "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_repeated_persist_instances_trigger_separately_but_only_one_returns", "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_control_change_uses_returned_owner_as_counter_placing_player", "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_stale_or_departed_graveyard_incarnation_does_not_return", "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_death_return_replacement_resume_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["granted or copied Persist outside trusted typed ability fragments is not compiled", "Oracle-equivalent nonkeyword return wording remains outside the closed grammar", "unrepresented zone and counter replacement families remain fail-closed"],
-      "notes": ["Each represented printed Persist instance uses the departed creature's last-known -1/-1 counter state, returns only the same graveyard incarnation under its owner, and places the required counter through the canonical replacement-aware entry transaction with the entering controller as placing player under CR 122.6a."]
+      "implementation_components": [
+        "quorune.death_return.DeathReturnSpec",
+        "quorune.compiler.keyword_nodes.death_return_keyword_node",
+        "quorune.compiler.granted_keyword_event_nodes",
+        "quorune.trigger_discovery.semantic_event_condition_matches",
+        "quorune.semantic_choices.death_return.DeathReturnWithCounterHandler",
+        "quorune.entry_counters.effect_entry_counter_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_persist_returns_under_owner_with_replacement_aware_counter",
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_existing_minus_counter_prevents_persist_trigger",
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_repeated_persist_instances_trigger_separately_but_only_one_returns",
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_control_change_uses_returned_owner_as_counter_placing_player",
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_stale_or_departed_graveyard_incarnation_does_not_return",
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_death_return_replacement_resume_replays_exactly",
+        "tests.test_granted_death_return.GrantedDeathReturnRuntimeTests.test_actual_scarecrow_condition_uses_departing_controller_then_owner_return_and_counter"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both printed and granted Persist use last-known -1/-1 counter state, return only the matching graveyard incarnation under its owner, place the -1/-1 counter through the replacement-aware entry transaction with the entering controller as placing player under CR 122.6a, handle repeated instances, tokens, 4-player APNAP, replay, and process restart."
+      ]
     },
     {
       "rule_id": "702.93",
@@ -39,26 +76,63 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_persist_undying_rules.PersistUndyingCompilerTests.test_printed_persist_and_undying_lower_each_instance_with_exact_spans"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_persist_undying_rules.PersistUndyingCompilerTests.test_printed_persist_and_undying_lower_each_instance_with_exact_spans"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the bounded ordinary printed family is owned by counter.producer.undying."]
+      "notes": [
+        "Keyword heading; the bounded ordinary printed family is owned by counter.producer.undying."
+      ]
     },
     {
       "rule_id": "702.93a",
       "rule_text_sha256": "c07a2d9fe39c78593daa30c485cc52fbfe5a69bfedaf53a96c54bf5edc5f991c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "behavioral_contract",
       "reviewed": true,
-      "implementation_components": ["quorune.death_return.DeathReturnSpec", "quorune.compiler.keyword_nodes.death_return_keyword_node", "quorune.trigger_discovery.semantic_event_condition_matches", "quorune.semantic_choices.death_return.DeathReturnWithCounterHandler", "quorune.entry_counters.effect_entry_counter_effects"],
-      "executable_test_ids": ["tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_undying_returns_with_plus_counter", "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_existing_plus_counter_prevents_undying_trigger", "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_control_change_uses_returned_owner_as_counter_placing_player", "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_stale_or_departed_graveyard_incarnation_does_not_return", "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_death_return_replacement_resume_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["granted or copied Undying outside trusted typed ability fragments is not compiled", "Oracle-equivalent nonkeyword return wording remains outside the closed grammar", "unrepresented zone and counter replacement families remain fail-closed"],
-      "notes": ["Each represented printed Undying instance uses the departed creature's last-known +1/+1 counter state, returns only the same graveyard incarnation under its owner, and places the required counter through the canonical replacement-aware entry transaction with the entering controller as placing player under CR 122.6a."]
+      "implementation_components": [
+        "quorune.death_return.DeathReturnSpec",
+        "quorune.compiler.keyword_nodes.death_return_keyword_node",
+        "quorune.compiler.granted_keyword_event_nodes",
+        "quorune.trigger_discovery.semantic_event_condition_matches",
+        "quorune.semantic_choices.death_return.DeathReturnWithCounterHandler",
+        "quorune.entry_counters.effect_entry_counter_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_undying_returns_with_plus_counter",
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_existing_plus_counter_prevents_undying_trigger",
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_control_change_uses_returned_owner_as_counter_placing_player",
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_stale_or_departed_graveyard_incarnation_does_not_return",
+        "tests.test_persist_undying_rules.PersistUndyingRuntimeTests.test_death_return_replacement_resume_replays_exactly",
+        "tests.test_granted_death_return.GrantedDeathReturnRuntimeTests.test_actual_undying_evil_returns_a_noncreature_recipient_after_pending_reload",
+        "tests.test_mikaeus_unhallowed.MikaeusNativeTests.test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both printed and granted Undying (static, conditional, attached, temporary spell, and Mikaeus anthem) use last-known +1/+1 counter state, return only the matching graveyard incarnation under its owner, place the +1/+1 counter through the replacement-aware entry transaction, handle tokens, 4-player APNAP, replay, and process restart."
+      ]
     }
   ]
 }
