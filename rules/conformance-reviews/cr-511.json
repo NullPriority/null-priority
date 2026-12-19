@@ -53,16 +53,15 @@
       "rule_id": "511.2",
       "rule_text_sha256": "db02f1352723bb03ea78c3fd9dc63c071a186d74b07b858fce58e4205c5382f2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._enter_step",
-        "CommanderEngine._dispatch_semantic_event",
-        "CommanderEngine._matching_delayed_triggers"
+        "quorune.turn_step_owner.TurnStepOwner.advance_step",
+        "quorune.continuous_effect_model.ContinuousEffectDuration.UNTIL_END_OF_COMBAT"
       ],
       "executable_test_ids": [
-        "tests.test_end_of_combat_rules.EndOfCombatRuleTests.test_permanent_and_delayed_end_of_combat_triggers_precede_priority"
+        "tests.test_rules_tail_wave4.RulesCr511And704Wave4Tests.test_cr511_2_until_end_of_combat_effects_expire_only_when_combat_ends"
       ],
       "required_scenarios": [
         "positive",
@@ -71,13 +70,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "interaction",
+        "negative"
       ],
-      "blockers": [
-        "until_end_of_combat_duration_registry_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented permanent and delayed at-end-of-combat triggers coexist before priority. The rule remains blocked because arbitrary effects lasting until end of combat do not yet use a complete generic duration registry."
+        "Promoted wave4: UNTIL_END_OF_COMBAT continuous effects remain active during end_combat and expire when combat ends into postcombat main while UNTIL_END_OF_TURN effects remain active."
       ]
     },
     {
