@@ -707,28 +707,35 @@
       "rule_id": "707.10d",
       "rule_text_sha256": "17440962d96acc1d8580e2c517cf699b0e71259e8f3ab8cee76e37916c09e706",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "behavioral_runtime",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
         "quorune.copy_value_types",
-        "quorune.effect_runtime.persistent_public_copy"
+        "quorune.effect_runtime.persistent_public_copy",
+        "quorune.rules.cast_source_spell_copy.fixed_cast_copy_receivers",
+        "quorune.rules.cast_creature_set_spell_copy.materialize_cast_creature_set_copy"
       ],
       "executable_test_ids": [
-        "tests.test_copy_objects.CopyObjectLifecycleTests.test_copy_inherits_announcement_but_starts_its_own_resolution"
+        "tests.test_copy_objects.CopyObjectLifecycleTests.test_copy_inherits_announcement_but_starts_its_own_resolution",
+        "tests.test_rules_b9w8_single_blockers.RulesB9w8CopyCouldTargetTests.test_b9w8_cr707_10d_multi_target_same_object_copy_filters_illegal",
+        "tests.test_rules_b9w8_single_blockers.RulesB9w8CopyCouldTargetTests.test_b9w8_cr707_10d_rejects_partial_slot_legality_for_multi_target_spell",
+        "tests.test_rules_b9w8_single_blockers.RulesB9w8CopyCouldTargetTests.test_b9w8_cr707_10d_deduplicates_receivers_and_preserves_order"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated 'for each player or object it could target' multi-copy witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test for multi-target same-object legality filtering under 'could target' copying."
+        "Verified multi-target same-object legality filtering under 'could target' copying: each target slot must be legal for the candidate object, shroud/hexproof and partial-slot matches are excluded, and receiver order is preserved and deduplicated."
       ]
     },
     {

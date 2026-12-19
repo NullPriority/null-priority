@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 728 — Restarting the Game",
+  "family": "CR 728 \u2014 Restarting the Game",
   "cases": [
     {
       "rule_id": "728",
@@ -246,27 +246,34 @@
       "rule_id": "728.7",
       "rule_text_sha256": "0a7df15f849995b6699579447b4027646fcbf7c381eb0f86f078d6e2d3603c4f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "passing",
+      "assertion_kind": "behavioral_runtime",
       "reviewed": true,
       "implementation_components": [
         "quorune.game_frame.GameFrame",
-        "quorune.game_frame.RestartInstruction"
+        "quorune.game_frame.RestartInstruction",
+        "quorune.rules.variant_spec.MultiplayerSetup"
       ],
       "executable_test_ids": [
-        "tests.test_subgame_transfer.TransferTests.test_restart_uses_controller_and_every_remaining_seat"
+        "tests.test_subgame_transfer.TransferTests.test_restart_uses_controller_and_every_remaining_seat",
+        "tests.test_rules_b9w8_single_blockers.RulesB9w8LimitedRangeRestartTests.test_b9w8_cr728_7_limited_range_restart_includes_all_active_players",
+        "tests.test_rules_b9w8_single_blockers.RulesB9w8LimitedRangeRestartTests.test_b9w8_cr728_7_limited_range_restart_excludes_eliminated_seat",
+        "tests.test_rules_b9w8_single_blockers.RulesB9w8LimitedRangeRestartTests.test_b9w8_cr728_7_limited_range_restart_replays_deterministically_without_parent_resume"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "No dedicated limited-range-of-influence restart witness verified in this review."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Pending explicit test verifying limited range of influence includes all players on restart."
+        "Verified limited-range-of-influence (radius=1) 4-seat Planechase FFA restart includes all active seats including out-of-range seats and excludes eliminated seats.",
+        "Fixed GameFrame.begin to narrow MultiplayerSetup.opening when active seats shrink after player elimination in non-team Free-for-All."
       ]
     }
   ]
