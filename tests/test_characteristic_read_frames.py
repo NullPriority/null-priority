@@ -100,8 +100,9 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             self.assertFalse(native([first], snapshot))
         self.assertTrue(native_rules.same_ordered_objects(current, snapshot))
         self.assertEqual(calls, ["length", "iterate"])
-        with patch.object(native_rules, "_native_same_ordered_objects", None):
-            self.assertFalse(native_rules.same_ordered_objects([second, first], snapshot))
+        self.assertFalse(native_rules.same_ordered_objects([second, first], snapshot))
+        with patch.object(native_rules, "_native_same_ordered_objects", None), self.assertRaises(TypeError):
+            native_rules.same_ordered_objects([second, first], snapshot)
 
     def test_prepared_object_table_is_refreshed_when_the_same_list_changes_order(self):
         from quorune.characteristic_read_frames import read_native_object_table

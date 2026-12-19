@@ -266,7 +266,7 @@ def _atomic_json(path: Path, payload: Any, *, _prior_manifest: _PriorManifestSna
     if (_prior_manifest is not None and _MANIFEST_CANONICAL_JSON is not None
             and _uses_stock_manifest_reader() and stable_json is _MANIFEST_STABLE_JSON
             and stable_json.__code__ is _MANIFEST_STABLE_JSON_CODE
-            and util._native_canonical_enabled and util.native_rules.native is _native
+            and util.native_rules.native is _native
             and getattr(_native, "canonical_json", None) is _MANIFEST_CANONICAL_JSON):
         fields = _prior_manifest_fields(payload)
         if fields is not None:

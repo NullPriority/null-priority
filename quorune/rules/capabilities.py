@@ -1295,7 +1295,7 @@ def _registry_preparation_policy():
         frozenset(EVIDENCE_FIELDS.items()), frozenset(MINIMUM_TRUSTED_REGISTRY_EVIDENCE),
         frozenset(_REGISTRY_FIELDS), frozenset(_AGGREGATE_FIELDS),
         frozenset(_CAPABILITY_FIELDS), frozenset(_APPLICABILITY_FIELDS),
-        util._native_canonical_enabled, _json_decoder_policy(),
+        _json_decoder_policy(),
         component_resolution.component_resolution_policy(),
     )
 
