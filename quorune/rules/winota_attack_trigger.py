@@ -17,7 +17,7 @@ from .attacking_card_entry import AttackingEntryRecipient, _current_destination,
 
 WINOTA_CAPABILITY = "library.select.top_attacking_indestructible"
 WINOTA_TEMPLATE_ID = "winota-top6-human-attacking-indestructible-v1"
-WINOTA_VERSION = 51
+WINOTA_VERSION = 52
 WINOTA_LOOK_COUNT = 6
 
 _WINOTA_CLAUSE = re.compile(
