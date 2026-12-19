@@ -367,6 +367,8 @@ def _record_draw(
     host: DrawCommitHost,
     prepared: PreparedDrawEvent,
     object_id: str,
+    *,
+    held_face_down: bool = False,
 ) -> None:
     resolution = prepared.resolution
     if resolution is None:
@@ -418,7 +420,7 @@ def _record_draw(
             "cards": [card.printed_name],
             _REASON_FIELD: resolution.reason,
         },
-        visibility=[resolution.player, "analyst"],
+        visibility=["analyst"] if held_face_down else [resolution.player, "analyst"],
         importance=0 if resolution.private else 1,
         changed_objects=[object_id],
         changed_players=[resolution.player],
@@ -454,6 +456,8 @@ def _apply_source_linked_reveals(
     prepared: PreparedDrawEvent,
     card: CardInstance,
     type_line: str,
+    *,
+    defer_reveal: bool = False,
 ) -> None:
     """Apply CR 121.9 reveals before the drawn card enters its hand."""
 
@@ -476,6 +480,8 @@ def _apply_source_linked_reveals(
             raise DrawError(
                 "The source-linked draw reveal changed before commit"
             )
+        if defer_reveal:
+            continue
         card.revealed_to = sorted(host.state.players)
         card_types, subtypes, supertypes = host._type_parts(type_line)
         host._log(
@@ -515,6 +521,8 @@ def _apply_drawn_card_actions(
     prepared: PreparedDrawEvent,
     object_id: str,
     type_line: str,
+    *,
+    defer_reveal: bool = False,
 ) -> None:
     """Apply ordered CR 121.6c actions to the exact drawn object."""
 
@@ -552,6 +560,8 @@ def _apply_drawn_card_actions(
                 "post-draw actions completed"
             )
         if isinstance(action, RevealDrawnCard):
+            if defer_reveal:
+                continue
             current.revealed_to = sorted(host.state.players)
             host._log(
                 resolution.player,
@@ -637,6 +647,11 @@ def _commit_ordinary_draw(
             kind="empty",
             player=resolution.player,
         )
+    from ..rules.casting.commit import (
+        active_process_draw_hold,
+        hold_drawn_card_for_active_process,
+    )
+
     object_id = player.zones[_LIBRARY_ZONE][-1]
     card = host.state.cards[object_id]
     type_line = (
@@ -644,12 +659,23 @@ def _commit_ordinary_draw(
         if resolution.post_draw_actions
         else ""
     )
-    _apply_source_linked_reveals(host, prepared, card, type_line)
+    hold_active = active_process_draw_hold() is not None
+    _apply_source_linked_reveals(
+        host,
+        prepared,
+        card,
+        type_line,
+        defer_reveal=hold_active,
+    )
     source_linked_reveal = any(
         isinstance(action, RevealDrawnCardBySource)
         for action in resolution.post_draw_actions
     )
-    if miracle is not None:
+    post_draw_reveal = any(
+        isinstance(action, RevealDrawnCard)
+        for action in resolution.post_draw_actions
+    )
+    if miracle is not None and not hold_active:
         card.revealed_to = sorted(host.state.players)
         host._log(
             resolution.player, "card.draw.reveal", f"{resolution.player} revealed {card.printed_name}.",
@@ -661,9 +687,26 @@ def _commit_ordinary_draw(
         "hand",
         reason=resolution.reason,
         log=False,
-        reveal_to=(sorted(host.state.players) if source_linked_reveal or miracle is not None else None),
+        reveal_to=(
+            None
+            if hold_active
+            else (
+                sorted(host.state.players)
+                if source_linked_reveal or miracle is not None
+                else None
+            )
+        ),
     )
-    if miracle is not None:
+    if hold_active:
+        hold_drawn_card_for_active_process(
+            host,
+            resolution.player,
+            card,
+            reveal_requested=bool(
+                source_linked_reveal or miracle is not None or post_draw_reveal
+            ),
+        )
+    if miracle is not None and not hold_active:
         # CR121.9's reveal occurs before movement. The normalized linked event
         # captures the resulting hand incarnation before ordinary draw triggers.
         # Its ongoing disclosure is derived from the original trigger's live
@@ -673,8 +716,14 @@ def _commit_ordinary_draw(
             MIRACLE_TRIGGER_EVENT.removesuffix(".self"),
             {"card": card.ref, "player": resolution.player, "miracle_opportunity": miracle.to_dict()},
         )
-    _record_draw(host, prepared, object_id)
-    _apply_drawn_card_actions(host, prepared, object_id, type_line)
+    _record_draw(host, prepared, object_id, held_face_down=hold_active)
+    _apply_drawn_card_actions(
+        host,
+        prepared,
+        object_id,
+        type_line,
+        defer_reveal=hold_active,
+    )
     return DrawCommitResult(
         kind="draw",
         player=resolution.player,
