@@ -43,6 +43,7 @@ class DynamicEntryCounterValueSource(str, Enum):
     CAST_BY_ENTRY_CONTROLLER = "cast_by_entry_controller"
     ESCAPED = "escaped"
     MANA_WAS_SPENT = "mana_was_spent"
+    MANA_SPENT_TOTAL = "mana_spent_total"
     CONTROLLER_PERMANENTS_LEFT = "controller_permanents_left"
     CONTROLLER_LIFE_GAINED = "controller_life_gained"
     CONTROLLER_LIFE_TOTAL = "controller_life_total"
@@ -171,9 +172,9 @@ class DynamicEntryCounterAmountSpec:
             raise EntryCounterError(
                 "Only public-query entry counter amounts accept a quantity"
             )
-        if self.value_source is DynamicEntryCounterValueSource.MANA_WAS_SPENT and (
-            self.calculation is DynamicEntryCounterCalculation.MULTIPLY
-            and (self.coefficient != 1 or self.offset != 0)
+        if self.value_source is DynamicEntryCounterValueSource.MANA_SPENT_TOTAL and (
+            self.calculation is not DynamicEntryCounterCalculation.MULTIPLY
+            or self.coefficient != 1 or self.offset != 0
         ):
             raise EntryCounterError("Mana-spent entry counters require the unmodified total mana spent")
         if self.value_source is DynamicEntryCounterValueSource.ESCAPED and (

@@ -1641,7 +1641,9 @@ def _program_qualifies_for_linked_static_paragraph(program: SemanticProgram) -> 
         return False
     # `permanent.exerted` already enforces `event_condition.linked_exert_program`,
     # and `quorune/tap_state.py` does not yet supply `authorizing_paragraph`.
-    if program.event == "permanent.exerted":
+    # Turn-based `step.begin` triggers (e.g. Impending's end-step counter removal)
+    # are not static-authorized events and carry no `authorizing_paragraph`.
+    if program.event in {"permanent.exerted", "step.begin"}:
         return False
     return True
 

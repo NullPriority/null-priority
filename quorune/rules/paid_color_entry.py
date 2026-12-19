@@ -19,8 +19,7 @@ def paid_color_entry_runtime_dependencies(program):
         node = handler.validate(descriptor)
         if node.amount_spec.mana_color is not None:
             required.update((PAID_COLOR_ENTRY_CAPABILITY, MANA_SPENT_COUNTS_CAPABILITY))
-        if (node.amount_spec.value_source is DynamicEntryCounterValueSource.MANA_WAS_SPENT
-                and node.amount_spec.calculation is DynamicEntryCounterCalculation.MULTIPLY):
+        if node.amount_spec.value_source is DynamicEntryCounterValueSource.MANA_SPENT_TOTAL:
             required.add(MANA_SPENT_COUNTS_CAPABILITY)
         if node.amount_spec.calculation is DynamicEntryCounterCalculation.PAID_GREEN_PAIRS:
             if node.counter_name != "+1/+1" or node.rule_id != "614.1c":
