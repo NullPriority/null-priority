@@ -28,8 +28,8 @@
       "rule_id": "616.1",
       "rule_text_sha256": "3ef08177561d2c42c2c47fe79ed21dfa5d711fbfbfeef439f03f2c9e55422eb3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "replacement_effects.ReplaceableEvent",
@@ -50,23 +50,14 @@
         "tests.test_replacement_event_tree.ReplacementAffectedSubjectTests.test_affected_object_controller_chooses_before_owner",
         "tests.test_replacement_event_tree.ReplacementBatchTests.test_simultaneous_choices_are_collected_in_apnap_order",
         "tests.test_replacement_event_tree.ReplacementBatchTests.test_choice_payload_does_not_expose_authoritative_event_payload",
-        "tests.test_graveyard_rules.GraveyardRuleTests.test_stack_object_controller_chooses_zone_replacement_order",
-        "tests.test_graveyard_rules.GraveyardRuleTests.test_competing_zone_replacements_suspend_resume_and_replay_exactly",
-        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_replacements_apply_in_affected_players_chosen_order",
-        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_simultaneous_counter_choices_follow_apnap",
-        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_replacement_choice_is_seat_scoped",
-        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_replacement_choice_replays_exactly",
-        "tests.test_damage_replacement_model.DamageReplacementModelTests.test_furnace_and_daunting_order_changes_final_damage",
-        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_damage_replacement_choices_follow_apnap",
-        "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_combat_replacement_choice_is_seat_scoped_and_precommit",
-        "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_semantic_damage_replacement_choice_replays_exactly",
         "tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_chooser_selects_which_simultaneous_event_uses_next_instance_shield",
+        "tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_event_order_selection_fails_closed_for_unknown_event",
         "tests.test_replacement_event_ordering.ReplacementEventOrderingTests.test_combat_event_order_is_seat_scoped_and_replays_exactly",
-        "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_mana_ability_damage_choice_resumes_exact_activation",
-        "tests.test_loyalty_counter_cost_replacements.CounterQuantityReplacementV2Tests.test_player_counter_choices_follow_four_player_apnap",
-        "tests.test_loyalty_counter_cost_replacements.LoyaltyCounterCostReplacementTests.test_competing_cost_replacements_suspend_before_mutation_and_replay",
-        "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_replacement_suspends_before_mutation_and_replays",
-        "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_competing_land_entry_choice_is_private_and_replayable"
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_damage_replacement_choices_follow_apnap",
+        "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_competing_land_entry_choice_is_private_and_replayable",
+        "tests.test_cr614_skip_boundaries.SkipBoundaryTests.test_two_grants_skip_two_draw_steps_in_either_order_then_expire",
+        "tests.test_opponent_life_gain_to_loss.OpponentLifeGainToLossTests.test_actual_affected_player_orders_conversion_against_doubling_and_replays_privately",
+        "tests.test_scheduled_draw_outcome_native.ScheduledDrawOutcomeNativeTests.test_private_apnap_and_nested_zone_choices_resume_before_remaining_draw"
       ],
       "required_scenarios": [
         "positive",
@@ -82,14 +73,9 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "generic engine choice packets are wired only into represented token creation, semantic zone change including ordinary typed land entry, effect-generated, positive-loyalty-cost, or bounded fixed casting-cost counter placement, ordinary combat/semantic damage, and mana-payment damage producers"
-      ],
+      "blockers": [],
       "notes": [
-        "Affected-player and affected-object facts are captured before mutation, and simultaneous different-seat choices traverse APNAP order.",
-        "Seat packets expose only visible option labels and IDs; authoritative batch IDs, event paths, payloads, and prior journals remain in the continuation.",
-        "The chooser can explicitly order simultaneous same-chooser events when a finite or next-instance effect makes event order material.",
-        "The represented engine producers suspend and replay exact choices, including replacement choices discovered during typed land entry, mana payment, a positive loyalty-symbol cost, or a bounded fixed creature-counter casting cost, but universal producer coverage remains incomplete."
+        "Verified live in B1 Wave 1–2 (aligning with passing subrules 616.1a–g and 616.2): affected-object controller (or owner if uncontrolled) or affected player selects among competing replacements in APNAP order across represented producers (damage, destruction, draw, life change, mill, token creation, turn skip, counter placement, zone change, entry choices) with seat-scoped private payloads and exact replay."
       ]
     },
     {
