@@ -12,7 +12,7 @@ from ..trigger_participation_query_model import (
     DUNGEON_ROOM_MULTIPLIER_CAPABILITY, DUNGEON_ROOM_MULTIPLIER_HANDLER, OWNED_DUNGEON_ROOM,
 )
 from ..rules.source_references import SourceReferenceSpec
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from .oracle_source_text import without_ability_word_label
 
 

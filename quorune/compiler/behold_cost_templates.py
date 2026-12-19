@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from . import regex_working_set as re
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from ..rules.behold_additional_cost import FixedBeholdAdditionalCost
 
 

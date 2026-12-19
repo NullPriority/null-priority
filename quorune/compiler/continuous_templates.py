@@ -26,7 +26,7 @@ from ..keyword_abilities import (
     FIXED_CHARACTERISTIC_KEYWORDS,
     triggered_keyword_grant,
 )
-from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
+from ..creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .fixed_resolution_characteristic_queries import (
     fixed_resolution_characteristic_query_is_closed,
 )

@@ -21,7 +21,7 @@ from ..additional_cost_vocabulary import (
 )
 from ..object_predicate import ObjectQuerySpec
 from ..util import mana_cost_to_vector
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .counted_zone_costs import fixed_counted_zone_change_cost_clause
 from ..rules.reveal_additional_cost import CREATURE_TYPE_REVEAL_VERSION, FixedRevealAdditionalCost

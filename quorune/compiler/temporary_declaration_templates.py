@@ -10,7 +10,7 @@ from ..rules.temporary_declaration_restrictions import (
     TemporaryDeclarationRestrictionKind,
     temporary_declaration_restriction,
 )
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from .direct_target import DirectPermanentTargetSpec, direct_permanent_target_spec
 from .public_state_queries import fixed_battlefield_query_subject
 from ..affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation

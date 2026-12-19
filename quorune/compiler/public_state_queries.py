@@ -18,7 +18,7 @@ from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacter
 from ..rules.general_object_qualities import outlaw_permanent_query
 from ..rules.source_references import SourceReferenceSpec
 from .boolean_public_conditions import compose_public_conditions,public_condition_parts_result
-from .creature_subtypes import (
+from ..creature_subtypes import (
     canonical_creature_subtype,
     canonical_creature_subtype_surface,
 )

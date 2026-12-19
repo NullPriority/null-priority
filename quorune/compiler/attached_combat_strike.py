@@ -1,7 +1,7 @@
 """Recognize the complete current-block Equipment keyword grant."""
 
 from . import regex_working_set as re
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from ..semantic_runtime.attached_combat_strike import EquippedCombatStrikeHandler, combat_counterpart_query
 
 

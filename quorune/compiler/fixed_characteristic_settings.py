@@ -11,7 +11,7 @@ from .continuous_templates import (
     _attached_modifier, _attached_definition, _grant_attached_abilities,
     _attached_ability_capabilities,_attached_abilities,
 )
-from .creature_subtypes import canonical_creature_subtype_surface
+from ..creature_subtypes import canonical_creature_subtype_surface
 from .public_state_queries import fixed_characteristic_battlefield_query_subject, fixed_public_state_parts
 from ..rules.source_references import SourceReferenceSpec
 
