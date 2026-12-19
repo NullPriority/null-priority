@@ -404,6 +404,22 @@ def reviewed_effect_template_composition(
 
     if snapshot := counter_snapshot_proliferate_template(text):
         return snapshot
+    if " ".join(text.casefold().replace("\u2019", "'").split()) == (
+        "return up to two target creatures to their owners' hands. scry 1. the ring tempts you."
+    ):
+        from ..ring_model import RING_MECHANIC, RING_TEMPTATION_OPERATION
+
+        return (
+            "bounce-up-to-two-scry-ring-v1",
+            (
+                {"op": "return_permanent_targets_to_owner_hand", "cards": "$targets", "maximum_targets": 2},
+                {"op": "scry", "player": "$controller", "count": 1},
+                {"op": RING_TEMPTATION_OPERATION, "player": "$controller"},
+            ),
+            {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "up_to": 2},
+            ("return-to-owner-hand", "cr-115-targets", "fixed-homogeneous-target-set", "scry", RING_MECHANIC,
+             "fixed-effect-clause-sequence"),
+        )
     from .tempt_draw_token_templates import tempt_draw_token_template, upkeep_treasure_offer_template
 
     if tempting := tempt_draw_token_template(text) or upkeep_treasure_offer_template(text):

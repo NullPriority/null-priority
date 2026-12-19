@@ -1352,6 +1352,18 @@ def _bound_control_and_counter_result(binding, body, *, card_name, effect_templa
         return ordinal, is_second_ability_counter_replacement(ordinal[1][0])
     if reward := _end_step_counter_reward_result(binding, body):
         return reward, False
+    if (
+        binding.active_zone == "battlefield"
+        and body == binding.body
+        and " ".join(body.casefold().split()) == "put a +1/+1 counter on this creature and untap it."
+    ):
+        from ..rules.spell_cast_events import creature_growth_cast_effects
+
+        return (
+            ("source-counter-and-untap-v1", creature_growth_cast_effects(), None,
+             ("cr-122-counters", "tap-and-untap", "fixed-effect-clause-sequence")),
+            True,
+        )
     if search := _upkeep_opponent_threshold_search_result(binding, body):
         return search, False
     if monarch_distribution := monarch_counter_distribution_result(binding, body):

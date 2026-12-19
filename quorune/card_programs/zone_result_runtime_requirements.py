@@ -36,6 +36,10 @@ def collect_additional_zone_runtime_requirements(program, required, blockers):
         required.update(ring_color_search_runtime_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_ring_legendary_color_search:invalid:{exc}")
+    from ..ring_model import RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
+
+    if any(effect.get("op") == RING_TEMPTATION_OPERATION for effect in program.effects):
+        required.add(RING_TEMPTATION_CAPABILITY)
 
 
 def target_death_return_runtime_dependencies(program):

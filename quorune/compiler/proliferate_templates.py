@@ -21,9 +21,21 @@ class ProliferateEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
 
 
 def counter_snapshot_proliferate_template(text):
+    stripped = text.strip()
+    if re.fullmatch(
+        r"Creatures you control with counters on them gain hexproof and indestructible until end of turn\.",
+        stripped, re.I,
+    ):
+        from ..rules.counter_snapshot_protection import counter_snapshot_protection_effect
+
+        return (
+            "counter-snapshot-creatures-protection-v2",
+            (counter_snapshot_protection_effect(creatures_only=True),),
+            None, ("cr-611-continuous-effects",),
+        )
     if not re.fullmatch(
         r"Permanents you control with counters on them gain hexproof and indestructible until end of turn\. "
-        r"Prevent all damage that would be dealt to those permanents this turn\. Proliferate\.", text.strip(), re.I,
+        r"Prevent all damage that would be dealt to those permanents this turn\. Proliferate\.", stripped, re.I,
     ):
         return None
     from ..rules.counter_snapshot_protection import counter_snapshot_protection_effect
