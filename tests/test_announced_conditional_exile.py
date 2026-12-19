@@ -322,7 +322,7 @@ class AnnouncedConditionalExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         returned = [game.state.cards[c.object_id] for c in (first, second)]
         self.assertTrue(all(c.zone == "battlefield" and c.controller == c.owner for c in returned))
-        self.assertEqual(1, len({c.zone_timestamp for c in returned}))
+        self.assertEqual(returned[0].zone_timestamp + 1, returned[1].zone_timestamp)
         self.assertEqual("outside", game.state.cards[token.object_id].zone)
         for seat in "ABC":
             self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
