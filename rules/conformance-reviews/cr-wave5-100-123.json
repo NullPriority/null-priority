@@ -2331,27 +2331,35 @@
       "rule_id": "107.4f",
       "rule_text_sha256": "e7708289c24acd20765a4129b5c736032b8505759744e49e8d8592deb7864fcb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.printed_mana_cost_model.printed_phyrexian_life_payment",
+        "quorune.activation_mana_cost.fixed_complex_activation_mana_options"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_assurance260_07.PhyrexianPrices.test_activation_fifteen",
+        "tests.test_assurance260_07.PhyrexianPrices.test_cast_fifteen",
+        "tests.test_assurance260_07.PhyrexianPrices.test_cast_preserves_separate_snow_obligation",
+        "tests.test_assurance260_07.DelveTotal.test_alternative_base_tax_discount_and_floor_set_delve_limit",
+        "tests.test_assurance260_07.DelveTotal.test_invalid_selections_leave_four_seats_ready_for_partial_retry"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_4f_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.4f (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Verified all 5 tests in test_assurance260_07 (15 Phyrexian symbols for cast/activation, separate snow obligation, alternative base/tax/delve, 4-seat retry)."
       ]
     },
     {
@@ -4421,27 +4429,31 @@
       "rule_id": "113.2b",
       "rule_text_sha256": "ac64918f32b34c3587a8bd27c3627452b2fb2c5ed874b86aa9b54fe87be5a1b1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.semantic_runtime.casting_activation_metadata",
+        "quorune.rules.casting.alternative_costs"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote",
+        "tests.test_castscope_rules.PriceCompositionTests.test_public_alternative_still_requires_the_single_sacrifice",
+        "tests.test_castscope_rules.SelfAuthorityTests.test_graveyard_authority_is_discoverable_everywhere_but_usable_only_in_origin"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_2b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.2b (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified all 3 tests in test_castscope_rules (lost public ability invalidates quote, alternative cost keeps additional sacrifice, origin-only authority)."
       ]
     },
     {
@@ -4748,27 +4760,30 @@
       "rule_id": "113.6d",
       "rule_text_sha256": "3f92493516d66d46e93d8ff9a0bbd0afce6a6852e63bacd86cc37c8434927037",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.semantic_runtime.casting_activation_metadata"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote",
+        "tests.test_castscope_rules.PriceCompositionTests.test_public_alternative_still_requires_the_single_sacrifice",
+        "tests.test_castscope_rules.SelfAuthorityTests.test_graveyard_authority_is_discoverable_everywhere_but_usable_only_in_origin"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6d (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified all 3 tests in test_castscope_rules (alternative/additional cost abilities remain separate from prices and scoped to valid origin)."
       ]
     },
     {
@@ -4802,27 +4817,30 @@
       "rule_id": "113.6f",
       "rule_text_sha256": "1fd2f3b2c3eeeafcc7dc03546ccf43b10636b2a98532e766993d40ebdd34f7a9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.semantic_runtime.casting_activation_metadata"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_castscope_rules.PriceCompositionTests.test_lost_public_ability_invalidates_existing_quote",
+        "tests.test_castscope_rules.PriceCompositionTests.test_public_alternative_still_requires_the_single_sacrifice",
+        "tests.test_castscope_rules.SelfAuthorityTests.test_graveyard_authority_is_discoverable_everywhere_but_usable_only_in_origin"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6f_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6f (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified all 3 tests in test_castscope_rules (graveyard cast authority is discoverable everywhere and usable only from its origin)."
       ]
     },
     {
@@ -6680,27 +6698,29 @@
       "rule_id": "118.14",
       "rule_text_sha256": "85c09043e2300a1f4eb28b859d3a81db1278c0bcc694773719218611e06c0082",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.mana_restrictions.granted_spell_mana_spend_context",
+        "quorune.semantic_runtime.mana_spending.current_mana_spending_policy"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_current_mana_spending_policy_rules.PermissionSpendTests.test_only_selected_exiled_spell_can_spend_green_for_colorless"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_14_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.14 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified test_current_mana_spending_policy_rules (mana-of-any-type spending policy scoped strictly to selected exiled spell)."
       ]
     },
     {
@@ -6842,108 +6862,124 @@
       "rule_id": "118.5",
       "rule_text_sha256": "aa7bdb5f846d8d38b3328b56469147b730785f521306b40f1cb87cd841ec3530",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.activation.commit.commit_activation"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_impl247_03.ActivationModeTests.test_invalid_mode_precedes_announcement_and_cost_mutations",
+        "tests.test_impl247_03.ActivationModeTests.test_zero_without_pool_field_rejects_then_retries_and_replays"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_5_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.5 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified both tests in test_impl247_03 (zero cost without pool rejects/retries/replays cleanly; invalid mode precedes mutations)."
       ]
     },
     {
       "rule_id": "118.5a",
       "rule_text_sha256": "f9a631a5ac33d5c461699a00bdbb9d3547c8445d6b3b7d70be8b023f88dd69b4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.activation.commit.commit_activation"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_impl247_03.ActivationModeTests.test_invalid_mode_precedes_announcement_and_cost_mutations",
+        "tests.test_impl247_03.ActivationModeTests.test_zero_without_pool_field_rejects_then_retries_and_replays"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_5a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.5a (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified both tests in test_impl247_03 (zero-cost activation mode enforcement and exact replay)."
       ]
     },
     {
       "rule_id": "118.6",
       "rule_text_sha256": "5f2f2f85ac404c42a4e924c8072ed7c6f24d5d71d5a7f41bd326288367850b8a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting.alternative_costs"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_baseprice_rules.BasePriceTests.test_absent_price_and_printed_zero_diverge_before_tax",
+        "tests.test_baseprice_rules.BasePriceTests.test_substituted_base_still_pays_tax_and_replays_privately"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_6_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.6 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified both tests in test_baseprice_rules (absent price and printed zero diverge before tax; substituted base still pays tax and replays privately)."
       ]
     },
     {
       "rule_id": "118.6a",
       "rule_text_sha256": "5c9c7988168744cbb36908c2818ac5113a5904317f78cf28250f854c739ee791",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting.alternative_costs"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_baseprice_rules.BasePriceTests.test_absent_price_and_printed_zero_diverge_before_tax",
+        "tests.test_baseprice_rules.BasePriceTests.test_substituted_base_still_pays_tax_and_replays_privately"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_6a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.6a (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified both tests in test_baseprice_rules (unpayable absent price vs printed {0} cost handling)."
       ]
     },
     {
