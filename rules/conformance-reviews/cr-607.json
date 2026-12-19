@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 607 — Linked Abilities",
+  "family": "CR 607 \u2014 Linked Abilities",
   "cases": [
     {
       "rule_id": "607",
@@ -440,15 +440,30 @@
       "rule_id": "607.2h",
       "rule_text_sha256": "47d82c46df3c5e5696e2aaf16d9bf4af9f68a7296ca8c40797fa13f590178994",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.compiler.ir_model.OracleNode",
+        "quorune.compiler.program_composition._node_group_provenance",
         "quorune.oracle_ir.compile_oracle_card",
-        "CommanderEngine._dispatch_semantic_event"
+        "quorune.trigger_discovery.semantic_event_matches",
+        "quorune.tap_state.exert_permanent",
+        "quorune.rules.enlist",
+        "quorune.rules.exert"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_rules_b7w6_607.RulesB7w6CR607Tests.test_oracle_node_carries_linked_static_paragraph_natively",
+        "tests.test_rules_b7w6_607.RulesB7w6CR607Tests.test_node_group_provenance_copies_valid_and_rejects_malformed_or_composed",
+        "tests.test_rules_b7w6_607.RulesB7w6CR607Tests.test_adapter_bypass_preserves_linked_static_paragraph_from_ir_node",
+        "tests.test_rules_b7w6_607.RulesB7w6CR607Tests.test_live_607_2h_adapter_lowered_scoping_interaction_and_replay",
+        "tests.test_rules_b7w6_607.RulesB7w6CR607Tests.test_exert_permanent_uses_linked_exert_program_guard_without_authorizing_paragraph",
+        "tests.test_rules_b7w5_607_2h.RulesB7w5CR6072hTests.test_enlist_emits_linked_static_paragraph_only_for_same_paragraph_trigger",
+        "tests.test_rules_b7w5_607_2h.RulesB7w5CR6072hTests.test_live_dispatch_scopes_compiled_607_2h_trigger_and_fails_closed",
+        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_linked_static_paragraph_scopes_trigger_discovery",
+        "tests.test_enlist_rules.ExertAttackCompilerTests.test_exert_as_attack_permission_and_result_are_linked_typed_nodes",
+        "tests.test_enlist_rules.ExertAttackRuntimeTests.test_original_entangler_optional_attack_cost_linked_result_and_pending_replay",
+        "tests.test_enlist_rules.EnlistRuntimeTests.test_actual_faithbonder_enlists_eligible_body_then_growth_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -456,14 +471,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "paragraph boundaries are not preserved as linked static/trigger provenance in the IR",
-        "trigger consumers cannot query only actions caused by the paired static ability",
-        "CR 603.11 families are incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "No same-paragraph static/trigger pair is promoted."
+        "Wave B7-w6 (CR 607 promotion): OracleNode natively carries linked_static_paragraph and _node_group_provenance copies valid values (failing closed on malformed or composed-spell groups) so callers bypassing oracle_ir.py (including card_programs.adapters) retain provenance; trigger_discovery enforces exact authorizing_paragraph matching; permanent.exerted keeps its strictly finer-grained linked_exert_program semantic-key guard; Enlist and Exert (including guarded first-this-turn Exert) are trusted in capability-registry.json and verified live GREEN with positive, negative, interaction, and replay coverage."
       ]
     },
     {
@@ -747,45 +763,23 @@
       "rule_id": "607.5",
       "rule_text_sha256": "98cc10223d8a64e7805524d7ce7a248cedb72f21525981e7417c442fafd2fd4f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "continuous_effects.ContinuousEffect",
+        "quorune.rules.chosen_color_target_shapes",
+        "quorune.semantic_runtime.chosen_characteristics.LinkedColorProtectionHandler",
+        "quorune.semantic_runtime.linked_exile_activations",
         "quorune.oracle_ir.compile_oracle_card"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
-      ],
-      "required_scenarios": [
-        "positive",
-        "negative",
-        "interaction",
-        "replay"
-      ],
-      "covered_scenarios": [],
-      "blockers": [
-        "one effect granting multiple abilities does not assign shared link provenance",
-        "granted abilities cannot be prevented from linking to preexisting or historical abilities generically",
-        "copy and ability-removal interactions are incomplete"
-      ],
-      "notes": [
-        "Jointly acquired linked pairs remain unsupported."
-      ]
-    },
-    {
-      "rule_id": "607.5a",
-      "rule_text_sha256": "de70cc3fc62a3583fb36cc8af6282957cf7ba3c19e565f351fafaf07704b6b81",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [
-        "CardInstance.annotations",
-        "quorune.semantic_runtime.activation_restrictions.current_activation_prohibitions"
-      ],
-      "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_undefined_chosen_name_has_no_effect"
+        "tests.test_source_chosen_color_target.SourceChosenColorTargetTests.test_copy_as_it_enters_gets_its_own_linked_choice",
+        "tests.test_source_chosen_color_target.SourceChosenColorTargetTests.test_copy_cannot_reuse_a_color_from_an_unrelated_entry_ability",
+        "tests.test_source_chosen_color_target.SourceChosenColorTargetTests.test_already_present_copy_has_no_choice_and_cannot_offer_the_activation",
+        "tests.test_linked_entry_color_protection.LinkedEntryColorProtectionTests.test_native_protectors_keep_separate_choices_for_targets_and_global_damage",
+        "tests.test_linked_entry_color_protection.LinkedEntryColorProtectionTests.test_already_present_color_choice_cannot_feed_a_copied_definition",
+        "tests.test_linked_clue_copy.LinkedClueCopyTests.test_reacquired_same_printing_ability_uses_its_own_pair",
+        "tests.test_linked_clue_copy.LinkedClueCopyTests.test_attack_and_clue_copy_preserve_links_privacy_duration_and_exact_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -794,15 +788,52 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "undefined choice is not a typed value shared by all linked-choice consumers",
-        "gained-ability provenance and copied-pair choice creation are not represented",
-        "only selected consumers explicitly no-op when their annotation is absent"
-      ],
+      "blockers": [],
       "notes": [
-        "Pithing Needle's consumer has no effect without chosen_name, but generic acquired and copied linked-choice behavior remains incomplete."
+        "Wave B7-w6 (CR 607 promotion): backed by six trusted CR 607.5 capabilities (target.public.source_chosen_color, continuous.characteristics.linked_entry_color_protection, continuous.resolution.linked_clue_exile_copy, continuous.resolution.linked_exile_self_copy, continuous.ability.linked_self_exile_activations, continuous.ability.linked_exile_activations). Acquired/copied linked pairs bind only to their own pair incarnation, never reuse preexisting or unrelated entry choices, isolate reacquired same-printing pairs, and replay deterministically (verified live GREEN)."
+      ]
+    },
+    {
+      "rule_id": "607.5a",
+      "rule_text_sha256": "de70cc3fc62a3583fb36cc8af6282957cf7ba3c19e565f351fafaf07704b6b81",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CardInstance.annotations",
+        "quorune.semantic_runtime.activation_restrictions.current_activation_prohibitions",
+        "quorune.semantic_runtime.chosen_characteristics.LinkedColorProtectionHandler",
+        "quorune.rules.chosen_color_target_shapes"
+      ],
+      "executable_test_ids": [
+        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_undefined_chosen_name_has_no_effect",
+        "tests.test_source_chosen_color_target.SourceChosenColorTargetTests.test_already_present_copy_has_no_choice_and_cannot_offer_the_activation",
+        "tests.test_source_chosen_color_target.SourceChosenColorTargetTests.test_copy_cannot_reuse_a_color_from_an_unrelated_entry_ability",
+        "tests.test_source_chosen_color_target.SourceChosenColorTargetTests.test_copy_as_it_enters_gets_its_own_linked_choice",
+        "tests.test_linked_entry_color_protection.LinkedEntryColorProtectionTests.test_already_present_color_choice_cannot_feed_a_copied_definition",
+        "tests.test_linked_entry_color_protection.LinkedEntryColorProtectionTests.test_component_witness_detects_omitted_typed_protection"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave B7-w6 (CR 607 promotion): undefined linked choices have no effect across verified consumers (Pithing Needle chosen_name suppression, Pentarch Paladin chosen-color target activation refusing Mirage Mirror and unrelated Mirrorweave colors, and Chameleon Spirit copied protection yielding 0/0 when unlinked), while a Clone entering as a copy creates its own linked choice and replays deterministically (verified live GREEN)."
       ]
     }
   ]
