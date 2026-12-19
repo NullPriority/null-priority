@@ -81,6 +81,7 @@ def default_continuous_effect_component_registry(
     from .graveyard_grants import GraveyardQueryAbilityGrantHandler, GraveyardConditionalAbilityGrantHandler
     from .graveyard_unearth_grants import GraveyardUnearthGrantHandler
     from .hand_ninjutsu_grants import HandNinjutsuGrantHandler
+    from .hand_warp_grants import HAND_WARP_GRANT_CAPABILITY, HandWarpGrantHandler
     from .composite_grants import CompositeAbilityGrantHandler, FixedTypeReplacementGrantHandler
     from .subtype_composite_grants import FixedSubtypeCompositeGrantHandler
     from .artifact_equipment_grants import (
@@ -160,6 +161,8 @@ def default_continuous_effect_component_registry(
             GraveyardQueryAbilityGrantHandler(),
             GraveyardUnearthGrantHandler(),
             HandNinjutsuGrantHandler(),
+            *((HandWarpGrantHandler(),)
+              if load_default_capability_registry().capability(HAND_WARP_GRANT_CAPABILITY) is not None else ()),
             CompositeAbilityGrantHandler(),
             FixedTypeReplacementGrantHandler(),
             FixedSubtypeCompositeGrantHandler(),
