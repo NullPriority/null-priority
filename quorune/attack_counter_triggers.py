@@ -902,12 +902,22 @@ class TrainingResolvedOccurrence:
 
 
 def dispatch_resolved_training(
-    host, item: StackItem
+    host,
+    item: StackItem,
+    *,
+    placed_plus_one_counters: int | None = None,
 ) -> TrainingResolvedOccurrence | None:
-    """CR 702.149c. Called only at successful completion, independent of counters."""
+    """CR 702.149c. Dispatch only when a resolving training ability puts +1/+1 counters."""
     resolved = TrainingResolvedOccurrence.from_stack_item(item)
     if resolved is None:
         return None
+    if placed_plus_one_counters is not None:
+        if type(placed_plus_one_counters) is not int or placed_plus_one_counters < 0:
+            raise AttackTransitionError(
+                "Training placed +1/+1 counter count must be a non-negative integer"
+            )
+        if placed_plus_one_counters == 0:
+            return None
     if host.semantics.programs_for_event(TRAINING_RESOLVED_EVENT):
         host._dispatch_semantic_event(
             TRAINING_RESOLVED_EVENT,
