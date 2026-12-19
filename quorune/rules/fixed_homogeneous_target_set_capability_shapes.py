@@ -366,13 +366,23 @@ def announced_target_set_node_capabilities(
         return phase_out_node_capabilities(effects, target_schema)
     from .target_characteristic_sets import OPERATION, target_characteristic_set_capabilities
     characteristic = effect.get('op') == OPERATION
+    reanimation = effect.get('op') == 'reanimate_targets'
     fields = {"op", "cards", "maximum_targets", "announced_target_count"}
     if effect.get("op") == "exile_permanent_targets" and "followup" in effect:
         fields.add("followup")
     if characteristic:
         fields.update(('schema_version', 'power', 'toughness', 'keywords'))
+    if reanimation:
+        fields.update(('schema_version', 'battlefield_controller', 'battlefield_tapped'))
     if (set(effect) != fields
             or effect.get("announced_target_count") is not True):
+        return ()
+    if reanimation and (
+        type(effect.get('schema_version')) is not int
+        or effect['schema_version'] != 2
+        or effect.get('battlefield_controller') != 'actor'
+        or effect.get('battlefield_tapped') is not False
+    ):
         return ()
     try:
         maximum = CastXAmountSpec.from_dict(effect["maximum_targets"])
@@ -381,8 +391,12 @@ def announced_target_set_node_capabilities(
         schema = bind_announced_target_schema(target_schema, 2)
     except (TypeError, ValueError):
         return ()
+    if reanimation and (schema.get('owner_relation') != 'you' or schema.get('types_any') != ['creature']):
+        return ()
     fixed = {key: value for key, value in effect.items() if key != "announced_target_count"}
     fixed["maximum_targets"] = 2
+    if reanimation:
+        fixed["schema_version"] = 1
     owner = target_characteristic_set_capabilities if characteristic else fixed_homogeneous_target_set_node_capabilities
     owned = owner(effects=(fixed,), target_schema=schema,
         mechanic_ids=mechanics | {FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC})
@@ -479,7 +493,7 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
             return owned
     from ..phasing_model import PHASE_OUT_OPERATION
     from .target_characteristic_sets import OPERATION
-    effects = tuple(effect for effect in program.effects if effect.get("op") in {*_OPERATION_CAPABILITIES, OPERATION, PHASE_OUT_OPERATION}
+    effects = tuple(effect for effect in program.effects if effect.get("op") in {*_OPERATION_CAPABILITIES, "reanimate_targets", OPERATION, PHASE_OUT_OPERATION}
         and ("announced_target_count" in effect or isinstance(effect.get("maximum_targets"), Mapping)))
     if not parameterized and not effects:
         return ()

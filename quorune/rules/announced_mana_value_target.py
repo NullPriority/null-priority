@@ -177,6 +177,19 @@ def distinct_graveyard_reanimation_effect() -> dict[str, Any]:
 
 
 def uses_distinct_graveyard_reanimation(effect: Mapping[str, Any]) -> bool:
+    from ..query_effect_amount_model import CastXAmountSpec
+
+    if (
+        effect.get("op") == "reanimate_targets"
+        and type(effect.get("schema_version")) is int
+        and effect.get("schema_version") == 2
+        and effect.get("announced_target_count") is True
+        and effect.get("battlefield_controller") == "actor"
+        and effect.get("battlefield_tapped") is False
+        and isinstance(effect.get("maximum_targets"), Mapping)
+        and dict(effect["maximum_targets"]) == CastXAmountSpec().to_dict()
+    ):
+        return False
     return AnnouncedManaValueTargets.uses_distinct(effect)
 
 
