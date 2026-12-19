@@ -405,6 +405,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (_modified_aura_cast_node, False),
         (_exact_one_damage_followup_node, True),
         (_most_life_attack_unblockable_node, False),
+        (_first_time_target_node, False),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
                   capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -575,6 +576,69 @@ def _most_life_attack_unblockable_node(*, node_id, line, material_line, span,
         event="creature.attacks", event_condition=condition, lowerable=True, exact=not blocked,
         template_id="most-life-attack-source-unblockable-eot-v1", effects=(effect,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects", *restriction.mechanics),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+_FIRST_TIME_TARGET_TRIGGER = re.compile(
+    r"Whenever this creature becomes the target of a spell or ability "
+    r"for the first time each turn, (?P<body>.+)",
+    re.IGNORECASE,
+)
+
+
+def _first_time_target_node(*, node_id, line, material_line, span,
+                            capability_registry, capability_profile, residuals):
+    match = _FIRST_TIME_TARGET_TRIGGER.fullmatch(" ".join(material_line.split()))
+    if match is None:
+        return None
+    body = match.group("body").strip().casefold()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.target_announcements import TARGET_ANNOUNCEMENT_CAPABILITY, TARGET_ANNOUNCEMENT_EVENT
+    from ..rules.trigger_limits import TRIGGER_ONCE_PER_TURN_CAPABILITY, TriggerLimitSpec
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    if body == "counter that spell or ability.":
+        template_id = "first-time-targeted-counter-stack-v1"
+        effect = {"op": "counter_stack_target", "stack": "$context.stack"}
+        result_caps = ("stack.counter.effect",)
+        result_mechanics = ("cr-701-counter",)
+    elif body == "put a +1/+1 counter on it.":
+        template_id = "first-time-targeted-source-plus-one-counter-v1"
+        effect = {"op": "place_counters", "card": "$source.zone_object", "source": "$source",
+                  "amount": 1, "counter": "+1/+1"}
+        result_caps = ("counter.producer.fixed_effect",)
+        result_mechanics = ("cr-122-counters",)
+    else:
+        return None
+    needs = (
+        TARGET_ANNOUNCEMENT_CAPABILITY,
+        TRIGGER_ONCE_PER_TURN_CAPABILITY,
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        *result_caps,
+    )
+    gate = explicit_capabilities_gate(
+        needs, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="First-time target trigger requires target announcement, once-per-turn limit, and fixed result",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=TARGET_ANNOUNCEMENT_EVENT,
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        lowerable=True, exact=not blocked, template_id=template_id, effects=(effect,),
+        trigger_limit=TriggerLimitSpec().to_dict(),
+        mechanics=("cr-603-handling-triggered-abilities", *result_mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
