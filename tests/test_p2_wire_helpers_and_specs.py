@@ -642,10 +642,10 @@ class TestP2WireHelpersAndSpecs(unittest.TestCase):
         handlers = discover_p2_face_handlers(refresh=True, include_manual=False)
         self.assertGreater(len(handlers), 100)
         sources = {h.source for h in handlers}
-        self.assertIn("p2_wire_sa_01", sources)
-        self.assertIn("p2_wire_sa_46", sources)
+        self.assertTrue(any(s.startswith("p2_wire_specs.sa_01_14:sa-01") for s in sources))
+        self.assertTrue(any(s.startswith("p2_wire_specs.sa_43_56:sa-46") for s in sources))
         self.assertIn("p2_wire_sa_61", sources)
-        self.assertIn("p2_wire_sa_75", sources)
+        self.assertTrue(any(s.startswith("p2_wire_specs.sa_71_80:sa-75") for s in sources))
         self.assertIn("p2_wire_linked_zone_etb", sources)
         self.assertIn("p2_wire_zone_cast", sources)
 
