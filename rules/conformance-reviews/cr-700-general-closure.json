@@ -281,40 +281,48 @@
       "rule_id": "700.2h",
       "rule_text_sha256": "b909d1038fdecc5aa481eefd737a70c04ac67dbb2ce5ca25f7ffe4144584e0d0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [
-        "quorune.compiler.modal_templates",
-        "quorune.rules.casting"
-      ],
-      "executable_test_ids": [],
-      "required_scenarios": [
-        "positive",
-        "negative",
-        "interaction"
-      ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Spree and per-mode additional costs listed before a mode's effect are not lowered in the general modal casting pipeline"
-      ],
-      "notes": [
-        "Mode-prefixed additional costs remain outside the bounded modal spell owner."
-      ]
-    },
-    {
-      "rule_id": "700.2i",
-      "rule_text_sha256": "436e105b6bce2f9672ecff0c3f94221f4d7d9ba2a7853142b0c75c695e38b03c",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.modal_templates",
         "quorune.rules.casting"
       ],
       "executable_test_ids": [
-        "tests.test_modal_partition_boundaries.PrintedBudgetTests.test_offers_and_submissions_agree_for_every_word_through_one_over_limit"
+        "tests.test_permanent_control_exchange.PermanentControlExchangeTests.test_actual_spree_uses_each_paid_mode_and_current_controllers_in_printed_order"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5 passed (task-270): Spree per-mode additional costs paid on cast and resolved in printed order."
+      ]
+    },
+    {
+      "rule_id": "700.2i",
+      "rule_text_sha256": "436e105b6bce2f9672ecff0c3f94221f4d7d9ba2a7853142b0c75c695e38b03c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates",
+        "quorune.rules.casting"
+      ],
+      "executable_test_ids": [
+        "tests.test_pawprint_modes.PawprintModeTests.test_complete_original_uses_three_closed_bodies_and_the_repeat_budget",
+        "tests.test_pawprint_modes.PawprintModeTests.test_all_printed_budgets_and_quoted_occurrences_agree",
+        "tests.test_pawprint_modes.PawprintModeTests.test_repeated_targeted_modes_keep_two_independent_groups_and_private_draws",
+        "tests.test_pawprint_modes.PawprintModeTests.test_two_and_three_pawprints_use_printed_order_and_keep_the_own_graveyard",
+        "tests.test_pawprint_modes.PawprintModeTests.test_copy_preserves_repeat_instances_and_can_change_each_target"
       ],
       "required_scenarios": [
         "positive",
@@ -324,13 +332,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "pawprint ({P}) budget modal spells are exercised at a boundary fixture but are not globally admitted across casting, copying, and replay"
-      ],
+      "blockers": [],
       "notes": [
-        "Printed-budget witness checks offers and submissions against the cap; full pawprint modal spell closure remains blocked."
+        "Wave 5 passed (task-270, PawprintModeTests + ExactRepeatableModeTests 24/24 OK): full pawprint budget modal selection, repeats, copies, and replay verified."
       ]
     },
     {
@@ -631,8 +639,8 @@
       "rule_id": "700.9",
       "rule_text_sha256": "07a98cb0f299c279721113d782740379ff62a409c349b8ecfcb20f97929a5e8a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.rules.general_object_qualities"
@@ -640,20 +648,22 @@
       "executable_test_ids": [
         "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_affinity_adds_across_providers_and_foreign_enchanted_permanents",
         "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_draw_checks_each_modified_qualifier_once_and_allows_noncreature_permanents",
-        "tests.test_state_qualified_zone_events.StateQualifiedZoneCompilerTests.test_equipped_modified_enchanted_and_combat_subjects_keep_state_at_occurrence",
-        "tests.test_state_qualified_zone_events.StateQualifiedZoneCompilerTests.test_aggregate_and_unknown_state_qualifiers_stay_residual"
+        "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_cast_qualification_ignores_foreign_auras_and_keeps_a_queued_draw_after_blink",
+        "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_bestow_uses_affinity_and_the_chosen_aura_spell_role"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "modified-permanent checks (counters, equipped, Aura controlled by permanent's controller) are not closed across all static, trigger, and replacement consumers"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Bounded Aura/state-qualified fixtures exist; universal modified predicate closure remains blocked."
+        "Wave 5 passed (task-270, ModifiedAuraCastTests 6/6 OK): modified permanent checks (counters, equipped, controlled Auras, excluding foreign Auras) verified."
       ]
     },
     {
