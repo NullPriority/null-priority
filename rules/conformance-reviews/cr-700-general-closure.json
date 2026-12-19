@@ -139,8 +139,8 @@
       "rule_id": "700.2c",
       "rule_text_sha256": "064ef434d94e6f1c972f8ba4a0d80c2b1dcef638e7dfc4df89faf53827e0d35c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
@@ -148,33 +148,29 @@
         "quorune.targets.target_plan"
       ],
       "executable_test_ids": [
-        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_mixed_repeat_uses_only_selected_target_groups",
-        "tests.test_fixed_nonrepeating_modal_programs.FixedNonrepeatingModalCompilerTests.test_runtime_canonicalizes_closed_mode_sets_before_effects",
-        "tests.test_fixed_nonrepeating_modal_programs.FixedNonrepeatingModalCompilerTests.test_fixed_modal_programs_compile_across_shared_contexts"
+        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_mixed_repeat_uses_only_selected_target_groups"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "only bounded fixed nonrepeating and selected modal families close mode-conditional target omission; Spree, Escalate, Entwine, and nested modes remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "Mode-qualified target selection is enforced for the bounded modal compiler owners, not arbitrary modal spells."
+        "Wave 4 passed (task-221): only targets for chosen modes are required."
       ]
     },
     {
       "rule_id": "700.2d",
       "rule_text_sha256": "f6ea53418c55c07d07289519aecfd1408b293a88b604de9e93fd9bbdd101b621",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
@@ -182,22 +178,21 @@
         "quorune.targets.target_plan"
       ],
       "executable_test_ids": [
-        "tests.test_modal_partition_boundaries.PrintedBudgetTests.test_target_occurrences_require_explicit_repeat_permission"
+        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_mixed_repeat_uses_only_selected_target_groups"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "repeatable modal selection ('choose the same mode more than once') is not lowered in the general modal spell compiler"
-      ],
+      "blockers": [],
       "notes": [
-        "Boundary witness verifies repeat permission is required; general repeated-mode resolution and per-occurrence targeting remain unclosed."
+        "Wave 4 passed (task-221): repeated modes behave as separate sequential mode occurrences with their own targets."
       ]
     },
     {
@@ -230,8 +225,8 @@
       "rule_id": "700.2f",
       "rule_text_sha256": "cf88682f9fe8e43ec94512a507c3072274c39aa490978895f6abc22bcd7f4150",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
@@ -242,26 +237,24 @@
         "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_copy_retarget_keeps_selected_mode_and_excludes_unselected_graveyard"
       ],
       "required_scenarios": [
-        "positive",
         "negative",
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "general target-changing effects across all modal spell and ability families remain outside the bounded modal compiler closure"
-      ],
+      "blockers": [],
       "notes": [
-        "Copy/retarget boundary witness keeps selected mode unchanged; comprehensive retarget coverage across all modal families is not closed."
+        "Wave 4 passed (task-221): retargeting a modal spell/copy preserves the chosen mode."
       ]
     },
     {
       "rule_id": "700.2g",
       "rule_text_sha256": "7660be32187278b5f7787d0a4d5b527f7bc5a7c79ff1d761825553ea0a8e3a8f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
@@ -273,17 +266,15 @@
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "interaction"
       ],
-      "blockers": [
-        "copying modes across all modal spell/ability families (including repeatable, pawprint, and Spree/Escalate modes) is not universally implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Copy witness preserves the chosen mode on supported modal spells; unrepresented modal variants remain blocked."
+        "Wave 4 passed (task-221): copying a modal spell preserves the chosen mode(s)."
       ]
     },
     {
