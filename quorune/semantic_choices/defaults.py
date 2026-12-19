@@ -62,6 +62,8 @@ from .hostile_negotiations import HostileNegotiationsChoiceHandler
 from .murmurs_from_beyond import MurmursFromBeyondChoiceHandler
 from .plunge_into_darkness import PlungePayLifeChoiceHandler, PlungeSacrificeChoiceHandler
 from .balor import BalorArtifactSacrificeChoiceHandler
+from .mishra_claimed_by_gix import MishraMeldChoiceHandler
+from .redoubled_stormsinger import RedoubledStormsingerChoiceHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
 from .optional_hand_plot import OptionalHandPlotChoice
 from .saga_treasure_sacrifice import SagaTreasureSacrificeChoice
@@ -450,6 +452,8 @@ def _selection_and_replacement_handlers():
         PlungeSacrificeChoiceHandler(),
         PlungePayLifeChoiceHandler(),
         BalorArtifactSacrificeChoiceHandler(),
+        MishraMeldChoiceHandler(),
+        RedoubledStormsingerChoiceHandler(),
         EndStepSacrificeRevealLesserHandler(),
         IndustrialAdvancementSacrificeHandler(),
         IndustrialAdvancementSelectHandler(),

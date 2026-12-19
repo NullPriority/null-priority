@@ -553,6 +553,16 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
         from ..rules.balor import MARKER_FIELD as BALOR_MARKER, execute_balor_mode
         if BALOR_MARKER in raw_effect:
             return True, execute_balor_mode(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.mishra_claimed_by_gix import MARKER_FIELD as MISHRA_MARKER, execute_mishra_attack_trigger
+        if MISHRA_MARKER in raw_effect:
+            return True, execute_mishra_attack_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.redoubled_stormsinger import (
+            DUE_FIELD as STORMSINGER_DUE,
+            MARKER_FIELD as STORMSINGER_MARKER,
+            execute_stormsinger_attack_trigger,
+        )
+        if STORMSINGER_MARKER in raw_effect or STORMSINGER_DUE in raw_effect:
+            return True, execute_stormsinger_attack_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
         from ..rules.wand_of_wonder import MARKER_FIELD as WOW_MARKER, execute_wand_of_wonder
         if WOW_MARKER in raw_effect:
             return True, execute_wand_of_wonder(host, item, raw_effect, instruction_pointer=instruction_pointer)

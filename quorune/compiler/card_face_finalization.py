@@ -51,9 +51,19 @@ def finalize_card_faces(record,faces,*,material_line_for,capability_registry,cap
     )
     from .linked_exile_return_templates import scope_repeated_blink_slots
     from .balor import compile_balor_faces
+    from .mishra_claimed_by_gix import compile_mishra_claimed_by_gix_faces
+    from .redoubled_stormsinger import compile_redoubled_stormsinger_faces
     from .wand_of_wonder import compile_wand_of_wonder_faces
 
     faces = compile_balor_faces(
+        faces, material_line_for=material_line_for,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    faces = compile_mishra_claimed_by_gix_faces(
+        faces, material_line_for=material_line_for,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    faces = compile_redoubled_stormsinger_faces(
         faces, material_line_for=material_line_for,
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
