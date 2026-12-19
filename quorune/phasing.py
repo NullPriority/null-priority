@@ -213,6 +213,7 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset(), untap_plan
     if not affected:
         return ()
     from .relative_power_target import pin_host_relative_power_source_departures
+    from .station import pin_host_station_departures
     from .target_source import pin_targeting_source_departures
     from .scalar_effect_amounts import pin_scalar_characteristic_departures
     from .rules.stack_damage_sources import pin_creature_power_damage_departures, pin_stack_damage_departures
@@ -257,6 +258,7 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset(), untap_plan
     from .rules.connive_type_facts import capture_departure as capture_connive_type_departure
     for card in outgoing:capture_connive_type_departure(host,card)
     pin_host_relative_power_source_departures(host, outgoing, phase_out=True)
+    pin_host_station_departures(host, outgoing, error_type=ValueError)
     pin_targeting_source_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_scalar_characteristic_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_creature_power_damage_departures(host, outgoing, error_type=ValueError, phase_out=True)
