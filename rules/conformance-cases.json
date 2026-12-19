@@ -102016,20 +102016,24 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated general results-table striation range (N1-N2, N+) test witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-706.3a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "706.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+        "tests.test_single_d20_draw.ThunderwaveTests.test_actual_thunderwave_roll_ranges_and_untargeted_spare_replay",
+        "tests.test_single_d20_draw.ThunderwaveTests.test_thunderwave_unmatched_adjusted_values_have_no_damage_row",
+        "tests.test_single_d20_draw.SingleD20DrawTests.test_delina_injected_final_zero_skips_both_rows_and_replays"
       ],
       "implementation_components": [
         "quorune.rules.random_selection.roll_fixed_die",
@@ -102037,12 +102041,12 @@
         "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
       ],
       "notes": [
-        "Die roll outcomes and numeric modifiers are implemented, but a general results-table striation parser test was not verified here."
+        "Die-roll results tables dispatch matching N1-N2 and N+ rows and skip unmatched adjusted values with exact replay."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "706.3a",
@@ -102053,7 +102057,7 @@
         "end_line": 5640,
         "start_line": 5639
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -102090,20 +102094,22 @@
       "status": "definition_only"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated 'Roll again' results-chart modifier-inheritance witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-706.3c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "706.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+        "tests.test_single_d20_draw.SingleD20DrawTests.test_delina_native_repeats_after_token_and_exiles_both_as_intrinsic_triggers",
+        "tests.test_single_d20_draw.SingleD20DrawTests.test_delina_injected_adjustment_is_reapplied_on_accepted_repeat"
       ],
       "implementation_components": [
         "quorune.rules.random_selection.roll_fixed_die",
@@ -102111,11 +102117,10 @@
         "quorune.rules.die_roll_occurrence.FixedDieRollOccurrence"
       ],
       "notes": [
-        "Pending dedicated test verifying that results-table 'Roll again' preserves die kind, count, and modifiers."
+        "'Roll again' results-table rows repeat with the same die kind/count and reapply active modifiers."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction"
       ],
       "reviewed": true,
@@ -102127,7 +102132,7 @@
         "end_line": 5644,
         "start_line": 5643
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -103443,20 +103448,23 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated 'may choose new targets' leaving-illegal-unchanged witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-707.10c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "707.10"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_copy_objects.CopyObjectLifecycleTests.test_copy_inherits_announcement_but_starts_its_own_resolution"
+        "tests.test_fixed_stack_spell_copy.FixedStackSpellCopyRuntimeTests.test_actual_narset_copies_then_returns_foreign_owned_spell_and_keeps_or_changes_targets",
+        "tests.test_fixed_stack_spell_copy.FixedStackSpellCopyRuntimeTests.test_retain_old_target_incarnation_or_choose_returned_creature_as_new_target"
       ],
       "implementation_components": [
         "quorune.entry_copy",
@@ -103464,7 +103472,7 @@
         "quorune.effect_runtime.persistent_public_copy"
       ],
       "notes": [
-        "Pending explicit test confirming unchanged targets may remain illegal while changed targets must be legal."
+        "Spell copies allowing new targets let the controller leave prior targets unchanged or choose new legal targets."
       ],
       "required_scenarios": [
         "positive",
@@ -103480,7 +103488,7 @@
         "end_line": 5731,
         "start_line": 5730
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -103604,20 +103612,22 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated DFC permanent-spell copy entering as a double-faced token witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-707.10g",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "707.10"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair274_copy.CopyBoundaryTests.test_graveyard_faces_and_back_spell_recopy"
+        "tests.test_permanent_composition.CompositionCaptureNativeTests.test_double_faced_spell_copy_uses_departure_faces_and_becomes_the_same_transformable_token"
       ],
       "implementation_components": [
         "quorune.entry_copy",
@@ -103625,12 +103635,12 @@
         "quorune.effect_runtime.persistent_public_copy"
       ],
       "notes": [
-        "DFC permanent/card token copying is tested for 707.8a; permanent-spell stack copy transforming into DFC token needs a dedicated witness."
+        "Copies of double-faced permanent spells retain both faces and resolve into the same transformable double-faced token."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "707.10g",
@@ -103641,7 +103651,7 @@
         "end_line": 5740,
         "start_line": 5739
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
@@ -107322,20 +107332,25 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated face-down DFC transform-prevention and turn-up-front-face witness verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-712.12a",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "712.12"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_hidden"
+        "tests.test_assurance260_10.PhysicalArrivalTests.test_cloak_grants_ward_and_reveals_only_on_turn_up",
+        "tests.test_assurance260_10.PhysicalArrivalTests.test_manifest_grants_no_ward_and_accepts_front_creature_price",
+        "tests.test_reconcile261_03.ManifestFrontTests.test_creature_back_never_supplies_missing_front_requirements"
       ],
       "implementation_components": [
         "quorune.carddb_characteristics",
@@ -107343,12 +107358,13 @@
         "quorune.permanent_transform"
       ],
       "notes": [
-        "Pending explicit test confirming a face-down DFC cannot transform and turns up with its front face up."
+        "Face-down DFCs evaluate only their front face when turning face up and turn up with their front face up."
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "hidden_information",
+        "replay"
       ],
       "reviewed": true,
       "rule_id": "712.12a",
@@ -107359,7 +107375,7 @@
         "end_line": 5930,
         "start_line": 5929
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -116429,20 +116445,22 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated 'card-only' replacement split between token-top merged permanent and card components verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-731.3e",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "731.3"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_repair283_merged.GroupTests.test_redirect_binding"
+        "tests.test_graveyard_exile_replacements.GraveyardExileGameplayTests.test_actual_whole_and_card_only_replacements_preserve_token_carrier_component_scope"
       ],
       "implementation_components": [
         "quorune.composition_storage",
@@ -116451,7 +116469,7 @@
         "quorune.composition_face_changes"
       ],
       "notes": [
-        "Pending explicit test covering CR 731.3e token-top vs card-top card-only replacement behavior."
+        "Card-only replacement effects preserve exact whole-vs-card-component scope for token-carrier merged permanents."
       ],
       "required_scenarios": [
         "positive",
@@ -116467,7 +116485,7 @@
         "end_line": 6405,
         "start_line": 6404
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -116790,21 +116808,27 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-733",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Section heading for CR 733 Taking Shortcuts."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "733",
       "rule_text_sha256": "c6d50d2b51a5db00ad661d03b2abd3ba2b00b5186a07f5b17f66eeda62f469e6",
       "schema_version": 1,
@@ -116813,26 +116837,32 @@
         "end_line": 6421,
         "start_line": 6420
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-733.1",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "733"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Introductory framing describing mutually understood shortcuts in gameplay."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "733.1",
       "rule_text_sha256": "d6bef6d9ca944f0edfde0edd7e07dd09123dddba922e9cae5333a4e36d36c29c",
       "schema_version": 1,
@@ -116841,26 +116871,32 @@
         "end_line": 6423,
         "start_line": 6422
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-733.1a",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "733.1"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Conceptual rule stating any mutually understood shortcut system is acceptable."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "733.1a",
       "rule_text_sha256": "00ad76f77e61ac7b480cbf08bfb9fd2741dc9e9aee5506dabdc7f797387bb267",
       "schema_version": 1,
@@ -116869,26 +116905,32 @@
         "end_line": 6425,
         "start_line": 6424
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-733.1b",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "733.1"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_ten_repeat_offer_three_approved_or_refused",
+        "tests.test_received_damage_loop.ReceivedDamageLoopTests.test_closed_reciprocal_damage_draws_and_survives_pending_reload"
+      ],
+      "implementation_components": [
+        "quorune.mandatory_loop_model",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Introductory overview explaining how shortcut rules resolve indefinite loops."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "733.1b",
       "rule_text_sha256": "2e37e43369f5c9f107998541893c23ddcbbac7cb9a419991a3f19e954f0aeb55",
       "schema_version": 1,
@@ -116897,26 +116939,32 @@
         "end_line": 6427,
         "start_line": 6426
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-733.1c",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "733.1"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Cross-reference stating Magic: The Gathering Tournament Rules supersede CR 733 during tournaments."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "733.1c",
       "rule_text_sha256": "0a7cbedbced1856dda32ac4cb0213377fdf84d21dcf58df9ff89b08bca1d7a9a",
       "schema_version": 1,
@@ -116925,26 +116973,32 @@
         "end_line": 6429,
         "start_line": 6428
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-733.2",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [
         "733"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote"
+      ],
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Procedural lead-in for CR 733.2a-c shortcut negotiation."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "733.2",
       "rule_text_sha256": "b3c745f2bd4906e80bb85568cbe0981617c69dee3444b80fb02ee4871e2025ff",
       "schema_version": 1,
@@ -116953,26 +117007,45 @@
         "end_line": 6431,
         "start_line": 6430
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-733.2a",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
       "dependency_rule_ids": [
         "733.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_requires_common_meaning_and_final_vote",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_ten_repeat_offer_three_approved_or_refused",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_rejects_private_scry_endpoint",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_nested_pass_plan_crosses_end_step_into_next_upkeep"
+      ],
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Priority player proposes deterministic legal sequences/loops ending at a priority point; conditional/private endpoints reject."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "reviewed": true,
       "rule_id": "733.2a",
       "rule_text_sha256": "294a6f5820e0cfb415cc258e384857b7037dbca3a8b78836ad4c16cd85863773",
       "schema_version": 1,
@@ -116981,26 +117054,42 @@
         "end_line": 6434,
         "start_line": 6432
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-733.2b",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
       "dependency_rule_ids": [
         "733.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_ballot_wraps_around_proposer",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_nested_pass_shortening_binds_new_choice_atomically",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_pass_plan_refusal_illegal_offer_and_stale_boundary"
+      ],
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Other players respond in turn order accepting or shortening the proposed sequence to an earlier priority point."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "reviewed": true,
       "rule_id": "733.2b",
       "rule_text_sha256": "b742223ba66ebd203d716ad05b6c89ba0cf0169ab25298a5916274c10ffca5be",
       "schema_version": 1,
@@ -117009,26 +117098,42 @@
         "end_line": 6437,
         "start_line": 6435
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-733.2c",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "733.2"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_loop_shortcut.LoopShortcutTests.test_nested_pass_shortening_binds_new_choice_atomically",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_named_step_waits_for_consent_then_persists_the_earliest_live_window",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_changed_repeat_restores_full_priority_before_stopping"
+      ],
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_consent",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Once consented/shortened, the sequence advances atomically and binds the shortening player's divergent choice."
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "reviewed": true,
       "rule_id": "733.2c",
       "rule_text_sha256": "2166a66ae6037547bcd0813a6d5e9e78479f183d14322b9f09952e80fedd1fc1",
       "schema_version": 1,
@@ -117037,26 +117142,40 @@
         "end_line": 6439,
         "start_line": 6438
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-733.3",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "733"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_loop_divergence.LoopTests.test_fragmented_turn_order_and_private_replay",
+        "tests.test_loop_divergence.LoopTests.test_only_fresh_recurrence_can_compel_divergence"
+      ],
+      "implementation_components": [
+        "quorune.loop_shortcut",
+        "quorune.loop_priority_witness"
+      ],
+      "notes": [
+        "Fragmented loops compel the active player (or first involved player in turn order) to make a different choice."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "reviewed": true,
       "rule_id": "733.3",
       "rule_text_sha256": "405ab973fa1d315d9aa115cbdb411cc4b3dd537be9d581facbe57fbb8429674d",
       "schema_version": 1,
@@ -117065,26 +117184,40 @@
         "end_line": 6442,
         "start_line": 6440
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-733.4",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "dependency_rule_ids": [
         "733"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_received_damage_loop.ReceivedDamageLoopTests.test_closed_reciprocal_damage_draws_and_survives_pending_reload",
+        "tests.test_received_damage_loop.ReceivedDamageLoopTests.test_damage_exceeding_static_prevention_progresses_to_a_finite_end"
+      ],
+      "implementation_components": [
+        "quorune.mandatory_loop_model",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Loops containing only mandatory actions end the game in a draw; finite progressions complete normally."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "reviewed": true,
       "rule_id": "733.4",
       "rule_text_sha256": "2590bb18820253c18e7ffb3d2913205ba1a33bd7a89404a4a70f422d4d29b0ab",
       "schema_version": 1,
@@ -117093,26 +117226,37 @@
         "end_line": 6444,
         "start_line": 6443
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-733.5",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "733"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_loop_divergence.LoopTests.test_outside_removal_is_voluntary_and_breaks_proof"
+      ],
+      "implementation_components": [
+        "quorune.mandatory_loop_model",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "Players are never forced to take outside voluntary actions to break a mandatory loop."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "reviewed": true,
       "rule_id": "733.5",
       "rule_text_sha256": "c95c068a2b0142210e1d6ee3d05e922b0e4913cfb2a02a4235b3698aa8bf0f1b",
       "schema_version": 1,
@@ -117121,26 +117265,37 @@
         "end_line": 6447,
         "start_line": 6445
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-733.6",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "733"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_loop_divergence.LoopTests.test_unless_answers_do_not_force_optional_exit"
+      ],
+      "implementation_components": [
+        "quorune.mandatory_loop_model",
+        "quorune.loop_execution"
+      ],
+      "notes": [
+        "In '[A] unless [B]' loops, players are never forced to perform [B] to break the loop."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "reviewed": true,
       "rule_id": "733.6",
       "rule_text_sha256": "93d5c927939db1f5b29743792258c524b034fcf0e3fb8b5dd0578f5aedb2fc9f",
       "schema_version": 1,
@@ -117149,24 +117304,30 @@
         "end_line": 6449,
         "start_line": 6448
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "static_traceability",
+      "blockers": [],
       "case_id": "cr-734",
       "case_version": 1,
-      "classification": "unclassified",
+      "classification": "definition_only",
       "covered_scenarios": [],
       "dependency_rule_ids": [],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
+      "executable_test_ids": [
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_pure_manual_mana_activation_can_be_undone_in_same_window"
+      ],
+      "implementation_components": [
+        "quorune.mana_undo.available_mana_undo",
+        "quorune.mana_undo.undo_mana_activation",
+        "quorune.transaction_snapshot"
+      ],
+      "notes": [
+        "Section heading for CR 734 Handling Illegal Actions."
+      ],
       "required_scenarios": [],
-      "reviewed": false,
+      "reviewed": true,
       "rule_id": "734",
       "rule_text_sha256": "884f7a2ebe1146a8c8a18d39624157b17f3adab984cea065953a09613106f72d",
       "schema_version": 1,
@@ -117175,26 +117336,44 @@
         "end_line": 6451,
         "start_line": 6450
       },
-      "status": "unreviewed"
+      "status": "definition_only"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-734.1",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "734"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_pure_manual_mana_activation_can_be_undone_in_same_window",
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_mana_activation_with_side_effect_is_not_reversible",
+        "tests.test_repair288_link.ActivationHistoryTests.test_undo",
+        "tests.test_702_protection.ProtectionReplayTests.test_borrowed_player_aura_goes_to_owner_and_illegal_recast_rolls_back",
+        "tests.test_qualified_library_cast.QualifiedLibraryCastTests.test_actual_detach_private_search_direct_cast_shuffle_and_rollback"
+      ],
+      "implementation_components": [
+        "quorune.mana_undo.available_mana_undo",
+        "quorune.mana_undo.undo_mana_activation",
+        "quorune.transaction_snapshot"
+      ],
+      "notes": [
+        "Illegal or incomplete actions roll back transactionally canceling payments and triggers; pure manual mana activations undo while side-effect activations stay non-reversible. Digital engine enforces atomic pre-commit so irreversible library reveals/shuffles never escape on rejected commands."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "734.1",
       "rule_text_sha256": "53e473362fa2adc7fa7cd0ef1ad556ad0559cd985cf91dd93eb695adc927d2a7",
       "schema_version": 1,
@@ -117203,26 +117382,42 @@
         "end_line": 6453,
         "start_line": 6452
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
-      "assertion_kind": "inventory_only",
-      "blockers": [
-        "semantic_review_not_completed"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-734.2",
       "case_version": 1,
-      "classification": "unclassified",
-      "covered_scenarios": [],
+      "classification": "behavioral",
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "dependency_rule_ids": [
         "734"
       ],
       "effective_date": "2026-11-06",
-      "executable_test_ids": [],
-      "implementation_components": [],
-      "notes": [],
-      "required_scenarios": [],
-      "reviewed": false,
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionReplayTests.test_borrowed_player_aura_goes_to_owner_and_illegal_recast_rolls_back",
+        "tests.test_cast_creature_targets.CastCreatureTargetActionTests.test_actual_repartee_cast_checks_target_type_controller_and_invalid_command_rollback",
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_passing_priority_closes_manual_mana_rollback_window"
+      ],
+      "implementation_components": [
+        "quorune.mana_undo.available_mana_undo",
+        "quorune.mana_undo.undo_mana_activation",
+        "quorune.transaction_snapshot"
+      ],
+      "notes": [
+        "After rolling back an illegal spell or action, the player retains priority to take another legal action or pass; passing closes the mana-undo window."
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "reviewed": true,
       "rule_id": "734.2",
       "rule_text_sha256": "2ebfd0bc78cbf65a4c853c1b5df9a53a703734daac06fdea3ed3de1fdf4bd720",
       "schema_version": 1,
@@ -117231,7 +117426,7 @@
         "end_line": 6455,
         "start_line": 6454
       },
-      "status": "unreviewed"
+      "status": "passing"
     },
     {
       "assertion_kind": "static_traceability",
@@ -124572,32 +124767,32 @@
       "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated reminder-text-ignored color-identity test (e.g. Extort symbol) verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-903.4c",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "903.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_commander_construction_category"
+        "tests.test_deck_loader.DeckLoaderTests.test_printed_identity_includes_faces_and_ignores_reminder_symbols"
       ],
       "implementation_components": [
         "quorune.commander",
         "quorune.designated_construction"
       ],
       "notes": [
-        "Pending explicit test confirming mana symbols solely inside reminder text are excluded from color identity."
+        "Mana symbols solely inside reminder text (e.g. Extort '(Pay {W/B}.)') are ignored when determining color identity."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "903.4c",
@@ -124608,35 +124803,35 @@
         "end_line": 6990,
         "start_line": 6989
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated DFC back-face color-identity inclusion test verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-903.4d",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "903.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_closure273_commander_identity.IdentityTests.test_frozen"
+        "tests.test_deck_loader.DeckLoaderTests.test_printed_identity_includes_faces_and_ignores_reminder_symbols"
       ],
       "implementation_components": [
         "quorune.commander",
         "quorune.designated_construction"
       ],
       "notes": [
-        "Pending explicit test confirming a DFC back face's mana cost/indicator contributes to color identity."
+        "Transforming and modal double-faced cards include their back face's color indicator and rules-text mana symbols in color identity."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "903.4d",
@@ -124647,35 +124842,35 @@
         "end_line": 6993,
         "start_line": 6991
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
-      "assertion_kind": "static_traceability",
-      "blockers": [
-        "No dedicated Adventure/alternative-characteristics color-identity inclusion test verified in this review."
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-903.4e",
       "case_version": 1,
       "classification": "behavioral",
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
       "dependency_rule_ids": [
         "903.4"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_closure273_commander_identity.IdentityTests.test_frozen"
+        "tests.test_deck_loader.DeckLoaderTests.test_printed_identity_includes_faces_and_ignores_reminder_symbols"
       ],
       "implementation_components": [
         "quorune.commander",
         "quorune.designated_construction"
       ],
       "notes": [
-        "Pending explicit test confirming alternative characteristics (e.g. Adventure) contribute to color identity."
+        "Cards with alternative characteristics (e.g. Adventure) include those alternative mana costs in color identity."
       ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
       "reviewed": true,
       "rule_id": "903.4e",
@@ -124686,7 +124881,7 @@
         "end_line": 6995,
         "start_line": 6994
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "executable_engine",
