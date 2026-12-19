@@ -862,6 +862,9 @@ def event_player_damage_runtime_dependencies(program):
             raise ValueError("Noncreature spell damage lost its event-player authority")
         return (*required, "trigger.event.normalized_spell_cast", "trigger.placement.apnap")
 
+    from .minus_counter_death import runtime_dependencies as minus_counter_death_dependencies
+    if required := minus_counter_death_dependencies(program):
+        return required
     from .source_death_power_rad import runtime_dependencies as source_death_power_rad_dependencies
 
     if required := source_death_power_rad_dependencies(program):
