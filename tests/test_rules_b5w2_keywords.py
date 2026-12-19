@@ -459,7 +459,7 @@ class B5w2FrenzyAndPoisonousTests(unittest.TestCase):
         self.assertEqual([1, 2], [n.effects[0]["amount"] for n in nodes])
         self.assertNotEqual(nodes[0].node_id, nodes[1].node_id)
 
-        # Verify default registry reports only the missing poisonous capability (all deps already trusted).
+        # Verify default registry now admits poisonous as exact with all dependencies trusted.
         registry = load_default_capability_registry()
         single = fixed_keyword_event_effect_node(
             node_id="poisonous-single",
@@ -471,7 +471,7 @@ class B5w2FrenzyAndPoisonousTests(unittest.TestCase):
             capability_profile="traditional",
             residuals=[],
         )
-        self.assertFalse(single.exact)
+        self.assertTrue(single.exact)
         self.assertIn("trigger.keyword.poisonous.fixed", single.capability_dependencies)
         self.assertIn("damage.amount.positive", single.capability_dependencies)
 
