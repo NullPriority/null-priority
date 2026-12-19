@@ -874,15 +874,36 @@ def fixed_zone_change_cost_candidates(
     from ..carddb_characteristics import public_object_rules_names
 
     required_name = cost.sacrifice_name.casefold() if cost.sacrifice_name is not None else None
+    from .casting.commit import (
+        PROCESS_DRAW_HOLD_ANNOTATION,
+        can_pay_cost_with_process_draw,
+        held_draw_characteristics,
+    )
+
+    requires_characteristics: bool | None = None
     rows = []
     with characteristic_read_frame(host):
         for object_id in host.state.players[actor].zones[cost.origin_zone]:
             if object_id == exclude_object_id:
                 continue
             card = host.state.cards[object_id]
+            annotations = getattr(card, "annotations", None)
+            held = isinstance(annotations, Mapping) and PROCESS_DRAW_HOLD_ANNOTATION in annotations
+            if held:
+                if requires_characteristics is None:
+                    from .casting.zone_cost_commit import _cost_requires_characteristics
+
+                    requires_characteristics = _cost_requires_characteristics(cost)
+                if not can_pay_cost_with_process_draw(
+                    card,
+                    requires_characteristics=requires_characteristics,
+                ):
+                    continue
             if cost.operation == SACRIFICE_ONE_COST and sacrifice_is_prohibited(host.state, card):
                 continue
             effective = read_characteristics(card)
+            if held:
+                effective = held_draw_characteristics(card, effective)
             if required_name is not None and required_name not in {
                 name.casefold() for name in public_object_rules_names(card, effective)
             }:

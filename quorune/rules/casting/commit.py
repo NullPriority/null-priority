@@ -39,7 +39,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import copy
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -90,6 +90,7 @@ from ...drawing.coordinator import (
     project_held_draw_for_viewer,
     resolve_held_draws_for_process,
 )
+from ...drawing.miracle_model import MIRACLE_TRIGGER_EVENT
 from ...morph import (
     FACE_DOWN_CAST_METHODS,
     FixedManaMorphSpec,
@@ -731,6 +732,29 @@ def _commit_additional_costs(
 
 
 PROCESS_DRAW_HOLD_ANNOTATION = "process_draw_hold"
+_MIRACLE_DISPATCH_EVENT = MIRACLE_TRIGGER_EVENT.removesuffix(".self")
+_DEFERRED_DRAW_SEMANTIC_EVENTS = frozenset({
+    "card.draw.revealed_by_source",
+    _MIRACLE_DISPATCH_EVENT,
+})
+FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD = "face_down_exile_quality_constraint"
+_FACE_DOWN_EXILE_QUALITY_FIELDS = frozenset({
+    "required_types_any",
+    "min_mana_value",
+    "max_mana_value",
+})
+
+
+def _normalize_deferred_draw_event(
+    event: str,
+    context: Mapping[str, Any],
+) -> tuple[str, dict[str, Any]]:
+    if type(event) is not str or not event or not isinstance(context, Mapping):
+        raise ValueError("Deferred draw semantic event must be (event_name, mapping)")
+    normalized = _MIRACLE_DISPATCH_EVENT if event == MIRACLE_TRIGGER_EVENT else event
+    if normalized not in _DEFERRED_DRAW_SEMANTIC_EVENTS:
+        raise ValueError(f"Unsupported deferred draw semantic event: {event!r}")
+    return normalized, copy.deepcopy(dict(context))
 
 
 @dataclass(slots=True)
@@ -738,6 +762,7 @@ class _ProcessDrawHoldFrame:
     process_kind: str
     process_id: str
     holds: list[PendingProcessDrawHold] = field(default_factory=list)
+    deferred_events: list[tuple[PendingProcessDrawHold, str, dict[str, Any]]] = field(default_factory=list)
     resolved_holds: tuple[PendingProcessDrawHold, ...] = ()
     newly_revealed: tuple[PendingProcessDrawHold, ...] = ()
 
@@ -754,17 +779,40 @@ def active_process_draw_hold() -> _ProcessDrawHoldFrame | None:
     return frames[-1] if frames else None
 
 
+def queue_deferred_process_draw_event(
+    hold: PendingProcessDrawHold,
+    event: str,
+    context: Mapping[str, Any],
+) -> bool:
+    """Attach a deferred CR 121.8 reveal/miracle semantic event to the active hold frame."""
+    frame = active_process_draw_hold()
+    if frame is None or frame.process_kind != hold.process_kind or frame.process_id != hold.process_id:
+        return False
+    if not hold.reveal_requested:
+        raise ValueError("Deferred draw semantic events require reveal_requested=True")
+    normalized, payload = _normalize_deferred_draw_event(event, context)
+    frame.deferred_events.append((hold, normalized, payload))
+    return True
+
+
 def hold_drawn_card_for_active_process(
     host: Any,
     player: str,
     card: Any,
     *,
     reveal_requested: bool = False,
+    deferred_semantic_events: Sequence[tuple[str, Mapping[str, Any]]] = (),
 ) -> PendingProcessDrawHold | None:
     """Keep a card drawn during an active cast/activation face down per CR 121.8."""
     frame = active_process_draw_hold()
     if frame is None:
         return None
+    if deferred_semantic_events and not reveal_requested:
+        raise ValueError("Deferred draw semantic events require reveal_requested=True")
+    normalized_events = [
+        _normalize_deferred_draw_event(event, context)
+        for event, context in deferred_semantic_events
+    ]
     hold = hold_draw_during_process(
         player,
         process_kind=frame.process_kind,
@@ -775,6 +823,8 @@ def hold_drawn_card_for_active_process(
         reveal_requested=reveal_requested,
     )
     frame.holds.append(hold)
+    for event, payload in normalized_events:
+        frame.deferred_events.append((hold, event, payload))
     card.face_down = True
     card.revealed_to = []
     annotations = getattr(card, "annotations", None)
@@ -833,6 +883,8 @@ def _release_process_draw_holds(
     *,
     outcome: str,
 ) -> None:
+    pending_events = list(frame.deferred_events)
+    frame.deferred_events.clear()
     if not frame.holds:
         return
     updated, newly_revealed = resolve_held_draws_for_process(
@@ -844,6 +896,7 @@ def _release_process_draw_holds(
     frame.resolved_holds = updated
     frame.newly_revealed = newly_revealed
     revealed_keys = {(hold.object_id, hold.logical_object_id) for hold in newly_revealed}
+    released_revealed_keys: set[tuple[str, str]] = set()
     state = getattr(host, "state", None)
     cards = getattr(state, "cards", None)
     players = getattr(state, "players", None)
@@ -857,7 +910,9 @@ def _release_process_draw_holds(
         annotations = getattr(card, "annotations", None)
         if isinstance(annotations, dict):
             annotations.pop(PROCESS_DRAW_HOLD_ANNOTATION, None)
-        if (hold.object_id, hold.logical_object_id) in revealed_keys:
+        hold_key = (hold.object_id, hold.logical_object_id)
+        if hold_key in revealed_keys:
+            released_revealed_keys.add(hold_key)
             card.revealed_to = sorted({*(getattr(card, "revealed_to", None) or ()), *all_seats})
             if callable(log):
                 log(
@@ -877,6 +932,12 @@ def _release_process_draw_holds(
                 )
         elif outcome == "reversed":
             card.revealed_to = []
+    if outcome == "completed" and pending_events:
+        dispatch = getattr(host, "_dispatch_semantic_event", None)
+        if callable(dispatch):
+            for hold, event, context in pending_events:
+                if (hold.object_id, hold.logical_object_id) in released_revealed_keys:
+                    dispatch(event, copy.deepcopy(context))
 
 
 @contextmanager
@@ -1085,6 +1146,7 @@ def _create_spell_item(
         record.oracle_id,
         current_trusted=host.semantic_program_is_current_trusted,
     )
+    quality_constraint = _extract_face_down_exile_quality_constraint(selected_option, details)
     return StackItem(
         stack_id=host._stable_runtime_id("stack", ref),
         ref=ref,
@@ -1117,6 +1179,8 @@ def _create_spell_item(
             **paid_alternative_cast_context(host,card,selected_option),
             **({} if preparing else paid_discard_cast_context(host, program, costs)),
             **impending_payment_context(selected_option),
+            **({FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD: copy.deepcopy(quality_constraint)}
+               if quality_constraint is not None else {}),
             **({} if preparing else consume_paid_mana_protection(host.state.players[proposal.seat].stats))},
     )
 
@@ -1532,6 +1596,125 @@ def _revalidate_fixed_lifecycle_contract(
         )
 
 
+def _extract_face_down_exile_quality_constraint(
+    selected_option: Mapping[str, Any],
+    details: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Parse and validate a closed CR 406.3b face-down exile quality constraint."""
+    in_option = FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD in selected_option
+    in_details = FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD in details
+    raw_option = selected_option.get(FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD)
+    raw_details = details.get(FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD)
+    if in_option and in_details and raw_option != raw_details:
+        raise CastProposalError(
+            "Face-down exile quality constraint changed between option and announcement",
+            reason="face_down_exile_quality_malformed",
+        )
+    raw = raw_option if in_option else raw_details
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping) or not set(raw).issubset(_FACE_DOWN_EXILE_QUALITY_FIELDS):
+        raise CastProposalError(
+            "Face-down exile quality constraint is malformed",
+            reason="face_down_exile_quality_malformed",
+        )
+    raw_types = raw.get("required_types_any", ())
+    if not isinstance(raw_types, (list, tuple)) or any(
+        type(entry) is not str or not entry.strip() or entry != entry.strip()
+        for entry in raw_types
+    ):
+        raise CastProposalError(
+            "Face-down exile quality types must be non-empty strings",
+            reason="face_down_exile_quality_malformed",
+        )
+    min_mv = raw.get("min_mana_value")
+    max_mv = raw.get("max_mana_value")
+    if min_mv is not None and (type(min_mv) is not int or min_mv < 0):
+        raise CastProposalError(
+            "Face-down exile quality min_mana_value must be a non-negative integer",
+            reason="face_down_exile_quality_malformed",
+        )
+    if max_mv is not None and (type(max_mv) is not int or max_mv < 0):
+        raise CastProposalError(
+            "Face-down exile quality max_mana_value must be a non-negative integer",
+            reason="face_down_exile_quality_malformed",
+        )
+    if min_mv is not None and max_mv is not None and min_mv > max_mv:
+        raise CastProposalError(
+            "Face-down exile quality min_mana_value cannot exceed max_mana_value",
+            reason="face_down_exile_quality_malformed",
+        )
+    return {
+        "required_types_any": [entry.lower() for entry in raw_types],
+        "min_mana_value": min_mv,
+        "max_mana_value": max_mv,
+    }
+
+
+def _revalidate_face_down_exile_quality(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    card: Any,
+    details: Mapping[str, Any],
+    selected_option: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Enforce CR 406.3b look permission and resulting-spell quality before revealing."""
+    constraint = _extract_face_down_exile_quality_constraint(selected_option, details)
+    if constraint is None:
+        return None
+    from ..exile_piles import ExilePileError, validate_quality_constrained_face_down_cast
+    from ...morph import face_down_characteristics
+
+    method_spec = _face_down_method_spec_from_details(details)
+
+    def _resulting_spell_characteristics(exiled_card: Any) -> dict[str, Any]:
+        if method_spec is not None:
+            fd_chars = face_down_characteristics(method_spec.method)
+            fd_types = sorted(str(t).lower() for t in fd_chars.get("card_types", ()))
+            fd_mv = fd_chars.get("mana_value", 0)
+            return {"types": fd_types, "mana_value": fd_mv}
+        view = replace(prospective_cast_card(host, exiled_card, proposal.face), face_down=False)
+        effective = host._effective_card_data(view)
+        type_line = str(proposal.type_line or effective.get("type_line") or "")
+        types, _, _ = host._type_parts(type_line)
+        mana_cost = str(effective.get("mana_cost") or "")
+        raw_x = details.get("x_value")
+        x_val = raw_x if type(raw_x) is int and raw_x >= 0 else 0
+        mv_raw = mana_value_of_cost(mana_cost, x_value=x_val)
+        mv = int(mv_raw) if float(mv_raw).is_integer() else mv_raw
+        return {"types": sorted(types), "mana_value": mv}
+
+    try:
+        result = validate_quality_constrained_face_down_cast(
+            host.state,
+            card,
+            viewer=proposal.seat,
+            required_types_any=constraint["required_types_any"],
+            min_mana_value=constraint["min_mana_value"],
+            max_mana_value=constraint["max_mana_value"],
+            card_characteristics_getter=_resulting_spell_characteristics,
+        )
+    except ExilePileError as exc:
+        raise CastProposalError(
+            str(exc),
+            status="unpayable",
+            reason="face_down_exile_quality_invalid",
+        ) from exc
+    if not result.allowed:
+        if result.reason == "unauthorized_face_down_viewer":
+            raise CastProposalError(
+                "Not authorized to look at or cast this face-down exiled card",
+                status="unpayable",
+                reason="face_down_exile_unauthorized_viewer",
+            )
+        raise CastProposalError(
+            f"Resulting spell does not satisfy face-down exile cast quality constraint ({result.reason})",
+            status="unpayable",
+            reason=f"face_down_exile_{result.reason}",
+        )
+    return constraint
+
+
 def _revalidate_cast_contracts(
     host: CastCommitHost,
     proposal: CastProposal,
@@ -1564,6 +1747,7 @@ def _revalidate_cast_contracts(
             )
     selected_option = dict(details["selected_cost_option"])
     _validate_random_leaf(selected_option)
+    _revalidate_face_down_exile_quality(host, proposal, card, details, selected_option)
     if selected_option.get("kind") == "alternate":
         from ...disturb_model import MORE_THAN_MEETS_THE_EYE_COST_ID
         from .disturb_costs import cast_view_zone_permission, more_than_meets_the_eye_back_face
@@ -1759,6 +1943,7 @@ class _PlacedSpell:
                   "aura_enchant_spec", "targets_chosen_at_creation", "targets_revalidated",
                   "target_groups", "target_snapshots", "target_schema_override",
                   "cast_origin", ANNOUNCED_DAMAGE_CONTEXT,
+                  FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD,
                   _CAST_CASCADE_BINDING, _ANNOUNCED_PROTECTION_FIELD)
         return stable_json([item.controller, item.semantic_key, item.chosen_face,
                             getattr(item, "default_destination", None),
@@ -2066,6 +2251,7 @@ def _commit_cast_costs_and_stack_body(
     )
     prepared_item = placement.item if placement is not None else None
     if placement is None:
+        _reveal_cast_source(host, card, details)
         legacy_payment = _PlacedSpell.payment_key(selected_option, response)
         legacy_source = (card.object_id, card.logical_object_id, card.ref, card.zone)
 
@@ -2231,10 +2417,12 @@ __all__ = [
     "can_pay_cost_with_process_draw",
     "CastCommitHost",
     "commit_cast",
+    "FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD",
     "held_draw_characteristics",
     "hold_drawn_card_for_active_process",
     "is_card_held_face_down_by_process",
     "PROCESS_DRAW_HOLD_ANNOTATION",
     "process_draw_hold_scope",
     "project_process_draw_for_viewer",
+    "queue_deferred_process_draw_event",
 ]
