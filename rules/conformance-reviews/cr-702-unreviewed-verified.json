@@ -1762,6 +1762,142 @@
       ]
     },
     {
+      "rule_id": "702.49a",
+      "rule_text_sha256": "59c9fe88a3285587c3f7d2aed49839ac8f6915718efa01d58fbe72500985738e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ninjutsu_reveal_version"
+      ],
+      "executable_test_ids": [
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_countered_observer_does_not_rearm_during_the_same_turn",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_fixed_library_selection_versions_coexist_in_live_replay",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_hand_grant_refuses_forged_shape_or_missing_child",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_ninjutsu_occurrence_omission_breaks_stack_witness",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_overlapping_ninjutsu_reveals_follow_paid_stack_lifetimes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_hand_ninjutsu_grants 8/8 OK."
+      ]
+    },
+    {
+      "rule_id": "702.49b",
+      "rule_text_sha256": "0deb845b789659533fec6a3aeb9af6672c7a39751a8adb671e4d560ff8da1914",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ninjutsu_reveal_version"
+      ],
+      "executable_test_ids": [
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_countered_observer_does_not_rearm_during_the_same_turn",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_fixed_library_selection_versions_coexist_in_live_replay",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_hand_grant_refuses_forged_shape_or_missing_child",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_ninjutsu_occurrence_omission_breaks_stack_witness",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_overlapping_ninjutsu_reveals_follow_paid_stack_lifetimes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_hand_ninjutsu_grants 8/8 OK."
+      ]
+    },
+    {
+      "rule_id": "702.49c",
+      "rule_text_sha256": "38cb4ed2ba2e2866a8215b02564da8ce000e9513cae669ff0f45f10eb09612d6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ninjutsu_reveal_version"
+      ],
+      "executable_test_ids": [
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_countered_observer_does_not_rearm_during_the_same_turn",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_fixed_library_selection_versions_coexist_in_live_replay",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_hand_grant_refuses_forged_shape_or_missing_child",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_ninjutsu_occurrence_omission_breaks_stack_witness",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_overlapping_ninjutsu_reveals_follow_paid_stack_lifetimes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_hand_ninjutsu_grants 8/8 OK."
+      ]
+    },
+    {
+      "rule_id": "702.49d",
+      "rule_text_sha256": "fefe9cf571148a176bdf5b31fa7830b4b7c12f92e54c4d58a6e7317da76633d4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ninjutsu_reveal_version"
+      ],
+      "executable_test_ids": [
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_countered_observer_does_not_rearm_during_the_same_turn",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_fixed_library_selection_versions_coexist_in_live_replay",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_hand_grant_refuses_forged_shape_or_missing_child",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_ninjutsu_occurrence_omission_breaks_stack_witness",
+        "tests.test_hand_ninjutsu_grants.HandNinjutsuGrantTests.test_overlapping_ninjutsu_reveals_follow_paid_stack_lifetimes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_hand_ninjutsu_grants 8/8 OK."
+      ]
+    },
+    {
       "rule_id": "702.53a",
       "rule_text_sha256": "9eac5aa6df5f4f83daf759ead9b8a52d4e704aab301181bde268086b5f727a47",
       "classification": "behavioral",
@@ -1821,6 +1957,208 @@
       "blockers": [],
       "notes": [
         "Wave 2 executed GREEN: Transmute remains present as an activated ability characteristic outside the hand without being activatable."
+      ]
+    },
+    {
+      "rule_id": "702.56a",
+      "rule_text_sha256": "cb9e937bf677d1dc18b521afe48c5d5799f3e4e3006cf4f8d184c70fe57fc5b0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.replicate",
+        "quorune.replicate_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_replicate.FixedReplicateModelCompilerTests.test_replicate_producer_omission_is_detected_by_independent_positive_contract",
+        "tests.test_fixed_replicate.FixedReplicateModelCompilerTests.test_replicate_source_span_and_paired_dependency_boundary",
+        "tests.test_fixed_replicate.FixedReplicateModelCompilerTests.test_replicate_spec_is_immutable_and_payment_count_is_instance_correlated",
+        "tests.test_fixed_replicate.FixedReplicateRuntimeTests.test_actual_pyromatics_pays_repeated_total_cost_and_retargets_independent_copies",
+        "tests.test_fixed_replicate.FixedReplicateRuntimeTests.test_countered_original_retains_paid_copy_trigger_without_recursive_casts"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_fixed_replicate 9/9 OK."
+      ]
+    },
+    {
+      "rule_id": "702.56b",
+      "rule_text_sha256": "345f3bd74e3d8a4d64815a0c757631f1fce187be774bed272e1090e89381d976",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.replicate",
+        "quorune.replicate_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_replicate.FixedReplicateModelCompilerTests.test_replicate_producer_omission_is_detected_by_independent_positive_contract",
+        "tests.test_fixed_replicate.FixedReplicateModelCompilerTests.test_replicate_source_span_and_paired_dependency_boundary",
+        "tests.test_fixed_replicate.FixedReplicateModelCompilerTests.test_replicate_spec_is_immutable_and_payment_count_is_instance_correlated",
+        "tests.test_fixed_replicate.FixedReplicateRuntimeTests.test_actual_pyromatics_pays_repeated_total_cost_and_retargets_independent_copies",
+        "tests.test_fixed_replicate.FixedReplicateRuntimeTests.test_countered_original_retains_paid_copy_trigger_without_recursive_casts"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_fixed_replicate 9/9 OK."
+      ]
+    },
+    {
+      "rule_id": "702.57a",
+      "rule_text_sha256": "469b32fb50bf6169813ffef5041c0e43813a64b63d9a2d6184cd2435ede65e3a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.forecast",
+        "quorune.forecast_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_forecast_model.ForecastModelTests.test_forecast_colored_tap_cost_admits_each_white_or_blue_untapped_controlled_creature",
+        "tests.test_forecast_model.ForecastModelTests.test_forecast_descriptor_is_hand_upkeep_once_and_legacy_descriptors_omit_marker",
+        "tests.test_forecast_model.ForecastModelTests.test_forecast_disclosure_retains_knowledge_and_ends_only_outside_upkeep_or_on_departure",
+        "tests.test_forecast_model.ForecastModelTests.test_forecast_reveal_frame_is_versioned_and_original_incarnation_bound",
+        "tests.test_forecast_native.ForecastNativeTests.test_actual_skyscribing_forecast_is_owner_upkeep_once_and_disclosure_ends_at_draw",
+        "tests.test_forecast_native.ForecastNativeTests.test_actual_steeling_stance_leaves_revealed_hand_and_new_upkeep_incarnation_can_forecast_again"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: test_forecast_model (4/4 OK) + test_forecast_native (2/2 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.57b",
+      "rule_text_sha256": "36e2cb984d34e8b5b074bd4a8da5408d90352d0f8e6219cc5daca24789e802c2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.forecast",
+        "quorune.forecast_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_forecast_model.ForecastModelTests.test_forecast_colored_tap_cost_admits_each_white_or_blue_untapped_controlled_creature",
+        "tests.test_forecast_model.ForecastModelTests.test_forecast_descriptor_is_hand_upkeep_once_and_legacy_descriptors_omit_marker",
+        "tests.test_forecast_model.ForecastModelTests.test_forecast_disclosure_retains_knowledge_and_ends_only_outside_upkeep_or_on_departure",
+        "tests.test_forecast_model.ForecastModelTests.test_forecast_reveal_frame_is_versioned_and_original_incarnation_bound",
+        "tests.test_forecast_native.ForecastNativeTests.test_actual_skyscribing_forecast_is_owner_upkeep_once_and_disclosure_ends_at_draw",
+        "tests.test_forecast_native.ForecastNativeTests.test_actual_steeling_stance_leaves_revealed_hand_and_new_upkeep_incarnation_can_forecast_again"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: test_forecast_model (4/4 OK) + test_forecast_native (2/2 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.58a",
+      "rule_text_sha256": "15449ea3e98c4c0c8c441e12818cd77f55e9ca492428ade5b10ffd12bf80a827",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_graft_rules.GraftCompilerTests.test_fixed_graft_has_independent_entry_and_nontargeted_movement",
+        "tests.test_graft_rules.GraftCompilerTests.test_graft_open_values_shapes_and_dependency_omission_fail_closed",
+        "tests.test_graft_rules.GraftRuntimeTests.test_actual_foreign_entry_is_nontargeted_and_pending_reload_replays",
+        "tests.test_graft_rules.GraftRuntimeTests.test_actual_graft_cast_and_other_entry_transfer_decline_and_replay",
+        "tests.test_graft_rules.GraftRuntimeTests.test_choice_model_keeps_controller_and_both_incarnations_and_rejects_open_fields"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_graft_rules 11/11 OK."
+      ]
+    },
+    {
+      "rule_id": "702.58b",
+      "rule_text_sha256": "21b76014ec151439d042f392bf68aa012b5e6ccb1618ae83ea3e96ff9d8b981d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_graft_rules.GraftCompilerTests.test_fixed_graft_has_independent_entry_and_nontargeted_movement",
+        "tests.test_graft_rules.GraftCompilerTests.test_graft_open_values_shapes_and_dependency_omission_fail_closed",
+        "tests.test_graft_rules.GraftRuntimeTests.test_actual_foreign_entry_is_nontargeted_and_pending_reload_replays",
+        "tests.test_graft_rules.GraftRuntimeTests.test_actual_graft_cast_and_other_entry_transfer_decline_and_replay",
+        "tests.test_graft_rules.GraftRuntimeTests.test_choice_model_keeps_controller_and_both_incarnations_and_rejects_open_fields"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_graft_rules 11/11 OK."
       ]
     },
     {
@@ -2070,6 +2408,70 @@
       ]
     },
     {
+      "rule_id": "702.77a",
+      "rule_text_sha256": "f57b4293e0d83ba18acdaa686dbc3358b9eb9ec857a89f6b2604358512f6ff62",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_both_zero_and_two_hand_activations_keep_any_turn_price_target_and_discard",
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_bounced_target_or_exiled_discarded_source_keeps_locked_price",
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_counter_event_fault_rolls_back_result_and_retries_without_refunding_price",
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_counter_replacement_and_prevention_use_existing_transaction",
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_spell_siblings_use_ordinary_temporary_stats_and_independent_cast_x"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_announced_reinforce 10/10 OK."
+      ]
+    },
+    {
+      "rule_id": "702.77b",
+      "rule_text_sha256": "318da3027da25cac76d392b0b30088f60522ab4402652a3fdf17bf182f59786a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_both_zero_and_two_hand_activations_keep_any_turn_price_target_and_discard",
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_bounced_target_or_exiled_discarded_source_keeps_locked_price",
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_counter_event_fault_rolls_back_result_and_retries_without_refunding_price",
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_counter_replacement_and_prevention_use_existing_transaction",
+        "tests.test_announced_reinforce.AnnouncedReinforceTests.test_actual_spell_siblings_use_ordinary_temporary_stats_and_independent_cast_x"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_announced_reinforce 10/10 OK."
+      ]
+    },
+    {
       "rule_id": "702.82a",
       "rule_text_sha256": "a13b43ecc45625df307cf05878c2602f22b7961cb9defdeb05da4288513bd7c4",
       "classification": "behavioral",
@@ -2205,6 +2607,70 @@
       "blockers": [],
       "notes": [
         "Wave 3 executed GREEN on 21c8e9661: all 34 tests in tests.test_soulbond passed (including token copy pairing test)."
+      ]
+    },
+    {
+      "rule_id": "702.99a",
+      "rule_text_sha256": "02098481ed601ed12e367f2d21d7e5386d549ae4148b2723f8932253cddc777b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cipher_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_cipher_native.CipherNativeTests.test_actual_cipher_ability_removal_suppresses_grant_then_restores_it_and_declined_copy_is_cleaned",
+        "tests.test_cipher_native.CipherNativeTests.test_actual_cipher_all_targets_illegal_never_reaches_encoding",
+        "tests.test_cipher_native.CipherNativeTests.test_actual_cipher_control_change_locks_damage_trigger_controller_after_creature_departure",
+        "tests.test_cipher_native.CipherNativeTests.test_actual_cipher_link_survives_vehicle_noncreature_interval_and_recrew",
+        "tests.test_cipher_native.CipherNativeTests.test_actual_exiled_cipher_card_departure_removes_grant_before_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_cipher_native 10/10 OK."
+      ]
+    },
+    {
+      "rule_id": "702.99c",
+      "rule_text_sha256": "0bd76e5d1880970e187e9395c9519682d7bb9134e94eceef044f08d1c24da6ad",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cipher_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_cipher_native.CipherNativeTests.test_actual_cipher_ability_removal_suppresses_grant_then_restores_it_and_declined_copy_is_cleaned",
+        "tests.test_cipher_native.CipherNativeTests.test_actual_cipher_all_targets_illegal_never_reaches_encoding",
+        "tests.test_cipher_native.CipherNativeTests.test_actual_cipher_control_change_locks_damage_trigger_controller_after_creature_departure",
+        "tests.test_cipher_native.CipherNativeTests.test_actual_cipher_link_survives_vehicle_noncreature_interval_and_recrew",
+        "tests.test_cipher_native.CipherNativeTests.test_actual_exiled_cipher_card_departure_removes_grant_before_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_cipher_native 10/10 OK."
       ]
     },
     {
@@ -2573,6 +3039,136 @@
       ]
     },
     {
+      "rule_id": "702.132a",
+      "rule_text_sha256": "ae9b26aaf35c1a0054ed149680b823425ad01403ae75e2a0fbef56c2368e6434",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_assist_payment.AssistRuntimeTests.test_actual_assist_helper_sacrifice_replacement_resumes_and_replays",
+        "tests.test_assist_payment.AssistRuntimeTests.test_actual_bring_down_assist_preserves_both_mana_windows_and_replays",
+        "tests.test_assist_payment.AssistRuntimeTests.test_actual_bring_down_declined_help_rolls_back_and_solo_stays_legal",
+        "tests.test_assist_payment.AssistRuntimeTests.test_actual_out_of_bounds_assist_keeps_the_announced_spell_target",
+        "tests.test_assist_payment.AssistRuntimeTests.test_assist_helper_can_pay_a_filter_input_inside_its_own_mana_window"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_assist_payment 7/7 OK."
+      ]
+    },
+    {
+      "rule_id": "702.138a",
+      "rule_text_sha256": "5db2b67f05d9951d411dd9313fe3b4f9b83a6e837afc0470d386f66511d67a99",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.temporary_graveyard_escape"
+      ],
+      "executable_test_ids": [
+        "tests.test_escaped_entry_counters.EscapeSacrificeLifeDrawLandTests.test_actual_non_escape_cast_queues_both_and_puts_the_newly_drawn_land",
+        "tests.test_escaped_entry_counters.EscapeSacrificeLifeDrawLandTests.test_actual_reanimation_sacrifices_and_escaped_entry_and_attack_survive",
+        "tests.test_escaped_entry_counters.EscapeSacrificeLifeDrawLandTests.test_escape_entry_receipt_preserves_v1_and_rejects_other_origins",
+        "tests.test_escaped_entry_counters.EscapedEntryCounterCompilerTests.test_escaped_counter_grammar_and_boundaries_are_source_spanned",
+        "tests.test_escaped_entry_counters.EscapedEntryCounterCompilerTests.test_escaped_fact_distinguishes_actual_method_origin_and_spell_copies"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_escaped_entry_counters 14/14 OK."
+      ]
+    },
+    {
+      "rule_id": "702.138c",
+      "rule_text_sha256": "8316ebcc59197c940548719fa8a3cda56624baae2e4e59c40806415b3d440bea",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.temporary_graveyard_escape"
+      ],
+      "executable_test_ids": [
+        "tests.test_escaped_entry_counters.EscapeSacrificeLifeDrawLandTests.test_actual_non_escape_cast_queues_both_and_puts_the_newly_drawn_land",
+        "tests.test_escaped_entry_counters.EscapeSacrificeLifeDrawLandTests.test_actual_reanimation_sacrifices_and_escaped_entry_and_attack_survive",
+        "tests.test_escaped_entry_counters.EscapeSacrificeLifeDrawLandTests.test_escape_entry_receipt_preserves_v1_and_rejects_other_origins",
+        "tests.test_escaped_entry_counters.EscapedEntryCounterCompilerTests.test_escaped_counter_grammar_and_boundaries_are_source_spanned",
+        "tests.test_escaped_entry_counters.EscapedEntryCounterCompilerTests.test_escaped_fact_distinguishes_actual_method_origin_and_spell_copies"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_escaped_entry_counters 14/14 OK."
+      ]
+    },
+    {
+      "rule_id": "702.138d",
+      "rule_text_sha256": "5c652295834e2d1bd1bb90c3ef689728d9a6decc3a9c977260424aa5d637230a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.temporary_graveyard_escape"
+      ],
+      "executable_test_ids": [
+        "tests.test_escaped_entry_counters.EscapeSacrificeLifeDrawLandTests.test_actual_non_escape_cast_queues_both_and_puts_the_newly_drawn_land",
+        "tests.test_escaped_entry_counters.EscapeSacrificeLifeDrawLandTests.test_actual_reanimation_sacrifices_and_escaped_entry_and_attack_survive",
+        "tests.test_escaped_entry_counters.EscapeSacrificeLifeDrawLandTests.test_escape_entry_receipt_preserves_v1_and_rejects_other_origins",
+        "tests.test_escaped_entry_counters.EscapedEntryCounterCompilerTests.test_escaped_counter_grammar_and_boundaries_are_source_spanned",
+        "tests.test_escaped_entry_counters.EscapedEntryCounterCompilerTests.test_escaped_fact_distinguishes_actual_method_origin_and_spell_copies"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_escaped_entry_counters 14/14 OK."
+      ]
+    },
+    {
       "rule_id": "702.139c",
       "rule_text_sha256": "64f45f4e46cc92fca6ee6849ce93721f78a70c3ce8a82cfd53b573c24de1d67d",
       "classification": "behavioral",
@@ -2633,6 +3229,72 @@
       ]
     },
     {
+      "rule_id": "702.153a",
+      "rule_text_sha256": "4bc861e2c554b4952a17f0ff9d6450d702fdfff332965c5babdf57db3cec61cf",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.casualty",
+        "quorune.casualty_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_casualty_current_power_buff_and_original_counter_do_not_erase_retained_copy",
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_casualty_power_offer_reads_hand_size_after_cast_source_placement",
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_casualty_redirected_sacrifice_retains_private_pending_cast_and_exact_replay",
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_join_maestros_without_eligible_price_keeps_ordinary_cast_and_one_token",
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_light_em_up_sacrifices_a_tapped_current_creature_and_retargets_once"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_casualty_native 11/11 OK."
+      ]
+    },
+    {
+      "rule_id": "702.153b",
+      "rule_text_sha256": "bc937f589a9ad49a2274b51abe1c5ddad7819541a4423278d80db652253d72a2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.casualty",
+        "quorune.casualty_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_casualty_current_power_buff_and_original_counter_do_not_erase_retained_copy",
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_casualty_power_offer_reads_hand_size_after_cast_source_placement",
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_casualty_redirected_sacrifice_retains_private_pending_cast_and_exact_replay",
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_join_maestros_without_eligible_price_keeps_ordinary_cast_and_one_token",
+        "tests.test_casualty_native.CasualtyNativeTests.test_actual_light_em_up_sacrifices_a_tapped_current_creature_and_retargets_once"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_casualty_native 11/11 OK."
+      ]
+    },
+    {
       "rule_id": "702.156a",
       "rule_text_sha256": "2a2a5d28100821d25a0c6e97c36175d4643a6d8fda686d1e30a44b9772a29b0e",
       "classification": "behavioral",
@@ -2664,6 +3326,70 @@
       "blockers": [],
       "notes": [
         "Wave 3 executed GREEN: Ravenous enters with X +1/+1 counters and draws when cast/copied X is 5+ (independent of counter doublers), replaying cleanly (10/10 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.157a",
+      "rule_text_sha256": "9d98932ee99b6936afc7a93d93a3075b1b3869a808c1d14531a4aab050de7f6c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_squad_paid_entry_copy.SquadCompilerTests.test_fixed_squad_links_one_repeatable_fee_to_a_sealed_copy_count",
+        "tests.test_squad_paid_entry_copy.SquadCompilerTests.test_nonmana_open_and_multiple_instances_or_missing_owners_fail_closed",
+        "tests.test_squad_paid_entry_copy.SquadCompilerTests.test_repeat_prices_and_integer_form_have_no_two_payment_limit",
+        "tests.test_squad_paid_entry_copy.SquadRuntimeTests.test_actual_sicarian_zero_one_two_and_six_payments_draw_for_each_entry",
+        "tests.test_squad_paid_entry_copy.SquadRuntimeTests.test_reduced_squad_pending_blink_keeps_paid_count_and_private_draws"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_squad_paid_entry_copy 7/7 OK."
+      ]
+    },
+    {
+      "rule_id": "702.157b",
+      "rule_text_sha256": "30fe07cbdf432c6e5983c943c7db9d3cfab9b3657b5b236412acedaff188948b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_squad_paid_entry_copy.SquadCompilerTests.test_fixed_squad_links_one_repeatable_fee_to_a_sealed_copy_count",
+        "tests.test_squad_paid_entry_copy.SquadCompilerTests.test_nonmana_open_and_multiple_instances_or_missing_owners_fail_closed",
+        "tests.test_squad_paid_entry_copy.SquadCompilerTests.test_repeat_prices_and_integer_form_have_no_two_payment_limit",
+        "tests.test_squad_paid_entry_copy.SquadRuntimeTests.test_actual_sicarian_zero_one_two_and_six_payments_draw_for_each_entry",
+        "tests.test_squad_paid_entry_copy.SquadRuntimeTests.test_reduced_squad_pending_blink_keeps_paid_count_and_private_draws"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_squad_paid_entry_copy 7/7 OK."
       ]
     },
     {
@@ -3086,6 +3812,260 @@
       "blockers": [],
       "notes": [
         "Wave 3 executed GREEN: instant/sorcery gift effects execute before remaining spell abilities and do not happen if countered or fizzled."
+      ]
+    },
+    {
+      "rule_id": "702.180a",
+      "rule_text_sha256": "0f76974e6adc422a59b25e86558dea71323c2b783c73451a635dbf6891aeb9a4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.harmonize"
+      ],
+      "executable_test_ids": [
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_counter_exiles_paid_original_and_copy_keeps_x_without_the_designation",
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_fixed_harmonize_binds_an_optional_tap_without_charging_or_announcing_x",
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_fixed_harmonize_has_its_own_exact_handler_and_dependency",
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_fixed_harmonize_original_is_exiled_when_countered",
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_graveyard_action_quotes_current_power_reserves_the_tap_and_keeps_search_x"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_harmonize_announced_x 10/10 OK."
+      ]
+    },
+    {
+      "rule_id": "702.180b",
+      "rule_text_sha256": "0d41dea3de51335ecb191dab0002cfaeede71e1f11f44197556fb5aa504ae7b1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.harmonize"
+      ],
+      "executable_test_ids": [
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_counter_exiles_paid_original_and_copy_keeps_x_without_the_designation",
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_fixed_harmonize_binds_an_optional_tap_without_charging_or_announcing_x",
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_fixed_harmonize_has_its_own_exact_handler_and_dependency",
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_fixed_harmonize_original_is_exiled_when_countered",
+        "tests.test_harmonize_announced_x.HarmonizeAnnouncedXTests.test_graveyard_action_quotes_current_power_reserves_the_tap_and_keeps_search_x"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_harmonize_announced_x 10/10 OK."
+      ]
+    },
+    {
+      "rule_id": "702.187b",
+      "rule_text_sha256": "45ac765b21d15976d32de75d0187fbfcbea7b0cf21e300a7d9fc4dcffa4c4c4e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mayhem_rules.MayhemCompilerTests.test_mayhem_fixed_and_bare_descriptors_round_trip_and_reject_open_costs",
+        "tests.test_mayhem_rules.MayhemRuntimeTests.test_actual_discarded_spider_cast_uses_alternative_cost_and_ordinary_destination",
+        "tests.test_mayhem_rules.MayhemRuntimeTests.test_bare_mayhem_land_uses_existing_land_play_timing_and_limit",
+        "tests.test_mayhem_rules.MayhemRuntimeTests.test_mayhem_additional_cost_is_required_and_committed_before_entry",
+        "tests.test_mayhem_rules.MayhemRuntimeTests.test_mayhem_creature_normal_timing_and_flash_share_existing_offer_legality"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_mayhem_rules 9/9 OK."
+      ]
+    },
+    {
+      "rule_id": "702.187c",
+      "rule_text_sha256": "105f435af5c1bf6f51aab1e9c9f30e3f63dd6f6c3b0b42dfa12568c8e15d33d7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mayhem_rules.MayhemCompilerTests.test_mayhem_fixed_and_bare_descriptors_round_trip_and_reject_open_costs",
+        "tests.test_mayhem_rules.MayhemRuntimeTests.test_actual_discarded_spider_cast_uses_alternative_cost_and_ordinary_destination",
+        "tests.test_mayhem_rules.MayhemRuntimeTests.test_bare_mayhem_land_uses_existing_land_play_timing_and_limit",
+        "tests.test_mayhem_rules.MayhemRuntimeTests.test_mayhem_additional_cost_is_required_and_committed_before_entry",
+        "tests.test_mayhem_rules.MayhemRuntimeTests.test_mayhem_creature_normal_timing_and_flash_share_existing_offer_legality"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_mayhem_rules 9/9 OK."
+      ]
+    },
+    {
+      "rule_id": "702.189a",
+      "rule_text_sha256": "9dbd88109b59d4e4d7575b0bf9c5fa46edf755545f57781d8e92a9ba78f51d00",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_firebending_tokens.FirebendingSourceAndExileTriggerTests.test_firebending_x_uses_live_or_last_known_power_and_expires_after_combat",
+        "tests.test_firebending_tokens.FirebendingSourceAndExileTriggerTests.test_zuko_command_cast_and_separate_exile_cast_and_entry_receipts",
+        "tests.test_firebending_tokens.FirebendingSourceAndExileTriggerTests.test_zuko_full_binding_rejects_withdrawn_ability_authorities",
+        "tests.test_firebending_tokens.FirebendingTokenRuntimeTests.test_original_created_token_triggers_survive_sacrifice_and_retain_mana_until_combat_ends"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_firebending_tokens 4/4 OK."
+      ]
+    },
+    {
+      "rule_id": "702.189b",
+      "rule_text_sha256": "e72380eeaeeba84d4d1bbc19541b3e482ad15c048f71d9ba57b3347b457fc50b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_firebending_tokens.FirebendingSourceAndExileTriggerTests.test_firebending_x_uses_live_or_last_known_power_and_expires_after_combat",
+        "tests.test_firebending_tokens.FirebendingSourceAndExileTriggerTests.test_zuko_command_cast_and_separate_exile_cast_and_entry_receipts",
+        "tests.test_firebending_tokens.FirebendingSourceAndExileTriggerTests.test_zuko_full_binding_rejects_withdrawn_ability_authorities",
+        "tests.test_firebending_tokens.FirebendingTokenRuntimeTests.test_original_created_token_triggers_survive_sacrifice_and_retain_mana_until_combat_ends"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_firebending_tokens 4/4 OK."
+      ]
+    },
+    {
+      "rule_id": "702.190a",
+      "rule_text_sha256": "6561bfa24812d07c68492bf6eac4d95666152cf778909285765a524d7d7a3c49",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_main_phase_preserves_full_price_without_attacking_entry",
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_native_paid_sneak_preserves_recipient_and_rejects_full_price_atomically",
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_other_turn_and_later_step_never_offer_full_price_or_sneak",
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_unpayable_sneak_never_leaves_ordinary_cost_available",
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_web_slinging_rejects_untapped_or_foreign_payment_then_returns_only_the_selected_creature"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_sneak_paid_window 7/7 OK."
+      ]
+    },
+    {
+      "rule_id": "702.190b",
+      "rule_text_sha256": "4156f1fbb9f01edeb9df0a0efb4343021d0c1a0aee0b5c7b4f3291ce2d9fe378",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_main_phase_preserves_full_price_without_attacking_entry",
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_native_paid_sneak_preserves_recipient_and_rejects_full_price_atomically",
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_other_turn_and_later_step_never_offer_full_price_or_sneak",
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_unpayable_sneak_never_leaves_ordinary_cost_available",
+        "tests.test_sneak_paid_window.PaidReturnRuntimeTests.test_web_slinging_rejects_untapped_or_foreign_payment_then_returns_only_the_selected_creature"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 executed GREEN on 6d3befa08: tests.test_sneak_paid_window 7/7 OK."
       ]
     },
     {
