@@ -36,6 +36,12 @@ from .rules.noncast_creature_entry_exile import (
     NONCAST_CREATURE_ENTRY_EXILE_KIND,
     ResolvedNoncastCreatureEntryExile,
 )
+from .rules.combat_damage_reflection import (
+    EYE_FOR_AN_EYE_KIND,
+    MIRROR_STRIKE_KIND,
+    ResolvedNextSourceDamageReflect,
+    ResolvedUnblockedAttackerRedirect,
+)
 from .rules.turn_controlled_graveyard_exile_return import (
     COSMIC_INTERVENTION_KIND,
     ResolvedTurnControlledGraveyardExileReturn,
@@ -473,6 +479,8 @@ ContinuousJournalEffect: TypeAlias = (
     | ResolvedChosenAttackTurn
     | ResolvedNoncastCreatureEntryExile
     | ResolvedTurnControlledGraveyardExileReturn
+    | ResolvedNextSourceDamageReflect
+    | ResolvedUnblockedAttackerRedirect
 )
 
 
@@ -523,6 +531,10 @@ def continuous_journal_effect_from_dict(
             return ResolvedNoncastCreatureEntryExile.from_dict(value)
         if value["effect_kind"] == COSMIC_INTERVENTION_KIND:
             return ResolvedTurnControlledGraveyardExileReturn.from_dict(value)
+        if value["effect_kind"] == EYE_FOR_AN_EYE_KIND:
+            return ResolvedNextSourceDamageReflect.from_dict(value)
+        if value["effect_kind"] == MIRROR_STRIKE_KIND:
+            return ResolvedUnblockedAttackerRedirect.from_dict(value)
         if value['effect_kind'] == LINKED_DEPARTURE_EXILE_KIND:
             return ResolvedLinkedDepartureExile.from_dict(value)
         if value['effect_kind']==LIBRARY_SEARCH_TEMP_KIND:return ResolvedLibrarySearchProhibition.from_dict(value)

@@ -228,3 +228,24 @@ def collect_noncast_creature_entry_exile_effects(host, subjects) -> tuple[Replac
                         if replacement is not None:
                             effects.append(replacement)
     return tuple(effects)
+
+
+def commit_noncast_creature_entry_exile(host, *, source_ref: str, nontoken_only: bool, capability_registry=None):
+    """Commit a turn-scoped non-cast creature entry exile shield (fail-closed if capability unregistered)."""
+    from ..continuous_effect_state import commit_continuous_effect
+    from ..errors import GameRuleError
+    from .capabilities import load_default_capability_registry
+
+    registry = load_default_capability_registry() if capability_registry is None else capability_registry
+    if registry.capability(NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY) is None:
+        raise GameRuleError(f"Unsupported capability: {NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY}")
+    if type(source_ref) is not str or not source_ref or type(nontoken_only) is not bool:
+        raise GameRuleError("Non-cast creature entry exile shield requires exact source and nontoken_only flag")
+    shield = ResolvedNoncastCreatureEntryExile(
+        effect_id=host._next_ref("NCE"),
+        source_id=source_ref,
+        timestamp=host._next_zone_timestamp(),
+        nontoken_only=nontoken_only,
+    )
+    commit_continuous_effect(host.state, shield)
+    return shield

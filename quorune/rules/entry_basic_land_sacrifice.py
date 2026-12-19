@@ -63,6 +63,46 @@ class EntryBasicLandSacrificeChoice:
             raise ValueError("Entry land sacrifice choice fields are closed")
         return cls(**raw)
 
+    def current_card(self, host):
+        card = host.state.cards.get(self.object_id)
+        if (
+            card is None
+            or card.phased_out
+            or card.controller != self.actor
+            or card.zone != "battlefield"
+            or card.ref != self.ref
+            or card.logical_object_id != self.incarnation
+        ):
+            raise ValueError("The selected land sacrifice has left its captured battlefield incarnation")
+        data = host._effective_card_data(card)
+        if self.subtype not in host._type_parts(str(data.get("type_line") or ""))[1]:
+            raise ValueError(f"The selected permanent must still be a {self.subtype.capitalize()}")
+        return card
+
+
+def paid_sacrifice_selection(event) -> EntryBasicLandSacrificeChoice | None:
+    value = event.payload.get(ENTRY_LAND_SACRIFICE_FIELD)
+    return None if value is None or value == "decline" else EntryBasicLandSacrificeChoice.from_dict(value)
+
+
+def require_prepared_sacrifice(parent, plan) -> EntryBasicLandSacrificeChoice:
+    from ..zone_trigger_events import ZoneTransitionKind
+
+    paid = paid_sacrifice_selection(parent.event)
+    if (
+        paid is None
+        or plan.object_id != paid.object_id
+        or plan.logical_object_id != paid.incarnation
+        or plan.event.payload.get("object_ref") != paid.ref
+        or plan.origin != "battlefield"
+        or plan.requested_destination != "graveyard"
+        or plan.state_revision != parent.state_revision
+        or plan.transition_kind is not ZoneTransitionKind.SACRIFICE
+        or plan.entry_basic_land_sacrifice is not None
+    ):
+        raise ValueError("Prepared entry sacrifice does not match its exact battlefield selection")
+    return paid
+
 
 @dataclass(frozen=True, slots=True)
 class EntryBasicLandSacrificeHandler:

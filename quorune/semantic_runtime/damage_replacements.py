@@ -1232,7 +1232,12 @@ class DamageReplacementRegistry(
 @lru_cache(maxsize=1)
 def default_damage_replacement_registry() -> DamageReplacementRegistry:
     from .damage_permissions import StaticUnpreventableDamageHandler
+    from ..rules.combat_damage_counters_mill import (
+        COMBAT_DAMAGE_COUNTERS_MILL_CAPABILITY,
+        CombatDamageCountersMillHandler,
+    )
     from ..rules.source_qualified_damage_double import SourceQualifiedDamageDoubleHandler
+    capabilities = load_default_capability_registry()
     registry = DamageReplacementRegistry(
         (
             DamageQuantityReplacementHandler(),
@@ -1266,9 +1271,14 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
             ),
             FixedCounterPreventionHandler(),
             StaticUnpreventableDamageHandler(),
+            *(
+                (CombatDamageCountersMillHandler(),)
+                if capabilities.capability(COMBAT_DAMAGE_COUNTERS_MILL_CAPABILITY) is not None
+                else ()
+            ),
         )
     )
-    return registry.freeze_with_capabilities(load_default_capability_registry())
+    return registry.freeze_with_capabilities(capabilities)
 
 
 def _damage_replacement_programs_for_current_source(host, source, zone):
