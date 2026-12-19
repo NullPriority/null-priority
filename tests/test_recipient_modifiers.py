@@ -96,7 +96,9 @@ class RecipientModifierTests(unittest.TestCase):
         rows=((row,{'mana_cost':'{C/W}{C/U}{C/B}{C/R}{C/G}'},'card'),)
         for reduction in (Reduction.DEVOTION,Reduction.COLORED_MANA_SYMBOLS):
             self.assertEqual(1,reduce_public_quantity(rows,reduction,mana_colors=('W',)))
-            self.assertEqual(2,reduce_public_quantity(rows,reduction,mana_colors=('W','U')))
+        self.assertEqual(2,reduce_public_quantity(rows,Reduction.DEVOTION,mana_colors=('U','W')))
+        with self.assertRaises(ValueError):
+            reduce_public_quantity(rows,Reduction.COLORED_MANA_SYMBOLS,mana_colors=('W','U'))
 
     def test_earlier_copy_color_type_and_base_layers_precede_recipient_quantities(self):
         state=CharacteristicState('recipient',power=2,toughness=6,colors={'G'},mana_cost='{G}',card_types={'Creature'},subtypes={'Human'})

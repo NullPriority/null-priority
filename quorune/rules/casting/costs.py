@@ -441,8 +441,9 @@ def _additional_x_with_free_mana(host, seat, card, program, *, suppress_source_c
 def _printed_or_fixed_cast_base(host, seat, card, program, *, x_value, hint, cast_without_mana,
                                 alternative_base, suppress_source_costs, resolving_paid_zone):
     from ..casting_additional_costs import valid_announced_x
+    from .proposal import _strict_cast_declaration
 
-    if x_value is not None and not valid_announced_x(x_value):
+    if x_value is not None and _strict_cast_declaration(host.state) and not valid_announced_x(x_value):
         return None
     if alternative_base is None and not cast_without_mana:
         if resolving_paid_zone is not None:
@@ -1579,9 +1580,11 @@ def _announcement_for_payment(
     """Bind each target and mode search to its own server-derived payment X."""
     from .additional_zone_costs import ANNOUNCED_PITCH_X
     from ..casting_additional_costs import CostXBinding, valid_announced_x
+    from .proposal import _strict_cast_declaration
 
     declared = submission.get("x")
-    if declared is not None and not valid_announced_x(declared):
+    strict_x = host is None or _strict_cast_declaration(host.state)
+    if declared is not None and strict_x and not valid_announced_x(declared):
         return None
     policy = option.get("x_value_policy")
     if policy == "zero":

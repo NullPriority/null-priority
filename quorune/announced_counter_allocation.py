@@ -91,6 +91,17 @@ def validate_trigger_division(schema):
     if isinstance(damage, VariableDamageAllocationSpec):
         raise ValueError("Trigger damage requires a bound allocation total")
     if COUNTER_ALLOCATION_FIELD in schema:
+        allocation = schema[COUNTER_ALLOCATION_FIELD]
+        if isinstance(allocation, Mapping) and allocation.get("schema_version") == 2:
+            from .rules.paid_counter_slots import counter_child
+
+            total = allocation.get("total")
+            child = counter_child(total)
+            if (not total or type(allocation.get("schema_version")) is not int
+                    or FrozenMap(schema) != child.target_schema
+                    or any(type(schema["groups"][0][field]) is not int for field in ("min", "max"))):
+                raise ValueError("Paid counters require the original trigger target schema")
+            return
         validate_announced_counter_schema(schema)
 
 

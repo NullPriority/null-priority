@@ -193,6 +193,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         witness = None
         if prevent:
             witness = self.add(game.engine, "The Wanderer", seat="B", ref="NONCOMBAT-PREVENTION")
+            witness.counters["loyalty"] = 5
             self.assert_closed(game, witness)
         discard = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="CAST-DISCARD")
         hidden = self.add(game.engine, "Generic Bound Plains", seat="D", zone="hand", ref="UNRELATED-HAND")
@@ -330,6 +331,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game,card)
         if prevent:
             ward=self.add(game.engine,"The Wanderer",seat="C",ref="PREVENT-ACCEPTED-DAMAGE")
+            ward.counters["loyalty"] = 5
             self.assert_closed(game,ward)
         game.state.config.semantic_policy="trusted_only"
         self.prepare(game,mana={"C":2,"R":2})
