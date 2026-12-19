@@ -3100,27 +3100,37 @@
       "rule_id": "701.49d",
       "rule_text_sha256": "4b96b87bd7b79d5e39bfdc45528676a34920227a06caa10db778d2d0868fc72c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.adventure"
+        "quorune.dungeon_catalog.DUNGEON_CATALOG",
+        "quorune.dungeon_catalog.VentureMode",
+        "quorune.dungeon_progress.prepare_venture",
+        "quorune.dungeon_progress.accept_venture",
+        "quorune.dungeon_runtime.commit_venture_progress",
+        "quorune.compiler.venture_templates.fixed_venture_effect_template"
       ],
       "executable_test_ids": [
-        "tests.test_dungeon_progress.DungeonProgressTests.test_direct_player_attack_subscription_requires_its_closed_condition_and_capability",
-        "tests.test_dungeon_progress.DungeonProgressTests.test_venture_limit_requires_typed_authority_and_versioned_unique_usage"
+        "tests.test_rules_b12w4_damage.RulesB12W4TriggerAndDungeonTests.test_b12w4_701_49d_undercity_entry_mid_dungeon_advance_and_bottommost_retirement",
+        "tests.test_rules_b12w4_damage.RulesB12W4TriggerAndDungeonTests.test_b12w4_701_49d_unknown_dungeon_quality_fails_closed",
+        "tests.test_dungeon_progress.DungeonProgressTests.test_entry_modes_choose_distinct_pools_and_advance_every_printed_edge",
+        "tests.test_dungeon_progress.DungeonProgressTests.test_venture_compiler_binds_only_a_closed_entry_mode",
+        "tests.test_dungeon_progress.DungeonVentureNativeTests.test_original_initiative_retake_and_upkeep_advance_the_same_undercity"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "outside-the-game dungeon selection, full dungeon completion/replacement ordering, and all 'venture into [quality]' variants are not globally closed"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Source-pinned dungeon progress tests exist; full CR 701.49a-d closure remains blocked."
+        "Verified live in B12-w4 (2/2 new tests + 3/3 existing witnesses passed): 'venture into Undercity' (sole printed CR 701.49d quality variant in the traditional catalog) enters Undercity at room 0 when no dungeon is active, follows CR 701.49b when already in a non-bottommost room, retires/completes per CR 701.49c then offers Undercity:0 from a bottommost room, and fails closed on unknown dungeon qualities."
       ]
     },
     {

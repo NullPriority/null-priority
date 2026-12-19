@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 406 — Exile",
+  "family": "CR 406 \u2014 Exile",
   "cases": [
     {
       "rule_id": "406",
@@ -106,19 +106,16 @@
       "rule_id": "406.3",
       "rule_text_sha256": "94555c88907d9dd6e84859148edea9dc8380b205c3e43f890b8f311fde8b783e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.face_down",
-        "CardInstance.known_to",
-        "CardInstance.revealed_to",
-        "CommanderEngine.move_card",
-        "StateProjector._card_visible"
+        "quorune.zone_object_state.face_down_exile_viewers",
+        "quorune.zone_object_state.mark_library_card_exiled_face_down"
       ],
       "executable_test_ids": [
-        "tests.test_exile_rules.ExileRuleTests.test_default_exile_is_face_up_and_authorized_face_down_identity_is_scoped",
-        "tests.test_permissions_projection.ArbiterBoundaryTests.test_arbiter_does_not_learn_face_down_public_object_identity"
+        "tests.test_rules_b9w4_113_401_406.B9w4RulesTests.test_b9w4_406_3_face_down_exile_viewers_and_stay_lifecycle",
+        "tests.test_exile_rules.ExileRuleTests.test_default_exile_is_face_up_and_authorized_face_down_identity_is_scoped"
       ],
       "required_scenarios": [
         "positive",
@@ -131,17 +128,14 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "multiplayer",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "generic_exile_face_down_instruction_missing",
-        "look_authorization_is_not_distinct_from_remembered_identity",
-        "persistent_face_down_exile_look_grant_lifecycle_missing",
-        "face_down_exile_visibility_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary exile entry is face up and public, while a manually represented face-down object is redacted from unauthorized pilots and the arbiter. The engine does not generically create face-down exile, distinguish permission to examine from prior knowledge, or persist and revoke that permission across all pile and zone transitions, so the complete rule remains blocked."
+        "Proves face-down exile viewer authorization is scoped to the exact (identity, timestamp, method, source, viewer) stay, unviewed stays expose no viewers, and stale identity/timestamp/elimination/zone-exit/turn-face-up revoke access."
       ]
     },
     {

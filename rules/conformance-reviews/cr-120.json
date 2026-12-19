@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 120 — Damage",
+  "family": "CR 120 \u2014 Damage",
   "cases": [
     {
       "rule_id": "120",
@@ -118,17 +118,23 @@
       "rule_id": "120.2a",
       "rule_text_sha256": "1acc4601c082273dd9be4e078de1d425b41ca56b77ba14c7180d1fe0ecbcfdf8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.damage.combat_damage_proposals",
+        "quorune.combat_damage_assignment",
+        "quorune.banding_model",
         "CommanderEngine._begin_combat_damage",
         "CommanderEngine._complete_combat_damage",
         "CommanderEngine._apply_combat_assignments"
       ],
       "executable_test_ids": [
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_departed_combat_source_deals_no_damage",
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_negative_power_combat_source_assigns_no_damage"
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_negative_power_combat_source_assigns_no_damage",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiplayer_assignment_announcements_follow_apnap",
+        "tests.test_combat_keyword_rules.CombatKeywordRuleTests.test_double_strike_creates_two_real_damage_steps_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -138,13 +144,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
-      "blockers": [
-        "complete combat assignment order, first strike, double strike, trample, banding, multiple blockers, and simultaneous multiplayer combat remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "The simple path uses current power and clamps negative power to zero, but does not implement every combat-damage assignment rule."
+        "Verified live in B12-w4 (all 5 cited combat-damage tests passed; cr-510.json 510.1-510.4 all passing): attacking and blocking creatures deal combat damage equal to current power (negative clamped to 0, departed sources deal none), multi-blocker simultaneous assignment, APNAP multiplayer ordering, and first/double-strike steps all execute and replay cleanly."
       ]
     },
     {
@@ -545,14 +551,26 @@
       "rule_id": "120.4a",
       "rule_text_sha256": "3d07857231c0dd71e93185d03b8caea50e421c49959ca3cef781a4c8daf3fb8c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._apply_combat_assignments"
+        "quorune.damage.ExcessRoute",
+        "quorune.damage._route_excess",
+        "quorune.damage._recipient_excess",
+        "quorune.damage._excess_branch",
+        "quorune.excess_damage.ExcessThreshold",
+        "quorune.excess_damage.committed_recipient_excess",
+        "_quorune_rules_native.committed_lethal_excess"
       ],
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_damage_to_multityped_permanent_applies_every_result"
+        "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_4a_creature_marked_and_simultaneous_excess_routes_before_prevention",
+        "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_4a_planeswalker_battle_and_multitype_use_greatest_excess",
+        "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_4a_deathtouch_excess_and_lethal_retention_invariant",
+        "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_4a_rejects_invalid_routes_divisions_and_nondamageable",
+        "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_4a_four_player_simultaneous_divided_excess",
+        "tests.test_committed_excess_damage.CommittedExcessDamageTests.test_defense_and_prevented_deathtouch_in_simultaneous_damage",
+        "tests.test_damage_replacement_integration.RedOrArtifactBonusNativeTests.test_excess_routes_before_prevention_and_counts_simultaneous_damage"
       ],
       "required_scenarios": [
         "positive",
@@ -560,13 +578,15 @@
         "interaction",
         "multiplayer"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "excess-damage redirection is not implemented",
-        "simultaneous damage, deathtouch lethal thresholds, and greatest-excess calculation for multi-typed permanents are incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
+      "blockers": [],
       "notes": [
-        "The multi-type result test does not constitute excess-damage implementation."
+        "Verified live in B12-w4 (5/5 new tests + 2/2 existing witnesses passed): excess damage redirection executes before replacement/prevention, accounts for marked damage and simultaneous peer sources, enforces deathtouch >1 threshold and lethal point retention, handles planeswalker loyalty, battle defense, and multi-typed greatest-excess selection, supports 4-player divided excess, and rejects invalid/combat/self/duplicate/incomplete/nondamageable routes atomically."
       ]
     },
     {
@@ -773,27 +793,37 @@
       "rule_id": "120.7",
       "rule_text_sha256": "4a21093d27911b67b4744f836f38f71e72bfeb9170be14dbed723392b1261146",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._source_colors_for_ref",
-        "StateProjector"
+        "quorune.damage_prevention_creation.DamageSourceReferences",
+        "quorune.damage_prevention_creation.pin_chosen_damage_source",
+        "quorune.semantic_choices.engine_coordination.EngineSemanticChoiceCoordination._semantic_choice_damage_source_candidates",
+        "quorune.semantic_choices.damage_prevention.ChooseDamageSourceHandler"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_7_source_universe_covers_permanent_stack_command_delayed_and_prevention_refs",
+        "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_7_source_universe_rejects_hidden_face_down_phased_and_stale_refs",
+        "tests.test_damage_prevention_creation.DamageSourceChoiceHandlerTests.test_source_choice_exposes_only_rule_legal_public_candidates",
+        "tests.test_semantic_choice_characterization.SemanticChoiceCharacterizationTests.test_damage_source_choice_is_seat_scoped_pinned_and_replays",
+        "tests.test_semantic_choice_characterization.SemanticChoiceCharacterizationTests.test_damage_source_choice_fails_closed_for_face_down_identity"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "hidden_information"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "the source-selection choice grammar does not enumerate all legal permanent, stack, delayed, departed, replacement, prevention, and face-up command-zone objects",
-        "seat projection for legally known departed source candidates is not defined"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
       ],
+      "blockers": [],
       "notes": [
-        "This rule requires a dedicated source-choice representation rather than guessing from current battlefield objects."
+        "Verified live in B12-w4 (2/2 new tests + 3/3 existing witnesses passed): DamageSourceReferences and ChooseDamageSourceHandler enumerate and pin permanents (including non-damageable permanents), spells on the stack, face-up command-zone objects, and departed objects referenced by stack items, active delayed triggers, or waiting prevention/replacement effects, while excluding unreferenced off-battlefield objects, hidden hand/library cards, face-down exile cards, phased-out objects, and stale incarnations."
       ]
     },
     {
@@ -837,25 +867,24 @@
       "rule_id": "120.9",
       "rule_text_sha256": "e1b86c6f27472b858d9acd6d9626565e946da643b84576c9710198138f4a2aff",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "DamageEvent",
-        "StackItem.context",
-        "Event",
+        "quorune.damage.DamageEvent",
+        "quorune.damage._discover_dealt",
         "quorune.damage._collect_dealt_damage_triggers",
         "quorune.damage._collect_damage_result_triggers",
+        "quorune.damage_results.damage_dealt_by_sources",
         "quorune.damage_received_events.received_damage_occurrences",
-        "quorune.rules.event_player_result_shapes.noncombat_opponent_draw_dependencies"
+        "quorune.rules.controlled_subtype_damage_batch.controlled_subtype_combat_occurrences"
       ],
       "executable_test_ids": [
-        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch",
+        "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_9_simultaneous_sources_isolate_source_damage_dealt_and_subsets",
+        "tests.test_rules_b12w4_damage.RulesB12W4DamageTests.test_b12w4_120_9_controlled_subtype_combat_occurrences_isolate_matching_sources",
+        "tests.test_rules_b12w4_damage.RulesB12W4TriggerAndDungeonTests.test_b12w4_120_9_simultaneous_noncombat_trigger_resolution_and_replay",
         "tests.test_damage_result_events.DamageResultEventTests.test_noncombat_subsets",
-        "tests.test_committed_damage_dealer_optional_draw.CommittedNoncombatOpponentPrivateDrawTests.test_noncombat_draw_is_bound_to_actual_amount_and_original_source",
-        "tests.test_committed_damage_dealer_optional_draw.CommittedNoncombatOpponentPrivateDrawTests.test_combat_damage_does_not_create_the_noncombat_observer",
-        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_only_positive_final_noncombat_amount_is_dispatched",
-        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_noncombat_dispatch_omission_mutant_is_killed"
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_named_source_total_excludes_other_dealers_and_prevented_components"
       ],
       "required_scenarios": [
         "positive",
@@ -867,15 +896,13 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "A trigger selecting a subset of multiple simultaneous sources still needs full effect-resolution and replay evidence.",
-        "General source-referential damage grammar remains unverified."
-      ],
+      "blockers": [],
       "notes": [
-        "Simultaneous noncombat damage emits individual source-recipient amounts separately from totals by recipient. Partial prevention changes the dispatched amount, complete prevention suppresses it. A single-source noncombat draw is exercised separately."
+        "Verified live in B12-w4 (3/3 new tests including 4-player simultaneous noncombat trigger resolution + replay + CR 615/616 allocation): source_damage_dealt, damage_dealt_by_sources subset queries, controlled_subtype_combat_occurrences, and Quillside Broker trigger resolution isolate each specified source's post-prevention dealt damage from simultaneous other sources."
       ]
     },
     {

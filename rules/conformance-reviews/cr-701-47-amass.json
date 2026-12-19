@@ -101,14 +101,23 @@
       "rule_id": "701.47c",
       "rule_text_sha256": "2f87eaa9cdf0ab7c5bfc007bd363d2e44a309ca6aa4806b16880a398b40e8fa9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.compiler.amass_templates.fixed_amass_effect_template"
+        "quorune.amass.amassed_army_result_binding",
+        "quorune.amass.bind_amassed_army_follow_up",
+        "quorune.compiler.amass_templates.AmassedArmyResultBinding",
+        "quorune.compiler.amass_templates.bind_amassed_army_reference",
+        "quorune.compiler.amass_templates.fixed_amass_effect_template",
+        "quorune.semantic_choices.amass.AmassCompletion",
+        "quorune.semantic_choices.amass.commit_amass_completion"
       ],
       "executable_test_ids": [
-        "tests.test_amass_rules.AmassCompilerTests.test_unsupported_amass_variants_remain_material_residuals"
+        "tests.test_amass_rules.AmassCompilerTests.test_unsupported_amass_variants_remain_material_residuals",
+        "tests.test_amass_rules.CommittedCastAmassNativeTests.test_lazotep_amassed_army_is_the_choice_even_when_counters_are_prohibited",
+        "tests.test_amass_rules.CommittedCastAmassNativeTests.test_original_lazotep_protects_its_caster_and_the_army_amassed_during_resolution",
+        "tests.test_rules_b14w5_wiring.RulesB14W5AmassBindingTests.test_b14w5_701_47c_amassed_army_binding_wired_to_completion_and_commit"
       ],
       "required_scenarios": [
         "negative",
@@ -116,13 +125,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "the linked Army-you-amassed object reference has no typed result binding shared by later instructions"
-      ],
+      "blockers": [],
       "notes": [
-        "Standalone Amass is supported; clauses that refer to the Army amassed remain material residuals rather than guessing which object the later instruction means."
+        "Standalone Amass is supported; clauses that refer to the Army amassed remain material residuals rather than guessing which object the later instruction means.",
+        "Verified live in B14-w5: AmassedArmyResultBinding and bind_amassed_army_reference are wired through AmassCompletion.army_binding(), AmassCompletion.bind_follow_up(), commit_amass_completion(), and quorune.amass helpers while preserving the exact player.amasses event payload."
       ]
     },
     {

@@ -4458,27 +4458,29 @@
       "rule_id": "113.10a",
       "rule_text_sha256": "0640e65cb80e720f4a59cfb621cf397a5dbe76efae96ec3de56ac9401d96a48b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.granted_activation_model.GrantedActivatedAbilitySpec",
+        "quorune.granted_activation_model.GrantingAttachmentPayment"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9w4_113_401_406.B9w4RulesTests.test_b9w4_113_10a_granted_activation_instructions_are_part_of_ability"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_10a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.10a (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Proves activation instructions (sorcery_speed, mana_spend_restriction, activation_grantor, granting_attachment_payment) become part of the granted activated ability, round-trip cleanly, and fail closed on schema/version violations."
       ]
     },
     {
@@ -4750,27 +4752,30 @@
       "rule_id": "113.3a",
       "rule_text_sha256": "70364b79fb0786328b5907506ca7e1e1a0dc8c587ddfa2a07eba17c5df313dc7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.compiler.program_composition.generated_node_groups",
+        "quorune.compiler.program_composition._validated_group_identity",
+        "quorune.compiler.program_composition._resolution_destination"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9w4_113_401_406.B9w4RulesTests.test_b9w4_113_3a_spell_ability_vs_nonspell_classification_and_resolution"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_3a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.3a (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Proves instant/sorcery spell_ability nodes compose into one resolving spell ability (graveyard destination), while activated, triggered, and static nodes remain separate and cannot be mixed into a composed spell group."
       ]
     },
     {
@@ -4991,27 +4996,29 @@
       "rule_id": "113.6c",
       "rule_text_sha256": "9003f2df6741c68ad4e2c280d93358b393224495e5356073d9c91976d15e9d3d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.abilities._ability_zones",
+        "quorune.abilities.activation_origin_allowed"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9w4_113_401_406.B9w4RulesTests.test_b9w4_113_6c_negative_zone_exclusion_harness"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6c (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Proves negative zone-exclusion clauses function in all non-excluded zones including outside_game and pregame, intersect cumulatively with positive clauses, ignore quoted grants, reject full exclusion, and cannot widen printed origins."
       ]
     },
     {
@@ -5226,27 +5233,29 @@
       "rule_id": "113.6k",
       "rule_text_sha256": "d7b415e5bc46dca4b39f1576443dc17e749cd28c34216693ff7342ba6a279c0a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.trigger_discovery.semantic_event_matches",
+        "quorune.discard_effect_origin.event_source_zone"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_rules_b9w4_113_401_406.B9w4RulesTests.test_b9w4_113_6k_off_battlefield_trigger_condition_matrix"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6k_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6k (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Proves off-battlefield trigger conditions match strictly in their active zone(s) or PUBLIC_DISCARD_DESTINATION_SCOPE, do not fire from the battlefield, and coexist independently with sibling battlefield trigger conditions."
       ]
     },
     {
