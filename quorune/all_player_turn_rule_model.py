@@ -77,10 +77,13 @@ def has_all_player_turn_rule(journal, kind: AllPlayerTurnRule) -> bool:
 
 
 def has_player_turn_rule(journal, kind: AllPlayerTurnRule, player: str | None) -> bool:
+    from .maximum_hand_size import collect_game_rule_effects
+
     return any(
-        isinstance(effect, ResolvedAllPlayerTurnRule) and effect.rule is kind
-        and (effect.player is None or effect.player == player)
-        for effect in journal or ()
+        entry.kind == "player_turn_rule"
+        and entry.spec.rule is kind
+        and (entry.spec.player is None or entry.spec.player == player)
+        for entry in collect_game_rule_effects(journal or ())
     )
 
 

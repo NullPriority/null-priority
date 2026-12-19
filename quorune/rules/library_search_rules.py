@@ -16,8 +16,12 @@ class LibrarySearchConstraint:
 
 
 def library_search_constraint(host,player,*,library_owner=None):
+    from ..maximum_hand_size import collect_game_rule_effects
     from ..semantic_runtime.action_permissions import ActionPermissionKind,controller_action_permissions
-    prohibited=any(isinstance(effect,ResolvedLibrarySearchProhibition) for effect in host.state.continuous_effects or ())
+    prohibited=any(
+        entry.kind=='library_search_prohibition'
+        for entry in collect_game_rule_effects(host.state.continuous_effects or ())
+    )
     limits=[]
     for permission in controller_action_permissions(host,player):
         if permission.kind is not ActionPermissionKind.LIBRARY_SEARCH_RULE:continue

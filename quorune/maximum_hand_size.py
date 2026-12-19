@@ -367,10 +367,14 @@ def _hand_size_rule_applies(host, spec, source, seat: str) -> bool:
 
 @characteristic_read_method
 def _current_hand_size_rules(host: MaximumHandSizeHost, seat: str):
+    journal = tuple(host.state.continuous_effects or ())
     rows = [
-        (effect.timestamp, NoMaximumHandSizeSpec())
-        for effect in host.state.continuous_effects or ()
-        if isinstance(effect, ResolvedNoMaximumHandSize) and effect.controller == seat
+        (entry.timestamp, entry.spec)
+        for entry in collect_game_rule_effects(journal)
+        if entry.kind == "hand_size_no_max"
+        and entry.order_key < len(journal)
+        and isinstance((raw := journal[entry.order_key]), ResolvedNoMaximumHandSize)
+        and raw.controller == seat
     ]
     for source in host.state.cards.values():
         if source.zone != "battlefield" or source.phased_out:

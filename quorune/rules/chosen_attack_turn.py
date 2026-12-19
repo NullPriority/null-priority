@@ -87,8 +87,13 @@ def is_closed_chosen_attack_turn_program(program):
 
 
 def current_chosen_attack_turns(state, player):
-    return tuple(rule for rule in state.continuous_effects or ()
-                 if isinstance(rule, ResolvedChosenAttackTurn) and rule.turn.is_current(state, player))
+    from ..maximum_hand_size import collect_game_rule_effects
+
+    return tuple(
+        entry.spec
+        for entry in collect_game_rule_effects(state.continuous_effects or ())
+        if entry.kind == "chosen_attack_turn" and entry.spec.turn.is_current(state, player)
+    )
 
 
 def chosen_attack_turn_prohibits(state, card, player):

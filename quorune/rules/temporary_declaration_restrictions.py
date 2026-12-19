@@ -212,12 +212,14 @@ def current_declaration_restrictions(
 ) -> tuple[CurrentDeclarationRestriction, ...]:
     """Compose live static restrictions with resolution-created rules."""
 
+    from ..maximum_hand_size import collect_game_rule_effects
+
     result: list[CurrentDeclarationRestriction] = []
     live_rules = any(
-        isinstance(effect, ResolutionDeclarationRuleEffect)
-        and isinstance(effect.restriction, DeclarationRestrictionTemplate)
-        and effect.live_query is not None
-        for effect in host.state.continuous_effects or ()
+        entry.kind == "resolution_declaration_rule"
+        and isinstance(entry.spec.restriction, DeclarationRestrictionTemplate)
+        and entry.spec.live_query is not None
+        for entry in collect_game_rule_effects(host.state.continuous_effects or ())
     )
     for source in sorted(
         host.state.cards.values(), key=lambda value: value.ref

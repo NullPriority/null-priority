@@ -12,7 +12,6 @@ from ..abilities import ActivatedAbility
 from ..attachments import attached_player_seat
 from ..carddb import CardDatabase
 from ..continuous_effect_model import ContinuousObjectIdentity
-from ..declaration_rule_effects import ResolvedActivationProhibition
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import ObjectQueryResult, object_matches_query
 from ..rules.capabilities import load_default_capability_registry
@@ -444,7 +443,8 @@ class ActivationRestrictionHost(Protocol):
 def _resolved_activation_prohibitions(state, source, candidate_name) -> list[ActivationProhibition]:
     from ..continuous_effect_state import active_resolution_declaration_rule_effects
 
-    if not getattr(state, "continuous_effects", None):
+    journal = getattr(state, "continuous_effects", None)
+    if not journal:
         return []
     restrictions = [
         ActivationProhibition(effect.source_id, str(candidate_name),
@@ -452,12 +452,14 @@ def _resolved_activation_prohibitions(state, source, candidate_name) -> list[Act
         for effect in active_resolution_declaration_rule_effects(state, source) if effect.forbid_activations
     ]
     if source.zone == "battlefield" and not source.phased_out:
+        from ..maximum_hand_size import collect_game_rule_effects
+
         identity = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
         restrictions.extend(
-            ActivationProhibition(effect.source_id, str(candidate_name),
+            ActivationProhibition(entry.spec.source_id, str(candidate_name),
                                   "resolution.original-permanent.activation-prohibition.v1", "resolved_activation_prohibition")
-            for effect in state.continuous_effects
-            if isinstance(effect, ResolvedActivationProhibition) and effect.subject == identity
+            for entry in collect_game_rule_effects(journal)
+            if entry.kind == "activation_prohibition" and entry.spec.subject == identity
         )
     return restrictions
 
