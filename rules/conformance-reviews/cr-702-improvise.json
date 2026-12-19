@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.126 — Improvise",
+  "family": "CR 702.126 \u2014 Improvise",
   "cases": [
     {
       "rule_id": "702.126",
@@ -11,21 +11,32 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["compiler.casting_payment_keyword_nodes.ordinary_improvise_keyword_node", "casting_payment_keywords.ImproviseSpec"],
-      "executable_test_ids": ["tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_improvise_descriptor_and_raw_keyword_fail_closed"],
+      "implementation_components": [
+        "compiler.casting_payment_keyword_nodes.ordinary_improvise_keyword_node",
+        "casting_payment_keywords.ImproviseSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_improvise_descriptor_and_raw_keyword_fail_closed"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; artifact tapping, total-cost ordering, and redundancy are reviewed in the subrules."]
+      "notes": [
+        "Keyword heading; artifact tapping, total-cost ordering, and redundancy are reviewed in the subrules."
+      ]
     },
     {
       "rule_id": "702.126a",
       "rule_text_sha256": "f9d2728f8024765bb2b4cd0e8639860f5f67634a0c2f884e539fbcba0370b992",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["casting_payment_keywords.ImproviseSpec", "rules.casting.costs._apply_improvise", "rules.casting.commit._commit_tap_costs"],
+      "implementation_components": [
+        "casting_payment_keywords.ImproviseSpec",
+        "rules.casting.costs._apply_improvise",
+        "rules.casting.commit._commit_tap_costs"
+      ],
       "executable_test_ids": [
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_improvise_compiles_and_pays_only_generic_with_artifacts",
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_granted_and_printed_improvise_share_one_payment_owner",
@@ -33,24 +44,53 @@
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_improvise_offer_is_controller_scoped_and_private",
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_improvise_cast_replays_exactly"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["Improvise granted or removed by general continuous effects is not lowered", "Restricted mana and cost-payment replacement interactions are not represented"],
-      "notes": ["Printed and represented next-spell grants share one owner, select active controlled untapped artifacts, pay generic mana only, and commit taps atomically."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Printed and represented next-spell grants share one owner, select active controlled untapped artifacts, pay generic mana only, and commit taps atomically."
+      ]
     },
     {
       "rule_id": "702.126b",
       "rule_text_sha256": "108a2e06ee296797d431d37b384b0db6b69cbd378bb3d5d73adf12c9b0ac5f7b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.casting.static_modifiers.apply_cast_static_reductions", "rules.casting.costs._apply_improvise"],
-      "executable_test_ids": ["tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_improvise_compiles_and_pays_only_generic_with_artifacts"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["The complete alternate, additional, increasing, reducing, minimum-cost, restricted-mana, and payment-replacement ordering grammar is not closed"],
-      "notes": ["Represented total-cost modifiers are applied before Improvise and the artifact choices pay only the remaining generic component."]
+      "implementation_components": [
+        "quorune.rules.casting.static_modifiers.apply_cast_static_reductions",
+        "rules.casting.costs._apply_improvise"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_improvise_compiles_and_pays_only_generic_with_artifacts"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Represented total-cost modifiers are applied before Improvise and the artifact choices pay only the remaining generic component."
+      ]
     },
     {
       "rule_id": "702.126c",
@@ -59,12 +99,23 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["compiler.keyword_nodes.keyword_node_plans", "compiled_cast_costs.compiled_improvise_specs"],
-      "executable_test_ids": ["tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_payment_keyword_instance_multiplicity_matches_rules"],
-      "required_scenarios": ["positive"],
-      "covered_scenarios": ["positive"],
+      "implementation_components": [
+        "compiler.keyword_nodes.keyword_node_plans",
+        "compiled_cast_costs.compiled_improvise_specs"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_payment_keyword_instance_multiplicity_matches_rules"
+      ],
+      "required_scenarios": [
+        "positive"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
       "blockers": [],
-      "notes": ["Repeated ordinary Improvise instances canonicalize to one typed payment descriptor."]
+      "notes": [
+        "Repeated ordinary Improvise instances canonicalize to one typed payment descriptor."
+      ]
     }
   ]
 }

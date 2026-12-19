@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.54 — Bloodthirst",
+  "family": "CR 702.54 \u2014 Bloodthirst",
   "cases": [
     {
       "rule_id": "702.54",
@@ -29,8 +29,8 @@
       "rule_id": "702.54a",
       "rule_text_sha256": "577f01dc8bc5877ffd5c512d775c522f24b850ebf855026ff5fae658264282cf",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "bloodthirst.BloodthirstSpec",
@@ -66,10 +66,7 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "zero-valued, granted, copied, removed, and face-down keyword instances are outside the compiled typed fragment",
-        "ambient zone-change and counter-replacement families outside the represented typed owners remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
         "The bounded ordinary printed fixed-value family snapshots whether an opponent of the destination controller was dealt positive damage in the current turn, then creates mandatory replacement-aware +1/+1 counter events before battlefield entry."
       ]

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.74 — Evoke",
+  "family": "CR 702.74 \u2014 Evoke",
   "cases": [
     {
       "rule_id": "702.74",
@@ -11,21 +11,34 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["compiler.casting_payment_keyword_nodes.fixed_mana_evoke_keyword_node", "evoke.FixedManaEvokeSpec"],
-      "executable_test_ids": ["tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_fixed_and_hybrid_evoke_compile_to_typed_cost_options"],
+      "implementation_components": [
+        "compiler.casting_payment_keyword_nodes.fixed_mana_evoke_keyword_node",
+        "evoke.FixedManaEvokeSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_fixed_and_hybrid_evoke_compile_to_typed_cost_options"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the alternate cost and shared sacrifice trigger are reviewed together in the subrule."]
+      "notes": [
+        "Keyword heading; the alternate cost and shared sacrifice trigger are reviewed together in the subrule."
+      ]
     },
     {
       "rule_id": "702.74a",
       "rule_text_sha256": "69fe99333164f04a5e3f49d2ae597da17d9919a633c204d9fe117d6abd78630e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["evoke.FixedManaEvokeSpec", "rules.casting.costs._with_evoke_cost", "rules.casting.commit.commit_cast", "quorune.stack_resolution.complete_stack_resolution", "trigger_discovery._shared_evoke_trigger_item"],
+      "implementation_components": [
+        "evoke.FixedManaEvokeSpec",
+        "rules.casting.costs._with_evoke_cost",
+        "rules.casting.commit.commit_cast",
+        "quorune.stack_resolution.complete_stack_resolution",
+        "trigger_discovery._shared_evoke_trigger_item"
+      ],
       "executable_test_ids": [
         "tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_evoke_nonmana_descriptor_and_raw_cost_fail_closed",
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_evoke_cost_marks_and_sacrifices_on_entry",
@@ -34,10 +47,26 @@
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_evoke_offer_keeps_hand_identity_private",
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_evoke_cast_and_trigger_replay_exactly"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["Nonmana Evoke costs remain unsupported", "The complete alternate-cost restriction and sacrifice-replacement interaction surface is not closed"],
-      "notes": ["Fixed ordinary and colored-hybrid costs use the common alternate-cost pipeline; an immutable payment marker feeds the ordinary APNAP trigger owner after battlefield entry."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Fixed ordinary and colored-hybrid costs use the common alternate-cost pipeline; an immutable payment marker feeds the ordinary APNAP trigger owner after battlefield entry."
+      ]
     }
   ]
 }

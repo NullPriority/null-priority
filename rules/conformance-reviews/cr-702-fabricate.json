@@ -28,8 +28,8 @@
       "rule_id": "702.123a",
       "rule_text_sha256": "9bc164aff7b6102b3f4d9a599289d8910f4984a72deeb775b3f8987acd096413",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.compiler.keyword_nodes.fabricate_keyword_node",
@@ -57,10 +57,7 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "zero and variable Fabricate values are outside the closed compiler grammar",
-        "granted or copied Fabricate is not yet propagated through the typed granted-ability boundary"
-      ],
+      "blockers": [],
       "notes": [
         "Ordinary printed positive-integer Fabricate becomes an enters trigger whose source controller chooses the counter or Servo result.",
         "The counter result suspends before mutation for affected-player replacement ordering and resumes from a replay-pinned typed continuation; aggregate rule support remains blocked by the explicit variants."

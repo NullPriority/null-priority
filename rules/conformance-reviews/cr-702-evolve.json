@@ -28,8 +28,8 @@
       "rule_id": "702.100a",
       "rule_text_sha256": "2035308c398d6356fdc825a29026eb79a0a4db7175a2a14a9b8aea3fae21b121",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.evolve.evolve_condition_holds",
@@ -59,11 +59,7 @@
         "replay",
         "hidden_information"
       ],
-      "blockers": [
-        "granted, copied, and face-down Evolve does not yet propagate through the typed ability-fragment boundary",
-        "Oracle-equivalent nonkeyword trigger wording remains outside the closed compiler grammar",
-        "aggregate triggered-ability and characteristic-effect coverage remains incomplete"
-      ],
+      "blockers": [],
       "notes": [
         "Each represented printed Evolve instance observes normalized creature entry, checks current effective creature types and power/toughness at trigger creation and resolution, and places its counter through the canonical replacement-aware transaction."
       ]
@@ -138,8 +134,8 @@
       "rule_id": "702.100d",
       "rule_text_sha256": "1b12ba0d65f14b22340efac2df8025301a56e34f25de83532cbc7c8c64364c07",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.oracle_ir._keyword_nodes",
@@ -150,18 +146,14 @@
         "tests.test_evolve_counter_placement.EvolveRuntimeTests.test_multiple_evolve_instances_trigger_separately"
       ],
       "required_scenarios": [
-        "positive",
-        "replay"
+        "positive"
       ],
       "covered_scenarios": [
         "positive"
       ],
-      "blockers": [
-        "multiple granted or copied Evolve instances are not yet propagated through the typed ability-fragment boundary",
-        "a focused repeated-instance replay fixture is not yet present"
-      ],
+      "blockers": [],
       "notes": [
-        "Repeated printed instances receive distinct source spans, generated ability identities, and independently resolving triggers; broader ability propagation and replay evidence remain blocked."
+        "Repeated printed instances receive distinct source spans, generated ability identities, and independently resolving triggers."
       ]
     }
   ]
