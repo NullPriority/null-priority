@@ -1379,6 +1379,15 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
     if draw_life := activated_table_draw_life_template(ability, material, public_timing=public_timing):
         template, effects, targets, mechanics = draw_life
         return ability, template, effects, targets, mechanics, ()
+    if " ".join(material.casefold().split()) == (
+        "you draw a card and lose 1 life. then if your library has no cards in it, you win the game."
+    ) and ability.zones == ("battlefield",) and not ability.mana_ability and not ability.sorcery_speed and not ability.activation_conditions and public_timing is None:
+        from ..rules.activated_draw_loss_empty_library_win import (
+            MECHANICS as EMPTY_WIN_MECHANICS,
+            TEMPLATE as EMPTY_WIN_TEMPLATE,
+            draw_loss_empty_library_win_effects,
+        )
+        return ability, EMPTY_WIN_TEMPLATE, draw_loss_empty_library_win_effects(draw_count=1, life_loss=1), None, EMPTY_WIN_MECHANICS, ()
     guarded = guarded_loyalty_token_damage(
         material, ability, source_name=card_name,
         compile_effect=lambda body: effect_template(body, card_name=card_name),

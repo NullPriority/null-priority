@@ -393,6 +393,9 @@ def loyalty_spell_result_runtime_dependencies(program):
             and QUALITY_CAPABILITY in program.capability_dependencies
             and QUALITY_CAPABILITY in entry_subtype_reanimation_node_capabilities(program.effects, program.target_schema)):
         return ()
+    from .activated_draw_loss_empty_library_win import program_dependencies as draw_loss_empty_win_deps
+    if draw_loss_empty_win_deps(program):
+        return ()
     if (not {CAPABILITY, CAPTURED_COUNTER_FLYING_CAPABILITY,
              LOYALTY_IMPULSE_CHOICE_CAPABILITY, HAND_COUNT_COUNTERS_CAPABILITY}.intersection(program.capability_dependencies)
             and MECHANIC not in program.coverage
