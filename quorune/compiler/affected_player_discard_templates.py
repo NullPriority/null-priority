@@ -305,6 +305,25 @@ def damage_player_discard_result(binding, body: str):
             ({**effect, EQUIPPED_DAMAGE_DISCARD_PLAYER_FIELD: 1}, *untap.effects), None,
             (*mechanics, *untap.mechanics, EQUIPPED_DAMAGE_DISCARD_UNTAP_MECHANIC),
         ), False
+    if (
+        (binding.event.value, binding.variant, binding.active_zone)
+        == ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+        and body == binding.body
+        and body.casefold()
+        == "that player discards a card and you create a tapped 2/2 black zombie creature token."
+    ):
+        from .token_templates import fixed_token_creation_effect_template
+
+        discard = damage_player_discard_result(binding, "That player discards a card.")
+        token = fixed_token_creation_effect_template("Create a tapped 2/2 black Zombie creature token.")
+        if discard is None or token is None:
+            return None
+        _, (discard_effect,), _, mechanics = discard[0]
+        return (
+            "combat-player-discard-and-token-v1",
+            (discard_effect, token.effect), None,
+            (*mechanics, *token.mechanics),
+        ), False
     if (binding.event.value == "damage.dealt.self" and binding.active_zone == "battlefield"
             and body == binding.body
             and (discard_first := native.DamageEventBindings.discard_draw_order(binding.variant, body)) is not None):

@@ -164,6 +164,38 @@ def unblocked_defender_poison_program_capabilities(program):
     return ()
 
 
+def attached_attack_defender_rad_node_capabilities(effects, target_schema):
+    from ..rad_counter_model import RAD_CAPABILITY, is_defending_player_rad_effect
+
+    if target_schema is not None or len(effects) != 1 or not is_defending_player_rad_effect(effects[0]):
+        return ()
+    return (
+        EVENT_PLAYER_RESULT_CAPABILITY,
+        "counter.producer.fixed_player_effect",
+        RAD_CAPABILITY,
+        "attachment.reference.current_or_lki",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+    )
+
+
+def attached_attack_defender_rad_program_capabilities(program):
+    from ..replacement.immutable import FrozenMap
+
+    required = attached_attack_defender_rad_node_capabilities(program.effects, program.target_schema)
+    expected = {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
+    if (
+        required
+        and (program.event, program.active_zone) == ("creature.attacks", "battlefield")
+        and program.cost_schema is None
+        and not program.handlers
+        and program.trigger_limit is None
+        and FrozenMap(program.event_condition or {}) == FrozenMap(expected)
+    ):
+        return required
+    return ()
+
+
 def _spell_cast_count_life_capabilities():
     return tuple(sorted({
         EVENT_PLAYER_RESULT_CAPABILITY, *SPELL_CAST_COUNT_HISTORY.capability_dependencies,
@@ -544,6 +576,8 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
     if EVENT_PLAYER_RESULT_MECHANIC in mechanic_ids and "cr-122-counters" in mechanic_ids:
         if poison := _damaged_player_poison_capabilities(effects, target_schema):
             return poison
+        if rad := attached_attack_defender_rad_node_capabilities(effects, target_schema):
+            return rad
     unblocked_control = _unblocked_source_control_capabilities(effects, target_schema, mechanic_ids)
     if unblocked_control:
         return unblocked_control
@@ -591,7 +625,7 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
                 if (gain.get('op') != 'life' or gain.get('player') != '$controller'
                         or type(gain.get('delta')) is not int or gain['delta'] <= 0):
                     return ()
-        if (set(effect)!=fields or not occurrence and player not in ('$controller','$context.player','$context.target','$context.defending_player','$context.previous_controller','$context.controller')
+        if (set(effect)!=fields or not occurrence and player not in ('$controller','$context.player','$context.target','$context.defending_player','$context.previous_controller','$context.controller','$context.owner')
                 or extra is None or HALF_LIFE_CAPABILITY in extra and HALF_LIFE_MECHANIC not in set(mechanic_ids)
                 or effect['op']=='draw' and effect['private'] is not True):return ()
         capabilities.update((capability,*extra))
@@ -620,6 +654,9 @@ def is_closed_fixed_event_player_result_program(program):
             return False
     if _damaged_player_poison_capabilities(program.effects, program.target_schema):
         required = _damaged_player_poison_dependencies(program)
+        return bool(required) and set(required) <= set(program.capability_dependencies)
+    if attached_attack_defender_rad_node_capabilities(program.effects, program.target_schema):
+        required = attached_attack_defender_rad_program_capabilities(program)
         return bool(required) and set(required) <= set(program.capability_dependencies)
     if program.event == UNBLOCKED_PLAYER_ATTACK_EVENT:
         required = unblocked_source_control_program_capabilities(program)
@@ -1082,6 +1119,8 @@ def _occurrence_player_reference_is_closed(event,condition,coverage,player):
         'card.discarded', 'creature.dies.self', 'permanent.sacrificed',
     }
     if player=='$context.controller':return event in {'land.enter','creature.enter','permanent.enter','artifact.enter','enchantment.enter'}
+    if player=='$context.owner':
+        return event=='permanent.graveyard' and condition=={'field':'owner','op':'ne','value':'$source.controller'}
     if player == '$context.target':
         from ..native_rules import native
         return native.DamageEventBindings.player_recipient(event, condition) == player

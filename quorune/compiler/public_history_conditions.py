@@ -113,6 +113,8 @@ def fixed_public_history_condition(text, *, source_pattern=None):
         return _condition('spell_cast', amount=0, at_most=True)
     if re.fullmatch(r"you (?:didn't|did not) attack(?: with a creature)? this turn", text):
         return _condition('creature_attacked', amount=0, at_most=True)
+    if text == "no creatures died this turn":
+        return _condition('creature_died', 'any_player', amount=0, at_most=True)
     descent = re.fullmatch(
         r'you descended(?: (two|three|four|five|six|seven|eight|nine|ten|[1-9][0-9]?) or more times)? this turn',
         text,

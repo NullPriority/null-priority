@@ -891,26 +891,40 @@ def _controlled_zone_departure_spec(
             ),
         )
     source_or_other = _SOURCE_OR_CONTROLLED_DEATH_TRIGGER.fullmatch(material_line)
-    if source_or_other is None:
+    if source_or_other is not None:
+        return _spec(
+            "permanent.graveyard",
+            "source_or_controlled_creature_or_artifact_dies",
+            source_or_other.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {
+                    "field": "previous_controller",
+                    "op": "eq",
+                    "value": "$source.controller",
+                },
+                {
+                    "field": "types",
+                    "op": "contains_any",
+                    "value": ["creature", "artifact"],
+                },
+            ),
+        )
+    opponent_graveyard = re.fullmatch(
+        r"^Whenever a permanent is put into an opponent['’]s graveyard, (?P<body>.+)$",
+        material_line,
+        re.IGNORECASE,
+    )
+    if opponent_graveyard is None:
         return None
     return _spec(
         "permanent.graveyard",
-        "source_or_controlled_creature_or_artifact_dies",
-        source_or_other.group("body"),
+        "opponent_permanent_graveyard",
+        opponent_graveyard.group("body"),
         "fixed-counter-public-zone-trigger-v1",
         "trigger-event-normalized-zone-change",
-        condition=_all_conditions(
-            {
-                "field": "previous_controller",
-                "op": "eq",
-                "value": "$source.controller",
-            },
-            {
-                "field": "types",
-                "op": "contains_any",
-                "value": ["creature", "artifact"],
-            },
-        ),
+        condition={"field": "owner", "op": "ne", "value": "$source.controller"},
     )
 
 

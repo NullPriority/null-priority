@@ -205,6 +205,12 @@ class _FixedPublicStateSnapshotResolver:
             return maximum_opponent_creature_count(
                 self.state, source.controller, public_object_resolver=self._public_object,
             ) if source is not None else None
+        if condition.fact is FixedPublicStateFact.OPPONENT_LAND_COUNT_MAXIMUM:
+            from ..player_maximum import maximum_opponent_land_count
+
+            return maximum_opponent_land_count(
+                self.state, source.controller, public_object_resolver=self._public_object,
+            ) if source is not None else None
         if condition.fact is FixedPublicStateFact.CONTROLS_A_GREATEST_MANA_VALUE_ARTIFACT:
             from ..public_characteristic_aggregates import current_greatest_artifact_mana_value_control
 

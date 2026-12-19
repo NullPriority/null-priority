@@ -341,6 +341,22 @@ def fixed_context_player_discard_node_capabilities(*, effects, target_schema, me
             effects=(discard,), target_schema=None, mechanic_ids=mechanics,
         )
         return (*required, "zone.draw.library_to_hand") if required else ()
+    if len(effects) == 2 and "cr-111-tokens" in mechanics and target_schema is None:
+        from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+        discard, token = effects
+        if (discard.get("op") != "choose_cards_apnap" or discard.get("then") != "discard"
+                or discard.get("players") != ["$context.target"] or discard.get("count") != 1
+                or token.get("op") != "create_token"
+                or not set(token).issubset({"op", "controller", "name", "quantity", "tapped", "characteristics"})):
+            return ()
+        required = fixed_context_player_discard_node_capabilities(
+            effects=(discard,), target_schema=None, mechanic_ids=mechanics,
+        )
+        token_caps = fixed_token_creation_node_capabilities(
+            effects=(token,), target_schema=None, mechanic_ids={"cr-111-tokens"},
+        )
+        return tuple(dict.fromkeys((*required, *token_caps))) if required and token_caps else ()
     if FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC not in mechanics or len(effects) != 1 or target_schema is not None:
         return ()
     effect = effects[0]

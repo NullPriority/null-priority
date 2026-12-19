@@ -106,6 +106,7 @@ _PERMANENT_TYPES = frozenset(
 _FIXED_NONCREATURE_SUBTYPES = frozenset(
     {
         "aura",
+        "blood",
         "clue",
         "desert",
         "food",
@@ -240,7 +241,13 @@ class FixedZoneChangeAdditionalCostTemplate:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if type(self.count) is not int or not 1 <= self.count <= 10:
+        thirteen_blood_tokens = (
+            self.operation == SACRIFICE_ONE_COST
+            and self.count == 13
+            and self.predicate.subtypes_all == ("blood",)
+            and self.predicate.token is True
+        )
+        if type(self.count) is not int or (not 1 <= self.count <= 10 and not thirteen_blood_tokens):
             raise ValueError('Selected zone costs require a fixed count from one through ten')
         if self.operation not in FIXED_ZONE_CHANGE_COST_CONTRACTS:
             raise ValueError("Zone-change additional-cost operation is unsupported")

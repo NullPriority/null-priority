@@ -66,6 +66,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         "source_or_controlled_toughness_greater_than_power_entry",
         OPPONENT_BLIGHT_ENTRY_VARIANT,
         "controlled_enchantment_graveyard",
+        "opponent_permanent_graveyard",
         "opponent_controlled_artifact_graveyard",
         "controller_cycles_another",
         "enchanted_creature_damage_an_opponent",
@@ -193,6 +194,7 @@ PUBLIC_ACTION_VARIANTS = frozenset(
 
 def fixed_public_event_allows_counter_placement(binding, effects, target_schema, *, grouped_departure):
     """Admit only the reviewed counter producers in the typed event result body."""
+    from ..rad_counter_model import is_defending_player_rad_effect
     from ..rules.tap_state_capability_shapes import is_source_untap_counter_sequence
     from ..rules.well_rested_untap import has_instructions as has_granted_untap_instructions
     from ..unblocked_attacker_model import UNBLOCKED_ATTACKER_EVENT, unblocked_defender_poison_effect
@@ -218,6 +220,9 @@ def fixed_public_event_allows_counter_placement(binding, effects, target_schema,
         grouped_departure
         or (binding.event.value == UNBLOCKED_ATTACKER_EVENT
             and tuple(effects) == (unblocked_defender_poison_effect(),))
+        or (binding.event.value == "creature.attacks" and binding.variant in ATTACHED_CREATURE_ATTACK_VARIANTS
+            and target_schema is None and len(effects) == 1
+            and is_defending_player_rad_effect(effects[0]))
         or (binding.variant == "source_public_tap_state_transition"
             and (is_source_untap_counter_sequence(effects, target_schema)
                  or binding.event.value == "permanent.untap" and has_granted_untap_instructions(effects, target_schema)))

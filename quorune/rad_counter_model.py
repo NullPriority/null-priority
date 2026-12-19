@@ -67,3 +67,25 @@ def fixed_each_player_rad_batch(effect: Mapping) -> bool:
         and effect["subjects"] == "each-player" and effect["source"] == "$source"
         and type(effect[RAD_PRODUCER_FIELD]) is int and effect[RAD_PRODUCER_FIELD] == RAD_TRIGGER_VERSION
     )
+
+
+def defending_player_rad_effect(count: int) -> dict[str, object]:
+    if type(count) is not int or count <= 0:
+        raise ValueError("Defending-player rad counter amount must be a positive integer")
+    return {
+        "op": "place_player_counters",
+        "subjects": "target",
+        "counter": RAD_COUNTER,
+        "amount": count,
+        "source": "$source",
+        "target": "$context.defending_player",
+        RAD_PRODUCER_FIELD: RAD_TRIGGER_VERSION,
+    }
+
+
+def is_defending_player_rad_effect(effect: Mapping) -> bool:
+    amount = effect.get("amount")
+    return (
+        type(amount) is int and amount > 0
+        and dict(effect) == defending_player_rad_effect(amount)
+    )

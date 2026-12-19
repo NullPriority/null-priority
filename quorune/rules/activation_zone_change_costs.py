@@ -94,7 +94,17 @@ def selected_activation_zone_cost_count(response: Mapping[str, Any], choice: Map
     """Keep a retained fixed count or bind the exact positive announced artifact count."""
     count = choice.get("n")
     if "count_parameter" not in choice:
-        return count if type(count) is int and 1 <= count <= 10 else None
+        predicate = choice.get("q")
+        thirteen_blood_tokens = (
+            choice.get("k") == "sacrifice_one"
+            and type(count) is int
+            and count == 13
+            and choice.get("z") == "battlefield"
+            and isinstance(predicate, Mapping)
+            and tuple(predicate.get("subtypes_all") or ()) == ("blood",)
+            and predicate.get("token") is True
+        )
+        return count if type(count) is int and (1 <= count <= 10 or thirteen_blood_tokens) else None
     from .announced_artifact_sacrifice_return import announced_artifact_predicate
     from ..replacement.immutable import thaw_value
 

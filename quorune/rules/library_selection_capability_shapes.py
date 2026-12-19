@@ -126,12 +126,12 @@ def validate_revealed_top_creature_or_graveyard_effect(effect, *, player="$contr
         raise ValueError("Reveal the exact library top for its mandatory creature or optional noncreature destination")
 
 
-def revealed_top_hand_life_effect(*, player="$controller", saddled_opponent_branch=False):
+def revealed_top_hand_life_effect(*, player="$controller", saddled_opponent_branch=False, gain=False):
     effect = {
         "op": "fixed_library_selection",
         "schema_version": REVEALED_TOP_HAND_LIFE_VERSION,
         "player": player,
-        "life_loss": "revealed_top_mana_value",
+        "life_gain" if gain else "life_loss": "revealed_top_mana_value",
     }
     if saddled_opponent_branch:
         effect[SADDLED_TOP_HAND_BRANCH_FIELD] = 1
@@ -139,15 +139,17 @@ def revealed_top_hand_life_effect(*, player="$controller", saddled_opponent_bran
 
 
 def validate_revealed_top_hand_life(effect, *, player="$controller", allow_saddled_branch=False):
-    expected = revealed_top_hand_life_effect(
-        player=player,
-        saddled_opponent_branch=bool(allow_saddled_branch and SADDLED_TOP_HAND_BRANCH_FIELD in effect),
-    )
-    if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
-            or (SADDLED_TOP_HAND_BRANCH_FIELD in effect
-                and type(effect.get(SADDLED_TOP_HAND_BRANCH_FIELD)) is not int)
-            or dict(effect) != expected):
-        raise ValueError("Reveal the current top card, move it to hand, then lose its mana value")
+    if not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int:
+        raise ValueError("Reveal the current top card, move it to hand, then apply its mana value")
+    saddled = bool(allow_saddled_branch and SADDLED_TOP_HAND_BRANCH_FIELD in effect)
+    if SADDLED_TOP_HAND_BRANCH_FIELD in effect and type(effect.get(SADDLED_TOP_HAND_BRANCH_FIELD)) is not int:
+        raise ValueError("Reveal the current top card, move it to hand, then apply its mana value")
+    raw = dict(effect)
+    if raw == revealed_top_hand_life_effect(player=player, saddled_opponent_branch=saddled, gain=False):
+        return False
+    if raw == revealed_top_hand_life_effect(player=player, saddled_opponent_branch=saddled, gain=True):
+        return True
+    raise ValueError("Reveal the current top card, move it to hand, then apply its mana value")
 
 
 

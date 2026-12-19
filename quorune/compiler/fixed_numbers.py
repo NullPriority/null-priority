@@ -2,7 +2,7 @@ from __future__ import annotations
 
 
 FIXED_COUNT_PATTERN = (
-    r"a|one|two|three|four|five|six|seven|eight|nine|ten|\d+"
+    r"a|one|two|three|four|five|six|seven|eight|nine|ten|thirteen|twenty|thirty|\d+"
 )
 
 _NUMBER_WORDS = {

@@ -136,7 +136,13 @@ def combat_defending_player_runtime_dependencies(program):
     if any(_uses_defending_player_untap(effect) for effect in nested_effects(program.effects)):
         return _defending_creature_untap_dependencies(program)
     if _uses_defending_poison_recipient(program.effects):
-        from .event_player_result_shapes import unblocked_defender_poison_program_capabilities
+        from .event_player_result_shapes import (
+            attached_attack_defender_rad_program_capabilities,
+            unblocked_defender_poison_program_capabilities,
+        )
+        rad = attached_attack_defender_rad_program_capabilities(program)
+        if rad:
+            return rad
         poison = unblocked_defender_poison_program_capabilities(program)
         if not poison:
             raise ValueError("Defending-player poison requires one exact intrinsic unblocked occurrence")

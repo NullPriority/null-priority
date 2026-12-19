@@ -24,6 +24,47 @@ def fixed_target_effect_sequence_node_capabilities(
     """Return ownership for one closed target-threaded counter sequence."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    if any(effect.get("op") == "add_subtype" for effect in effects):
+        if not {
+            _FIXED_TARGET_SEQUENCE_MECHANIC,
+            "cr-115-targets",
+            "cr-122-counters",
+            "cr-611-continuous-effects",
+        }.issubset(mechanics) or len(effects) != 2:
+            return ()
+        subtype_effect, counter = effects
+        if (
+            set(counter) != {"op", "card", "counter", "amount", "source"}
+            or counter.get("op") != "place_counters"
+            or counter.get("card") != "$target.0"
+            or type(counter.get("counter")) is not str
+            or not counter.get("counter")
+            or type(counter.get("amount")) is not int
+            or counter.get("amount", 0) <= 0
+            or counter.get("source") != "$source"
+            or not fixed_counter_target_schema_is_closed(target_schema)
+        ):
+            return ()
+        from ..zone_object_subtype_grants import (
+            LOCKED_CREATURE_SUBTYPE_CAPABILITY,
+            targeted_creature_subtype_from_effect,
+        )
+
+        try:
+            targeted_creature_subtype_from_effect(subtype_effect)
+        except (TypeError, ValueError):
+            return ()
+        counter_mechanic = keyword_counter_mechanic(counter.get("counter"))
+        if counter_mechanic is not None and counter_mechanic not in mechanics:
+            return ()
+        return (
+            LOCKED_CREATURE_SUBTYPE_CAPABILITY,
+            *(("counter.characteristic.keyword",) if counter_mechanic else ()),
+            "counter.producer.fixed_effect",
+            "resolution.effect_sequence.fixed_target",
+            *direct_target_predicate_capabilities(target_schema),
+            "target.revalidate_resolution",
+        )
     if any(
         effect.get("op") == "grant_zone_object_keyword"
         for effect in effects

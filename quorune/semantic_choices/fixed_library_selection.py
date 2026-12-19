@@ -294,12 +294,13 @@ def _prepare_revealed_top_hand_life(effect, context, *, repeat_offer=None):
     if actor != context.stack_controller:
         raise SemanticChoiceError("The public top procedure belongs to the resolving controller")
     try:
+        is_gain = False
         if effect.get("schema_version") == REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION:
             life_result = {"op": validate_revealed_top_hand_opponent_life(effect, player=actor)}
         else:
             if repeat_offer is None:
-                validate_revealed_top_hand_life(effect, player=actor)
-            life_result = {"op": "lose_life", "player": actor}
+                is_gain = validate_revealed_top_hand_life(effect, player=actor)
+            life_result = {"op": "life", "player": actor} if is_gain else {"op": "lose_life", "player": actor}
         top = _current_library_top(context.query, actor)
         if top is None:
             return SemanticChoicePreparation(None, FrozenMap(effect),
@@ -311,7 +312,8 @@ def _prepare_revealed_top_hand_life(effect, context, *, repeat_offer=None):
         looked=(_identity(top),), selected_refs=(top.ref,), remainder_refs=(),
         remainder_destination="graveyard", remainder_order="chosen",
     )
-    effects = (FrozenMap({**life_result, "amount": amount}),) if amount else ()
+    amount_key = "delta" if is_gain else "amount"
+    effects = (FrozenMap({**life_result, amount_key: amount}),) if amount else ()
     following = (*effects, FrozenMap(repeat_offer)) if repeat_offer is not None else effects
     return SemanticChoicePreparation(
         request=None, continuation_effect=FrozenMap(effect),

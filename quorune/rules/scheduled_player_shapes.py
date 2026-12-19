@@ -281,7 +281,10 @@ def scheduled_player_result_step(program) -> str | None:
             return "end_step"
         from .end_step_nonattacker_damage import end_step_nonattacker_runtime_dependencies
 
-        if KEEP_UP_TO_TWO_CAPABILITY in program.capability_dependencies or end_step_nonattacker_runtime_dependencies(program):
+        if (KEEP_UP_TO_TWO_CAPABILITY in program.capability_dependencies
+                or end_step_nonattacker_runtime_dependencies(program)
+                or (SCHEDULED_PLAYER_MECHANIC in program.coverage
+                    and is_closed_scheduled_player_program(program))):
             return 'end_step'
         return None
     if steps in ({'upkeep'}, {'draw'}):

@@ -30,7 +30,8 @@ from .affected_player_discard_templates import (
 )
 
 SCHEDULED_PLAYER_VARIANTS = frozenset({'each_player_upkeep','each_opponent_upkeep','enchanted_object_controller_upkeep',
-                                     'each_player_draw','each_opponent_draw','each_other_player_draw'})
+                                     'each_player_draw','each_opponent_draw','each_other_player_draw',
+                                     'each_player_end_step'})
 
 
 _UPKEEP_SACRIFICE_LIFE_VARIANT = "controller_upkeep_selected_sacrifice_life"
@@ -183,10 +184,11 @@ def scheduled_player_binding_spec(text, *, card_name=None):
             mechanic="cr-603-handling-triggered-abilities", condition=linked_opponent_upkeep_condition(),
             capabilities=(SCHEDULED_PLAYER_CAPABILITY, ENTRY_DESIGNATION_CAPABILITY),
         )
-    match=re.fullmatch(r"At the beginning of each (?P<who>player|opponent|other player)['’]s (?P<step>upkeep|draw step), (?P<body>.+)",text,re.I)
+    match=re.fullmatch(r"At the beginning of each (?P<who>player|opponent|other player)['’]s (?P<step>upkeep|draw step|end step), (?P<body>.+)",text,re.I)
     attached=re.fullmatch(r"At the beginning of the upkeep of enchanted (?P<type>creature|permanent|artifact|enchantment|land)['’]s controller, (?P<body>.+)",text,re.I)
     if match is None and attached is None:return None
-    step='draw' if match is not None and match['step'].casefold()=='draw step' else 'upkeep'
+    step={'draw step':'draw','end step':'end_step'}.get(match['step'].casefold() if match is not None else '','upkeep')
+    if step=='end_step' and match is not None and match['who'].casefold()!='player':return None
     conditions=[{'field':'step','op':'eq','value':step}]
     if attached is not None:
         conditions.append({'field':'source_attachment_controller','op':'eq','value':'$context.player','required_type':attached['type'].casefold()})

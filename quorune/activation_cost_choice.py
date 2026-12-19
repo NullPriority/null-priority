@@ -174,7 +174,14 @@ class CostChoice:
             object.__setattr__(self, "predicate", FrozenMap(self.predicate))
             tap_cost = self.fixed_tap_cost()
             if tap_cost is None:
-                if self.count > 10 or self.card_type is not None:
+                thirteen_blood_tokens = (
+                    self.kind == "sacrifice_one"
+                    and self.count == 13
+                    and self.zone == "battlefield"
+                    and self.predicate.get("subtypes_all") in (("blood",), ["blood"])
+                    and self.predicate.get("token") is True
+                )
+                if (self.count > 10 and not thirteen_blood_tokens) or self.card_type is not None:
                     raise ValueError(
                         "typed zone-change cost choices require one exact query and fixed count"
                     )

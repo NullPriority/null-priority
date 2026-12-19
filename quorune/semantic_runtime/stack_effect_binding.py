@@ -584,6 +584,10 @@ def _bound_recipient_has_left(host, item, raw_effect, effect):
             recipient = host.state.players.get(effect.get("target"))
             if recipient is not None and not recipient.in_game:
                 return True
+        if raw_effect.get("target") == "$context.defending_player" and effect.get("counter") == "rad":
+            recipient = host.state.players.get(effect.get("target"))
+            if recipient is not None and not recipient.in_game:
+                return True
         from ..rules.unblocked_attackers import unblocked_poison_recipient_has_left
         if unblocked_poison_recipient_has_left(host, item, raw_effect, effect):
             return True

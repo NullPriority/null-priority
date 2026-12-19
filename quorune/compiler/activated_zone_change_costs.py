@@ -178,10 +178,21 @@ def fixed_activated_zone_change_cost(
     mana_discard = (ability.mana_ability and len(ability.choices) == 1
                     and ability.choices[0].kind == "discard"
                     and "discard a card" in (clause.strip().casefold() for clause in ability.cost_text.split(",")))
+    source_and_token_sacrifice = (
+        ability.sacrifice_source
+        and not ability.choices
+        and len(ability.uncompiled_costs) == 1
+        and bool(re.fullmatch(
+            r"Sacrifice (?:two|three|four|five|six|seven|eight|nine|ten|thirteen|[2-9]|1[0-9]|20) "
+            r"(?:Blood|Clue|Food|Treasure) tokens",
+            ability.uncompiled_costs[0].strip(),
+            re.I,
+        ))
+    )
     if (
         len(ability.choices) > 1
         or ability.discard_source
-        or (ability.sacrifice_source and not mana_discard)
+        or (ability.sacrifice_source and not mana_discard and not source_and_token_sacrifice)
         or ability.exile_source
     ):
         return ability
@@ -239,7 +250,7 @@ def fixed_activated_zone_change_cost(
         or descriptor.get("schema_version") == LAND_SUBTYPE_PAIR_VERSION
     ):
         return ability
-    another = descriptor.get("another") is True
+    another = descriptor.get("another") is True or source_and_token_sacrifice
     contract = FIXED_ZONE_CHANGE_COST_CONTRACTS.get(operation)
     predicate = descriptor.get("predicate")
     union = descriptor.get("predicate_union")

@@ -90,6 +90,7 @@ class FixedSpellCastOrigin(str, Enum):
     EXILE = "exile"
     GRAVEYARD = "graveyard"
     HAND = "hand"
+    LIBRARY = "library"
     NOT_HAND = "not_hand"
 
 
@@ -1049,19 +1050,27 @@ def _origin_spell_cast_binding(
     material_line: str,
 ) -> FixedSpellCastBindingSpec | None:
     origin = re.fullmatch(
-        r"Whenever you cast a spell from (?P<origin>exile|your graveyard|your hand|"
+        r"Whenever you cast (?P<quality>a|an instant or sorcery) spell from "
+        r"(?P<origin>exile|your graveyard|your hand|your library|"
         r"anywhere other than your hand), (?P<body>.+)",
         material_line,
         re.IGNORECASE,
     )
     if origin is not None:
+        descriptor = (
+            "instant or sorcery spell"
+            if origin.group("quality").casefold() == "an instant or sorcery"
+            else "spell"
+        )
         return _binding(
             body=origin.group("body"),
             controller=FixedSpellCastController.SOURCE,
+            descriptor=descriptor,
             origin={
                 "exile": FixedSpellCastOrigin.EXILE,
                 "your graveyard": FixedSpellCastOrigin.GRAVEYARD,
                 "your hand": FixedSpellCastOrigin.HAND,
+                "your library": FixedSpellCastOrigin.LIBRARY,
                 "anywhere other than your hand": FixedSpellCastOrigin.NOT_HAND,
             }[origin.group("origin").casefold()],
         )
