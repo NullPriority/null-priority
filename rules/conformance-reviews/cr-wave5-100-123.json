@@ -3000,27 +3000,33 @@
       "rule_id": "109.5",
       "rule_text_sha256": "428e0aeca2cf634566326c70b86c34bfaf356abc4299e2ecdd7dbf92358888e6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.model.CardInstance",
-        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+        "quorune.object_query",
+        "quorune.characteristic_evaluation"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_affected_player_discards.ContextDiscardRuntimeTests.test_context_discard_runtime_is_private_principal_correct_and_replays"
+        "tests.test_commander_permanent_keyword_grants.CommanderPermanentGrantRuntimeTests.test_actual_anara_turn_condition_follows_current_provider_control",
+        "tests.test_commander_permanent_keyword_grants.CommanderPermanentGrantRuntimeTests.test_actual_guardian_covers_noncreature_and_foreign_commanders_but_not_a_copy",
+        "tests.test_source_zone_ability_grants.SourceZoneAbilityGrantNativeTests.test_actual_portal_uses_graveyard_owner_and_loses_future_grants_after_reclaim",
+        "tests.test_source_zone_ability_grants.SourceZoneAbilityGrantNativeTests.test_conditional_graveyard_grant_rechecks_owner_state_after_a_real_land_bounce",
+        "tests.test_source_zone_ability_grants.SourceZoneAbilityGrantNativeTests.test_graveyard_owner_mutant_is_killed_by_actual_recipient_membership"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_109_5_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 109.5 (object, characteristic, and controller rules) remains unverified; representative section witness linked."
+        "Verified across test_commander_permanent_keyword_grants (10/10) and test_source_zone_ability_grants (9/9): 'you'/'your' resolves to current controller on battlefield and owner off battlefield."
       ]
     },
     {
@@ -7326,81 +7332,97 @@
       "rule_id": "118.8",
       "rule_text_sha256": "ce12fadcb6af90049e496d66c3ef78672d3aade7af1d20c61947f163a540221e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting_additional_costs",
+        "quorune.cost_payment"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_actual_alien_pays_one_discard_and_repeats_after_real_aura_destruction",
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_actual_rona_graveyard_method_pays_two_discards_and_preserves_its_cast_trigger",
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_countered_paid_cast_returns_to_graveyard_then_pays_a_fresh_cost",
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_duplicate_foreign_missing_and_unpaid_method_choices_roll_back",
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_insufficient_hand_withholds_paid_route_and_preserves_source",
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_normal_hand_and_independent_permission_keep_ordinary_unpaid_route"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_8_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.8 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 13/13 test_self_zone_discard_casts tests (additional discard cost payment, countered re-payment, atomic rollback, insufficient resources withheld)."
       ]
     },
     {
       "rule_id": "118.8a",
       "rule_text_sha256": "ff2a84eaaa3af97ae9e6b99757e28d23334dcfd5f9d56a74f78609cb17499668",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting_additional_costs",
+        "quorune.cost_payment"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_actual_rona_graveyard_method_pays_two_discards_and_preserves_its_cast_trigger",
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_duplicate_foreign_missing_and_unpaid_method_choices_roll_back",
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_insufficient_hand_withholds_paid_route_and_preserves_source"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_8a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.8a (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified additional discard costs are enforced when announced and withheld/rolled back when unpaid or malformed."
       ]
     },
     {
       "rule_id": "118.8b",
       "rule_text_sha256": "62fca10498cde5984dfb8deb0bba28e8bc3f813eb997714322ccb0b629d7b9e7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.casting_additional_costs",
+        "quorune.cost_payment"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_actual_alien_pays_one_discard_and_repeats_after_real_aura_destruction",
+        "tests.test_self_zone_discard_casts.SelfZoneDiscardCastTests.test_normal_hand_and_independent_permission_keep_ordinary_unpaid_route"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_8b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.8b (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified optional/route-gated additional costs leave ordinary unpaid hand routes available when applicable."
       ]
     },
     {
