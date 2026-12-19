@@ -946,6 +946,9 @@ class DelayedTrigger:
         from .next_creature_cast_entry_model import FIELD as NEXT_CREATURE_CAST_ENTRY, validate_next_creature_cast_entry_trigger
         if isinstance(self.condition, dict) and NEXT_CREATURE_CAST_ENTRY in self.condition:
             validate_next_creature_cast_entry_trigger(self)
+        from .rules.summon_brynhildr import BRYNHILDR_HASTE_FIELD, validate_next_creature_cast_haste_trigger
+        if isinstance(self.condition, dict) and BRYNHILDR_HASTE_FIELD in self.condition:
+            validate_next_creature_cast_haste_trigger(self)
 
         from .life_gain_watcher_model import validate_optional_watcher
 

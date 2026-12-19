@@ -1501,6 +1501,18 @@ def capability_covered_mechanics(
     ):
         if cap in supplied:
             covered.add(mech)
+    from .summon_brynhildr import (
+        BRYNHILDR_CH1_CAPABILITY,
+        BRYNHILDR_CH1_MECHANIC,
+        BRYNHILDR_CH23_CAPABILITY,
+        BRYNHILDR_CH23_MECHANIC,
+    )
+    for cap, mech in (
+        (BRYNHILDR_CH1_CAPABILITY, BRYNHILDR_CH1_MECHANIC),
+        (BRYNHILDR_CH23_CAPABILITY, BRYNHILDR_CH23_MECHANIC),
+    ):
+        if cap in supplied:
+            covered.add(mech)
     if "continuous.characteristics.changeling" in supplied:
         covered.add("changeling")
     if 'permanent.transform.face_change' in supplied:

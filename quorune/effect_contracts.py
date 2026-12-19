@@ -218,6 +218,8 @@ EFFECT_FAMILY_CONTRACTS = (
                 "create_token_if_no_controlled_subtype",
                 "delayed_trigger",
                 "resolve_next_creature_cast_entry_counter",
+                "brynhildr_exile_top_for_lore_turn",
+                "resolve_next_creature_cast_haste",
                 "schedule_fixed_object_action",
                 "resolve_fixed_object_action",
                 "grant_cast_permission",

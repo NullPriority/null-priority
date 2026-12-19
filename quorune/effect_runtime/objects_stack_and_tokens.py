@@ -1610,6 +1610,10 @@ HANDLERS = {
     'create_token_if_no_controlled_subtype': _apply_create_token_if_no_controlled_subtype,
     'delayed_trigger': _apply_delayed_trigger,
     CAST_ENTRY_COUNTER: apply_next_creature_cast_entry,
+    __import__("quorune.rules.summon_brynhildr", fromlist=("BRYNHILDR_CH1_OPERATION")).BRYNHILDR_CH1_OPERATION:
+        __import__("quorune.rules.summon_brynhildr", fromlist=("apply_brynhildr_exile_top")).apply_brynhildr_exile_top,
+    __import__("quorune.rules.summon_brynhildr", fromlist=("BRYNHILDR_HASTE_OPERATION")).BRYNHILDR_HASTE_OPERATION:
+        __import__("quorune.rules.summon_brynhildr", fromlist=("apply_next_creature_cast_haste")).apply_next_creature_cast_haste,
     'schedule_fixed_object_action': apply_delayed_object_action,
     'resolve_fixed_object_action': apply_delayed_object_action,
     'grant_cast_permission': _apply_grant_cast_permission,
