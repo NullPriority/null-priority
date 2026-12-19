@@ -428,8 +428,19 @@ def permanent_state_predicate_matches(
 def _normalized_terms(
     values: Iterable[str], *, field_name: str, upper: bool = False
 ) -> tuple[str, ...]:
-    if not isinstance(values, (list, tuple)):
+    t = type(values)
+    if t is not tuple and t is not list:
         raise ObjectQueryError(f"Object query {field_name} must be an array")
+    n = len(values)
+    if n == 0:
+        return _EMPTY_QUERY_TERMS
+    if n == 1:
+        value = values[0]
+        if type(value) is not str or not value:
+            raise ObjectQueryError(
+                f"Object query {field_name} requires nonempty strings"
+            )
+        return (value.upper() if upper else value.casefold(),)
     normalize = str.upper if upper else str.casefold
     normalized: list[str] = []
     for value in values:

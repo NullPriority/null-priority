@@ -72,7 +72,11 @@ fn marked_power(effect: &Value<'_>) -> PyResult<bool> {
 fn payer_event(child: &Value<'_>) -> PyResult<&'static str> {
     let op = get(child, "op")?;
     Ok(
-        if op.eq("draw")? || op.eq("offer_draw")? || is_cast_copy(child)? {
+        if op.eq("draw")?
+            || op.eq("offer_draw")?
+            || is_cast_copy(child)?
+            || (op.eq("lose_life")? && get(child, "player")?.eq(CASTER)?)
+        {
             "spell.cast"
         } else {
             "card.drawn"
@@ -90,6 +94,13 @@ fn cast_condition<'py>(py: Python<'py>) -> PyResult<Value<'py>> {
 fn excludes_creatures<'py>(py: Python<'py>) -> PyResult<Value<'py>> {
     let term = fields!(py, "field" => "types", "op" => "contains_any", "value" => PyList::new(py, ["creature"])?);
     Ok(fields!(py, "not" => term).into_any())
+}
+
+fn includes_creatures<'py>(py: Python<'py>) -> PyResult<Value<'py>> {
+    Ok(
+        fields!(py, "field" => "types", "op" => "contains_any", "value" => PyList::new(py, ["creature"])?)
+            .into_any(),
+    )
 }
 
 fn matches_condition(
@@ -115,6 +126,16 @@ fn matches_condition(
                 condition,
                 &call(py, ATTACK, "defended_attack_condition", (), None)?,
             )?);
+    }
+    if op.eq("lose_life")? && payer_event(child)? == "spell.cast" {
+        let noncreature =
+            fields!(py, "all" => PyList::new(py, [cast_condition(py)?, excludes_creatures(py)?])?);
+        let creature =
+            fields!(py, "all" => PyList::new(py, [cast_condition(py)?, includes_creatures(py)?])?);
+        return Ok(event.eq("spell.cast")?
+            && (equal(condition, &cast_condition(py)?)?
+                || equal(condition, noncreature.as_any())?
+                || equal(condition, creature.as_any())?));
     }
     if op.eq("offer_draw")? {
         let combined =
@@ -299,6 +320,7 @@ fn materialize_power<'py>(
 fn unpaid<'py>(
     child: &Value<'py>,
     beneficiary: &Value<'py>,
+    payer: &Value<'py>,
     resolved: bool,
 ) -> PyResult<Value<'py>> {
     let py = child.py();
@@ -310,6 +332,26 @@ fn unpaid<'py>(
             (child,),
             Some(&fields!(py, "beneficiary" => beneficiary, "resolved" => resolved)),
         );
+    }
+    if get(child, "op")?.eq("lose_life")? {
+        let target_player = get(child, "player")?;
+        let amount = get(child, "amount")?;
+        let player_ok = if resolved {
+            target_player.eq(payer)?
+        } else {
+            target_player.eq(CASTER)? || target_player.eq(PLAYER)?
+        };
+        if !exact_fields(child, &["op", "player", "amount"])?
+            || !player_ok
+            || !amount.get_type().is(&py.get_type::<PyInt>())
+            || !amount.ge(1)?
+            || !amount.le(10)?
+        {
+            return Err(error(
+                "An unpaid opponent life-loss payment requires a bounded loss by the payer",
+            ));
+        }
+        return tuple(py, &[string(py, "life.change.effect")]);
     }
     let draw = fields!(py, "op" => "offer_draw", "player" => beneficiary, "drawer" => beneficiary, "count" => 1, "private" => true);
     if equal(child, draw.as_any())?
@@ -478,7 +520,7 @@ fn read_payment<'py>(
             None,
         )?
     } else {
-        unpaid(&child, beneficiary, !payer.is_none())?
+        unpaid(&child, beneficiary, payer, !payer.is_none())?
     };
     Ok((spec, tuple(py, &[frozen(&child)?])?, caps))
 }
@@ -671,10 +713,12 @@ impl OpponentEventManaPayment {
         )?;
         let decoded = resolved(effect, &payer, &controller, !resuming.is_none())?;
         let child = decoded.get_item(1)?.get_item(0)?;
-        if !ordinary
-            || !event.eq(payer_event(&child)?)?
-            || (!resuming.is_none() && !resuming.eq(&payer)?)
-        {
+        let expected_event = if get(&child, "op")?.eq("lose_life")? {
+            event.eq("spell.cast")? || event.eq("card.drawn")?
+        } else {
+            event.eq(payer_event(&child)?)?
+        };
+        if !ordinary || !expected_event || (!resuming.is_none() && !resuming.eq(&payer)?) {
             return Err(error(
                 "Only the original opposing caster or drawer may decide whether to pay",
             ));

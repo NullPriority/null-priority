@@ -177,15 +177,21 @@ fn single<'py>(
         expected.push("regeneration_prohibited");
     }
     if schema.is_none() && !target && operation.eq("destroy")? {
-        if exact_fields(&effect, &["op", "card"])? && map(&card)? {
+        if map(&card)? {
+            if !exact_fields(&effect, &expected)? || prohibition != prohibited {
+                return caps(py, &[]);
+            }
             return match decode(ATTACH, "AttachmentReferenceSpec", "from_dict", &card) {
-                Ok(_) => caps(
-                    py,
-                    &[
+                Ok(_) => {
+                    let mut result = vec![
                         "permanent.destroy.effect",
                         "attachment.reference.current_or_lki",
-                    ],
-                ),
+                    ];
+                    if prohibited {
+                        result.push(PROHIBIT);
+                    }
+                    caps(py, &result)
+                }
                 Err(err) if malformed(py, &err) => caps(py, &[]),
                 Err(err) => Err(err),
             };

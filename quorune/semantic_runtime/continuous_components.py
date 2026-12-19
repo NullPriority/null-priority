@@ -312,7 +312,7 @@ class FixedPowerToughnessAnthemHandler:
     ) -> FixedPowerToughnessAnthemNode:
         validate_handler_envelope(self, descriptor, {"condition", "modifier"})
         condition = descriptor["condition"]
-        if not isinstance(condition, Mapping):
+        if type(condition) is not dict and not isinstance(condition, Mapping):
             raise SemanticNodeError(
                 "runtime handler condition must be an object"
             )
@@ -339,7 +339,7 @@ class FixedPowerToughnessAnthemHandler:
                 "fixed anthem requires at least one target subtype"
             )
         modifier = descriptor["modifier"]
-        if not isinstance(modifier, Mapping):
+        if type(modifier) is not dict and not isinstance(modifier, Mapping):
             raise SemanticNodeError(
                 "runtime handler modifier must be an object"
             )
