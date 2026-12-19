@@ -81,22 +81,34 @@ def deferred_damage_outcome(before, after, proposer, target, journal_fields, *, 
         return None
 
     returned = set()
+    counter_ts_v2 = getattr(after, "keyword_counter_timestamp_version", None) == 2
     for object_id, card in before.cards.items():
         current = after.cards[object_id]
         if current == card:
             continue
+        stamps_ok = current.keyword_counter_timestamps == card.keyword_counter_timestamps or (
+            counter_ts_v2
+            and current.keyword_counter_timestamps.keys() == card.keyword_counter_timestamps.keys()
+            and all(
+                before.timestamp_sequence < stamp <= after.timestamp_sequence
+                for stamp in current.keyword_counter_timestamps.values()
+            )
+        )
         if (card.zone != "battlefield" or card.controller != proposer or card.owner != proposer
                 or card.face_down or card.phased_out or card.is_token or card.attached_to or card.attachments
                 or current.zone_change_counter != card.zone_change_counter + 2
+                or not stamps_ok
                 or replace(current, zone_change_counter=card.zone_change_counter, zone_timestamp=card.zone_timestamp,
                            acquired_control_timestamp=card.acquired_control_timestamp,
                            acquired_control_turn_count=card.acquired_control_turn_count,
                            entered_battlefield_turn_sequence=card.entered_battlefield_turn_sequence,
-                           has_left_battlefield=card.has_left_battlefield) != card):
+                           has_left_battlefield=card.has_left_battlefield,
+                           keyword_counter_timestamps=card.keyword_counter_timestamps) != card):
             return None
         returned.add(object_id)
+    step = 3 if counter_ts_v2 else 2
     if (not returned or not queued_sources <= returned
-            or after.timestamp_sequence != before.timestamp_sequence + 2 * len(returned)):
+            or after.timestamp_sequence != before.timestamp_sequence + step * len(returned)):
         return None
     for seat, player in before.players.items():
         current = after.players[seat]

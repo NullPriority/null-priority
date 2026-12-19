@@ -54,12 +54,12 @@ class ZoneRepairs(unittest.TestCase):
         for name in ("Conspiracy", "Phenomenon", "Plane", "Scheme", "Vanguard"):
             with patch.object(type(self.engine.card_db), "by_oracle_id",
                               return_value=SimpleNamespace(type_line=name)):
-                self.owner.move_card(card.object_id, "stack")
+                self.owner.move_card(card.object_id, "graveyard")
                 self.assertEqual([], self.owner.move_cards_simultaneously(
                     [(card.object_id, "graveyard")], reason="bound", log=True))
             self.assertEqual(before, self.state.to_dict())
-        self.owner.move_card(card.object_id, "stack")
-        self.assertEqual("stack", card.zone)
+        self.owner.move_card(card.object_id, "graveyard")
+        self.assertEqual("graveyard", card.zone)
 
     def test_owner_order(self):
         for card in self.cards:

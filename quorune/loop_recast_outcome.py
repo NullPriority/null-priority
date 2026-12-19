@@ -4,6 +4,7 @@ from dataclasses import fields, replace
 
 from .loop_transcript import public_effect_events
 from .model import GameState
+from .stack_resolution_authority_model import permanent_entry_counter
 from .util import stable_json
 
 
@@ -26,11 +27,15 @@ def public_recast_cycle_outcome(
     """Recognize a bounded public creature recurrence whose only output is history."""
     prior = before.cards.get(object_id)
     current = after.cards.get(object_id)
+    if prior is None or current is None:
+        return None
+    stack_counter = prior.zone_change_counter + 2
+    returned_counter = permanent_entry_counter(stack_counter, after.permanent_entry_identity_version)
     if (
-        prior is None or current is None or prior.zone != "battlefield" or prior.face_down or prior.phased_out
+        prior.zone != "battlefield" or prior.face_down or prior.phased_out
         or prior.is_token or prior.owner != seat or prior.controller != seat
         or prior.attachments or prior.attached_to is not None
-        or current.zone_change_counter != prior.zone_change_counter + 2
+        or current.zone_change_counter != returned_counter
         or current.zone_timestamp != after.timestamp_sequence
         or current.acquired_control_timestamp != current.zone_timestamp
         or after.timestamp_sequence != before.timestamp_sequence + 3
@@ -95,10 +100,11 @@ def public_recast_cycle_outcome(
         return None
     facts = history.events[len(old_history.events):]
     middle = f"{object_id}@{prior.zone_change_counter + 1}"
+    stack_ref = f"{object_id}@{stack_counter}"
     expected_refs = (
         middle, prior.logical_object_id, prior.logical_object_id, prior.logical_object_id,
         prior.logical_object_id, prior.logical_object_id, middle, None,
-        current.logical_object_id, current.logical_object_id,
+        stack_ref, current.logical_object_id,
     )
     if (
         tuple(fact.kind for fact in facts) != _RECAST_FACTS
@@ -108,7 +114,12 @@ def public_recast_cycle_outcome(
     ):
         return None
 
-    incarnations = {prior.logical_object_id: "$original", middle: "$graveyard", current.logical_object_id: "$returned"}
+    incarnations = {
+        prior.logical_object_id: "$original",
+        middle: "$graveyard",
+        stack_ref: "$stack",
+        current.logical_object_id: "$returned",
+    }
     return stable_json({
         "facts": [
             {**fact.to_dict(), "object_incarnation": incarnations.get(fact.object_incarnation)}

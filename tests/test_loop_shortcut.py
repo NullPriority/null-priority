@@ -906,7 +906,9 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         row, = [row for row in game.commands[start:] if row["action"] == "loop_shortcut"]
         self.assertEqual(25, row["payload"]["version"])
         current = game.state.cards[crawler.object_id]
-        self.assertEqual(prior_counter + 22, current.zone_change_counter)
+        from quorune.stack_resolution_authority_model import permanent_entry_counter
+        cycle_step = permanent_entry_counter(2, game.state.permanent_entry_identity_version)
+        self.assertEqual(prior_counter + 10 * cycle_step + 2, current.zone_change_counter)
         history = game.state.spell_resolution_name_ledger.cast_history
         self.assertEqual(prior + 11, history.count("A", crawler.printed_name))
         self.assertEqual(crawler.object_id, game.state.stack[-1].card_object_id)

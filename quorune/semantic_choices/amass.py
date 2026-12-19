@@ -75,9 +75,14 @@ def _armies(
     actor: str,
 ) -> tuple[ChoiceObjectView, ...]:
     return tuple(
-        row
-        for row in query.objects(zones=("battlefield",), controller=actor)
-        if native.amass_army_characteristics(row)
+        sorted(
+            (
+                row
+                for row in query.objects(zones=("battlefield",), controller=actor)
+                if native.amass_army_characteristics(row)
+            ),
+            key=lambda row: (row.ref, row.object_id, row.logical_object_id),
+        )
     )
 
 

@@ -133,11 +133,17 @@ def commit_face_down_status(owner, card):
 
     if not isinstance(card, CardInstance) or owner.state.cards.get(card.object_id) is not card:
         raise GameRuleError("Turning face down requires its exact current object")
-    if card.zone != "battlefield" or card.face_down or card.phased_out:
+    if card.zone != "battlefield" or card.phased_out:
         return False
     composition = card.permanent_composition
     if composition is not None:
-        validate_component_status(card, composition)
+        try:
+            validate_component_status(card, composition)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+    if card.face_down:
+        return False
+    if composition is not None:
         # A retained meld may be underneath later merges or copy effects.
         # Its validated physical pair already establishes the CR 713.7 veto.
         if composition.melded_face is not None:

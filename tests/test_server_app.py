@@ -2224,6 +2224,7 @@ class ServerApplicationTests(unittest.TestCase):
             )
             state = SimpleNamespace(
                 cards={card.object_id: card}, continuous_effects=[], stack=[], pending_decision=None, pending_trigger_batches=[],
+                game_over=False,
                 players={seat: SimpleNamespace(in_game=True, stats={}) for seat in "ABC"},
             )
             session = SimpleNamespace(

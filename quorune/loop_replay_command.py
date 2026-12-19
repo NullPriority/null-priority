@@ -332,7 +332,7 @@ def _apply_native_lethal_result(
     engine = session.engine
     active_before = set(engine.active_seats)
     moving = session.state.cards[pattern.ballista]
-    paid = replace(moving, counters={})
+    paid = replace(moving, counters={}, keyword_counter_timestamps={})
     paid_state = copy(session.state)
     paid_state.cards = {**session.state.cards, moving.object_id: paid}
     damage = damage_proposal(

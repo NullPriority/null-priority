@@ -650,12 +650,13 @@ def _selected_cost_option(
     card_name: str,
     mana_cost: str,
     strict_mana: bool,
+    enforce_absent_cost: bool = True,
 ) -> Any:
     from .spree_costs import default_cast_cost_option_id
 
     option_id = request.cost_option_id or (default_cast_cost_option_id(options) if options else None)
     announced = _AnnouncedPrice(mana_cost, option_id)
-    if strict_mana:
+    if strict_mana and enforce_absent_cost:
         announced.require_payable_base(card_name)
     if not options:
         if strict_mana:
@@ -1166,6 +1167,7 @@ def _cast_program_and_cost(
         card_name=card.printed_name,
         mana_cost=mana_cost,
         strict_mana=host.state.config.strict_mana,
+        enforce_absent_cost=getattr(host.state, PRINTED_MANA_COST_VERSION_FIELD, None) is not None,
     )
     selected_cost = selected.to_dict()
     if "bestow_fingerprint" in selected_cost:

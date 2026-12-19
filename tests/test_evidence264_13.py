@@ -16,7 +16,28 @@ from quorune.shared_type_doors import SharedTypeDoors
 class LayerRecipientTests(unittest.TestCase):
     # The shared boundary harness compares native and per-operation results
     # in both input directions, starting from a fresh p1-controlled object.
-    evaluate = boundaries.LayerBoundaryTests.evaluate
+    def evaluate(self, effects):
+        if not any(item.applies.keywords_all for item in effects):
+            return boundaries.LayerBoundaryTests.evaluate(self, effects)
+        # keywords_all is outside OBJECT_QUERY_PLAN_FIELDS; verify native cleanly
+        # falls back and forward/reverse Python evaluation agree identically.
+        from unittest.mock import patch
+        from quorune import continuous_native
+        from quorune.continuous_effects import CharacteristicState, evaluate_continuous_effects
+
+        def fresh():
+            return CharacteristicState("Printed", controller="p1", loyalty=8, defense=9)
+
+        actual = evaluate_continuous_effects(fresh(), effects)
+        for plan in (effects, effects[::-1]):
+            self.assertIsNone(continuous_native.evaluate_static_layers(
+                fresh(), plan, {}, (), track_temporary_pt=False,
+            ))
+            with patch.object(continuous_native, "evaluate_static_layers", return_value=None) as bulk:
+                reference = evaluate_continuous_effects(fresh(), plan)
+                bulk.assert_called_once()
+            self.assertEqual(actual, reference)
+        return actual
 
     def test_room_rename_replaces_both_rules_names_until_source_departure(self):
         doors = ("Bottomless Pool", "Locker Room")

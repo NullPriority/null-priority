@@ -105,7 +105,7 @@ def _split(zone: CommandZone, restart: bool) -> tuple[CommandZone, CommandZone]:
     if restart and any(c.kind not in {Kind.PLANE, Kind.PHENOMENON, Kind.SCHEME} for c in exposed):
         raise ValueError("Cannot infer restart placement")
     deck = zone.deck + (exposed if restart else ())
-    return (replace(zone, deck=(), placed=exposed),
+    return (replace(zone, deck=(), placed=vanguards + exposed),
             CommandZone(zone.owner, deck, vanguards, ()))
 
 
@@ -526,9 +526,10 @@ class GameFrame:
         for start, final in zip(initial.command, setup.command, strict=True):
             original = zones[start.owner]
             restored = _collect(start, final, exposed)
+            returned = tuple(c for c in start.placed if c.kind is not Kind.VANGUARD)
             saved = saved.with_zone(replace(
                 original, deck=_shuffle(restored, self._seed, original.owner, "return"),
-                placed=original.placed + start.placed,
+                placed=original.placed + returned,
             ))
         parent = self._suspended.state.transaction_snapshot()
         for uid in manifest:

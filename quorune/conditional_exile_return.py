@@ -110,9 +110,16 @@ def complete_selected_conditional_exile(continuation, response, query):
     return SemanticChoiceCompletion(prepend_effects=tuple(FrozenMap(child) for child in effects))
 
 
+_RUNTIME_SOURCE_FIELDS = frozenset({
+    "stack_ref", "object_id", "logical_object_id", "card_ref",
+    "duration_history", "duration_resolution_timestamp",
+})
+
+
 def conditional_exile_source(effect: Mapping[str,Any]) -> ContinuousObjectIdentity:
     source=effect.get('_runtime_source')
-    if not isinstance(source,Mapping):raise GameRuleError('Conditional exile requires authoritative source context')
+    if not isinstance(source,Mapping) or not set(source) <= _RUNTIME_SOURCE_FIELDS:
+        raise GameRuleError('Conditional exile requires authoritative source context')
     try:return ContinuousObjectIdentity(source['object_id'],source['logical_object_id'])
     except (KeyError,ValueError) as exc:raise GameRuleError('Conditional exile source identity is unavailable') from exc
 
@@ -328,7 +335,16 @@ def resume_conditional_aura_choice(host: Any, decision: Any, *, error_type: type
         held={identity.object_id:identity for binding in bindings for identity in binding.objects}
         if not bindings or not departures or any(binding.source not in departures for binding in bindings):
             raise ValueError('Conditional Aura source departures changed')
-        if data['source_object_id'] not in held or held[data['source_object_id']].logical_object_id!=data['source_logical_object_id']:
+        aura=host.state.cards.get(data['source_object_id'])
+        matching=[
+            (binding,identity)
+            for binding in bindings for identity in binding.objects
+            if identity.object_id==data['source_object_id']
+            and identity.logical_object_id==data['source_logical_object_id']
+        ]
+        if (not matching or aura is None
+                or any(identity.ref!=aura.ref or binding.return_destination!='battlefield'
+                       for binding,identity in matching)):
             raise ValueError('Conditional Aura is outside the retained return set')
         if not isinstance(data['aura_targets'],Mapping) or set(data['aura_targets'])-set(held) or any(type(ref) is not str or not ref for ref in data['aura_targets'].values()):
             raise ValueError('Conditional Aura subject map is malformed')
@@ -533,6 +549,8 @@ def return_after_source_departures(
     controllers = {card.object_id: card.owner for card in cards}
     if any(owner not in host.active_seats for owner in controllers.values()):
         raise GameRuleError('Conditional return owner is unavailable')
+    if aura_target_refs and any(destinations.get(oid) != 'battlefield' for oid in aura_target_refs):
+        raise GameRuleError('Aura return choices apply only to battlefield returns')
     try:
         return tuple(ZoneTransitionOwner(host).move_cards_simultaneously(
             tuple((card.object_id, destinations[card.object_id]) for card in cards),

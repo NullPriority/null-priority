@@ -78,6 +78,10 @@ def _current_source(host, owner: str, visit: DungeonVisit) -> CardInstance:
             or source.owner != owner or source.controller != owner
             or source.object_id not in host.state.players[owner].zones["command"]):
         raise StateInvariantError("The active dungeon lost its command-zone incarnation")
+    definition = DUNGEON_CATALOG[visit.room.dungeon]
+    expected_name = definition.source_name.split(" // ", 1)[0]
+    if source.printed_name != expected_name:
+        raise StateInvariantError("Dungeon source name differs from its current room")
     if isinstance(source, CardInstance):
         if source.oracle_id != _room_program(host, visit.room).oracle_id:
             raise StateInvariantError("Dungeon source differs from its current room")
@@ -278,6 +282,12 @@ def prepare_dungeon_completions(host) -> tuple[DungeonCompletion, ...]:
 
 
 def commit_dungeon_completions(host, completions):
+    completions = tuple(completions)
+    if not completions:
+        return ()
+    validate_dungeon_membership(host)
+    if completions != prepare_dungeon_completions(host):
+        raise StateInvariantError("Dungeon completion plan changed before commit")
     return tuple((completion, _commit_completion(host, completion)) for completion in completions)
 
 

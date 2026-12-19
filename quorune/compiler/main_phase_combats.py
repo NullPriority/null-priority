@@ -25,7 +25,7 @@ def controlled_attacker_combat_template(text):
 
 
 def own_main_combat_after_entry_untap_template(body):
-    route = native.main_phase_combat_material_version(" ".join(body.casefold().replace("â€™", "'").split()))
+    route = native.main_phase_combat_material_version(" ".join(body.casefold().replace("’", "'").split()))
     instruction = MainPhaseCombatInstruction.ENTRY_UNTAP_AND_OWN_MAIN_COMBAT
     if route != instruction.value:
         return None

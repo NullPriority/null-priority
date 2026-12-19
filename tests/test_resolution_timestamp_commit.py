@@ -19,7 +19,7 @@ class ResolutionTimestampTests(unittest.TestCase):
             object_id="card", ref="C", oracle_id="id", printed_name="Host",
             zone="battlefield", controller="B", owner="A", zone_timestamp=3,
         )
-        self.state = SimpleNamespace(continuous_effects=[], timestamp_sequence=10)
+        self.state = SimpleNamespace(continuous_effects=[], timestamp_sequence=10, cards={self.card.object_id: self.card})
         self.refs = []
 
         def allocate(prefix):

@@ -266,7 +266,11 @@ class LinkedExileReturnRuntimeContractTests(unittest.TestCase):
     def host(self):
         card = SimpleNamespace(object_id="object", ref="OBJECT", logical_object_id="object@1", zone="battlefield", owner="B", controller="A", phased_out=False, is_token=False, is_spell_copy=False)
         item = SimpleNamespace(ref="STACK", stack_id="stack:fixture", kind="spell", controller="A", context={})
-        host = SimpleNamespace(state=SimpleNamespace(cards={"object":card}, stack=[item], turn_sequence=1, event_sequence=1), active_seats=("A", "B", "C", "D"))
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards={"object":card}, stack=[item], turn_sequence=1, event_sequence=1),
+            active_seats=("A", "B", "C", "D"),
+            card_record=lambda current: None,
+        )
         host._resolve_object = lambda actor, ref, zones: card if card.ref == ref and card.zone in zones else self.fail("Invalid generic fixture reference")
         return host, card, item
 
@@ -437,7 +441,9 @@ class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(session.state.winner)
         self.assertIsNone(session.state.pending_decision)
         self.assertIsNone(session.state.priority_player)
-        self.assertEqual(["A", "B", "C", "D"], session.state.active_seats())
+        # CR 104.5: terminal draws run normal departure cleanup for all drawing seats.
+        self.assertEqual([], session.state.active_seats())
+        self.assertCountEqual(["A", "B", "C", "D"], session.state.eliminated_players)
         self.assertEqual(1, sum(event.code == "game.draw" for event in session.state.events))
         self.assertGreaterEqual(
             sum(event.kind == "card_arrived_exile" for event in session.state.turn_history.events), 3,
@@ -1180,7 +1186,8 @@ class LinkedExileReturnActionTests(unittest.TestCase):
         first=session.state.cards[first.object_id];second=session.state.cards[second.object_id]
         self.assertEqual(("A","B"),(first.controller,second.controller))
         self.assertEqual(2,first.zone_change_counter);self.assertEqual(2,second.zone_change_counter)
-        self.assertEqual(first.zone_timestamp,second.zone_timestamp)
+        # CR 613.7m (entry_timestamp_version=1): distinct controllers receive consecutive APNAP timestamps.
+        self.assertLess(first.zone_timestamp,second.zone_timestamp)
         departures=[event for event in session.state.turn_history.events if event.kind=="permanent_left"]
         self.assertEqual({first.logical_object_id.rsplit("@",1)[0],second.logical_object_id.rsplit("@",1)[0]}, {event.object_incarnation.rsplit("@",1)[0] for event in departures})
         self.replay(session)

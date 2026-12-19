@@ -258,7 +258,7 @@ def return_linked_exiled_objects(
     if any(controller not in host.active_seats for controller in controllers.values()):
         raise GameRuleError("Linked return controller is unavailable")
     moved = ZoneTransitionOwner(host).move_cards_simultaneously(
-        tuple((card.object_id, "battlefield") for card in cards), reason=reason,
+        tuple((card.object_id, "battlefield") for card in cards), reason=reason, log=True,
         tapped=spec.tapped, destination_controllers=controllers,
         putting_players={card.object_id: actor for card in cards},
         effect_entry_counters=counters,
@@ -582,7 +582,7 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
             cause = capture_triggered_token_move_cause(host, item, actor)
             moved = (
                 ZoneTransitionOwner(host).move_cards_simultaneously(
-                    tuple((card.object_id, "exile") for card in cards), reason=reason,
+                    tuple((card.object_id, "exile") for card in cards), reason=reason, log=True,
                     triggered_movement_cause=cause,
                     replacement_selections=tuple(effect.get("_replacement_selections") or ()),
                 )

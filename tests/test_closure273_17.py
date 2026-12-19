@@ -11,7 +11,7 @@ from quorune.model import StackItem
 class CopyDelayTests(unittest.TestCase):
     def setUp(self):
         self.copy = SimpleNamespace(
-            object_id="copy", logical_object_id="incarnation", controller="C",
+            object_id="copy", ref="copy", logical_object_id="incarnation", controller="C",
             zone="stack", is_spell_copy=True,
         )
         item = StackItem(

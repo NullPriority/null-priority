@@ -62,8 +62,18 @@ def token_cycle_outcome(
     if any(getattr(before, entry.name) != getattr(after, entry.name)
            for entry in fields(before) if entry.name not in _OUTPUT_FIELDS):
         return None
-    if any(after.cards.get(ref) != card for ref, card in before.cards.items()):
-        return None
+    for ref, card in before.cards.items():
+        current = after.cards.get(ref)
+        if current == card:
+            continue
+        if (current is None or card.zone != "battlefield"
+                or current.annotations.get("last_permanent_activation") != [card.logical_object_id, after.turn_sequence]
+                or replace(current, annotations={
+                    k: v for k, v in current.annotations.items() if k != "last_permanent_activation"
+                }) != replace(card, annotations={
+                    k: v for k, v in card.annotations.items() if k != "last_permanent_activation"
+                })):
+            return None
     old_board = before.players[seat].zones["battlefield"]
     new_board = after.players[seat].zones["battlefield"]
     added = new_board[len(old_board):]

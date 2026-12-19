@@ -1186,6 +1186,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("land-play-quota:0", offered_land["land_play_permission"])
         self.assertNotIn("land_play_permission", offered_land.get("choice_schema", {}))
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land(
             "B",
             {
@@ -1368,6 +1370,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         session, (source,), lands = fixture(116_313_008)
         engine = session.engine
         _first, extra = land_play_permission_options(engine, "B")
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land(
             "B",
             {
@@ -1381,6 +1385,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
 
         engine.move_card(source.object_id, "battlefield", controller="B", log=False)
         self.assertEqual(1, len(land_play_permission_options(engine, "B")))
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land("B", {"card": lands[1].ref, "from": "hand"})
         self.assertEqual((), land_play_permission_options(engine, "B"))
 
@@ -1388,6 +1394,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         engine = session.engine
         self.assertEqual(3, len(land_play_permission_options(engine, "B")))
         for expected_remaining, land in zip((2, 1, 0), lands[:3]):
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
             engine._play_land("B", {"card": land.ref, "from": "hand"})
             self.assertEqual(
                 expected_remaining,
@@ -1427,7 +1435,10 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(2, len(land_play_permission_options(engine, "B")))
         engine.move_card(lands[0].object_id, "hand", log=False)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land("B", {"card": lands[0].ref, "from": "hand"})
+        engine.pump()
         self.assertEqual(1, len(land_play_permission_options(engine, "B")))
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             self.assertEqual(

@@ -313,7 +313,8 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
                 self.assertFalse(closure.trusted)
                 program = SemanticProgram(
                     key="fixture:modular-value", label="Modular — Sunburst",
-                    oracle_id=record.oracle_id, active_zone=entry.active_zone,
+                    oracle_id=record.oracle_id, ability_id="fixture:modular-value",
+                    active_zone=entry.active_zone,
                     event=entry.event, handlers=list(entry.handlers),
                     provenance={"template_id": entry.template_id},
                     capability_dependencies=list(entry.capability_dependencies),
@@ -674,7 +675,8 @@ class SunburstRuntimeTests(unittest.TestCase):
         self.assertFalse(closure.trusted)
         component = SemanticProgram(
             key="fixture:modular-value", label="Modular — Sunburst",
-            oracle_id=card.oracle_id, active_zone=entry.active_zone, event=entry.event,
+            oracle_id=card.oracle_id, ability_id="fixture:modular-value",
+            active_zone=entry.active_zone, event=entry.event,
             handlers=list(entry.handlers), capability_dependencies=list(entry.capability_dependencies),
             provenance={"template_id": entry.template_id},
             capability_closure=closure.to_dict(),

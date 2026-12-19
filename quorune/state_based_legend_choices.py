@@ -37,6 +37,8 @@ def state_based_legend_choices(host, plan):
 def _current_groups(host) -> tuple[LegendConflictSnapshot, ...]:
     from .rules.legend_rule import current_legend_conflicts
 
+    if hasattr(host, "_legend_groups") and not host._legend_groups():
+        return ()
     return tuple(
         LegendConflictSnapshot(group.controller, group.name, tuple(
             LegendCandidateSnapshot(object_id, host.state.cards[object_id].logical_object_id,

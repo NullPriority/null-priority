@@ -6,6 +6,7 @@ per exposure, never the private physical IDs or positions in that supplement.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
@@ -15,6 +16,13 @@ from .vanguard import _LIFE
 from .trigger_processing import enqueue_trigger_batch
 from .command_sources import Ability
 from .variant_setup import Profile, VariantSetup, Seat
+
+
+_ACTIVE_SCHEME_STEP: ContextVar[object | None] = ContextVar("_ACTIVE_SCHEME_STEP", default=None)
+
+
+def _in_scheme_step(host) -> bool:
+    return _ACTIVE_SCHEME_STEP.get() is host
 
 
 class Function(Enum):
@@ -182,20 +190,21 @@ class SchemeEngine(CommanderEngine):
                       for card in zone.deck + zone.placed]
         placed = {(c.uid, z.owner) for z in scheme.plan.command for c in z.placed}
         active = {face.source for face in scheme.exposed}
+        if (len(membership) != len(self._owners) or dict(membership) != self._owners
+                or set(self._owners).intersection(self.state.cards)
+                or any(card.ref in self._owners or card.object_id in self._owners
+                       for card in self.state.cards.values())
+                or len(active) != len(scheme.exposed) or len(placed) != len(active)
+                or not active <= scheme.sources
+                or placed != {(f.uid, f.controller) for f in scheme.exposed}):
+            raise ValueError("Scheme command membership or controller changed")
         projections = set()
         for face in scheme.exposed:
             text = self._texts[face.uid]
             self._validate_face(face, Ability.STATIC)
             if text.extra_maximum or text.life_activation is not None:
                 projections.add(face.source)
-        if (len(membership) != len(self._owners) or dict(membership) != self._owners
-                or set(self._owners).intersection(self.state.cards)
-                or any(card.ref in self._owners or card.object_id in self._owners
-                       for card in self.state.cards.values())
-                or scheme.sources.intersection(self.state.cards) != projections
-                or len(active) != len(scheme.exposed) or len(placed) != len(active)
-                or not active <= scheme.sources
-                or placed != {(f.uid, f.controller) for f in scheme.exposed}):
+        if scheme.sources.intersection(self.state.cards) != projections:
             raise ValueError("Scheme command membership or controller changed")
 
     def save(self, path: str) -> None:
@@ -260,18 +269,32 @@ class SchemeEngine(CommanderEngine):
     def _enter_step(self, *, held_triggers=(), phase=None, step=None, active=None):
         # TurnStepOwner callbacks alone carry all three fields. The initial
         # parameterless delegation must not expose an additional scheme.
-        if ((phase, step) == ("precombat_main", "main")
-                and active in self.schemes.plan.villains and active in self.active_seats):
-            if (phase, step, active) != (self.state.phase, self.state.step, self.state.active_player):
-                raise ValueError("Stale scheme phase callback")
-            if self.state.pending_decision is not None:
-                raise ValueError("Unfinished decision at scheme step")
-            zone = next(z for z in self.schemes.plan.command if z.owner == active)
-            if zone.deck:
-                with self.transaction():
-                    self._motion(active)
-                    return super()._enter_step(held_triggers=held_triggers, phase=phase,
-                                               step=step, active=active)
+        if (phase, step) == ("precombat_main", "main"):
+            if active is None:
+                raise ValueError("A step callback requires phase, step, and active player")
+            if getattr(self, "main_action_setup", None) is not None:
+                raise ValueError("Conflicting main action setup in SchemeEngine")
+            if active in self.schemes.plan.villains and active in self.active_seats:
+                if (phase, step, active) != (self.state.phase, self.state.step, self.state.active_player):
+                    raise ValueError("Stale scheme phase callback")
+                if self.state.pending_decision is not None:
+                    raise ValueError("Unfinished decision at scheme step")
+                zone = next(z for z in self.schemes.plan.command if z.owner == active)
+                if zone.deck:
+                    with self.transaction():
+                        self._motion(active)
+                        token = _ACTIVE_SCHEME_STEP.set(self)
+                        try:
+                            return super()._enter_step(held_triggers=held_triggers, phase=phase,
+                                                       step=step, active=active)
+                        finally:
+                            _ACTIVE_SCHEME_STEP.reset(token)
+            token = _ACTIVE_SCHEME_STEP.set(self)
+            try:
+                return super()._enter_step(held_triggers=held_triggers, phase=phase,
+                                           step=step, active=active)
+            finally:
+                _ACTIVE_SCHEME_STEP.reset(token)
         return super()._enter_step(held_triggers=held_triggers, phase=phase, step=step, active=active)
 
     def _validate_face(self, face: Exposure, path: Ability) -> None:

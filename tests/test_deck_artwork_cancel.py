@@ -408,9 +408,9 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(brief, library.read(another)["recipes"][0]["brief"])
         self.assertEqual([], library.read(another)["assignments"])
         self.assertEqual({"ingredients": [], "recipes": [], "assignments": []}, library.read(foreign))
-        self.assertTrue(recipe_matches("creatures", "Legendary Creature â€” Human Soldier"))
-        self.assertFalse(recipe_matches("creatures", "Basic Land â€” Island"))
-        self.assertTrue(recipe_matches("lands", "Basic Land â€” Island"))
+        self.assertTrue(recipe_matches("creatures", "Legendary Creature — Human Soldier"))
+        self.assertFalse(recipe_matches("creatures", "Basic Land — Island"))
+        self.assertTrue(recipe_matches("lands", "Basic Land — Island"))
         owners = [("card-a", 0), ("card-b", 0)]
         run, lease = library.queue(source, "creatures", owners)
         self.assertEqual((brief, "card-a", 0), library.next_face(source, run, lease))

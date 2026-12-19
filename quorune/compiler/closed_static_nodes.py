@@ -284,24 +284,24 @@ def closed_static_or_replacement_node(
 ) -> OracleNode | None:
     """Give exact owners their full source before generic label fallback."""
     material = without_ability_word_label(material_line)
-    if material is None:return None
-    outcome = compile_match_outcome_component(material)
-    if outcome is not None and permanent_card_types.intersection(card_types):
-        return runtime_handler_node(
-            node_id=node_id, line=line, span=span,
-            compiled=(MATCH_OUTCOME_RESTRICTION_TEMPLATE, outcome.descriptor(), outcome.dependencies),
-            kind="static_ability", event="characteristics.evaluate",
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason="Match outcome restrictions require their live source and outcome owner.",
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-        )
+    if material is not None:
+        outcome = compile_match_outcome_component(material)
+        if outcome is not None and permanent_card_types.intersection(card_types):
+            return runtime_handler_node(
+                node_id=node_id, line=line, span=span,
+                compiled=(MATCH_OUTCOME_RESTRICTION_TEMPLATE, outcome.descriptor(), outcome.dependencies),
+                kind="static_ability", event="characteristics.evaluate",
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                dependency_reason="Match outcome restrictions require their live source and outcome owner.",
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            )
     arguments=dict(node_id=node_id,line=line,span=span,source_name=source_name,
         card_types=card_types,permanent_card_types=permanent_card_types,
         source_is_class=source_is_class,capability_registry=capability_registry,
         capability_profile=capability_profile,residuals=residuals,announced_x_available=announced_x_available)
     original=_closed_static_body_node(material_line=material_line,**arguments)
     if original is not None:return original
-    if material==material_line:
+    if material is None or material==material_line:
         return None
     return _closed_static_body_node(material_line=material,**arguments)
 

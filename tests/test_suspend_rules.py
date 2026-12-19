@@ -1045,7 +1045,9 @@ class SuspendRuntimeTests(unittest.TestCase):
         )
         engine._prepare_stack_resolution()
         self.assertNotIn(upkeep, engine.state.stack)
-        self.assertEqual(1, card.counters["time"])
+        # CR 702.62a/b: with Suspend removed in exile, the intervening-if fails
+        # at resolution so both time counters remain.
+        self.assertEqual(2, card.counters["time"])
         self.assertFalse(any(item.semantic_key == SUSPEND_CAST_SEMANTIC_KEY for item in engine.state.stack))
         engine.state.continuous_effects.clear()
         self.assertEqual(
@@ -1193,7 +1195,7 @@ class PrintedManaCostAuthorityTests(unittest.TestCase):
         self.assertEqual({thopter.ref}, cast_refs)
         before = authoritative_state_hash(session.state)
         for card, targets in ((vision, ["A"]), (bloom, [])):
-            with self.assertRaisesRegex(GameRuleError, "no currently payable"):
+            with self.assertRaisesRegex(GameRuleError, "has no mana cost to pay"):
                 session.engine._cast("A", {"card": card.ref, "targets": targets, "pay": "auto"})
             self.assertEqual(before, authoritative_state_hash(session.state))
         actual = session.act("pilot:A", {"action_id": f"cast:{thopter.ref}", "pay": "auto"})

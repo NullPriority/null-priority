@@ -46,7 +46,7 @@ class AbilitySourceCounterModelTests(unittest.TestCase):
             with self.subTest(kind=frame.kind):
                 self.assertEqual(controller, frame.controller)
                 snapshot = stack_targeting_source(host, frame)
-                self.assertEqual('C', snapshot.controller)
+                self.assertEqual('C', snapshot.source_controller)
                 self.assertEqual(frozenset({'creature'}), snapshot.card_types)
                 self.assertNotEqual(source.logical_object_id, snapshot.logical_object_id)
                 self.assertEqual(waiting.context['source_logical_object_id'], snapshot.logical_object_id)

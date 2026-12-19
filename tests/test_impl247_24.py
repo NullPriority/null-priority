@@ -47,7 +47,9 @@ class SearchClosureTests(unittest.TestCase):
         for name in ("Aven Mindcensor", "Archivist of Oghma"):
             driver.assert_closed(game, driver.add(game.engine, name, seat="B"))
         for i in range(5):
-            driver.add(game.engine, "Generic Bound Plains", zone="library", ref=f"claim-{i}")
+            added = driver.add(game.engine, "Generic Bound Plains", zone="library", ref=f"claim-{i}")
+            added.known_to = []
+            added.revealed_to = []
         count = game.state.players["A"].stats.get("shuffle_count", 0)
         self.start_claim(driver, game, source)
         window = {f"claim-{i}" for i in range(1, 5)}
@@ -194,6 +196,9 @@ class SearchClosureTests(unittest.TestCase):
     def test_controlled_pair_only_search_controller_gets_both_views(self):
         driver = self.driver(targeted.TargetPairPrivateLibrarySearchTests)
         game, source, found = driver.scene(701232471)
+        for card in found.values():
+            card.known_to = []
+            card.revealed_to = []
         agent = driver.add(game.engine, "Opposition Agent", seat="C")
         driver.assert_closed(game, agent)
         driver.prepare_cast(game)
@@ -272,6 +277,9 @@ class SearchClosureTests(unittest.TestCase):
     def test_stale_search_control_withholds_pending_views(self):
         driver = self.driver(targeted.TargetPairPrivateLibrarySearchTests)
         game, source, found = driver.scene(701232473)
+        for card in found.values():
+            card.known_to = []
+            card.revealed_to = []
         agent = driver.add(game.engine, "Opposition Agent", seat="C")
         driver.prepare_cast(game)
         driver.cast_for(game, "A", source, ["D", "B"])

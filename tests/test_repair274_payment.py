@@ -86,15 +86,19 @@ class PaymentTests(unittest.TestCase):
         ability = engine._activated_abilities(source)[0]
         arms = {color: option.option_id for option in ability.mana_cost_options
                 for color, count in option.requirements.items() if count}
-        proposal = hybrid.build_activation_proposal(engine, hybrid.ActivationProposalRequest.from_submission(
-            "A", {"source": source.ref, "from": "battlefield", "ability": ability.ability_id,
-                  "cost_option": arms["U"]},
-        ))
+        submission = {"source": source.ref, "from": "battlefield", "ability": ability.ability_id,
+                      "cost_option": arms["U"], "pay": "auto"}
+        proposal = hybrid.build_activation_proposal(
+            engine, hybrid.ActivationProposalRequest.from_submission("A", submission),
+        )
         before = authoritative_state_hash(engine.state)
         with self.assertRaises(hybrid.ActivationProposalError):
-            hybrid.commit_activation(engine, proposal, {"cost_option": arms["W"], "pay": "auto"})
+            hybrid.commit_activation(engine, proposal, {**submission, "cost_option": arms["W"]})
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        hybrid.commit_activation(engine, proposal, {"cost_option": arms["U"], "pay": "auto"})
+        # Match engine._activate consuming the priority grant before committing.
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        hybrid.commit_activation(engine, proposal, submission)
         self.assertEqual(1, engine.state.players["A"].mana_pool["W"])
         self.assertEqual(0, engine.state.players["A"].mana_pool["U"])
 
@@ -106,8 +110,11 @@ class PaymentTests(unittest.TestCase):
 
         request = CastProposalRequest("A", "source", ("hand",))
         declared = _AnnouncedPrice("", "normal")
-        normal = SimpleNamespace(option_id="normal")
-        free = SimpleNamespace(option_id="without_mana_cost")
+        normal = SimpleNamespace(option_id="normal", to_dict=lambda: {"id": "normal", "kind": "normal"})
+        free = SimpleNamespace(
+            option_id="without_mana_cost",
+            to_dict=lambda: {"id": "without_mana_cost", "kind": "without_mana_cost"},
+        )
         with self.assertRaises(CastProposalError) as rejected:
             _selected_cost_option(request, (normal,), card_name="Absent", mana_cost=declared.printed,
                                   strict_mana=True)

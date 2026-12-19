@@ -118,7 +118,7 @@ class PredefinedBloodTokenCompilerTests(unittest.TestCase):
         self.assertEqual(1, choice.count)
         self.assertEqual('hand', choice.zone)
         self.assertEqual('$actor', choice.predicate['owner'])
-        source = SimpleNamespace(zone='battlefield', tapped=False, object_id='typed-blood-source',
+        source = SimpleNamespace(zone='battlefield', tapped=False, phased_out=False, object_id='typed-blood-source',
             controller='A', entered_turn=0)
         host = SimpleNamespace(state=SimpleNamespace(players={'A': SimpleNamespace()},
             stack=[], active_player='A', turn_number=1),
@@ -1381,6 +1381,8 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
             visibility=list(engine.active_seats),
         )
         engine.state.stack.append(item)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._continue_resolution(
             stack_ref=item.ref,
             effects=[dict(effect) for effect in program.effects],
@@ -1469,6 +1471,8 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
             visibility=list(engine.active_seats),
         )
         engine.state.stack.append(item)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._continue_resolution(
             stack_ref=item.ref,
             effects=[dict(effect) for effect in outer.effects],
@@ -2499,7 +2503,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(definition=definition):
                 game, food, command = self.predefined_game(definition, 2)
                 data = game.engine._effective_card_data(food)
-                self.assertEqual("Token Artifact — Food", data["type_line"])
+                self.assertEqual("Artifact — Food", data["type_line"])
                 self.assertFalse(data.get("colors"))
                 self.assertEqual("with" in definition,
                                  "indestructible" in {k.casefold() for k in data.get("keywords", [])})
@@ -2526,7 +2530,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         game, blood, command = self.predefined_game("Blood token", 1)
         zones = game.state.players["A"].zones
         discarded, drawn = zones["hand"][0], zones["library"][-1]
-        self.assertEqual("Token Artifact — Blood", game.engine._effective_card_data(blood)["type_line"])
+        self.assertEqual("Artifact — Blood", game.engine._effective_card_data(blood)["type_line"])
         self.assertFalse(game.engine._effective_card_data(blood).get("colors"))
         result = game.act("pilot:A", {**command, "cost_cards": [game.state.cards[discarded].ref]})
         self.assertTrue(result.ok, result.summary)
@@ -2550,7 +2554,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 game, shard, command = self.predefined_game("tapped Shard token", 2)
                 self.assertTrue(shard.tapped)
                 data = game.engine._effective_card_data(shard)
-                self.assertEqual("Token Enchantment — Shard", data["type_line"])
+                self.assertEqual("Enchantment — Shard", data["type_line"])
                 self.assertFalse(data.get("colors"))
                 zones = game.state.players["A"].zones
                 second, first = zones["library"][-2:]

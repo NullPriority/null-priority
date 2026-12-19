@@ -1236,7 +1236,7 @@ class SemanticChoiceIntentHostMixin:
             importance=1,
             changed_objects=([card.object_id] if result.total_removed else []),
         )
-        if removed.get("defense", 0):
+        if removed.get("defense", 0) and card.counters.get("defense", 0) == 0:
             self._queue_siege_defeated_trigger(card)
 
     def place_counters_on_set_intent(

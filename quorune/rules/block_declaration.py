@@ -48,11 +48,8 @@ def validate_block_assignments(host, defender, raw):
             raise GameRuleError("Block assignments require nonempty attacker references")
         if not eligible_combat_role(host, blocker) or not blocker_tap_allows_block(host, blocker):
             raise GameRuleError(f"{blocker.ref} cannot block")
-        capacity = current_block_capacity(host, blocker, eligible_attackers=len(eligible))
-        if len(values) > capacity:
-            raise GameRuleError(f"{blocker.ref} can block at most {capacity} attackers")
         attacker_ids = set()
-        references = []
+        attackers = []
         for value in values:
             attacker = host._resolve_object(defender, value, zones={"battlefield"})
             if attacker.object_id in attacker_ids:
@@ -60,6 +57,12 @@ def validate_block_assignments(host, defender, raw):
             attacker_ids.add(attacker.object_id)
             if attacker.object_id not in eligible:
                 raise GameRuleError(f"{attacker.ref} is not attacking {defender} or their side")
+            attackers.append(attacker)
+        capacity = current_block_capacity(host, blocker, eligible_attackers=len(eligible))
+        if len(values) > capacity:
+            raise GameRuleError(f"{blocker.ref} can block at most {capacity} attackers")
+        references = []
+        for attacker in attackers:
             legal, reason = host._can_block(attacker, blocker)
             if not legal:
                 raise GameRuleError(f"{blocker.ref} cannot block {attacker.ref}: {reason}")

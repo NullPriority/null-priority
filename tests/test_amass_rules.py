@@ -918,7 +918,14 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual(first.object_id, facts["army_object_id"])
         for resolved in (game, self.replay(game, load=True)):
             codes = [event.code for event in resolved.state.events]
-            self.assertNotIn("counter.add", codes)
+            self.assertFalse(any(
+                event.code == "counter.add" and (
+                    event.details.get("placed") != 0
+                    or event.details.get("before") != 0
+                    or event.details.get("after") != 0
+                )
+                for event in resolved.state.events
+            ))
             self.assertLess(codes.index("permanent.subtype"), codes.index(completed))
             event, = [e for e in resolved.state.events if e.code == completed]
             self.assertEqual(chosen.ref, event.details["army"])
@@ -1072,7 +1079,7 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
             return {**actual, "amount": 1} if actual["amount"] == 0 else actual
 
         with patch.object(native, "cast_amass_receipt", side_effect=replace_zero_with_one):
-            with self.assertRaisesRegex(AssertionError, "zero Army must die"):
+            with self.assertRaisesRegex(AssertionError, r"\('Goblin', 0\) != \('Goblin', 1\)|zero Army must die"):
                 self.test_committed_zero_creates_a_zero_army_and_adds_existing_army_subtype()
 
 

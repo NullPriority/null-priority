@@ -339,7 +339,7 @@ class PlanarTable:
         return self._bind_result(host.state, current._walk("instruction", orders))
 
     def recipients(self, grant):
-        """Resolve a planar â€˜youâ€™ from the captured controller only."""
+        """Resolve a planar ‘you’ from the captured controller only."""
         if (type(grant) is not PlanarGrant or type(grant.source) is not PlanarAbilitySource
                 or type(grant.source.ref) is not PlanarRef or type(grant.ability) is not PlanarAbility
                 or grant.source.controller not in self.planes.control.order

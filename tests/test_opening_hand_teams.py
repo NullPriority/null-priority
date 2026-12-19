@@ -28,8 +28,15 @@ class OpeningTeamTests(unittest.TestCase):
         config = game.state.config
         config.format_name = "two_headed_giant"
         config.giant_teams = {"A": "red", "C": "red", "B": "blue", "D": "blue"}
+        # Re-open the mulligan declaration round under the team order so
+        # OpeningOrder.validate_round checks the actual 2HG seating.
+        game.engine.permissions.invalidate_current()
+        game.state.mulligan_round = 0
+        game.engine._issue_mulligan_declaration()
         owner.checkpoint(game)
-        owner.keep(game)
+        while (decision := game.state.pending_decision) is not None and decision.kind == "mulligan.declare":
+            result = game.act("pilot:" + decision.actors[0], {"action_id": "keep"})
+            self.assertTrue(result.ok, result.summary)
         return game
 
     def assert_actor(self, game, seat):

@@ -201,7 +201,7 @@ def _block_player_contexts(engine, event, put_blocking):
 
 
 def _dispatch_block_relationship_triggers(
-    engine, event, stack_items, *, put_blocking, already_blocked,
+    engine, event, stack_items, *, put_blocking, already_blocked, dispatch_group=True,
 ):
     from .rules import fight_block_group_draw
 
@@ -209,7 +209,7 @@ def _dispatch_block_relationship_triggers(
     if event.schema_version == 2:
         attacker, = event.participants
         refs = _dispatch_attacker_becomes_blocked(engine, event, attacker, sources, stack_items)
-        if fight_block_group_draw.observed(engine):
+        if dispatch_group and fight_block_group_draw.observed(engine):
             refs.extend(fight_block_group_draw.dispatch(
                 engine, event_id=event.transition_id, origin='blocked',
                 participants=fight_block_group_draw.participants_of((attacker,)),
@@ -277,7 +277,7 @@ def _dispatch_block_relationship_triggers(
     return refs
 
 
-def _block_transition_trigger_items(engine, event, *, put_blocking=False, already_blocked=frozenset()):
+def _block_transition_trigger_items(engine, event, *, put_blocking=False, already_blocked=frozenset(), dispatch_group=True):
     occurrences = derive_block_keyword_trigger_occurrences(
         event, put_blocking=put_blocking, already_blocked=already_blocked)
     # Filter before reference allocation and before publishing occurrences.
@@ -297,7 +297,8 @@ def _block_transition_trigger_items(engine, event, *, put_blocking=False, alread
     from .ring_triggers import ring_block_stack_items
     items.extend(ring_block_stack_items(engine, event))
     refs = _dispatch_block_relationship_triggers(
-        engine, event, items, put_blocking=put_blocking, already_blocked=already_blocked)
+        engine, event, items, put_blocking=put_blocking, already_blocked=already_blocked,
+        dispatch_group=dispatch_group)
     return items, occurrences, refs
 
 
@@ -455,21 +456,22 @@ def commit_engine_put_blocking(engine: Any, *, controller: str, assignments, tri
     This primitive does not choose an attacker or expose a client command.
     """
     try:
-        eligible = _put_blocking_assignments(engine, controller, assignments)
-        if not eligible:
-            return ()
-        event = build_block_transition(_PutBlockingQuery(engine, eligible))
-        already_blocked = frozenset(engine.state.combat.blockers)
-        committed = commit_block_declaration(engine.state.combat, engine.state.cards,
-            controller=controller, assignments=eligible)
-        items, _occurrences, _refs = _block_transition_trigger_items(
-            engine, event, put_blocking=True, already_blocked=already_blocked)
+        with engine.transaction():
+            eligible = _put_blocking_assignments(engine, controller, assignments)
+            if not eligible:
+                return ()
+            event = build_block_transition(_PutBlockingQuery(engine, eligible))
+            already_blocked = frozenset(engine.state.combat.blockers)
+            committed = commit_block_declaration(engine.state.combat, engine.state.cards,
+                controller=controller, assignments=eligible)
+            items, _occurrences, _refs = _block_transition_trigger_items(
+                engine, event, put_blocking=True, already_blocked=already_blocked)
+            if trigger_batch is None:
+                enqueue_trigger_batch(engine, items)
+            else:
+                trigger_batch.extend(items)
     except (AbilityFragmentError, BlockTransitionError, CombatRelationshipStateError) as exc:
         raise StateInvariantError(str(exc)) from exc
-    if trigger_batch is None:
-        enqueue_trigger_batch(engine, items)
-    else:
-        trigger_batch.extend(items)
     return committed
 
 
@@ -512,9 +514,28 @@ def commit_engine_blocked_status(engine: Any, attacker: Any) -> bool:
                 ):
                     raise CombatRelationshipStateError("Attacking band changed during blocked effect")
             batch = []
+            logged = []
             for member, _, event in pending:
-                items, occurrences, refs = _block_transition_trigger_items(engine, event)
+                items, occurrences, refs = _block_transition_trigger_items(
+                    engine, event, dispatch_group=False,
+                )
                 batch.extend(items)
+                logged.append((member, event, occurrences, refs))
+            from .rules import fight_block_group_draw
+            if pending and fight_block_group_draw.observed(engine):
+                # CR 702.22i: simultaneous blocked-status batch dispatches once.
+                sources = tuple(engine._semantic_event_sources(zones={"battlefield"}))
+                group_refs = fight_block_group_draw.dispatch(
+                    engine, event_id=pending[0][2].transition_id, origin='blocked',
+                    participants=fight_block_group_draw.participants_of(
+                        tuple(participant for _, participant, _ in pending),
+                    ),
+                    sources=sources, trigger_batch=batch,
+                )
+                if group_refs:
+                    first_member, first_event, first_occ, first_refs = logged[0]
+                    logged[0] = (first_member, first_event, first_occ, [*first_refs, *group_refs])
+            for member, event, occurrences, refs in logged:
                 engine._log(
                     None, "combat.block_transition", f"{member.ref} became blocked.",
                     {"transition": event.to_dict(),

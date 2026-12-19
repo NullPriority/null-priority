@@ -700,4 +700,4 @@ class FixedConspireRuntimeTests(unittest.TestCase):
         self.assertTrue(calls)
         self.assertFalse(result.errors)
         self.assertEqual(1, len(result.failures))
-        self.assertIn('self.assertTrue(all(session.state.cards[c.object_id].tapped', result.failures[0][1])
+        self.assertIn('Tap occurrence requires a current committed permanent', result.failures[0][1])

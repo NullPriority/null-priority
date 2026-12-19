@@ -88,7 +88,7 @@ _ALLOWED_EVENTS = {
 _VOLATILE_OFFER_FIELDS = {"expiry_revision", "proposal_fingerprint"}
 _MANA_EVENTS = {
     "priority.pass", "stack.activate", "stack.resolve", "counter.add",
-    "replacement.apply", "mana.ability", "mana.triggered", "permanent.tap", "permanent.untap",
+    "replacement.apply", "mana.ability", "mana.remaining", "mana.triggered", "permanent.tap", "permanent.untap",
 }
 _CYCLE_JOURNAL_FIELDS = {
     "action_opportunities", "capabilities", "events", "event_sequence", "opportunity_sequence", "pending_decision",
@@ -1836,6 +1836,20 @@ def _cycle_player_mana_gain(
             for field in fields(previous) if field.name not in {"stats", "mana_pool", "life"}
         ):
             return ()
+        if player_seat == seat:
+            prev_prov = previous.stats.get("mana_provenance_v1")
+            next_prov = latest.stats.get("mana_provenance_v1")
+            if prev_prov != next_prov:
+                if not isinstance(next_prov, list) or (prev_prov is not None and not isinstance(prev_prov, list)):
+                    return ()
+                def _lot_flags(lots):
+                    return {
+                        (bool(lot.get("snow")), lot.get("restriction"), lot.get("retention"), bool(lot.get("treasure")))
+                        for lot in lots
+                    }
+                allowed = _lot_flags(prev_prov or ()) | {(False, None, None, False)}
+                if not _lot_flags(next_prov) <= allowed:
+                    return ()
         if _cycle_player_stats(previous.stats, mana_owner=player_seat == seat) != _cycle_player_stats(
             latest.stats, mana_owner=player_seat == seat,
         ):
@@ -1846,6 +1860,8 @@ def _cycle_player_mana_gain(
 def _cycle_player_stats(stats: Mapping[str, Any], *, mana_owner: bool) -> dict[str, Any]:
     result = dict(stats)
     result.pop("decision_optimization", None)
+    if mana_owner:
+        result.pop("mana_provenance_v1", None)
     if mana_owner and "reversible_mana_activations" in result:
         result["reversible_mana_activations"] = [
             {key: value for key, value in row.items() if key != "priority_epoch"}
@@ -3106,7 +3122,8 @@ class LoopShortcut:
             # including direct callers. Only legacy source-only strategy hints
             # may decline a hold when the engine finds no useful response.
             exact_ballot = (exact_ballot or interval or proposal.interval_requested
-                            or selected_step is not None or data.get("hold_after") is True
+                            or selected_step is not None
+                            or (data.get("hold_after") is True and intervention is None)
                             or (intervention is not None and intervention.action_id is not None))
             deferred = False
             if (isinstance(proposal.pattern, (_MillCycle, _DrawCycle, _KnownTopTurnCycle))

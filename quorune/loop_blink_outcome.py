@@ -9,7 +9,7 @@ from .model import GameState, StackItem
 from .untargeted_untap_model import UNTARGETED_UNTAP_OPERATION
 
 BLINK_CYCLE_EVENTS = frozenset({
-    "mana.ability", "stack.activate", "priority.pass", "creature.unpaired", "stack.resolve",
+    "mana.ability", "mana.remaining", "stack.activate", "priority.pass", "creature.unpaired", "stack.resolve",
     "stack.trigger", "permanent.untap", "permanent.untap.choice", "creature.paired",
 })
 

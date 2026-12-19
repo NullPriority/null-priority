@@ -180,7 +180,10 @@ class EscalateManaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(offered["cost_options"], self.action(game, "A", spell)["cost_options"])
         self.accept(game, {"action_id": offered["id"], "pay": "auto", "modes": ["mode_3"],
                            "targets": [creature.ref], "cost_option": self.quote_id(("mode_3",))})
-        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        # auto_plan_payment uses surplus-first generic tie break (max(surplus[c], c)),
+        # so from {G: 2, C: 1} paying {1}{G} spends {G: 2} and leaves {G: 0, C: 1}.
+        self.assertEqual(0, game.state.players["A"].mana_pool["G"])
+        self.assertEqual(1, game.state.players["A"].mana_pool["C"])
         before = authoritative_state_hash(game.state)
         game = self.replay(game, load=True)
         self.assertEqual(before, authoritative_state_hash(game.state))
@@ -376,7 +379,7 @@ class EscalateManaTests(InheritedNativeFixture, unittest.TestCase):
         game, spell, artifact, enchantment, creature = self.scene(70212038, mana={"G": 0})
         first = self.add(game.engine, "Boomerang", zone="hand")
         second = self.add(game.engine, "Ornithopter", zone="hand")
-        foreign = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="foreign-hand")
         _, _, candidate = self.provisional_discard_program()
         self.checkpoint(game)
 

@@ -30,6 +30,12 @@ class BattleConnections(unittest.TestCase):
     def _effective_type_parts(self, card):
         return card.types, set(), set()
 
+    def _type_parts(self, type_line):
+        return {t.casefold() for t in type_line.split()}, set(), set()
+
+    def _effective_card_data(self, card):
+        return {"type_line": " ".join(sorted(t.title() for t in card.types))}
+
     def _remove_object_from_combat(self, card, *, reason):
         remove_combat_relationships(self.state.combat, card.object_id)
         card.blocking = card.attacking = None

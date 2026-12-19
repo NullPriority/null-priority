@@ -1020,9 +1020,11 @@ class EntryCopySelectorRuntimeTests(unittest.TestCase):
         session = self.session(524001)
         engine = session.engine
         source = self.add(engine, 'Masterwork of Ingenuity', zone='hand')
+        from quorune.attachments import attach_objects
         equipment = self.add(engine, 'Echo Circlet', seat='B', ref='selected-equipment')
         enemy_body = self.add(engine, 'Generic Bound Body', seat='B', ref='enemy-equipped-body')
-        equipment.attached_to = enemy_body.object_id
+        attach_objects(engine.state.cards, equipment, enemy_body,
+                       source_timestamp=equipment.zone_timestamp, players=engine.state.players)
         body = self.add(engine, 'Generic Bound Body', ref='copier-equip-recipient')
         other = self.add(engine, 'Sol Ring', seat='B', ref='ineligible-mana-artifact')
         private = self.add(engine, 'Generic Bound Body', seat='C', zone='hand', ref='copy-private-hand')

@@ -64,6 +64,8 @@ class VehicleHostTests(unittest.TestCase):
         self.assertEqual(("5", "5"), stats(restored.engine, current))
         self.assertEqual(("3", "3"), stats(restored.engine, current, maximum_layer=Layer.COPY))
         self.assertNotIn(private.ref, str(restored.packet("pilot:B", full=True)))
+        restored.engine.permissions.invalidate_current()
+        restored.engine.state.pending_decision = None
         restored.engine._finish_cleanup()
         current = restored.state.cards[vehicle.object_id]
         self.assertEqual((None, None), stats(restored.engine, current))

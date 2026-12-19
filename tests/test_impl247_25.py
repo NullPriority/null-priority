@@ -54,6 +54,8 @@ class StackLifecycleTests(unittest.TestCase):
         self.assertEqual("stale_fixed_cast_lifecycle_contract", caught.exception.reason)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual(("graveyard", "hand"), (source.zone, discard.zone))
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         commit_cast(engine, proposal, request.response())
         self.assertEqual(("stack", "graveyard"), (source.zone, discard.zone))
         self.assertEqual(1, len(engine.state.stack))

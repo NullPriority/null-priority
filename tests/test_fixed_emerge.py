@@ -400,6 +400,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
         node = ir.faces[0].nodes[0]
         self.assertFalse(node.exact)
         program = SemanticProgram(key='test:artifact', label=record.name, oracle_id=record.oracle_id,
+            ability_id='test:artifact',
             active_zone=node.active_zone, event=node.event, handlers=list(node.handlers),
             provenance={'template_id': node.template_id})
         spec = emerge_program_spec(program)

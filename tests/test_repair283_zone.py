@@ -62,7 +62,9 @@ class ZoneIntervals(unittest.TestCase):
     def test_stack_reset(self):
         card = self.cards[0]
         self.owner.move_card(card.object_id, "hand", log=False)
-        self.owner.move_card(card.object_id, "stack", log=False)
+        self.owner.remove_from_zone(card)
+        self.owner.reset_zone_change(card, "stack")
+        card.zone = "stack"
         card.controller = "B"
         card.temporary_keywords.append("flying")
         self.owner.reset_zone_change(card, "battlefield")

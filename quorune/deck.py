@@ -259,6 +259,9 @@ class DeckDefinition:
         if (type(slots) is not list or any(type(i) is not int or i < 0 for i in slots)
                 or len(set(slots)) != len(slots)):
             raise ValueError("Invalid substitute registration")
+        metadata = dict(data.get("metadata") or {})
+        if "format" in data:
+            metadata = _merge_format_declaration(data["format"], metadata)
         return cls(
             represented_slots=tuple(slots),
             name=str(data.get("name") or "Unnamed Deck"),
@@ -267,7 +270,7 @@ class DeckDefinition:
             color_declaration=(CommanderColorDeclaration.from_dict(data["color_declaration"])
                                if "color_declaration" in data else None),
             source=data.get("source"),
-            metadata=dict(data.get("metadata") or {}),
+            metadata=metadata,
             commander_pairing=CommanderPairingKind(data["commander_pairing"]) if "commander_pairing" in data else None,
         )
 
@@ -899,6 +902,18 @@ def _extract_moxfield_board(
     return entries
 
 
+def _is_neutral_format(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and value.strip().casefold() in ("", "commander"))
+
+
+def _merge_format_declaration(outer: Any, metadata: dict[str, Any]) -> dict[str, Any]:
+    if _is_neutral_format(outer):
+        if "format" not in metadata and isinstance(outer, str) and outer.strip():
+            return {**metadata, "format": outer}
+        return metadata
+    return {**metadata, "format": outer}
+
+
 def parse_moxfield_json(data: dict[str, Any], *, source: str | None = None) -> DeckDefinition:
     deck_name = str(data.get("name") or data.get("deckName") or "Moxfield Deck")
     entries: list[DeckEntry] = []
@@ -941,9 +956,13 @@ def parse_moxfield_json(data: dict[str, Any], *, source: str | None = None) -> D
             nested = data.get(wrapper)
             if isinstance(nested, dict):
                 try:
-                    return parse_moxfield_json(nested, source=source)
+                    parsed = parse_moxfield_json(nested, source=source)
                 except DeckParseError:
                     pass
+                else:
+                    if "format" in data:
+                        parsed.metadata = _merge_format_declaration(data["format"], parsed.metadata)
+                    return parsed
 
     if not entries:
         raise DeckParseError("Could not identify card boards in Moxfield JSON")

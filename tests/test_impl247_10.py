@@ -18,7 +18,12 @@ class DelayParentTests(unittest.TestCase):
         self.engine = session.engine
         self.state = self.engine.state
         card = find_fixture_card(self.engine, "A", "Sensei's Divining Top")
-        self.engine.move_card(card.object_id, "stack", controller="C", log=False)
+        from quorune.zone_transitions import ZoneTransitionOwner
+        _zone_owner = ZoneTransitionOwner(self.engine)
+        _zone_owner.remove_from_zone(card)
+        _zone_owner.reset_zone_change(card, "stack")
+        card.zone = "stack"
+        card.controller = "C"
         self.card = card
         self.parent = StackItem(
             "parent", "S901", "spell", "C", "Parent", card_object_id=card.object_id,

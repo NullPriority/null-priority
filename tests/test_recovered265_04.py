@@ -215,6 +215,8 @@ class BattleTypeBoundaries(unittest.TestCase):
                 "D", "blockers", "block", {"blocks": {outsider.ref: attacker.ref}},
             ))
         self.assertFalse(engine.state.combat.blockers)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._complete_blockers(self.declaration(
             "B", "blockers", "block", {"blocks": {guard.ref: attacker.ref}},
         ))
@@ -802,6 +804,8 @@ class BattleTypeBoundaries(unittest.TestCase):
             card_name="Timing", oracle_text="{0}: Draw a card. Activate only as an instant.",
         )[0]
         with patch.object(engine, "_activated_abilities", return_value=(ability,)):
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
             engine._activate("B", {"source": source.ref, "ability": ability.ability_id})
         item, = state.stack
         self.assertEqual(("B", source.object_id), (item.controller, item.source_object_id))

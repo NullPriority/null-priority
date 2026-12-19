@@ -52,7 +52,7 @@ class FrameJoinTests(unittest.TestCase):
         p = _parent(Profile.VANGUARD)
         zone = p.setup.command[0]
         avatar = replace(zone.placed[0], hand_modifier=2)
-        setup = p.setup.with_zone(replace(zone, placed=(avatar,)))
+        setup = replace(p.setup, command=(replace(zone, placed=(avatar,)),) + p.setup.command[1:])
         with self.assertRaises(ValueError):
             _start(replace(p, setup=setup))
         setup = replace(setup, hand_sizes=(("A", 9),) + setup.hand_sizes[1:])

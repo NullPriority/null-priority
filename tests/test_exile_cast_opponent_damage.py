@@ -179,9 +179,18 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
             other, spec=first.lifecycle, turn_sequence=game.state.turn_sequence, viewers=game.engine.seats,
         )
         reveal_foretold_cards(game.engine, departing=("D", "A"))
-        self._assert_foretell_disclosure(game, spells, "foretell_owner_left")
+        packets = {viewer: game.packet(viewer, full=True) for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator")}
+        expected = [{"ref": card.ref, "name": card.printed_name, "oracle_id": card.oracle_id}
+                    for card in spells]
+        for viewer, packet in packets.items():
+            row, = (event for event in packet["events"] if event["c"] == "card.reveal"
+                    and event.get("d", {}).get("reason") in {"foretell_owner_left", "foretell_game_end"})
+            self.assertTrue(row["pub"])
+            self.assertEqual("A", row["a"])
+            self.assertEqual("foretell_owner_left", row["d"]["reason"])
+            self.assertEqual(expected, row["d"]["cards"])
         for viewer in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
-            packet = game.packet(viewer, full=True)
+            packet = packets[viewer]
             hidden, = packet["state"]["players"]["B"]["ex"]
             self.assertEqual("?", hidden["n"])
             self.assertTrue(hidden["foretold"])
@@ -196,7 +205,6 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
         ordinary = game.state.cards[spells[1].object_id]
         del ordinary.annotations[FIXED_ZONE_CAST_DESIGNATION_FIELD]
         commit_game_draw(game.engine, reason="Draw")
-        reveal_foretold_cards(game.engine, departing=None)
         self._assert_foretell_disclosure(game, spells[:1], "foretell_game_end")
         self.assertTrue(ordinary.face_down)
         self.assertEqual(["A"], ordinary.known_to)
@@ -210,7 +218,6 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
         stale = game.state.cards[spells[0].object_id]
         stale.annotations[FIXED_ZONE_CAST_DESIGNATION_FIELD]["logical_object_id"] = "previous-object"
         commit_game_win(game.engine, "C")
-        reveal_foretold_cards(game.engine, departing=None)
         self._assert_foretell_disclosure(game, spells[1:], "foretell_game_end")
 
     def test_actual_foretell_stays_private_until_paid_on_a_later_turn_and_deals_five(self):
@@ -232,7 +239,7 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
             packet = game.packet(viewer, full=True)
             self.assertNotIn(spell.printed_name, json.dumps(packet))
             [concealed] = packet["state"]["players"]["A"]["ex"]
-            self.assertEqual({"id": source.ref, "n": "?", "fd": 1, "foretold": True}, concealed)
+            self.assertEqual({"id": source.ref, "n": "?", "fd": 1, "foretold": True, "foretell_order": source.zone_timestamp}, concealed)
             [event] = [event for event in packet["events"] if event["c"] == "card.foretell"]
             self.assertTrue(event["pub"])
             self.assertEqual("Foretold a card face down in exile.", event["s"])

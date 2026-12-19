@@ -51,7 +51,10 @@ class DepartureTests(InheritedNativeFixture, unittest.TestCase):
                 moved = resume()
         self.assertEqual((other.ref, root.ref), tuple(card.ref for card in moved))
         restored = GameState.from_dict(game.state.to_dict())
-        self.assertEqual(markers, placements(restored.cards[root.object_id]))
+        chosen = restored.cards[root.object_id]
+        self.assertEqual([row.sticker for row in markers], [row.sticker for row in placements(chosen)])
+        self.assertEqual([chosen.zone_timestamp + 1, chosen.zone_timestamp + 2],
+                         [row.timestamp for row in placements(chosen)])
         self.assertEqual((), placements(restored.cards[other.object_id]))
 
     def test_group_redirect_before_optional_command(self):
@@ -126,6 +129,9 @@ class DepartureTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, counts(game.state))
         moved = commit_prepared_composition_departures(owner, selected)
         self.assertEqual(order, tuple(card.ref for card in moved))
-        self.assertEqual(markers, placements(game.state.cards[other.object_id]))
+        chosen = game.state.cards[other.object_id]
+        self.assertEqual([row.sticker for row in markers], [row.sticker for row in placements(chosen)])
+        self.assertEqual([chosen.zone_timestamp + 1, chosen.zone_timestamp + 2],
+                         [row.timestamp for row in placements(chosen)])
         for state in (game.state, GameState.from_dict(game.state.to_dict())):
             self.assertEqual((2, 3), tuple(after - prior for after, prior in zip(counts(state), before)))

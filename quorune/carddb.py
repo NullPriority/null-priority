@@ -903,7 +903,7 @@ def _combined_faces(card: dict[str, Any]) -> tuple[str, str, list[dict[str, Any]
                     face["colors_explicit"] and face.get("colors") != []):
                 raise ValueError("Invalid explicit face colors")
         if face.get("colors") == [] and (
-                card.get("layout") != "split" or face.get("colors_explicit") is True):
+                card.get("layout") not in {"split", "prepare"} or face.get("colors_explicit") is True):
             face_compact["colors_explicit"] = True
         compact_faces.append(face_compact)
         mana_costs.append(str(face_compact["mana_cost"]))

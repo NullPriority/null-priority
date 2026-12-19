@@ -118,10 +118,13 @@ class FixedManaMorphModelTests(unittest.TestCase):
         from quorune.semantics import SemanticRegistry
         from quorune.zone_transitions import ZoneTransitionOwner
         from quorune.zone_object_state import ZoneObjectStateError
+        from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
         state=self.face_timestamp_state();state.timestamp_sequence=9
+        mask=face_down_characteristics('morph')
         card=CardInstance(object_id='FACE',ref='FACE',oracle_id='face-source',printed_name='Face fixture',
             owner='A',controller='B',zone='battlefield',zone_timestamp=4,face_down=True,counters={'charge':2},
-            marked_damage=1,tapped=True,acquired_control_turn_count=3)
+            marked_damage=1,tapped=True,acquired_control_turn_count=3,
+            annotations={MORPH_FACE_DOWN_ANNOTATION: dict(mask)})
         from test_granted_skulk import record as fixture_record
         from quorune.zone_trigger_events import type_parts
         printed=replace(fixture_record('Morph {2}','Creature — Human'),oracle_id=card.oracle_id,name=card.printed_name)
@@ -136,12 +139,12 @@ class FixedManaMorphModelTests(unittest.TestCase):
              card.marked_damage,card.tapped,card.acquired_control_turn_count))
         self.assertEqual((['A','B'],['A','B']),(card.known_to,card.revealed_to))
         before=card.to_dict()
-        with self.assertRaises(ZoneObjectStateError):owner.turn_face_up(card,viewers=('A','B'))
+        with self.assertRaises(GameRuleError):owner.turn_face_up(card,viewers=('A','B'))
         self.assertEqual((10,before),(state.timestamp_sequence,card.to_dict()))
-        card.face_down=True;state.face_status_timestamp_version=None
+        card.face_down=True;card.annotations[MORPH_FACE_DOWN_ANNOTATION]=dict(mask);state.face_status_timestamp_version=None
         owner.turn_face_up(card,viewers=('A','B'))
         self.assertEqual((10,10,False),(state.timestamp_sequence,card.zone_timestamp,card.face_down))
-        card.face_down=True;state.face_status_timestamp_version=1
+        card.face_down=True;card.annotations[MORPH_FACE_DOWN_ANNOTATION]=dict(mask);state.face_status_timestamp_version=1
         for mode,clock,phased,viewers,source in ((True,10,False,('A','B'),card),
                 (1,True,False,('A','B'),card),(1,8,False,('A','B'),card),
                 (1,10,True,('A','B'),card),(1,10,False,('A',1),card),
@@ -163,13 +166,13 @@ class FixedManaMorphModelTests(unittest.TestCase):
         for method in ('morph', 'megamorph', 'disguise'):
             spec = SimpleNamespace(cost_text='{2}{G}', requirements_dict={'GENERIC': 2, 'G': 1}, method=method)
             with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), mock.patch(
-                'quorune.manifest.is_manifested', return_value=False):
+                'quorune.rules.morph_actions.public_face_down_method', return_value=method):
                 advertised = build_turn_face_up_offer(host, 'A', card)
                 rebuilt = build_turn_face_up_offer(host, 'A', card, method=method)
             self.assertEqual('turn-face-up:FACE-DOWN', advertised.action_id)
             self.assertEqual(advertised.fingerprint, rebuilt.fingerprint)
             with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), mock.patch(
-                'quorune.manifest.is_manifested', return_value=True):
+                'quorune.rules.morph_actions.public_face_down_method', return_value='manifest'):
                 alternative = build_turn_face_up_offer(host, 'A', card, method=method)
             self.assertEqual('turn-face-up:FACE-DOWN:' + method, alternative.action_id)
 
@@ -287,7 +290,7 @@ class FixedManaMorphModelTests(unittest.TestCase):
                 reads.clear()
                 host._effective_type_parts = lambda current: (types, set())
                 with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), \
-                        mock.patch('quorune.manifest.is_manifested', return_value=False):
+                        mock.patch('quorune.rules.morph_actions.public_face_down_method', return_value='disguise'):
                     offers = build_turn_face_up_offers(host, 'A', card)
                 self.assertEqual(3, len(offers))
                 self.assertEqual(3, len({offer.action_id for offer in offers}))
@@ -1430,6 +1433,11 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             operations=(ContinuousOperation("add_types", ("Creature",), field="card_types"),),
         )
         self.assertIsNotNone(animation)
+        create_resolution_continuous_effect(
+            engine, source=ResolutionEffectSource(stack_ref="test:animate-cavern"),
+            targets=(card,), layer=Layer.POWER_TOUGHNESS, sublayer="7b",
+            operations=(ContinuousOperation("set_power_toughness", (2, 2)),),
+        )
         from quorune.face_down_copy import revealed_face_down_characteristics
 
         before = authoritative_state_hash(engine.state)
@@ -1437,6 +1445,8 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertEqual(("Zoetic Cavern", "Land"), (revealed["name"], revealed["type_line"]))
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("Creature", engine._effective_card_data(card)["type_line"])
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.priority_player = "B"
         start = len(engine.state.events)
         commit_turn_face_up(engine, seat="B", response={"card": card.ref, "pay": "auto"})
@@ -1485,6 +1495,8 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         with patch.object(entry_copy, "resolve_face_up_copy", observe_lookup), patch.object(
             morph_actions, "dispatch_permanent_turn_face_up", observe_dispatch
         ):
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
             commit_turn_face_up(engine, seat="B", response={"card": card.ref, "pay": "auto"})
         self.assertEqual(["lookup", "dispatch"], order)
 

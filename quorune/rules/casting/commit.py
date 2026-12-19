@@ -1795,9 +1795,16 @@ def _commit_cast_costs_and_stack(
     spliced_cards = announce_splice_sources(host, proposal, card, selected_option)
     excluded = {card.object_id, *(payment_card.object_id for payment_card in tap_cards)} | hand_credit_reserved_ids(selected_option)
     blight_payment = prepare_blight_cast_payment(host, proposal, selected_option, response)
+    prior_next_spell_uncounterable = bool(
+        host.state.players[proposal.seat].stats.get("next_spell_uncounterable", False)
+    )
     spent, activations, payment_triggers, mana_allocations = _commit_cast_mana(
         host, proposal, card, response, selected_option, requirements, spend_context,
         excluded, spliced_cards, assist, blight_payment,
+    )
+    paid_next_spell_uncounterable = (
+        not prior_next_spell_uncounterable
+        and bool(host.state.players[proposal.seat].stats.get("next_spell_uncounterable", False))
     )
     validate_payment()
     from .post_mana_checks import revalidate_resources_after_mana
@@ -1828,11 +1835,34 @@ def _commit_cast_costs_and_stack(
     item.context.update(grants.context())
     item.context.update(foretell_context)
     if prepared_item is not None:
-        if placement.capture(item) != placement.declaration:
+        declaration_matches = placement.capture(item) == placement.declaration
+        paid_protection_granted = False
+        if (not declaration_matches and paid_next_spell_uncounterable
+                and item.context.get("cant_be_countered") is True
+                and not prepared_item.context.get("cant_be_countered")):
+            # Restricted mana (CR 601.2h) can grant counter protection after placement.
+            previous_context = item.context
+            restored = dict(previous_context)
+            if "cant_be_countered" in prepared_item.context:
+                restored["cant_be_countered"] = prepared_item.context["cant_be_countered"]
+            else:
+                restored.pop("cant_be_countered", None)
+            item.context = restored
+            try:
+                declaration_matches = placement.capture(item) == placement.declaration
+                paid_protection_granted = declaration_matches
+            finally:
+                item.context = previous_context
+        if not declaration_matches:
             raise CastProposalError("Changed finalized spell declaration", reason="stale_cast_declaration")
         prepared_item.mana_colors_spent=item.mana_colors_spent
         prepared_item.mana_spent_counts=item.mana_spent_counts
         prepared_item.context=item.context
+        if paid_protection_granted:
+            placement = _PlacedSpell(
+                prepared_item, placement.incarnation, placement.stack_id,
+                placement.capture(prepared_item), placement.payment,
+            )
         item=prepared_item
     item.context.update(convoked_connive_context)
     # Legacy replay places the spell only after payment. From here both

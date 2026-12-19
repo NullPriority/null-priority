@@ -23,21 +23,28 @@ from quorune.linked_ability_exile_state import (
     card_has_current_exile_link, current_linked_ability_exile,
     exile_for_linked_ability, public_linked_exile_refs, return_linked_ability_exile,
 )
-from quorune.model import CardInstance, GameState
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.object_query import ObjectQuerySpec
 
 
 class EntryChoiceTests(unittest.TestCase):
     def plan(self, zone, candidates, target=None, spell=False):
         aura = CardInstance("aura", "A1", "fixture", "Aura", "A", "A", zone)
-        host = SimpleNamespace()
+        host = SimpleNamespace(state=SimpleNamespace(
+            players={},
+            cards={ref: CardInstance(ref, ref, "fixture", "Creature", "A", "A", "battlefield")
+                   for ref in candidates},
+        ))
         spec = parse_simple_enchant_line("Enchant creature")
         with patch("quorune.aura.runtime.legal_aura_target_refs", return_value=candidates) as legal:
             try:
                 return prepare_aura_entry(host, aura, spec=spec, controller="D",
                                           target_ref=target, resolving_as_spell=spell)
             finally:
-                legal.assert_called_once_with(host, aura, spec, controller="D", as_target=spell)
+                legal.assert_called_once_with(
+                    host, aura, spec, controller="D", as_target=spell,
+                    prospective_type_line=None, prospective_characteristics=None,
+                )
 
     def test_stack_origin_controls_failed_entry_even_for_nonspell_moves(self):
         for zone, outcome in (
@@ -69,6 +76,10 @@ class TransitionTests(DamageReplacementPipelineBase):
         engine._remove_from_zone(source)
         engine._reset_zone_change(source, "stack")
         source.zone = "stack"
+        engine.state.stack.append(StackItem(
+            stack_id=f"stack:{ref}", ref=ref, kind="spell", controller=source.controller,
+            label=name, card_object_id=source.object_id, source_object_id=source.object_id,
+        ))
         return source
 
     def test_shield_balance_and_controller_through_entry_and_blink(self):

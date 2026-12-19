@@ -153,7 +153,7 @@ def schedule_turn_creature_cast_draw(host, effect, *, actor):
         raise ValueError("Same-turn creature-cast draw requires its original resolving program")
     event, label, condition = native_same_turn_draw_schedule(version)
     return schedule_delayed_trigger(
-        host, origin=origin,
+        host,
         controller=actor, label=label, event_kind=event,
         condition=condition, stack_template={},
         once=False, expires_turn_sequence=host.state.turn_sequence,

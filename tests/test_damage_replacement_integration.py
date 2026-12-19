@@ -851,6 +851,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
             name="Jaya, Venerated Firemage",
             ref="a-jaya",
         )
+        jaya.counters["loyalty"] = 5
         source = self.add_permanent(
             engine,
             seat="A",

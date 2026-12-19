@@ -67,8 +67,9 @@ class FrameLedgerTests(TestCase):
         zone = position.setup.command[0]
         avatar = zone.placed[0]
         stale = replace(zone, placed=(replace(avatar, english_name="Foreign"),))
+        forged = replace(position.setup, command=(stale,) + position.setup.command[1:])
         with self.assertRaises(ValueError):
-            frame.restart(replace(position, setup=position.setup.with_zone(stale)),
+            frame.restart(replace(position, setup=forged),
                           stack_id="saved", revision=0, seed=3)
         self.assertIn(avatar, _end(frame).setup.command[0].placed)
 

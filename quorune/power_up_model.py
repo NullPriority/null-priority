@@ -83,7 +83,12 @@ def _symbol_reductions(symbol: str) -> tuple[tuple[str, int], ...]:
     parts = symbol.split("/")
     if parts[-1] == "P" and symbol == symbol.upper():
         # CR 118.7f grants only mana credit, never a payment in life.
-        colors = tuple((value, 1) for kind, value in phyrexian_mana_choices(symbol)
+        normalized = (
+            f"{parts[1]}/{parts[0]}/P"
+            if len(parts) == 3 and not phyrexian_mana_choices(symbol)
+            else symbol
+        )
+        colors = tuple((value, 1) for kind, value in phyrexian_mana_choices(normalized)
                        if kind == "mana" and isinstance(value, str))
         if colors:
             return colors
@@ -92,7 +97,7 @@ def _symbol_reductions(symbol: str) -> tuple[tuple[str, int], ...]:
             return tuple((part, 1) for part in parts)
         if "2" in parts:
             color = next(part for part in parts if part != "2")
-            if color in _MANA_TYPES:
+            if color in _COLORED:
                 return ((color, 1), ("GENERIC", 2))
     raise ValueError("Unsupported mana reduction symbol")
 

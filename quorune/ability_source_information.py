@@ -64,7 +64,8 @@ def ability_source_filter_dependencies(value):
         if value.get('controller_relation') != 'you':
             raise ValueError('Qualified ability-copy sources require controlled abilities')
     if (set(value)!=fields
-            or tuple(value['zones'])!=('stack',) or tuple(value['categories'])!=('ability',)
+            or type(value['zones']) not in (list, tuple) or tuple(value['zones'])!=('stack',)
+            or type(value['categories']) not in (list, tuple) or tuple(value['categories'])!=('ability',)
             or value['source_exclusion'] is not True or type(value['count']) is not int or value['count']!=1):
         raise ValueError('Ability-source counter filters require their closed stack target schema')
     if value["predicate"] == DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER:

@@ -188,11 +188,12 @@ def _single_fixed_token_creation_effect_template(
             return None
         name = predefined.group("name").casefold()
         definition = _PREDEFINED_CREATION_DEFINITIONS.get(f"{name} token")
-        if definition is None:
+        bonus = bool(predefined.group("bonus"))
+        if definition is None or (bonus and name != "food"):
             return None
         values = {field: value for field, value in definition.items() if field != "name"}
         token_name, characteristics = predefined_token_identity(
-            str(definition["name"]), values, indestructible=bool(predefined.group("bonus")),
+            str(definition["name"]), values, indestructible=bonus,
         )
         return FixedTokenCreationTemplate(
             template_id=f"create-fixed-{name}-token-v1",

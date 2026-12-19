@@ -1,6 +1,7 @@
 """Immutable source-linked generic reductions qualified by announced costs."""
 from collections.abc import Mapping
 from dataclasses import dataclass
+from .declared_cast_cost_model import DeclaredCastCostKind
 from .declared_cost_conditions import DeclaredCastCostCondition
 
 DECLARED_COST_REDUCTION_HANDLER = 'modification.cast-cost.declared-instance.v1'
@@ -16,6 +17,7 @@ class DeclaredCostReductionSpec:
     def __post_init__(self):
         if (type(self.schema_version) is not int or self.schema_version != 1
                 or not isinstance(self.condition, DeclaredCastCostCondition)
+                or self.condition.cost_kind is not DeclaredCastCostKind.BARGAIN
                 or type(self.generic_reduction) is not int or self.generic_reduction <= 0):
             raise ValueError('Declared-cost reductions require a linked condition and positive generic amount')
 

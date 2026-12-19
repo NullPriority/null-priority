@@ -1,11 +1,14 @@
 """CR 701.30 engine-level scenarios without adding a card to the allowlist."""
 
+from copy import deepcopy
 import unittest
 from unittest.mock import Mock, patch
 
 from common import load_assets, make_rules_fixture_session
 from quorune.compiler.clash import compile_clash
+from quorune.engine import CommanderEngine
 from quorune.errors import GameRuleError
+from quorune.model import GameState
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.clash import ClashInstruction, ClashRound
@@ -24,6 +27,12 @@ class ClashTests(unittest.TestCase):
         return make_rules_fixture_session(
             *self.assets, players=4, seed=301, prepared_rules_by_players=self.prepared,
         ).engine
+
+    @staticmethod
+    def clone(host):
+        return CommanderEngine(
+            host.card_db, GameState.from_dict(deepcopy(host.state.to_dict())), host.semantics,
+        )
 
     @staticmethod
     def library(host, seat):
@@ -66,10 +75,14 @@ class ClashTests(unittest.TestCase):
             self.assertEqual(authoritative_state_hash(host.state), before)
 
     def test_simultaneous_public_reveal_apnap_and_replay(self):
+        base = self.game()
+        first_id = self.place(base, "B", "Seedborn Muse").object_id
+        second_id = self.place(base, "D", "Arcane Signet").object_id
+
         def play(answers):
-            host = self.game()
-            first = self.place(host, "B", "Seedborn Muse")
-            second = self.place(host, "D", "Arcane Signet")
+            host = self.clone(base)
+            first = host.state.cards[first_id]
+            second = host.state.cards[second_id]
             before = {seat: list(self.library(host, seat)) for seat in host.seats}
             visibility = [(list(c.known_to), list(c.revealed_to)) for c in (first, second)]
             prompts = []
@@ -210,7 +223,7 @@ class ClashTests(unittest.TestCase):
             host.move_card(host.state.players["B"].zones["hand"][-1], "library", log=False)
             return True
 
-        with self.assertRaisesRegex(GameRuleError, "library tops changed"):
+        with self.assertRaisesRegex(GameRuleError, "Game changed during clash placement"):
             self.pair(host, introduce_top)
         self.assertEqual(authoritative_state_hash(host.state), before)
 
@@ -272,20 +285,16 @@ class ClashTests(unittest.TestCase):
         ledger.members.assert_not_called()
 
     def test_live_round_replays_with_same_reveals_orders_and_events(self):
-        def prepared():
-            host = self.game()
-            self.place(host, "B", "Arcane Signet")
-            self.place(host, "D", "Seedborn Muse")
-            return host
-
-        host = prepared()
+        host = self.game()
+        self.place(host, "B", "Arcane Signet")
+        self.place(host, "D", "Seedborn Muse")
+        other = self.clone(host)
         result = resolve_clash(
             host, "  Clash with an opponent.  ", "D",
             choose_opponent=lambda *_: "B", choose_bottom=lambda p: p.player == "D",
         )
         self.assertEqual(result.placements, (("B", False), ("D", True)))
         self.assertEqual(result.winner, "D")
-        other = prepared()
         self.assertEqual(resolve_clash(
             other, ClashInstruction.WITH_OPPONENT, "D", replay=result,
         ), result)
@@ -373,7 +382,7 @@ class ClashTests(unittest.TestCase):
             host.state.config.giant_teams = {"A": "x", "C": "x", "B": "y", "D": "y"}
             return True
 
-        with self.assertRaisesRegex(GameRuleError, "participants"):
+        with self.assertRaisesRegex(GameRuleError, "Game changed during clash placement"):
             resolve_clash(
                 host, "Clash with an opponent.", "D",
                 choose_opponent=lambda *_: "B", choose_bottom=change_team,

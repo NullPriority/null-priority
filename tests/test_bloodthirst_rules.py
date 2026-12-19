@@ -811,6 +811,7 @@ class BloodthirstRuntimeTests(unittest.TestCase):
         ):
             component = SemanticProgram(
                 key="fixture:variable", label="Bloodthirst X", oracle_id=card.oracle_id,
+                ability_id="fixture:variable",
                 active_zone="all", event="zone.change", handlers=list(node.handlers),
                 capability_dependencies=list(node.capability_dependencies),
                 capability_closure=closure.to_dict(),

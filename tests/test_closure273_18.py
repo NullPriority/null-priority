@@ -15,6 +15,7 @@ class CopySlots(unittest.TestCase):
                        "count_parameter": AnnouncedTargetCardinality("up_to", "any_number", 2).to_dict()}
         self.groups = {"target_0": ["a", "b"]}
         self.host = SimpleNamespace(
+            state=SimpleNamespace(players={}, cards={}),
             _target_candidate_map=lambda actor, plan, **options: {"target_0": ["c"]},
             _target_snapshot=lambda ref: {"object_id": ref},
             _validate_semantic_targets=self.validate,

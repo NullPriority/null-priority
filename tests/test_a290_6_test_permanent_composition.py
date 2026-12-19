@@ -192,21 +192,42 @@ class CompositionCharacteristicTests(unittest.TestCase):
     def test_buried_flip_without_retained_status_rejects_face_up_before_copy_reads(self):
         from dataclasses import replace
         from types import SimpleNamespace
+        from quorune.characteristic_evaluation import type_parts
         from quorune.composition_storage import PermanentCompositionStorage
         from quorune.rules.composition_faces import prepare_composition_face_up
+        from quorune.rules.copied_flip_faces import FLIPPED_STATUS
         root, base, incoming = CompositionStorageTests().snapshots()
         root.face_down = True
+        root.annotations[FLIPPED_STATUS] = 'yes'
         base = replace(base, card_state=root.to_dict())
         buried = incoming.detached_card()
         buried.oracle_id = 'physical-flip'
         incoming = replace(incoming, card_state=buried.to_dict())
         root.permanent_composition = PermanentCompositionStorage.single(base).merge(incoming, position=MergePosition.BOTTOM, timestamp=7, expected_object=base.identity)
-        records = {root.oracle_id: SimpleNamespace(layout='normal', type_line='Creature'), buried.oracle_id: SimpleNamespace(layout='flip', type_line='Creature')}
-        host = SimpleNamespace(state=SimpleNamespace(cards={root.object_id: root}), seats=tuple('ABC'), card_db=SimpleNamespace(by_oracle_id=records.get))
+        records = {
+            root.oracle_id: SimpleNamespace(layout='normal', type_line='Creature'),
+            buried.oracle_id: SimpleNamespace(
+                layout='flip', type_line='Creature',
+                faces=({'name': 'NormalHalf', 'type_line': 'Creature'}, {'name': 'FlippedHalf', 'type_line': 'Creature'}),
+            ),
+        }
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards={root.object_id: root}), seats=tuple('ABC'),
+            card_db=SimpleNamespace(by_oracle_id=records.get), _type_parts=type_parts,
+            _copyable_characteristics=lambda card: {'name': card.printed_name, 'type_line': 'Creature'},
+        )
         before = root.to_dict()
         with self.assertRaisesRegex(ValueError, 'retained flipped status'):
             prepare_composition_face_up(host, base.identity)
         self.assertEqual(before, root.to_dict())
+        root.annotations.pop(FLIPPED_STATUS)
+        root.permanent_composition = None
+        base = replace(base, card_state=root.to_dict())
+        root.permanent_composition = PermanentCompositionStorage.single(base).merge(incoming, position=MergePosition.BOTTOM, timestamp=7, expected_object=base.identity)
+        prepared = prepare_composition_face_up(host, base.identity)
+        self.assertTrue(prepared.can_turn_face_up)
+        self.assertFalse(prepared.after.parts[0].card_state['face_down'])
+        self.assertIsNone(prepared.after.parts[1].card_state['active_face'])
 
     def test_face_down_preserves_copied_spell_token_creation_authority(self):
         from dataclasses import replace

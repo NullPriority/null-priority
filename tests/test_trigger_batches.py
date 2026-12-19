@@ -272,10 +272,18 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
         return find_fixture_card(engine, owner, name)
 
     def test_committed_tap_and_stun_replacement_four_seats(self):
+        from quorune.engine import CommanderEngine
         from quorune.tap_state import set_permanent_tapped
 
+        base = self.make_engine(603205, players=4)
+        base_state = copy.deepcopy(base.state.to_dict())
+
         def exercise():
-            engine = self.make_engine(603205, players=4)
+            engine = CommanderEngine(
+                base.card_db,
+                GameState.from_dict(copy.deepcopy(base_state)),
+                base.semantics,
+            )
             source = self.card(engine, "A", "Sensei's Divining Top")
             for seat, event in (("B", "permanent.tap"), ("D", "permanent.untap")):
                 engine.schedule_delayed_trigger(
@@ -506,7 +514,12 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
         from quorune.control_effects import gain_control_of_stack_spell
         from quorune.continuous_effect_state import ResolutionEffectSource
 
-        engine.move_card(source.object_id, "stack", controller="A", log=False)
+        from quorune.zone_transitions import ZoneTransitionOwner
+        _zone_owner = ZoneTransitionOwner(engine)
+        _zone_owner.remove_from_zone(source)
+        _zone_owner.reset_zone_change(source, "stack")
+        source.zone = "stack"
+        source.controller = "A"
         original = source.logical_object_id
         spell = StackItem(
             "stack-fixture", "S901", "spell", "A", "Spell", card_object_id=source.object_id,
@@ -597,6 +610,8 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
                 complete_trigger_order(engine, controller=seat, values=refs, continuation=decision.continuation)
             self.assertEqual(before, engine.state.to_dict())
         decision.responses["A"] = {"triggers": ["A2", "A0"]}
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._complete_trigger_order(decision)
         self.assertEqual(["A2", "A0", "B0", "C0", "D0", "A1", "B1", "C1", "D1"],
                          [item.ref for item in engine.state.stack])
@@ -620,6 +635,7 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
         self.assertEqual(("A", "B"), (item.controller, item.context["new_controller"]))
 
     def test_co_phasing_source_observes_direct_and_indirect_departure(self):
+        from quorune.attachments import attach_objects
         from quorune.continuous_effect_model import ContinuousObjectIdentity
         from quorune.phasing import PhaseTransition, _commit_phasing
         from quorune.phasing_model import PhasingRecord
@@ -629,6 +645,10 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
         other = self.card(engine, "C", "Sensei's Divining Top")
         for card in (source, other):
             engine.move_card(card.object_id, "battlefield", controller=card.owner, log=False)
+        attach_objects(
+            engine.state.cards, other, source,
+            source_timestamp=other.zone_timestamp, players=engine.state.players,
+        )
         engine.semantics.put(SemanticProgram(
             key=f"{source.oracle_id}:test:phase", label="Before phasing", oracle_id=source.oracle_id,
             ability_id="test:phase", active_zone="battlefield", event="permanent.phases_out", effects=[],
@@ -791,6 +811,8 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
                 by_label["Static-source occurrence"],
             ]
         }
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._complete_trigger_order(decision)
 
         self.assertEqual(

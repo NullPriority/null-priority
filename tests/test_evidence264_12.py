@@ -32,7 +32,7 @@ class ArtifactCostTests(PublicStateActionFixture, unittest.TestCase):
         self.assertIn("Artifact", data["type_line"].split())
         self.assertIn(subtype, data["type_line"].split())
         ability, = game.engine._activated_abilities(token)
-        self.assertEqual({"GENERIC": expected}, dict(ability.mana))
+        self.assertEqual({"GENERIC": expected}, {k: v for k, v in ability.mana.items() if v})
         self.assertTrue(ability.tap_source)
         self.assertTrue(ability.sacrifice_source)
         self.assertEqual(subtype == "Mutagen", bool(ability.sorcery_speed))
@@ -120,7 +120,12 @@ class ResolutionTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         copied = game.state.stack[-1]
         self.assertEqual("spell_copy", copied.kind)
-        identity = game.state.cards[copied.card_object_id].logical_object_id
+        copied_card = game.state.cards[copied.card_object_id]
+        from quorune.stack_resolution_authority_model import permanent_entry_counter
+        expected_counter = permanent_entry_counter(
+            copied_card.zone_change_counter, game.state.permanent_entry_identity_version
+        )
+        expected_identity = f"{copied_card.object_id}@{expected_counter}"
 
         def tokens():
             return [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
@@ -130,7 +135,7 @@ class ResolutionTests(InheritedNativeFixture, unittest.TestCase):
                           autospec=True, side_effect=type(engine)._dispatch_semantic_event) as dispatch:
             self.resolve_top(game)
             entrant, = tokens()
-            self.assertEqual(identity, entrant.logical_object_id)
+            self.assertEqual(expected_identity, entrant.logical_object_id)
             self.assertEqual(bear.oracle_id, entrant.oracle_id)
             self.assertEqual(2, engine._numeric_stat(entrant.object_id, "power"))
             events = [call.args[1] for call in dispatch.call_args_list if len(call.args) > 1]

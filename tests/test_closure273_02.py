@@ -32,7 +32,7 @@ class ZoneRestrictions(unittest.TestCase):
         card = next(c for c in engine.state.cards.values() if c.zone == "command" and c.owner == "A")
         before = card.logical_object_id
         original = engine.card_db.by_oracle_id
-        for line in ("Phenomenon", "Plane â€” Test", "Scheme", "Vanguard", "Conspiracy"):
+        for line in ("Phenomenon", "Plane — Test", "Scheme", "Vanguard", "Conspiracy"):
             def lookup(oid):
                 return replace(original(oid), type_line=line) if oid == card.oracle_id else original(oid)
 

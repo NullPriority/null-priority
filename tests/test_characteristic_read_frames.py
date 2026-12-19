@@ -404,7 +404,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         from quorune.mana import ManaMode
         from quorune.mana_activation import complete_mana_plan_activations
 
-        host = SimpleNamespace(state=SimpleNamespace())
+        host = SimpleNamespace(state=SimpleNamespace(players={"A": SimpleNamespace(stats={}, mana_pool={})}))
         card = SimpleNamespace(zone="battlefield", ref="source", object_id="source", tapped=False)
         host._resolve_object = lambda *args, **kwargs: card
         host._type_parts = type_parts
@@ -445,7 +445,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
 
     def test_priority_catalog_reuses_only_its_current_pure_read_and_ends_before_mutation(self):
         import quorune.rules.action_catalog as catalog
-        host=SimpleNamespace(state=SimpleNamespace(players={}));value={'power':1};calls=[]
+        host=SimpleNamespace(state=SimpleNamespace(players={}),active_seats=(),_check_priority=lambda _seat:None);value={'power':1};calls=[]
         def read():calls.append(value['power']);return dict(value)
         def offers(*_args):
             first=memoized_characteristic_read(host,'current-characteristic',read)

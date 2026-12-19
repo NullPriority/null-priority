@@ -1112,6 +1112,7 @@ class FixedManaResultRuntimeTests(unittest.TestCase):
         self.assertEqual(1,e.state.players['A'].mana_pool['G']);self.assertTrue(source.tapped);self.replay(s,load=True)
         e.change_control(source.object_id,'B',reason='fixed mana duration controller boundary')
         for seat in ('B','A'):
+            e.permissions.invalidate_current();e.state.pending_decision=None
             e.state.active_player=seat;e.state.phase='beginning';e.state.step='untap';e.state.phase_index=TURN_STEPS.index(('beginning','untap'))
             commit_untap_step(e,current_untap_step_plan(e,seat),(),selected_optional_ids=())
             if seat=='B':self.assertFalse(source.tapped);self.assertEqual(['A'],source.annotations['exert_next_untap_players']);source.tapped=True

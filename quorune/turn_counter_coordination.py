@@ -392,7 +392,14 @@ def _run_turn_counter_step(
             if (state.config.format_name.strip().casefold() in _SCHEME_PROFILES
                     or state.config.archenemy_seat is not None
                     or any(m.get("kind") == _MAIN_MARKER for m in state.annotations)):
-                raise ValueError("Missing private main action setup")
+                from .schemes import SchemeEngine, SchemeState, _in_scheme_step
+                if not (
+                    isinstance(host, SchemeEngine)
+                    and _in_scheme_step(host)
+                    and type(getattr(host, "schemes", None)) is SchemeState
+                    and not any(m.get("kind") == _MAIN_MARKER for m in state.annotations)
+                ):
+                    raise ValueError("Missing private main action setup")
         else:
             if type(setup) is not MainActionSetup:
                 raise ValueError("Invalid private main action setup")

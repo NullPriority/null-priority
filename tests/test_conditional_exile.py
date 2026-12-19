@@ -334,7 +334,8 @@ class ConditionalExileZoneBoundaryTests(unittest.TestCase):
                 self.assertLess(choosers.index('pilot:A'),choosers.index('pilot:B'))
                 for seat,card in held.items():
                     current=resumed.state.cards[card.object_id];self.assertEqual(('battlefield',seat),(current.zone,current.controller))
-                self.assertEqual(resumed.state.cards[held['A'].object_id].zone_timestamp,resumed.state.cards[held['B'].object_id].zone_timestamp)
+                # CR 613.7m (entry_timestamp_version=1): distinct controllers receive consecutive APNAP timestamps.
+                self.assertLess(resumed.state.cards[held['A'].object_id].zone_timestamp,resumed.state.cards[held['B'].object_id].zone_timestamp)
                 actions.replay(resumed)
             finally:db.close()
 
@@ -695,7 +696,8 @@ class ConditionalExileZoneBoundaryTests(unittest.TestCase):
             owner.move_cards_simultaneously(tuple((card.object_id,'hand') for card in sources),reason='two sources depart together')
             self.assertEqual(['battlefield','battlefield'],[card.zone for card in held])
             self.assertEqual(['B','D'],[card.controller for card in held])
-            self.assertEqual(held[0].zone_timestamp,held[1].zone_timestamp)
+            # CR 613.7m (entry_timestamp_version=1): B precedes D in APNAP timestamp order.
+            self.assertLess(held[0].zone_timestamp,held[1].zone_timestamp)
             self.assertEqual([],session.state.stack)
         finally:Actions.tearDownClass()
 
@@ -734,7 +736,8 @@ class ConditionalExileZoneBoundaryTests(unittest.TestCase):
             self.assertEqual((first.object_id,second.object_id),tuple(card.object_id for card in result))
             self.assertEqual(('B','D'),tuple(card.controller for card in result))
             self.assertTrue(all(card.zone=='battlefield' for card in result))
-            self.assertEqual(first.zone_timestamp,second.zone_timestamp)
+            # CR 613.7m (entry_timestamp_version=1): B precedes D in APNAP timestamp order.
+            self.assertLess(first.zone_timestamp,second.zone_timestamp)
             self.assertNotEqual(first_exile,first.logical_object_id);self.assertNotEqual(second_exile,second.logical_object_id)
             self.assertEqual((),return_after_source_departures(engine,(restored,),(retained,)))
         finally:Actions.tearDownClass()

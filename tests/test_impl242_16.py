@@ -109,6 +109,8 @@ class EnlistLinkTests(unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual((3, 3), self.stats(game, source))
         game = self.replay(game, load=True)
+        game.engine.permissions.invalidate_current()
+        game.engine.state.pending_decision = None
         game.engine._finish_cleanup()
         self.assertEqual((1, 3), self.stats(game, source))
 

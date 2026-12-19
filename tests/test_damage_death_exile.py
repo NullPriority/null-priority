@@ -219,7 +219,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Hell to Pay", zone="hand")
         target = self.add(game.engine, "Grizzly Bears", seat="B")
         target.annotations["copy_overrides"] = dict(
-            name=target.printed_name, type_line="Creature Planeswalker â€” Bear", power="1", toughness="6")
+            name=target.printed_name, type_line="Creature Planeswalker — Bear", power="1", toughness="6")
         target.counters["loyalty"] = 2
         self.prepare(game, mana={"C": 5, "R": 1})
         self.assertEqual(6, game.engine._numeric_stat(target.object_id, "toughness"))

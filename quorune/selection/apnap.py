@@ -208,7 +208,8 @@ class ApnapChoiceOwnerMixin:
             predicate = replace(
                 predicate,
                 zones=(zone,),
-                controller=seat,
+                controller=seat if zone in ("battlefield", "stack") else None,
+                owner=None if zone in ("battlefield", "stack") else seat,
             )
         card_type = str((effect.get("filter") or {}).get("type") or "").casefold()
         controller_only = bool((effect.get("filter") or {}).get("controlled", True))

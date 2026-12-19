@@ -59,7 +59,7 @@ class GiftDeliveryTests(unittest.TestCase):
         self.assertEqual([{"op": "extra_turn", "player": "C", "source": "$stack"}, *self.effects], turns)
         self.assertEqual([{"op": "create_token", "controller": "C", "quantity": 1,
                            "name": "Fish Token", "tapped": True,
-                           "characteristics": {"type_line": "Token Creature â€” Fish",
+                           "characteristics": {"type_line": "Token Creature — Fish",
                                                "literal_token_name_version": 1, "colors": ["U"],
                                                "power": "1", "toughness": "1"}},
                           {"op": "bounce", "card": "$target.0"}], fish)

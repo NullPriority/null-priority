@@ -492,19 +492,26 @@ def _same_counter_facts(sealed, original):
     )
 
 
-def _validate_arrival(card, occurrence, *, host=None):
+def _validate_arrival(card, occurrence, *, host=None, committed_reveals=()):
     from .errors import StateInvariantError
 
     cards = getattr(getattr(host, "state", None), "cards", None)
     if isinstance(cards, Mapping) and cards.get(card.object_id) is not card:
         raise StateInvariantError("Mismatched committed zone event")
     # A valid destination alone cannot establish which incarnation left.
-    # Stack-to-battlefield retains its identifier in reset_zone_change.
+    # Stack-to-battlefield retains its identifier in reset_zone_change, and
+    # CR 701.20d revealed self-graveyard shuffles advance once more on reorder.
+    step = 2 if (
+        occurrence.destination == "library"
+        and any(row.object_id == card.object_id
+                and row.logical_object_id == occurrence.previous_logical_object_id
+                for row in committed_reveals)
+    ) else 1
     if (isinstance(card, CardInstance) and isinstance(occurrence, ZoneChangeOccurrence)
             and occurrence.composition is None and occurrence.origin != occurrence.destination
             and (occurrence.origin, occurrence.destination) != ("stack", "battlefield")
-            and (occurrence.zone_change_counter < 1 or occurrence.previous_logical_object_id
-                 != f"{card.object_id}@{occurrence.zone_change_counter - 1}")):
+            and (occurrence.zone_change_counter < step or occurrence.previous_logical_object_id
+                 != f"{card.object_id}@{occurrence.zone_change_counter - step}")):
         raise StateInvariantError("Mismatched committed zone event")
     if (type(card.zone_change_counter) is not int or type(occurrence.zone_change_counter) is not int
             or occurrence.object_id != card.object_id or occurrence.current_controller != card.controller
@@ -518,7 +525,9 @@ def _validate_arrival(card, occurrence, *, host=None):
         raise StateInvariantError("Mismatched committed zone event")
 
 
-def dispatch_committed_batch_zone_events(host, snapshots, occurrences, *, trigger_batch):
+def dispatch_committed_batch_zone_events(
+    host, snapshots, occurrences, *, trigger_batch, committed_reveals=(),
+):
     """Dispatch each committed batch member against its sealed departure inputs."""
     from .rules.unpaid_creature_entry import capture_batch
 
@@ -531,7 +540,7 @@ def dispatch_committed_batch_zone_events(host, snapshots, occurrences, *, trigge
         raise StateInvariantError("Incomplete zone event group")
     seen = set()
     for (card, departure), occurrence in zip(snapshots, occurrences, strict=True):
-        _validate_arrival(card, occurrence, host=host)
+        _validate_arrival(card, occurrence, host=host, committed_reveals=committed_reveals)
         if (card.object_id in seen or occurrence.previous_controller != departure.controller
                 or occurrence.previous_logical_object_id != departure.logical_object_id
                 or occurrence.origin != departure.origin
@@ -708,8 +717,8 @@ def dispatch_zone_change_occurrence(
 ) -> None:
     """Detect represented events from immutable facts, then use CR 603.3."""
 
-    # A composite permanent departure can describe a synthetic object.
-    if occurrence.composition is None:
+    # Batch dispatch already validated every arrival against its committed reveals.
+    if occurrence.composition is None and not history_pre_recorded:
         _validate_arrival(card, occurrence, host=host)
     owns_trigger_batch = trigger_batch is None
     pending = trigger_batch if trigger_batch is not None else []

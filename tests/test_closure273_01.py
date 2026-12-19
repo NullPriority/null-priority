@@ -20,7 +20,7 @@ class BattleRepair(unittest.TestCase):
         self.engine = self.make_engine(273001)
         ref = self.engine.create_token(
             "A", name="Border Watch", battle_protector="B",
-            characteristics={"type_line": "Token Battle â€” Siege", "defense": "3"},
+            characteristics={"type_line": "Token Battle — Siege", "defense": "3"},
         )[0]
         self.battle = self.card(self.engine, ref)
 
@@ -31,21 +31,21 @@ class BattleRepair(unittest.TestCase):
         }
 
     def test_creature_types_do_not_force_a_protector_choice(self):
-        self.become("Battle Creature â€” Human Soldier")
+        self.become("Battle Creature — Human Soldier")
         self.assertEqual("changed", self.engine._repair_battle_protectors())
         self.assertEqual("A", self.battle.battle_protector)
         self.assertIsNone(self.engine.state.pending_decision)
         self.assertIsNone(self.engine._repair_battle_protectors())
 
     def test_unknown_type_alongside_siege_cannot_bypass_validation(self):
-        self.become("Battle â€” Siege UnknownBattleType")
+        self.become("Battle — Siege UnknownBattleType")
         with self.assertRaisesRegex(GameRuleError, "protector predicate"):
             self.engine._repair_battle_protectors()
         self.assertEqual("B", self.battle.battle_protector)
         self.assertIsNone(self.engine.state.pending_decision)
 
     def test_attack_defers_absence_but_not_live_illegal_protector(self):
-        self.become("Battle Creature â€” Siege Soldier")
+        self.become("Battle Creature — Siege Soldier")
         self.engine.state.combat.attackers["attacker"] = self.battle.ref
         self.battle.battle_protector = None
         self.assertIsNone(self.engine._repair_battle_protectors())

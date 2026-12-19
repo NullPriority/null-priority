@@ -127,6 +127,8 @@ class StagingBoundaries(unittest.TestCase):
         engine.state.active_player = "A"
         offer = build_staged_cast_offer(engine, "A", card)
         self.assertIsNotNone(offer)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         commit_staged_cast_lifecycle(engine, seat="A", response={**offer.to_dict(), "pay": "auto"})
         self.assertEqual([item], engine.state.stack)
         self.assertEqual("A", engine.state.priority_player)

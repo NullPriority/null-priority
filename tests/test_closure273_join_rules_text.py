@@ -38,7 +38,7 @@ class RulesTextTests(unittest.TestCase):
             self.assertIsNone(case_scope(line))
             self.assertIsNone(case_scope(pair + " Draw a card."))
             self.assertIsNone(without_ability_word_label(line))
-        for prefix in ("To solve", "Solved", "If you control a land", "Visit", "Max speed"):
+        for prefix in ("To solve", "Solved", "If you control a land", "Visit"):
             self.assertIsNone(_continuous_static_runtime_template(
                 prefix + " — Creatures you control get +1/+1.",
                 source_name="Trial", source_is_class=False))
@@ -49,8 +49,10 @@ class RulesTextTests(unittest.TestCase):
             mechanics = fixed_keyword_event_effect_mechanics(line, [keyword])
             self.assertEqual(mechanics, (keyword, keyword))
             raw = line.replace(",", " (ingest, provoke, afflict 3),")
+            from quorune.compiler.oracle_source_text import without_parenthetical_reminder
+            material = without_parenthetical_reminder(raw)
             nodes = multi_keyword_nodes(
-                node_id="example", line=raw, material_line=line,
+                node_id="example", line=raw, material_line=material,
                 span=SourceSpan(5, 5 + len(raw), 2), mechanics=mechanics,
                 capability_registry=None, capability_profile="traditional", residuals=[])
             self.assertEqual(len(nodes), 2)

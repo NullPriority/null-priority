@@ -1662,7 +1662,6 @@ class ServerStore(DeckLibraryStore):
                 raise StoreConflict("The roster or a deck changed while the game was starting. Review the table and try again.")
             # BEGIN IMMEDIATE serializes the final check with the game insert.
             site_controls.require_match_capacity(connection)
-            save_record()
             connection.execute(
                 """
                 INSERT INTO games(

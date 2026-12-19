@@ -11,6 +11,7 @@ DECLARED_CAST_COST_MECHANIC = 'declared-cast-cost-fact'
 
 class DeclaredCastCostKind(str, Enum):
     BARGAIN = 'bargain'
+    TEAMWORK = 'teamwork'
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +64,7 @@ class DeclaredCastCostFacts:
         return found[0].chosen
 
     def chosen_instances(self):
-        return tuple(c.instance_id for c in self.choices if c.chosen)
+        return tuple(c.instance_id for c in self.choices if c.chosen and c.kind is DeclaredCastCostKind.BARGAIN)
 
 
 def declared_cost_event_dependencies(condition):

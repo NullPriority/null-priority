@@ -482,6 +482,8 @@ class FixedDirectTargetRuntimeTests(unittest.TestCase):
                 source_ref=None,
                 target_schema=schema,
             )
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         self.assertFalse(engine._revalidate_resolution_targets(item))
         self.assertNotIn(item, engine.state.stack)
         self.assertEqual("battlefield", target.zone)

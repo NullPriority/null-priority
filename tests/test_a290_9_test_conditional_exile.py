@@ -43,8 +43,8 @@ class ConditionalExileModelTests(unittest.TestCase):
             decoded = tuple(ConditionalExileBinding.from_dict(item.to_dict()) for item in pair)
             index = conditional_departure_destinations(decoded, departures)
             self.assertEqual((card,), conditional_departure_return_objects(decoded, departures, cards))
-            self.assertEqual((current.objects[0], 'hand'), index['held', 'held@3'])
-            self.assertEqual((old.objects[0], 'battlefield'), index['held', 'held@1'])
+            self.assertEqual('hand', index['held', 'held@3'])
+            self.assertEqual('battlefield', index['held', 'held@1'])
             self.assertEqual((), conditional_departure_return_objects(decoded, (old.source,), cards))
             with patch('quorune.conditional_exile_return.ZoneTransitionOwner.move_cards_simultaneously') as move:
                 with self.assertRaises(GameRuleError):

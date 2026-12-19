@@ -828,7 +828,7 @@ class OneShotExileCastChoiceOwnerMixin:
             {
                 key: copy.deepcopy(value)
                 for key, value in response.items()
-                if key not in {"action", "cast", "choice", "option"}
+                if key not in {"action", "cast", "choice", "choice_schema", "option"}
             }
         )
         if (linked_copy or legendary_prefix) and (

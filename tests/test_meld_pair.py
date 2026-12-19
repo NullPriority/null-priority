@@ -333,7 +333,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
                 game, source, partner, _, _ = self._resolved_pair(713_803)
                 spell = self.add(game.engine, "Otherworldly Journey", zone="hand")
                 self.assert_closed(game, spell)
-                game.state.players["A"].mana_pool.update({"C": 1, "W": 1})
+                self.prepare(game, mana={"C": 1, "W": 1})
                 self.checkpoint(game)
                 self.cast_for(game, "A", spell, [source.ref])
                 pending = self.resolve(game)
@@ -430,7 +430,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((leader.object_id, "battlefield", "B"), (stolen.object_id, stolen.zone, stolen.controller))
         self.assertNotIn(stolen, current_commander_objects(game.state, "B"))
         stolen.counters["+1/+1"] = 2
-        self.assertEqual(4, int(game.engine._effective_card_data(stolen)["power"]))
+        self.assertEqual(4, game.engine._numeric_stat(stolen.object_id, "power"))
 
     def test_optional_target_is_one_meld_then_delayed_return_uses_both_front_types(self):
         for selected in (False, True):
@@ -438,7 +438,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
                 game, source, partner, _, _ = self._resolved_pair(713_804)
                 spell = self.add(game.engine, "Semester's End", zone="hand")
                 self.assert_closed(game, spell)
-                game.state.players["A"].mana_pool.update({"C": 3, "W": 1})
+                self.prepare(game, mana={"C": 3, "W": 1})
                 self.checkpoint(game)
                 self.cast_for(game, "A", spell, [source.ref] if selected else [])
                 pending = self.resolve(game)

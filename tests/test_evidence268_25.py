@@ -199,7 +199,7 @@ class KeywordComposition(InheritedNativeFixture, unittest.TestCase):
                      "type_line": "Artifact — Vehicle", "oracle_text": "Crew 4", "keywords": ["Crew"],
                      "colors": [], "color_identity": [], "mana_cost": "{1}"})
         local = Path(cls.temporary.name) / "compositions.json"
-        local.write_text(json.dumps({"cards": rows, "rulings": []}), encoding="utf-8")
+        local.write_text(json.dumps({"schema_version": 1, "fixture_kind": "public_exact-list_card_data", "cards": rows, "rulings": []}), encoding="utf-8")
         path = local.with_suffix(".sqlite3")
         build_fixture_database([root / "bound-effect-program-cards.json", local], path)
         cls.db = CardDatabase(path)

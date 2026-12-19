@@ -150,6 +150,10 @@ class SchemeTests(unittest.TestCase):
     def test_other_motion_observer_follows_own_controller(self):
         observer = SchemeText(True, ((Function.OTHER_MOTION, "watch"),))
         host = table(observer, BLANK, rumble=True)
+        # table() assigns texts to every seat; keep D's top scheme blank so
+        # only C holds an OTHER_MOTION observer.
+        d_zone = next(z for z in host.schemes.plan.command if z.owner == "D")
+        host._texts[d_zone.deck[0].uid] = BLANK
         main(host, "C")
         self.assertFalse(host.state.pending_trigger_batches)
         watcher, = host.schemes.exposed
@@ -232,8 +236,10 @@ class SchemeTests(unittest.TestCase):
         a, b, *_ = before.plan.command
         with self.assertRaisesRegex(ValueError, "membership"):
             with host.transaction():
-                changed = before.plan.with_zone(replace(a, deck=b.deck))
-                changed = changed.with_zone(replace(b, deck=a.deck))
+                changed = replace(
+                    before.plan,
+                    command=(replace(a, deck=b.deck), replace(b, deck=a.deck), *before.plan.command[2:]),
+                )
                 host.schemes = replace(before, plan=changed)
         self.assertEqual(host.schemes, before)
 

@@ -748,6 +748,8 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
             return False
 
         with patch.object(session.engine, "_stabilize", side_effect=depart):
+            session.engine.permissions.invalidate_current()
+            session.engine.state.pending_decision = None
             owner.complete_special_action("A")
         self.assertEqual("B", session.state.priority_player)
         self.assertEqual([], session.state.priority_passes)

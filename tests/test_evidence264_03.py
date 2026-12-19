@@ -220,6 +220,10 @@ class CommanderBoundaryTests(unittest.TestCase):
         engine = game.engine
         for _ in range(copies):
             fixture.install_real_result_doubler(self, engine)
+        # Re-skinning an Island into Thought Reflection invalidates its original identity binding.
+        for card in engine.state.cards.values():
+            if card.initial_identity is not None and card.initial_identity.oracle_id != card.oracle_id:
+                card.initial_identity = None
         if effect["op"] == "draw_with_actions":
             fixture.put_matching_card_on_top(engine, land=False)
         fixture.put_draw_program_on_stack(engine, SemanticProgram(

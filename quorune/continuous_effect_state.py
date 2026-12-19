@@ -735,12 +735,15 @@ def create_resolution_continuous_effect(
     targets, identities = snapshot.cards, snapshot.identities
     if not identities:
         return None
-    effect = ContinuousEffect(
-        effect_id=host._next_ref("CE"),
+    clock = getattr(host.state, "timestamp_sequence", None)
+    if type(clock) is not int or clock < 0:
+        raise ContinuousEffectStateError("Continuous-effect timestamp clock is invalid")
+    prototype = ContinuousEffect(
+        effect_id="resolution-effect:pending",
         source_id=source.object_id or source.stack_ref,
         layer=layer,
         sublayer=sublayer,
-        timestamp=host._next_zone_timestamp(),
+        timestamp=clock + 1,
         operations=tuple(operations),
         origin=ContinuousEffectOrigin.RESOLUTION,
         duration=duration,
@@ -748,7 +751,12 @@ def create_resolution_continuous_effect(
         locked_objects=identities,
         expires_on_next_turn_of=expires_on_next_turn_of,
     )
-    effect, = prepare_resolution_keyword_exclusions(host, targets, (effect,))
+    prepared, = prepare_resolution_keyword_exclusions(host, targets, (prototype,))
+    effect_id = host._next_ref("CE")
+    if any(existing.effect_id == effect_id for existing in journal):
+        raise ContinuousEffectStateError("Continuous-effect identity is already committed")
+    timestamp = host._next_zone_timestamp()
+    effect = replace(prepared, effect_id=effect_id, timestamp=timestamp)
     return commit_continuous_effect(host.state, effect)
 
 
@@ -861,25 +869,40 @@ def create_resolution_continuous_effect_components(
         raise ContinuousEffectStateError(
             "Continuous-effect state is unavailable"
         )
-    timestamp = _component_timestamp(host, source, targets, duration)
+    clock = getattr(host.state, "timestamp_sequence", None)
+    if type(clock) is not int or clock < 0:
+        raise ContinuousEffectStateError("Continuous-effect timestamp clock is invalid")
+    active = _ENTRY_TIMESTAMPS.get()
+    if active is not None and active[0] is host and duration is ContinuousEffectDuration.ZONE_OBJECT:
+        key = (source, frozenset((card.object_id, card.zone_change_counter) for card in targets))
+        preview_stamp = active[1].get(key)
+        if preview_stamp is None:
+            raise ContinuousEffectStateError("Entry source or recipient incarnation changed during commitment")
+    else:
+        preview_stamp = clock + 1
+    preview_effects = tuple(
+        replace(prototype, timestamp=preview_stamp)
+        for prototype in prototypes
+    )
+    prepared = prepare_resolution_keyword_exclusions(host, targets, preview_effects)
     base_ref = host._next_ref("CE")
     effects = tuple(
         replace(
             prototype,
             effect_id=f"{base_ref}:{index}",
-            timestamp=timestamp,
         )
-        for index, prototype in enumerate(prototypes, start=1)
+        for index, prototype in enumerate(prepared, start=1)
     )
     live = () if declaration is None else (
-        replace(declaration, effect_id=f"{base_ref}:live", timestamp=timestamp),
+        replace(declaration, effect_id=f"{base_ref}:live"),
     )
     effect_ids = {effect.effect_id for effect in (*effects, *live)}
     if any(current.effect_id in effect_ids for current in journal):
         raise ContinuousEffectStateError(
             "Continuous-effect identity is already committed"
         )
-    committed = (*prepare_resolution_keyword_exclusions(host, targets, effects), *live)
+    timestamp = _component_timestamp(host, source, targets, duration)
+    committed = tuple(replace(effect, timestamp=timestamp) for effect in (*effects, *live))
     journal.extend(committed)
     return committed
 
@@ -1093,6 +1116,9 @@ def expire_zone_departure_effects(state: Any, card: Any) -> None:
         or isinstance(effect, ContinuousEffect)
         and effect.duration is ContinuousEffectDuration.UNTIL_SOURCE_BATTLEFIELD_EXIT
         and (effect.duration_source == identity or identity in effect.locked_objects)
+        or isinstance(effect, ContinuousEffect)
+        and effect.duration is ContinuousEffectDuration.ZONE_OBJECT
+        and effect.locked_objects == (identity,)
         or (
             is_fixed_target_color_effect(effect)
             or _is_paid_mana_haste_effect(effect)

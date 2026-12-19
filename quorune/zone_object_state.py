@@ -481,6 +481,12 @@ def face_down_exile_viewers(state: GameState, card: CardInstance) -> frozenset[s
         if stay["method"] == "private":
             if stay["source"] is not None or viewer != card.owner:
                 return frozenset()
+        elif stay["method"] == "unviewed" and viewer is None and stay["source"] is None:
+            from .rules.private_opponent_top_exile import has_private_top_exile_designation, private_top_exile_viewer
+            if has_private_top_exile_designation(card):
+                granted = private_top_exile_viewer(state, card)
+                return frozenset((granted,)) if granted is not None else frozenset()
+            return frozenset()
         elif (stay["method"] not in ("search", "trigger")
               or type(stay["source"]) is not str or not stay["source"]):
             return frozenset()
@@ -492,7 +498,20 @@ def face_down_exile_viewers(state: GameState, card: CardInstance) -> frozenset[s
         if (has_private_opponent_library_cast_designation(card)
                 and private_opponent_library_exile_viewer(state, card) != viewer):
             return frozenset()
-        return frozenset((viewer,))
+        viewers = {viewer}
+        from .hideaway_model import HIDEAWAY_PAIR
+        from .linked_ability_exile_model import LINKED_ABILITY_EXILE_ANNOTATION
+        if LINKED_ABILITY_EXILE_ANNOTATION in card.annotations:
+            from .linked_ability_exile_state import _stored_links
+            if any(link.ability_pair == HIDEAWAY_PAIR for link in _stored_links(card)):
+                # CR 406.3a / 702.75a: once a player legally looks at a Hideaway
+                # face-down exile card, that seat retains look permission for
+                # the rest of this exile incarnation even after the source leaves.
+                viewers.update(
+                    seat for seat in card.known_to
+                    if type(seat) is str and seat in state.players and state.players[seat].in_game
+                )
+        return frozenset(viewers)
     if has_private_opponent_library_cast_designation(card):
         viewer = private_opponent_library_exile_viewer(state, card)
         return frozenset((viewer,)) if viewer is not None else frozenset()

@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from common import find_fixture_card, keep_all, load_assets, make_session
-from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE, StaticComponentSpec
+from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE, StaticComponentSpec, ability_fragment_to_dict
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.phasing import phase_out_permanents
 from quorune.errors import GameRuleError
@@ -55,7 +55,7 @@ class CommittedZoneTests(unittest.TestCase):
                 data = effective(card, *args, **kwargs)
                 if isinstance(card, str) or card.object_id not in keys or card.zone != "battlefield":
                     return data
-                fragments = () if stripped and card.object_id == first.object_id else (StaticComponentSpec(keys[card.object_id]),)
+                fragments = () if stripped and card.object_id == first.object_id else (ability_fragment_to_dict(StaticComponentSpec(keys[card.object_id])),)
                 return {**data, "ability_fragments": fragments}
 
             # Supply the layer solver's output, keeping discovery and admission real.

@@ -73,6 +73,8 @@ class BoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(GameRuleError, "empty stack"):
             engine._cast("A", action)
         self.assertEqual(before, authoritative_state_hash(engine.state))
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._pass_priority("A")
         engine._pass_priority("B")
         engine.pump()
@@ -218,7 +220,8 @@ class RoomTests(unittest.TestCase):
             for index in range(len(definition.rooms)):
                 with self.subTest(dungeon=key, index=index):
                     game = fixture.session(309401 + index)
-                    fixture.add(game.engine, "Veteran Dungeoneer", zone="hand")
+                    dungeoneer = fixture.add(game.engine, "Veteran Dungeoneer", zone="hand")
+                    ordinary_key = game.engine.semantics.programs_for_oracle(dungeoneer.oracle_id)[0].key
                     fixture.prepare(game, mana={"C": 3, "W": 1})
                     destination = DungeonRoomRef(key, index)
                     before = DungeonJourney()
@@ -233,11 +236,19 @@ class RoomTests(unittest.TestCase):
                     inherent = bool(index) or key == DungeonId.UNDERCITY
                     mode = VentureMode.UNDERCITY if inherent else VentureMode.ORDINARY
                     offer, _ = prepare_venture("B", before, mode)
+                    context = {"currently_resolving": True, INITIATIVE_TRIGGER_PLAYER: "B"}
+                    if inherent:
+                        from quorune.dungeon_progress import DUNGEON_VENTURE_FIELD
+
+                        context["dynamic_effects"] = [{
+                            "op": "choose_option", "player": "B",
+                            DUNGEON_VENTURE_FIELD: {"schema_version": 1, "mode": VentureMode.UNDERCITY.value},
+                        }]
                     item = StackItem(
                         stack_id="venture-stack", ref="venture-ref", kind="triggered_ability",
                         controller="A" if inherent else "B", label="Venture",
-                        semantic_key=INHERENT_INITIATIVE_VENTURE if inherent else None,
-                        context={"currently_resolving": True, INITIATIVE_TRIGGER_PLAYER: "B"},
+                        semantic_key=INHERENT_INITIATIVE_VENTURE if inherent else ordinary_key,
+                        context=context,
                     )
                     game.state.stack.append(item)
                     intent = VentureProgressIntent(item.ref, before, offer, destination)
@@ -335,6 +346,6 @@ class AdventureTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         game.state.pending_decision = None
         engine._grant_priority("A")
-        engine._cast("A", {"card": current.ref, "face": "Welcome Home", "pay": "auto"})
+        engine._cast("A", {"card": current.ref, "from": "exile", "face": "Welcome Home", "pay": "auto"})
         spell, = game.state.stack
         self.assertEqual((card.object_id, "Welcome Home"), (spell.card_object_id, spell.chosen_face))

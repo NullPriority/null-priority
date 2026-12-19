@@ -132,7 +132,7 @@ def certify_loop_observers(host: Any, plan: NativeLoopResourcePlan, moving: Any,
     subscriber. Inherent rules and state-based actions require separate proof.
     """
     domains = _domains(host, plan, moving, feeder, resolves_damage=resolves_damage)
-    paid = replace(moving, counters={})
+    paid = replace(moving, counters={}, keyword_counter_timestamps={})
     state = copy(host.state)
     state.cards = {**state.cards, moving.object_id: paid}
     paid_host = CharacteristicReadHost(host, state)
@@ -141,7 +141,13 @@ def certify_loop_observers(host: Any, plan: NativeLoopResourcePlan, moving: Any,
     views = [host, paid_host]
     for amount in range(1, getattr(plan, "queued_activations", 1)):
         intermediate = copy(state)
-        intermediate.cards = {**state.cards, moving.object_id: replace(moving, counters={"+1/+1": amount})}
+        intermediate.cards = {
+            **state.cards,
+            moving.object_id: replace(
+                moving, counters={"+1/+1": amount},
+                keyword_counter_timestamps={k: v for k, v in moving.keyword_counter_timestamps.items() if k == "+1/+1" and amount > 0},
+            ),
+        }
         views.append(CharacteristicReadHost(host, intermediate))
     if any(_would_observe(view, domains) != expected for view in views) or _would_observe(grave_host, domains):
         raise ValueError("A represented source can observe a different event during the approved loop.")

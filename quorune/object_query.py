@@ -276,6 +276,13 @@ def _represented_stats(effective):
                 yield key, int(value)
 
 
+def _canonical_ability_fragment_wire(values: Any) -> Any:
+    if isinstance(values, (list, tuple)) and any(not isinstance(item, Mapping) for item in values):
+        from .ability_fragments import canonical_ability_fragment_dicts
+        return canonical_ability_fragment_dicts(values)
+    return values
+
+
 def object_query_result(
     card: Any,
     effective: Mapping[str, Any],
@@ -324,7 +331,12 @@ def object_query_result(
         # Use the effective programs after copy, losses and grants. Do not
         # infer abilities from printed text or include live activation choices.
         abilities=FrozenMap({
-            key: effective[key] for key in ("ability_fragments", "activated_abilities")
+            key: (
+                _canonical_ability_fragment_wire(effective[key])
+                if key == "ability_fragments" and effective[key]
+                else effective[key]
+            )
+            for key in ("ability_fragments", "activated_abilities")
             if key in effective
         }) if known_to_actor is True and (
             "ability_fragments" in effective or "activated_abilities" in effective

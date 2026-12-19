@@ -1641,7 +1641,7 @@ class DirectCastSpellTokenReferenceTests(unittest.TestCase):
     def test_stack_token_source_requires_a_pinned_snapshot(self):
         from quorune.token_creation import TokenCreationError, create_tokens
 
-        host = SimpleNamespace(_require_seat=lambda *_args, **_kwargs: None)
+        host = SimpleNamespace(state=SimpleNamespace(players={}), _require_seat=lambda *_args, **_kwargs: None)
         with self.assertRaisesRegex(TokenCreationError, "Stack token-copy source requires a pinned snapshot"):
             create_tokens(host, "A", name="", quantity=1, copy_of="S1", copy_source_zone="stack")
 

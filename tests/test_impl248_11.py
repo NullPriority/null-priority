@@ -22,7 +22,7 @@ class ApnapVisibilityTests(unittest.TestCase):
         session = make_rules_fixture_session(self.db, self.first, self.second, seed=24811, players=3)
         session.state.active_player = "C"
         item = StackItem("apnap-view", "S-view", "spell", "B", "Choose",
-                         semantic_key="test:apnap", visibility=list("ABC"))
+                         semantic_key="builtin:apnap", visibility=list("ABC"))
         session.state.stack.append(item)
         effect = {"op": "choose_cards_apnap", "players": ["B", "A", "C"], "count": 1}
         if hand:

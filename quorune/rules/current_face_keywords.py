@@ -65,6 +65,15 @@ def current_printed_face_keywords(host,card,record,base):
                                                   and str(keyword).casefold() not in _BOUND_NAMES)]
         if record.faces else list(base.get('keywords',())))
     present={str(value).casefold() for value in result}
+    canonical = {str(value).casefold(): str(value) for value in FIXED_CHARACTERISTIC_KEYWORDS}
+    if record.faces:
+        suppressed = {"protection"}
+        if qualified.intersection(QUALIFIED_HEXPROOF_KEYWORDS) and "hexproof" not in current:
+            suppressed.add("hexproof")
+        for keyword in sorted(current - present - suppressed):
+            if keyword in canonical:
+                result.append(canonical[keyword])
+                present.add(keyword)
     if qualified.intersection(QUALIFIED_HEXPROOF_KEYWORDS) and 'hexproof' not in current:
         result=[value for value in result if str(value).casefold()!='hexproof']
     if 'flash' in present:

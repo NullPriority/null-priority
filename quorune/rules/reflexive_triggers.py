@@ -252,9 +252,10 @@ def enqueue_reflexive_occurrences(host, parent, consequence, occurrences: Reflex
         if source.logical_object_id == context['source_logical_object_id'] and 'source_damage_snapshot' not in context:
             from .stack_damage_sources import fixed_damage_source_context
             context.update(fixed_damage_source_context(host, source, consequence.effects))
+    effects = consequence.to_dict()['effects']
     context.update(event='trigger.reflexive', reflexive_parent=parent.ref,
-        dynamic_effects=consequence.to_dict()['effects'])
-    if consequence.effects[0].get("op") == "surveil_optional_return":
+        dynamic_effects=effects)
+    if effects and effects[0].get("op") == "surveil_optional_return":
         from .surveil_reflexive import optional_effect
         context["dynamic_effects"] = [optional_effect(consequence)]
 

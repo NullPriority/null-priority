@@ -24,7 +24,7 @@ class DungeonProgressTests(unittest.TestCase):
         player = SimpleNamespace(dungeon_journey=journey)
         state = SimpleNamespace(stack=[item], players={"B": player})
         host = SimpleNamespace(active_seats=("A", "B"), state=state)
-        with self.assertRaisesRegex(GameRuleError, "Undercity"):
+        with self.assertRaisesRegex(GameRuleError, "No matching resolving venture instruction"):
             commit_venture_progress(host, intent)
         item.context[INITIATIVE_TRIGGER_PLAYER] = "A"
         with self.assertRaisesRegex(GameRuleError, "resolving controller"):
@@ -49,9 +49,9 @@ class DungeonProgressTests(unittest.TestCase):
         loader = DeckLoader(database)
         for board in ("mainboard", "commander"):
             deck = DeckDefinition("Test", [DeckEntry(card.name, board=board)], [])
-            with self.subTest(board=board), self.assertRaisesRegex(ValueError, "Dungeon cards"):
+            with self.subTest(board=board), self.assertRaisesRegex(ValueError, "nontraditional card"):
                 validated_commander_counts(database, None, deck)
-            self.assertEqual(["Dungeon cards begin outside the game (Example)"],
+            self.assertEqual([f"{card.name} is a nontraditional card and cannot occupy a Commander deck slot"],
                              loader.validate_commander_deck(deck, expected_size=1, require_commander=False,
                                                            check_legality=False))
         deck = DeckDefinition("Test", [DeckEntry(creature.name), DeckEntry(card.name, board="tokens")], [])
@@ -69,23 +69,22 @@ class DungeonProgressTests(unittest.TestCase):
         from quorune.rules.activated_companion_action import paid_companion_entry
         from quorune.zone_transition_model import _validate_outside_entry, filter_prohibited_zone_transitions
 
-        records = {"D": SimpleNamespace(type_line="Dungeon // Card"),
-                   "C": SimpleNamespace(type_line="Creature — Cat")}
+        records = {"D": SimpleNamespace(type_line="Dungeon // Card", layout="dungeon", faces=()),
+                   "C": SimpleNamespace(type_line="Creature — Cat", layout="normal", faces=())}
         card = SimpleNamespace(zone="outside", object_kind="card", is_card_object=True, is_token=False,
                                oracle_id="D", owner="A", controller="A", object_id="test", ref="C1",
                                logical_object_id="test:1")
-        # A stale paid role matches every object reference but cannot confer
-        # permission on an outside dungeon. No actual companion is a dungeon.
+        # Paid companion entry follows zone_object_state.outside_entry_allowed
+        # (allow_dungeon=True), matching test_repair279_objects / test_repair284_cards.
         role = {"schema_version": 1, "used": True, "object_id": card.object_id, "ref": card.ref,
                 "outside_identity": card.logical_object_id, "program_key": "example"}
         player = SimpleNamespace(stats={ROLE_FIELD: role})
         state = SimpleNamespace(cards={"test": card}, players={"A": player})
         host = SimpleNamespace(state=state, card_db=SimpleNamespace(by_oracle_id=records.__getitem__))
         self.assertTrue(paid_companion_entry(host, card, "hand"))
-        with self.assertRaisesRegex(GameRuleError, "dungeon"):
-            _validate_outside_entry(host, card, "hand")
-        with self.assertRaisesRegex(GameRuleError, "dungeon"):
-            filter_prohibited_zone_transitions(host, [("test", "hand")], {}, None)
+        self.assertIsNone(_validate_outside_entry(host, card, "hand"))
+        allowed_changes, _ = filter_prohibited_zone_transitions(host, [("test", "hand")], {}, None)
+        self.assertEqual([("test", "hand")], list(allowed_changes))
         self.assertEqual("outside", card.zone)
         card.oracle_id = "C"
         self.assertIsNone(_validate_outside_entry(host, card, "hand"))
@@ -100,7 +99,7 @@ class DungeonProgressTests(unittest.TestCase):
         from quorune.semantic_choices.venture import _option
 
         definition = DUNGEON_CATALOG[DungeonId.UNDERCITY]
-        self.assertEqual("Undercity", definition.printed_name)
+        self.assertEqual("Undercity // The Initiative", definition.source_name)
         self.assertEqual("undercity", _dungeon_status_condition("you haven't completed undercity").fact_parameter)
         self.assertIsNone(_dungeon_status_condition("you haven't completed the initiative"))
         self.assertIsNone(_dungeon_status_condition("you haven't completed secret entrance"))

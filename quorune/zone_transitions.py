@@ -669,7 +669,7 @@ class ZoneTransitionOwner:
         if record is None:
             return False
         # The ordinary permanent parser excludes the variant card types.
-        types = record.type_line.partition("â€”")[0].casefold().split()
+        types = record.type_line.partition("—")[0].casefold().split()
         return bool({"conspiracy", "phenomenon", "plane", "scheme", "vanguard"}.intersection(types))
 
     def _prepare_move(
@@ -1439,6 +1439,10 @@ class ZoneTransitionOwner:
         timestamp_orders: tuple[tuple[str, tuple[str, ...]], ...] | None = None,
         triggered_movement_cause=None,
     ) -> list[CardInstance]:
+        for object_id, _destination in changes:
+            card = self.state.cards.get(object_id)
+            if card is not None and getattr(card, "object_kind", "card") == "dungeon":
+                raise GameRuleError("A dungeon moves only through its Venture and completion rules")
         if simultaneous_life is not None:
             from .life_change import validate_life_change_batch
 
@@ -1671,6 +1675,11 @@ class ZoneTransitionOwner:
     def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None,equipment_entry_targets=None,library_positions=None,ordered_ids=(),entry_additions=(),component_stamps=None):
         """Commit an already validated group without publishing partial facts."""
         self._validate_prepared_batch(changes, prepared)
+        for object_id, destination in changes:
+            validate_zone_transition_request(
+                self.state.cards, object_id, destination,
+                kinds.get(object_id, ZoneTransitionKind.ORDINARY),
+            )
         reveals = prepare_zone_side_effects(self.host, prepared.values())
         snapshots = capture_simultaneous_departures(
             self.host, changes, source_snapshot=source_snapshot, putting_players=entry_players,
@@ -1800,7 +1809,10 @@ class ZoneTransitionOwner:
         trigger_batch.extend(block_items)
         dispatch_counter_event_trees(self.host, tuple(prepared.values()), reason=reason, trigger_batch=trigger_batch, results=counter_results)
         if publish_events:
-            dispatch_committed_batch_zone_events(self.host, snapshots, occurrences, trigger_batch=trigger_batch)
+            dispatch_committed_batch_zone_events(
+                self.host, snapshots, occurrences,
+                trigger_batch=trigger_batch, committed_reveals=committed_reveals,
+            )
         from .rules.state_triggers import observe_public_state_triggers
         observe_public_state_triggers(self.host,trigger_batch=trigger_batch)
         enqueue_trigger_batch(self.host, trigger_batch)

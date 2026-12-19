@@ -2326,6 +2326,8 @@ class StateBasedActionEngineTests(unittest.TestCase):
             [attacker_ref],
             payload["legal_blocks"][blocker_ref],
         )
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._complete_blockers(
             DecisionGroup(
                 decision_id="block-siege",

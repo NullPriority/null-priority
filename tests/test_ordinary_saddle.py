@@ -1439,7 +1439,9 @@ class SaddleNativeTests(unittest.TestCase):
         vehicle, = [row for row in session.state.cards.values() if row.is_token and row.zone == "battlefield"
                     and row.ref not in flying_refs]
         effective = session.engine._effective_card_data(vehicle)
-        self.assertEqual(("3", "2"), (effective["power"], effective["toughness"]))
+        copied = session.engine._copyable_characteristics(vehicle)
+        self.assertEqual((None, None), (effective["power"], effective["toughness"]))
+        self.assertEqual(("3", "2"), (copied["power"], copied["toughness"]))
         self.assertIn("vehicle", session.engine._type_parts(effective["type_line"])[1])
         self.assertIn("flying", session.engine._combat_keywords(vehicle))
         self.assertTrue(any(ability.crew_threshold == 1 for ability in session.engine._activated_abilities(vehicle)))

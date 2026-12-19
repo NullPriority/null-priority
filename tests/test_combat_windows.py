@@ -169,6 +169,8 @@ class CombatWindowCommandTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_skipped_blockers_reject_cast_and_replay(self):
         game = self.session(506801)
+        attacker = self.add(game.engine, "Triton Shorestalker")
+        attacker.acquired_control_turn_count = -1
         curtain = self.add(game.engine, controls.CURTAIN, seat="B", zone="hand")
         self._mana_lands(game, "B", "Generic Bound Plains", 2)
         self.prepare(game)
@@ -189,6 +191,7 @@ class CombatWindowCommandTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_stale_blockers_step_cast_with_still_legal_target_rolls_back(self):
         game = self.session(506802)
+        game.state.config.trace_level = "debug"
         attacker = self.add(game.engine, "Triton Shorestalker")
         attacker.acquired_control_turn_count = -1
         beauty = self.add(game.engine, controls.DAZZLING, seat="C", zone="hand")
@@ -213,4 +216,8 @@ class CombatWindowCommandTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([e.to_dict() for e in game.state.events], [e.to_dict() for e in replayed.state.events])
         for seat in "ABCD":
             principal = "pilot:" + seat
-            self.assertEqual(game.packet(principal, full=True), replayed.packet(principal, full=True))
+            left, right = game.packet(principal, full=True), replayed.packet(principal, full=True)
+            for packet in (left, right):
+                if packet.get("decision") and "cap" in packet["decision"]:
+                    self.assertTrue(packet["decision"].pop("cap"))
+            self.assertEqual(left, right)

@@ -288,7 +288,7 @@ class KeywordIdentityTests(unittest.TestCase):
                                     controller="D", zone="battlefield", phased_out=False, attached_to=None)
         aura = SimpleNamespace(object_id="aura", logical_object_id="aura@1", ref="A1",
                                controller="B", zone="battlefield", phased_out=False, attached_to="target")
-        data = dict(type_line="Enchantment â€” Aura", ability_fragments=[ability_fragment_to_dict(UmbraArmorSpec())])
+        data = dict(type_line="Enchantment — Aura", ability_fragments=[ability_fragment_to_dict(UmbraArmorSpec())])
         host = SimpleNamespace(state=SimpleNamespace(cards={"target": recipient, "aura": aura}),
                                _effective_card_data=lambda card: data)
         (protection,) = current_umbra_armor_protections(host)
@@ -302,7 +302,7 @@ class KeywordIdentityTests(unittest.TestCase):
         ):
             with self.subTest(field=field, oid=card.object_id), patch.object(card, field, value):
                 self.assertEqual((), current_umbra_armor_protections(host))
-        with patch.dict(data, type_line="Artifact â€” Equipment"):
+        with patch.dict(data, type_line="Artifact — Equipment"):
             self.assertEqual((), current_umbra_armor_protections(host))
         with patch.dict(data, ability_fragments=[], oracle_text="Totem armor"):
             self.assertEqual((), current_umbra_armor_protections(host))

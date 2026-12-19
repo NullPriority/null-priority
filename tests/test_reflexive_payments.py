@@ -152,7 +152,14 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame, SemanticChoiceCompletion
         from quorune.semantic_choices.completed_choice import encode_remaining_completion, decode_remaining_completion
         continuation = SemanticChoiceContinuation(handler_id='choice.payment.optional-fixed-effect.v1', handler_version=1,
-            stack_ref='parent-frame', effect=FrozenMap({'op':'offer_optional_mana_payment'}), remaining=(),
+            stack_ref='parent-frame',
+            effect=FrozenMap({
+                'op': 'offer_optional_mana_payment',
+                '_choice_actor': 'A',
+                '_parent_stack_ref': 'parent-frame',
+                'reflexive_program': raw,
+            }),
+            remaining=(),
             destination=None, note='', semantic_frame=SemanticChoiceFrame(semantic_program_id='fixture:trigger',
                 semantic_program_version=1, stack_object='parent-frame', instruction_pointer=0, controller='A'))
         completion = SemanticChoiceCompletion(intents=(QueueReflexiveTriggerIntent(controller='A',
@@ -315,7 +322,8 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact', unsupported.status)
 
         continuation = SemanticChoiceContinuation(handler_id='choice.payment.optional-fixed-effect.v1',
-            handler_version=1, stack_ref='parent', effect=FrozenMap(parent), remaining=(),
+            handler_version=1, stack_ref='parent',
+            effect=FrozenMap({**parent, '_choice_actor': 'A', '_parent_stack_ref': 'parent'}), remaining=(),
             destination=None, note='', semantic_frame=SemanticChoiceFrame(semantic_program_id='fixture:trigger',
                 semantic_program_version=1, stack_object='parent', instruction_pointer=0, controller='A'))
         receipt = ReflexivePaidCreatureSnapshot(PaidCreatureStatSnapshot('paid-incarnation', -2, 4), ('giant',))
@@ -588,7 +596,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         self.checkpoint(session)
         self.cast(session, 'A', source)
         parent, = session.state.stack
-        program = session.engine.semantics[parent.semantic_key]
+        program = session.engine.semantics.get(parent.semantic_key)
         effect, = [effect for effect in program.effects if 'reflexive_program' in effect]
         intent = QueueReflexiveTriggerIntent('A', parent.ref, effect['reflexive_program'])
 

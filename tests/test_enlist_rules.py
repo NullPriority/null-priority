@@ -302,6 +302,7 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         self.assertTrue(accepted.ok,accepted.summary);self.resolve(s);self.replay(s,load=True)
         e.change_control(source.object_id,'B',reason='Exert duration distinction')
         def step(seat):
+            e.permissions.invalidate_current();e.state.pending_decision=None
             e.state.active_player=seat;e.state.phase='beginning';e.state.step='untap'
             e.state.phase_index=TURN_STEPS.index(('beginning','untap'))
             commit_untap_step(e,current_untap_step_plan(e,seat),(),selected_optional_ids=())

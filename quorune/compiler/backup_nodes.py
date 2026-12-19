@@ -37,16 +37,25 @@ def _bundle(record,face,nodes):
     return tuple(dict.fromkeys(keywords)),tuple(fragments),tuple(children),caps
 
 
+def _backup_amounts(text):
+    if not re.fullmatch(r'Backup [1-9]\d*(?:, backup [1-9]\d*)*',text,re.I):return None
+    amounts=[int(n) for n in re.findall(r'backup (\d+)',text,re.I)]
+    return None if any(n>10 for n in amounts) else amounts
+
+
 def compile_backup_faces(record,faces,*,material_line_for,capability_registry,capability_profile):
     result=[]
     for face in faces:
         nodes=list(face.nodes);residuals=list(face.residuals);children={};replacements={}
         for node in face.nodes:
-            text=material_line_for(node.text).strip().rstrip('.')
-            if not re.fullmatch(r'Backup [1-9]\d*(?:, backup [1-9]\d*)*',text,re.I):continue
-            amounts=[int(n) for n in re.findall(r'backup (\d+)',text,re.I)]
-            if any(n>10 for n in amounts):continue
-            downstream=tuple(n for n in face.nodes if n.span.line>node.span.line)
+            amounts=_backup_amounts(material_line_for(node.text).strip().rstrip('.'))
+            if amounts is None:continue
+            # CR 702.165a,c: only whole, independently recognized Backup lines are excluded.
+            downstream=tuple(
+                n for n in face.nodes
+                if n.span.line>node.span.line
+                and _backup_amounts(material_line_for(n.text).strip().rstrip('.')) is None
+            )
             bundle=_bundle(record,face,downstream)
             if bundle is None:continue
             keywords,fragments,child_nodes,caps=bundle

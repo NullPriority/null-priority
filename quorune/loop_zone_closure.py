@@ -117,7 +117,7 @@ def certify_loop_zone_cycle(
     """
     irrelevant = _possible_irrelevant_zone_effects(host, ballista)
     has_fixed_counter_increase = return_counters > 1
-    stopped = replace(ballista, counters={})
+    stopped = replace(ballista, counters={}, keyword_counter_timestamps={})
     kind = ZoneTransitionKind.SACRIFICE
     if (ballista.unearthed or sacrifice_transition_is_prohibited(host.state, stopped, kind)
             or host.state.cards.get(grant.provider_object_id) is None):

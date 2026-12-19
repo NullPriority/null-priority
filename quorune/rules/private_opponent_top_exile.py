@@ -29,7 +29,7 @@ def current_private_top_exile_permission(state, seat, card):
             or raw["schema_version"] == 4 and card.owner != seat
             or raw["viewer"] != seat or raw["identity"] != card.logical_object_id
             or player is None or not player.in_game
-            or card.face_down and tuple(card.known_to) != (seat,)):
+            or card.face_down and (not isinstance(card.known_to, (list, tuple)) or tuple(card.known_to) != (seat,))):
         return None
     permission = {"player": seat, "zone": "exile", "without_mana_cost": False,
                   "allow_land": True, "allow_spell": True, "duration": DURATION}
@@ -54,7 +54,8 @@ def private_permanent_cast_face(record, card):
 def grant_private_library_search_play(card, *, viewer):
     if card.zone != "exile":
         return
-    if not card.is_card_object or card.owner != viewer or not card.face_down or tuple(card.known_to) != (viewer,):
+    if (not card.is_card_object or card.owner != viewer or not card.face_down
+            or not isinstance(card.known_to, (list, tuple)) or tuple(card.known_to) != (viewer,)):
         raise GameRuleError("Private search play requires the committed face-down exile incarnation")
     card.annotations[FIELD] = {"schema_version": 4, "viewer": viewer, "identity": card.logical_object_id}
 
@@ -67,7 +68,7 @@ def _controller_top_exile_designation(state, card):
             or raw["identity"] != card.logical_object_id
             or type(raw["viewer"]) is not str or raw["viewer"] != card.owner
             or raw["viewer"] not in state.players or not state.players[raw["viewer"]].in_game
-            or card.face_down and tuple(card.known_to) != (raw["viewer"],)):
+            or card.face_down and (not isinstance(card.known_to, (list, tuple)) or tuple(card.known_to) != (raw["viewer"],))):
         return None
     try:
         return raw["viewer"], ControllerPrivateTopExile(raw["controlled_subtype"])

@@ -852,7 +852,10 @@ def _recipient_excess(host, proposals, hit):
     peers = [p for p in proposals if p.recipient.object_id == target.object_id and p.amount]
     if any(p.recipient != target for p in peers):
         raise DamageError("Inconsistent simultaneous recipient snapshots")
-    threshold = ExcessThreshold.capture(host, target.object_id, target.logical_object_id)
+    try:
+        threshold = ExcessThreshold.capture(host, target.object_id, target.logical_object_id)
+    except ValueError as exc:
+        raise DamageError(str(exc)) from exc
     touch = {p.proposal_id for p in peers if source_has_deathtouch(p.source)}
     total = sum(p.amount for p in peers)
     excess = threshold.excess(total, bool(touch))

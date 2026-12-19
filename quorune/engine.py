@@ -1156,26 +1156,6 @@ class CommanderEngine(
         )
         if "siege" not in subtypes:
             return
-        pending_items: list[StackItem | Mapping[str, Any]] = [
-            *self.state.stack,
-            *[
-                item
-                for batch in self.state.pending_trigger_batches
-                for group in batch.get("groups", [])
-                for item in group.get("items", [])
-            ],
-        ]
-        if any(
-            self._trigger_item_matches_incarnation(battle, item)
-            and (
-                item.semantic_key
-                if isinstance(item, StackItem)
-                else item.get("semantic_key")
-            )
-            == "builtin:siege-defeated"
-            for item in pending_items
-        ):
-            return
         ref = self._next_ref("S")
         enqueue_trigger_batch(self, [
                 StackItem(
@@ -6367,15 +6347,41 @@ class CommanderEngine(
     # ------------------------------------------------------------------
     def _complete_cleanup_discard(self, decision: Any) -> None:
         seat = decision.actors[0]
+        if (
+            self.state.game_over
+            or seat != self.state.active_player
+            or (self.state.phase, self.state.step) != ("ending", "cleanup")
+            or self.state.priority_player is not None
+        ):
+            raise GameRuleError("Cleanup discard offer is stale")
         player = self.state.players[seat]
-        values = list(decision.responses[seat].get("cards") or [])
+        context = decision.payload_by_actor.get(seat)
+        if not isinstance(context, Mapping):
+            raise GameRuleError("Cleanup discard offer is malformed")
         maximum = effective_maximum_hand_size(self, seat)
         required = 0 if maximum is None else max(0, len(player.zones["hand"]) - maximum)
+        count = context.get("count")
+        if type(count) is not int or count != required or required <= 0:
+            raise GameRuleError("Cleanup discard offer is stale")
+        offered_hand = context.get("hand")
+        expected_hand = [self.state.cards[oid].ref for oid in player.zones["hand"]]
+        if (
+            not isinstance(offered_hand, list)
+            or any(not isinstance(row, Mapping) for row in offered_hand)
+            or [row.get("id") for row in offered_hand] != expected_hand
+        ):
+            raise GameRuleError("Cleanup discard offer is stale")
+        raw_values = decision.responses[seat].get("cards")
+        if not isinstance(raw_values, list):
+            raise GameRuleError("Cleanup discard cards must be a list")
+        values = list(raw_values)
         if len(values) != required:
             raise GameRuleError(f"{seat} must discard exactly {required} card(s)")
         objects: list[str] = []
         for value in values:
-            card = self._resolve_object(seat, str(value), zones={"hand"}, owned_only=True)
+            if type(value) is not str:
+                raise GameRuleError("Cleanup discard card reference must be a string")
+            card = self._resolve_object(seat, value, zones={"hand"}, owned_only=True)
             if card.object_id in objects:
                 raise GameRuleError("Duplicate discard")
             objects.append(card.object_id)

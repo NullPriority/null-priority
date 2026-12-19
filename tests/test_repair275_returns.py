@@ -42,7 +42,7 @@ class SeparateGraftTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "double.sqlite3"
             source = path.with_suffix(".json")
-            source.write_text(json.dumps({"cards": [row]}), encoding="utf-8")
+            source.write_text(json.dumps({"schema_version": 1, "fixture_kind": "public_exact-list_card_data", "cards": [row], "rulings": []}), encoding="utf-8")
             graft.build_fixture_database([fixtures / "bound-effect-program-cards.json", source], path)
             self.db = graft.CardDatabase(path)
             try:
@@ -57,6 +57,11 @@ class SeparateGraftTests(unittest.TestCase):
                 self.ready(session, donor, {"G": 3, "W": 4, "C": 8})
                 self.checkpoint(session)
                 self.cast(session, donor)
+                while (decision := session.state.pending_decision) is not None and decision.kind == "replacement.order":
+                    options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    accepted = session.act("pilot:A", {"action_id": "choose", "replacement": options[0]["id"]})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.resolve(session)
                 self.assertEqual({"+1/+1": 3}, engine.state.cards[donor.object_id].counters)
                 self.cast(session, recipient)
                 self.choose(session, "decline")

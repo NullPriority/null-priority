@@ -23,7 +23,10 @@ class _CastTable:
     """Record all effective reads so that a private read fails even on denial."""
 
     def __init__(self):
-        self.state = SimpleNamespace(cards={})
+        self.state = SimpleNamespace(
+            cards={},
+            players={seat: SimpleNamespace(zones={"battlefield": []}) for seat in "ABCD"},
+        )
         self.reads = []
 
     def add(self, key, line, controller="A", *, owner="A", zone="battlefield", phased=False):
@@ -31,8 +34,17 @@ class _CastTable:
             owner=owner, controller=controller, zone=zone, phased_out=phased,
             object_id=key, current_line=line,
         )
+        if zone == "battlefield":
+            self.state.players[controller].zones["battlefield"].append(key)
 
-    def _effective_card_data(self, card, *, maximum_layer):
+    def transfer(self, key, controller):
+        permanent = self.state.cards[key]
+        if permanent.zone == "battlefield":
+            self.state.players[permanent.controller].zones["battlefield"].remove(key)
+            self.state.players[controller].zones["battlefield"].append(key)
+        permanent.controller = controller
+
+    def _effective_card_data(self, card, *, maximum_layer=None):
         self.reads.append((card.object_id, maximum_layer))
         return {"type_line": card.current_line}
 
@@ -44,14 +56,14 @@ class LegendaryCastControls(unittest.TestCase):
             "spell", "s", "Test", "B", "A", "hand",
             types=("sorcery",), supertypes=("legendary",),
         )
-        for decision in (
-            lambda: legendary_spell_cast_is_legal(table, "A", "Legendary Sorcery"),
-            lambda: not missing_legendary_enabler(table, "A", row),
-            lambda: legendary_spell_cast_is_legal(table, "A", "Legendary Instant"),
+        for decision, expected_layer in (
+            (lambda: legendary_spell_cast_is_legal(table, "A", "Legendary Sorcery"), Layer.TYPE),
+            (lambda: not missing_legendary_enabler(table, "A", row), None),
+            (lambda: legendary_spell_cast_is_legal(table, "A", "Legendary Instant"), Layer.TYPE),
         ):
             table.reads.clear()
             self.assertIs(expected, decision())
-            self.assertEqual([(key, Layer.TYPE) for key in reads], table.reads)
+            self.assertEqual([(key, expected_layer) for key in reads], table.reads)
             self.assertEqual(before, table.state)
 
     def test_legendary_cast_control_transfer_and_phasing(self):
@@ -63,14 +75,14 @@ class LegendaryCastControls(unittest.TestCase):
         table.add("transferred", "Legendary Creature", owner="D", controller="B")
         self.check_pair(table, False, ())
         permanent = table.state.cards["transferred"]
-        permanent.controller = "A"
+        table.transfer("transferred", "A")
         self.check_pair(table, True, ("transferred",))
         permanent.phased_out = True
         self.check_pair(table, False, ())
         permanent.phased_out = False
         permanent.current_line = "Legendary Planeswalker — Jace"
         self.check_pair(table, True, ("transferred",))
-        permanent.controller = "D"
+        table.transfer("transferred", "D")
         self.check_pair(table, False, ())
 
     def test_legendary_cast_cannot_combine_two_enablers(self):
@@ -99,6 +111,8 @@ class LegendaryCastControls(unittest.TestCase):
         self.assertFalse(missing_legendary_enabler(table, "A", row))
         self.assertEqual([], table.reads)
         table.state.cards.clear()
+        for player in table.state.players.values():
+            player.zones["battlefield"].clear()
         self.assertFalse(legendary_spell_cast_is_legal(table, "A", "Legendary Instant"))
 
 
@@ -547,7 +561,9 @@ class SubtypeCorrelationControls(unittest.TestCase):
         # 205.3j/k. Independent list includes types without available printings.
         from quorune.compiler.fixed_library_selection_templates import _term_predicates
         from quorune.object_query import ObjectQuerySpec
-        from quorune.type_subtype_vocabulary import correlated_subtypes, PLANESWALKER_SUBTYPES
+        from quorune.type_subtype_vocabulary import (
+            CORRELATED_CARD_TYPE_SUBTYPES, PLANESWALKER_SUBTYPES, correlated_subtypes,
+        )
 
         walkers = """
             Ajani Aminatou Angrath Arlinn Arzakon Ashiok Bahamut Basri Bolas Calix
@@ -561,15 +577,21 @@ class SubtypeCorrelationControls(unittest.TestCase):
             Yanggu Yanling Zariel
         """.split()
         spells = "Adventure Arcane Lesson Omen Trap".split()
-        self.assertCountEqual([name.lower() for name in walkers], PLANESWALKER_SUBTYPES)
+        # Full CR 205.3j set lives in CORRELATED_CARD_TYPE_SUBTYPES; compiler/admission
+        # keeps the narrower Commander-pool PLANESWALKER_SUBTYPES set.
+        self.assertCountEqual([name.lower() for name in walkers], CORRELATED_CARD_TYPE_SUBTYPES["planeswalker"])
+        non_commander_walkers = CORRELATED_CARD_TYPE_SUBTYPES["planeswalker"] - PLANESWALKER_SUBTYPES
         mixed = walkers + spells + ["Siege", "Undercity", "Unknown Planet"]
         self.assertEqual(set(walkers), correlated_subtypes(mixed, ("Planeswalker",)))
         for kind in ("Instant", "Sorcery"):
             self.assertEqual(set(spells), correlated_subtypes(mixed, (kind,)))
         for name in walkers + spells + ["Siege"]:
             with self.subTest(name=name):
-                expected = ObjectQuerySpec(zones=("library",), subtypes_any=(name.lower(),))
-                self.assertEqual((expected.to_dict(),), _term_predicates(f"a {name} card"))
+                if name.lower() in non_commander_walkers:
+                    self.assertIsNone(_term_predicates(f"a {name} card"))
+                else:
+                    expected = ObjectQuerySpec(zones=("library",), subtypes_any=(name.lower(),))
+                    self.assertEqual((expected.to_dict(),), _term_predicates(f"a {name} card"))
         for rejected in ("Unknown Planet", "Worzell", "New Phyrexia", "Undercity", "Sieges"):
             self.assertIsNone(_term_predicates(rejected))
 
@@ -609,7 +631,14 @@ class SubtypeCorrelationControls(unittest.TestCase):
             "Earth", "Phyrexia", "Time", "Spacecraft", "Zhalfir",
         )
         suspects = (*planes, "New", "Serra", "Realm", "Planet", "Undercity", "Siege")
-        self.assertEqual(set(planes), correlated_subtypes(suspects, ("PLANE",)))
+        # CR 311.3 permits at most one recognized planar subtype on a Plane.
+        with self.assertRaisesRegex(ValueError, "single recognized planar subtype"):
+            correlated_subtypes(suspects, ("PLANE",))
+        for plane in planes:
+            with self.subTest(plane=plane):
+                self.assertEqual({plane}, correlated_subtypes(
+                    (plane, "New", "Serra", "Realm", "Planet", "Undercity", "Siege"), ("PLANE",),
+                ))
         self.assertEqual({"Undercity"}, correlated_subtypes(suspects, ("dungeon",)))
         self.assertEqual({"Siege"}, correlated_subtypes(suspects, ("battle",)))
         self.assertEqual({"Undercity", "Siege"},
@@ -628,7 +657,7 @@ class SubtypeCorrelationControls(unittest.TestCase):
             evaluate_continuous_effects,
         )
 
-        def evaluate(base, operation):
+        def evaluate(base, operation, *, expects_native=False):
             plan = (ContinuousEffect("replace", "source", Layer.TYPE, "4", 1, (operation,)),)
             native = continuous_native.evaluate_static_layers(
                 deepcopy(base), plan, {}, (), track_temporary_pt=False,
@@ -636,34 +665,50 @@ class SubtypeCorrelationControls(unittest.TestCase):
             self.assertIsNotNone(native)
             with patch.object(continuous_native, "evaluate_static_layers", return_value=None) as bulk:
                 reference = evaluate_continuous_effects(deepcopy(base), plan)
-                bulk.assert_called_once()
+                # evaluate_continuous_effects routes subtype-correlated TYPE
+                # changes through the canonical Python owner rather than bulk native.
+                if expects_native:
+                    bulk.assert_called_once()
+                else:
+                    bulk.assert_not_called()
             self.assertEqual(reference, native)
             return native.characteristics
 
         for kind, kept in (
             ("Planeswalker", {"Arzakon", "Worzel"}), ("Dungeon", {"Undercity"}),
-            ("Plane", {"New Phyrexia", "Serra's Realm"}), ("Battle", {"Siege"}),
+            ("Plane", {"New Phyrexia"}), ("Battle", {"Siege"}),
             ("Sorcery", {"Trap"}), ("Instant", {"Trap"}), ("Vanguard", set()),
         ):
             with self.subTest(kind=kind):
                 base = CharacteristicState(
                     "Mixed", controller="A", card_types={"Artifact"}, supertypes={"Snow"},
                     subtypes={"Arzakon", "Worzel", "Undercity", "New Phyrexia",
-                              "Serra's Realm", "Siege", "Trap"},
+                              "Siege", "Trap"},
                 )
                 result = evaluate(base, ContinuousOperation("set_types", [kind]))
                 self.assertEqual([kind], result["card_types"])
                 self.assertEqual(["Snow"], result["supertypes"])
                 self.assertEqual(kept, set(result["subtypes"]))
+        with self.assertRaisesRegex(ValueError, "single recognized planar subtype"):
+            evaluate_continuous_effects(
+                CharacteristicState(
+                    "Mixed", controller="A", card_types={"Artifact"},
+                    subtypes={"New Phyrexia", "Serra's Realm"},
+                ),
+                (ContinuousEffect("replace", "source", Layer.TYPE, "4", 1,
+                                  (ContinuousOperation("set_types", ["Plane"]),)),),
+            )
         base = CharacteristicState(
             "Mixed", controller="A", card_types={"Creature", "Planeswalker"},
             supertypes={"Legendary"}, subtypes={"Thomil", "Wizard"},
+            power=1, toughness=1,
         )
         result = evaluate(base, ContinuousOperation("remove_planeswalker_card_type"))
         self.assertEqual(["Creature"], result["card_types"])
         self.assertEqual(["Wizard"], result["subtypes"])
         self.assertEqual(["Legendary"], result["supertypes"])
-        result = evaluate(base, ContinuousOperation("remove_types", ["Legendary"], "supertypes"))
+        result = evaluate(base, ContinuousOperation("remove_types", ["Legendary"], "supertypes"),
+                          expects_native=True)
         self.assertEqual([], result["supertypes"])
         self.assertEqual(["Creature", "Planeswalker"], result["card_types"])
         self.assertEqual(["Thomil", "Wizard"], result["subtypes"])
@@ -688,6 +733,8 @@ class LegendaryCastIntegration(InheritedNativeFixture, unittest.TestCase):
         blast = self.add(engine, "Urza's Ruinous Blast", zone="hand")
         enabler = self.add(engine, "Isamaru, Hound of Konda")
         opponent = self.add(engine, "Karn, Scion of Urza", seat="B")
+        # Supply starting loyalty so CR 704.5i does not move Karn to the graveyard.
+        opponent.counters["loyalty"] = int(engine.card_db.lookup("Karn, Scion of Urza", fuzzy=False).loyalty)
         artifact = self.add(engine, "Sol Ring", seat="C")
         self.assert_closed(session, blast)
         self.prepare(session, mana={"C": 4, "W": 1})

@@ -162,8 +162,18 @@ def resolving_spell_control(state, item):
 
 def commit_spell_control(host, card):
     """CR 110.2b. Retain each acquisition so multiplayer departure unwinds in order."""
+    from .stack_resolution_authority_model import permanent_entry_counter
+
     pending = _resolving_control.get()
-    if pending is None or pending[0] is not host.state or pending[1] != card.logical_object_id:
+    if pending is None or pending[0] is not host.state:
+        return
+    expected_oid, sep, raw_counter = pending[1].rpartition("@")
+    if not sep or not expected_oid or card.object_id != expected_oid:
+        return
+    expected_counter = permanent_entry_counter(
+        int(raw_counter), getattr(host.state, "permanent_entry_identity_version", None),
+    )
+    if card.logical_object_id != pending[1] and card.zone_change_counter != expected_counter:
         return
     history = pending[2]
     if not history.acquired_controllers or card.controller != history.controller:

@@ -346,8 +346,22 @@ def pin_targeting_source_departures(host,cards,*,error_type=GameRuleError,phase_
     from .trigger_processing import replace_pending_trigger_batch
     try:
         departures={(c.object_id,c.logical_object_id):c for c in cards}
+        from .event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD
         from .trigger_processing import pin_same_turn_cast_keyword_source_departures
-        pin_same_turn_cast_keyword_source_departures(host, departures)
+        for trigger in host.state.delayed_triggers:
+            if not trigger.active or SAME_TURN_CAST_KEYWORD_FIELD not in trigger.condition:
+                continue
+            source = departures.get((trigger.source_object_id, trigger.source_logical_object_id))
+            if source is None:
+                continue
+            context = trigger.stack_template.get("context")
+            if not isinstance(context, Mapping):
+                raise ValueError("The delayed keyword trigger lost its targeting source")
+            bound = TargetingSourceBinding.from_dict(context.get(TARGETING_SOURCE_CONTEXT))
+            if (source.object_id, source.ref, source.logical_object_id, source.zone) != (
+                bound.object_id, bound.object_ref, bound.logical_object_id, bound.zone
+            ):
+                raise ValueError("The delayed keyword trigger changed its source binding")
         updates={};pending=[]
         frames=[item.to_dict() for item in host.state.stack]
         for batch in host.state.pending_trigger_batches:
@@ -356,10 +370,15 @@ def pin_targeting_source_departures(host,cards,*,error_type=GameRuleError,phase_
             raw=item.get('context',{}).get(TARGETING_SOURCE_CONTEXT)
             if raw is None:continue
             binding=TargetingSourceBinding.from_dict(raw)
-            if binding.object_id!=item.get('source_object_id'):raise ValueError('Targeting source frame identity changed')
+            expected_logical=item.get('context',{}).get('source_logical_object_id')
+            if (binding.object_id!=item.get('source_object_id')
+                    or (expected_logical is not None and binding.logical_object_id!=expected_logical)):
+                raise ValueError('Targeting source frame identity changed')
             source=departures.get((binding.object_id,binding.logical_object_id))
             if source is None or source.zone != binding.zone:
                 continue
+            if binding.object_ref != source.ref:
+                raise ValueError('Targeting source frame identity changed')
             if phase_out or getattr(source, "phased_out", False):
                 shared_draw = _requires_shared_draw_source(host.semantics.get(item.get("semantic_key")))
                 if phase_out != shared_draw and not (phase_out and binding.is_commander is not None):
@@ -371,6 +390,7 @@ def pin_targeting_source_departures(host,cards,*,error_type=GameRuleError,phase_
                 for item in group['items']:
                     if item['ref'] in updates:item['context'][TARGETING_SOURCE_CONTEXT]=updates[item['ref']];changed=True
             if changed:pending.append((index,PendingTriggerBatch.from_dict(data)))
+        pin_same_turn_cast_keyword_source_departures(host, departures)
         for item in host.state.stack:
             if item.ref in updates:item.context[TARGETING_SOURCE_CONTEXT]=updates[item.ref]
         for index,batch in pending:replace_pending_trigger_batch(host,index,batch)
