@@ -152,6 +152,13 @@ def announced_x_activation_effect(ability, *, source_name, compile_fixed, text):
 
     if artifact_return := announced_artifact_sacrifice_return_template(ability, text):
         return artifact_return
+    from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_template
+    from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_template
+
+    if unblockable := announced_unblockable_power2_template(text):
+        return unblockable
+    if dmg_draw := damage_and_draw_x_template(text, source_name=source_name):
+        return dmg_draw
     if announced_subtype_sacrifice_choice(ability) is not None:
         from .temporary_target_interactions import temporary_target_interaction_effect_template
         interaction = temporary_target_interaction_effect_template(text.replace("−", "-"))
