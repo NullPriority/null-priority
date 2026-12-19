@@ -254,29 +254,39 @@ class PhasingStationCib2Tests(unittest.TestCase):
         self._resolve_stack_and_verify_replay(session, engine, "station-sim-phase")
         self.assertEqual(5, source.counters.get("charge", 0))
 
-    def test_cib2_station_phase_out_rollback_when_type_changed_noncreature(self):
-        # CR 702.184a residual: noncreature type change still fails closed without partial phase-out.
-        _, engine, _, worker, _, item = self._activate_station(power=3, toughness=4)
+    def test_cib2_station_phase_out_when_type_changed_noncreature_pins_zero(self):
+        # CR 702.184a, CR 608.2h, CR 208.3, CR 107.2: a tapped permanent that
+        # ceased to be a creature before phasing out has no power/toughness, so
+        # phase-out succeeds and pins 0 (not its former creature power).
+        session, engine, source, worker, _, item = self._activate_station(power=3, toughness=4)
         worker.annotations["type_line"] = "Artifact"
         original_type = engine._effective_card_data
+
         def patched_effective(card, *args, **kwargs):
             data = dict(original_type(card, *args, **kwargs))
             if card.object_id == worker.object_id:
                 data["type_line"] = "Artifact"
             return data
+
         engine._effective_card_data = patched_effective
         try:
-            with self.assertRaisesRegex(ValueError, "type changes before resolution"):
-                phase_out_permanent(
-                    engine,
-                    ContinuousObjectIdentity(worker.object_id, worker.logical_object_id),
-                    actor="A",
-                    reason="cib2 noncreature type change",
-                )
+            phased_ref = phase_out_permanent(
+                engine,
+                ContinuousObjectIdentity(worker.object_id, worker.logical_object_id),
+                actor="A",
+                reason="cib2 noncreature type change",
+            )
+            self.assertEqual(worker.ref, phased_ref)
+            self.assertTrue(worker.phased_out)
+            station_data = item.context[STATION_CONTEXT_KEY]
+            self.assertEqual(0, station_data["last_known_power"])
+            self.assertIsNone(station_data["last_known_toughness"])
+            self.assertFalse(station_data["use_greater"])
+            self.assertEqual(0, station_resolution_power(engine, item))
+            self._resolve_stack_and_verify_replay(session, engine, "station-noncreature-phase")
+            self.assertEqual(0, source.counters.get("charge", 0))
         finally:
             engine._effective_card_data = original_type
-        self.assertFalse(worker.phased_out)
-        self.assertIsNone(item.context[STATION_CONTEXT_KEY]["last_known_power"])
 
 
 class ReplacementCr614Cib2Tests(unittest.TestCase):
