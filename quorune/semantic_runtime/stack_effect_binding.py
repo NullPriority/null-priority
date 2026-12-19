@@ -455,6 +455,11 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
         raw_effect = bind_turned_face_up_pump(host, scoped_item, raw_effect)
         if raw_effect is None:
             return scoped_item, None
+        from ..rules.paired_kicker_entry_life import bind_paired_kicker_entry_life
+
+        raw_effect = bind_paired_kicker_entry_life(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
         from ..rules.library_selection_capability_shapes import (
             SADDLED_TOP_HAND_BRANCH_FIELD,
             revealed_top_hand_life_effect,

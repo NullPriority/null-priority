@@ -65,6 +65,7 @@ from .semantic_runtime.explore import capture_explore_source_departure
 from .counter_placement_events import dispatch_counter_event_trees
 from .resolving_library_exile import resolved_library_exile_trigger_batch
 from .trigger_processing import enqueue_trigger_batch, pin_zone_departure_trigger_facts
+from .rules.paired_kicker_entry_life import needs_paired_kicker_entry_fact as _needs_paired_kicker_entry_fact
 from .zone_object_state import (
     apply_library_exile_visibility, mark_card_manifested, reset_card_after_zone_change,
     stack_entry_cast_facts, validate_face_down_library_entry, validate_library_face_down_exile_move,
@@ -902,7 +903,11 @@ class ZoneTransitionOwner:
             ),
             copy_snapshot=(token_copy_snapshot(self.host, card)
                            if semantic_events and card.zone == "battlefield" else None),
-            **stack_entry_cast_facts(card, include_multikicker_result=needs_multikicker_entry_fact(self.host, card)),
+            **stack_entry_cast_facts(
+                card,
+                include_multikicker_result=needs_multikicker_entry_fact(self.host, card),
+                include_paired_kicker_result=_needs_paired_kicker_entry_fact(self.host, card),
+            ),
         )
 
     def _commit_move(

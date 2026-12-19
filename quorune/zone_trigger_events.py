@@ -237,6 +237,7 @@ class ZoneChangeOccurrence:
     current_counters: Mapping[str, int] | None = None
     paid_entry_copy: Mapping[str, Any] | None = None
     multikicker_paid: Mapping[str, Any] | None = None
+    paired_kicker_paid: Mapping[str, Any] | None = None
     declared_cast_costs: Mapping[str, Any] | None = None
     source_entry_cast_information: Mapping[str,Any] | None = None
     source_entry_x_information: Mapping[str,Any] | None = None
@@ -303,6 +304,7 @@ class ZoneChangeOccurrence:
             )
         object.__setattr__(self, 'paid_entry_copy', _validated_cast_metadata(self))
         object.__setattr__(self, 'multikicker_paid', _validated_multikicker_metadata(self))
+        object.__setattr__(self, 'paired_kicker_paid', _validated_paired_kicker_metadata(self))
         object.__setattr__(self, 'declared_cast_costs', _validated_declared_cast_cost_metadata(self))
         object.__setattr__(self,'source_entry_cast_information',_validated_source_entry_cast_information(self))
         object.__setattr__(self,'source_entry_x_information',_validated_source_entry_x_information(self))
@@ -412,6 +414,8 @@ class ZoneChangeOccurrence:
             result['declared_cast_costs'] = thaw_value(self.declared_cast_costs)
         if self.multikicker_paid is not None:
             result['multikicker_paid'] = thaw_value(self.multikicker_paid)
+        if self.paired_kicker_paid is not None:
+            result['paired_kicker_paid'] = thaw_value(self.paired_kicker_paid)
         if self.source_entry_cast_information is not None:
             result['source_entry_cast_information']=thaw_value(self.source_entry_cast_information)
         if self.source_entry_x_information is not None:result['source_entry_x_information']=thaw_value(self.source_entry_x_information)
@@ -496,6 +500,19 @@ def _validated_multikicker_metadata(occurrence):
         raise ZoneTriggerEventError('Multikicker facts require their resolving kicked spell entry')
     try:
         return FrozenMap(validate_multikicker_fact(occurrence.multikicker_paid))
+    except (TypeError, ValueError) as exc:
+        raise ZoneTriggerEventError(str(exc)) from exc
+
+
+def _validated_paired_kicker_metadata(occurrence):
+    if occurrence.paired_kicker_paid is None:
+        return None
+    from .paired_kicker import PairedKickerPaid
+    if (occurrence.origin != 'stack' or occurrence.destination != 'battlefield'
+            or occurrence.cast_option != 'kicked'):
+        raise ZoneTriggerEventError('Paired kicker facts require their resolving kicked spell entry')
+    try:
+        return FrozenMap(PairedKickerPaid.from_dict(occurrence.paired_kicker_paid).to_dict())
     except (TypeError, ValueError) as exc:
         raise ZoneTriggerEventError(str(exc)) from exc
 
@@ -697,6 +714,8 @@ def normalized_zone_trigger_events(
         common['declared_cast_cost_instances'] = list(DeclaredCastCostFacts.from_dict(occurrence.declared_cast_costs).chosen_instances())
     if occurrence.multikicker_paid is not None:
         common['multikicker_paid'] = thaw_value(occurrence.multikicker_paid)
+    if occurrence.paired_kicker_paid is not None:
+        common['paired_kicker_paid'] = thaw_value(occurrence.paired_kicker_paid)
     if occurrence.paid_entry_copy is not None:
         common['paid_entry_copy_instance'] = occurrence.paid_entry_copy['instance_id']
         common['paid_entry_copy_count'] = occurrence.paid_entry_copy['count']

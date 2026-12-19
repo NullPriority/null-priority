@@ -840,9 +840,10 @@ def _create_spell_item(
         commit_cast_characteristics(card,details)
         if str(selected_option.get("kind") or "").casefold() == KICKER_MECHANIC_ID:
             mark_card_kicked(card)
-    from ...zone_object_state import mark_multikicker_paid
+    from ...zone_object_state import mark_multikicker_paid, mark_paired_kicker_paid
     if existing_item is None:
         mark_multikicker_paid(card, multikicker_cast_context(selected_option))
+        mark_paired_kicker_paid(card, selected_option)
         _mark_compleated_choices(card, record, selected_option)
         if is_flashback_cast_option(selected_option):
             mark_card_flashed_back(card)
