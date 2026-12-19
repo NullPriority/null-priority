@@ -78,6 +78,7 @@ from ..soulbond_model import SOULBOND_GRANT_HANDLER
 from ..composition_characteristics import copied_static_component_instances_from_canonical
 
 _HOT_RUNTIME_IMPORTS: dict[str, Any] = {}
+_SOURCE_CONTEXT_MODS: tuple[Any, ...] | None = None
 
 
 def _hot_import(key: str, loader: Callable[[], Any]) -> Any:
@@ -86,6 +87,25 @@ def _hot_import(key: str, loader: Callable[[], Any]) -> Any:
         value = loader()
         _HOT_RUNTIME_IMPORTS[key] = value
     return value
+
+
+def _source_context_mods():
+    global _SOURCE_CONTEXT_MODS
+    if _SOURCE_CONTEXT_MODS is None:
+        from .. import linked_exile_characteristic_model
+        from ..semantic_runtime import (
+            chosen_name_land_mana,
+            experience_characteristics,
+            quantified_anthems,
+        )
+        # Store module refs so unittest.mock.patch on any helper remains live.
+        _SOURCE_CONTEXT_MODS = (
+            linked_exile_characteristic_model,
+            chosen_name_land_mana,
+            experience_characteristics,
+            quantified_anthems,
+        )
+    return _SOURCE_CONTEXT_MODS
 
 if TYPE_CHECKING:
     from ..semantics import SemanticRegistry
@@ -1261,12 +1281,14 @@ def _continuous_component_source_context(
             lambda: __import__("quorune.rules.chosen_color_target_shapes", fromlist=("current_linked_entry_color",)).current_linked_entry_color,
         )
         linked_color = current_linked_entry_color(source, program_key=program.key)
-    linked_exile_char_handler = _hot_import(
-        "linked_exile_char_handler",
-        lambda: __import__("quorune.linked_exile_characteristic_model", fromlist=("HANDLER_ID",)).HANDLER_ID,
-    )
+    (
+        linked_exile_char_mod,
+        chosen_name_land_mana_mod,
+        experience_characteristics_mod,
+        quantified_anthems_mod,
+    ) = _source_context_mods()
     linked_characteristic_cards = ()
-    if handler_id == linked_exile_char_handler:
+    if handler_id == linked_exile_char_mod.HANDLER_ID:
         characteristic_link_binding, face_up_characteristic_links = _hot_import(
             "linked_exile_characteristics",
             lambda: (
@@ -1302,28 +1324,23 @@ def _continuous_component_source_context(
     modifier = descriptor.get("modifier")
     uses_signed_base_quantity = (
         handler_id == ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID
-        and isinstance(modifier, Mapping) and modifier.get("base_stats_from_quantity") is True
-    )
-    chosen_land_mana_handler = _hot_import(
-        "chosen_land_mana_handler",
-        lambda: __import__("quorune.semantic_runtime.chosen_name_land_mana", fromlist=("HANDLER",)).HANDLER,
+        and (type(modifier) is dict or isinstance(modifier, Mapping))
+        and modifier.get("base_stats_from_quantity") is True
     )
     land_names = (current_linked_land_names(source, program)
-                  if handler_id == chosen_land_mana_handler else ())
-    source_designations = {
-        key: value for key, value in (getattr(source, "annotations", {}) or {}).items()
-        if key in {"chosen_color", "chosen_creature_type", "chosen_basic_land_type"}
-    }
+                  if handler_id == chosen_name_land_mana_mod.HANDLER else ())
+    annotations = getattr(source, "annotations", None)
+    if annotations:
+        source_designations = {
+            key: value for key, value in annotations.items()
+            if key in {"chosen_color", "chosen_creature_type", "chosen_basic_land_type"}
+        }
+    else:
+        source_designations = {}
     if land_names:
         source_designations["resolved_land_names"] = land_names
-    experience_static_quantity = _hot_import(
-        "experience_static_quantity",
-        lambda: __import__("quorune.semantic_runtime.experience_characteristics", fromlist=("experience_static_quantity",)).experience_static_quantity,
-    )
-    resolved_quantity = experience_static_quantity(state, source, descriptor, resolved_quantity)
-    recipient_attack_history_facts = _hot_import(
-        "recipient_attack_history_facts",
-        lambda: __import__("quorune.semantic_runtime.quantified_anthems", fromlist=("recipient_attack_history_facts",)).recipient_attack_history_facts,
+    resolved_quantity = experience_characteristics_mod.experience_static_quantity(
+        state, source, descriptor, resolved_quantity,
     )
     return ContinuousEffectSourceContext(
         cipher_encoded_object=_cipher_encoded_object(state, source, descriptor),
@@ -1345,7 +1362,7 @@ def _continuous_component_source_context(
         public_state=public_state,
         resolved_quantity=None if uses_signed_base_quantity else resolved_quantity,
         resolved_base_stat_quantity=resolved_quantity if uses_signed_base_quantity else None,
-        recipient_attack_counts=recipient_attack_history_facts(state, descriptor),
+        recipient_attack_counts=quantified_anthems_mod.recipient_attack_history_facts(state, descriptor),
         paired_object=paired_object,
         linked_player=linked_player,
         linked_color=linked_color,

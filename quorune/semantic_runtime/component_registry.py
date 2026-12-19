@@ -189,6 +189,12 @@ def exact_fields(
     *,
     field: str,
 ) -> None:
+    if len(value) == len(expected):
+        for key in expected:
+            if key not in value:
+                break
+        else:
+            return
     actual = set(value)
     missing = sorted(expected - actual)
     unknown = sorted(actual - expected)
@@ -227,11 +233,16 @@ def validate_handler_envelope(
 
 
 def nonempty_strings(value: Any, *, field: str) -> tuple[str, ...]:
-    if not isinstance(value, list) or any(
-        not isinstance(item, str) or not item.strip() for item in value
-    ):
+    if type(value) is not list:
         raise SemanticNodeError(f"{field} must be a list of nonempty strings")
-    result = tuple(str(item) for item in value)
+    if len(value) == 1:
+        item = value[0]
+        if type(item) is not str or not item.strip():
+            raise SemanticNodeError(f"{field} must be a list of nonempty strings")
+        return (item,)
+    if any(type(item) is not str or not item.strip() for item in value):
+        raise SemanticNodeError(f"{field} must be a list of nonempty strings")
+    result = tuple(value)
     if len(result) != len(set(result)):
         raise SemanticNodeError(f"{field} must contain unique values")
     return result
