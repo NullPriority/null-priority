@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from ..rules.influence import opponents_for
+from .exile_piles import (
+    ExilePileError,
+    ExilePileKey,
+    ExilePileRngState,
+    ExileProvenanceKind,
+    partition_exile_piles,
+    tag_exile_pile_batch,
+)
 
 
 CAPABILITY = "library.exile_two_face_down_piles_opponent_choice"
@@ -36,8 +46,52 @@ def opponents_list(query, controller: str) -> tuple[str, ...]:
     return tuple(seat for seat in query.active_seats if seat != controller)
 
 
-def resolve_hostile_negotiations_exile(host, *, controller: str, pile_size: int):
+def hostile_negotiations_rng_state(
+    *,
+    controller: str,
+    source_object_id: str,
+    instruction_id: str | None = None,
+    rng_state: ExilePileRngState | None = None,
+    seed: Any = None,
+) -> ExilePileRngState:
+    """Return an explicit replayable RNG state for random selection within HN exile piles."""
+    if rng_state is not None and seed is not None:
+        raise ExilePileError("Provide exactly one of rng_state or seed")
+    if rng_state is not None:
+        if not isinstance(rng_state, ExilePileRngState):
+            raise ExilePileError("rng_state must be an ExilePileRngState")
+        return rng_state
+    if seed is None:
+        raise ExilePileError("Provide exactly one of rng_state or seed")
+    instruction_key = f"{OPERATION}:{source_object_id}:{instruction_id or 'default'}"
+    return ExilePileRngState.from_seed(seed, instruction_key=instruction_key, seat=controller)
+
+
+def resolve_hostile_negotiations_exile(
+    host,
+    *,
+    controller: str,
+    pile_size: int,
+    source_object_id: str | None = None,
+    source_logical_object_id: str | None = None,
+    instruction_id: str | None = None,
+    rng_state: ExilePileRngState | None = None,
+    seed: Any = None,
+):
     """Exile top pile_size cards into pile_1 and next pile_size into pile_2 face-down (private to controller)."""
+    resolved_source_id = f"{OPERATION}:{controller}" if source_object_id is None else source_object_id
+    resolved_source_logical_id = (
+        resolved_source_id if source_logical_object_id is None else source_logical_object_id
+    )
+    if rng_state is not None or seed is not None:
+        hostile_negotiations_rng_state(
+            controller=controller,
+            source_object_id=resolved_source_id,
+            instruction_id=instruction_id,
+            rng_state=rng_state,
+            seed=seed,
+        )
+
     library = host.state.players[controller].zones["library"]
     pile_1_ids = list(reversed(library[-pile_size:])) if pile_size > 0 and library else []
     remaining_len = len(library) - len(pile_1_ids)
@@ -55,20 +109,55 @@ def resolve_hostile_negotiations_exile(host, *, controller: str, pile_size: int)
         [(oid, "exile") for oid in all_ids],
         reason="Hostile Negotiations",
     )
-    pile_1_refs: list[str] = []
-    pile_2_refs: list[str] = []
-    for oid in pile_1_ids:
-        c = host.state.cards.get(oid)
-        if c is not None and c.zone == "exile":
-            c.face_down = True
-            c.known_to = [controller]
-            c.revealed_to = [controller]
-            pile_1_refs.append(c.ref)
-    for oid in pile_2_ids:
-        c = host.state.cards.get(oid)
-        if c is not None and c.zone == "exile":
-            c.face_down = True
-            c.known_to = [controller]
-            c.revealed_to = [controller]
-            pile_2_refs.append(c.ref)
-    return tuple(pile_1_refs), tuple(pile_2_refs)
+    pile_1_cards = [
+        c for oid in pile_1_ids
+        if (c := host.state.cards.get(oid)) is not None and c.zone == "exile"
+    ]
+    pile_2_cards = [
+        c for oid in pile_2_ids
+        if (c := host.state.cards.get(oid)) is not None and c.zone == "exile"
+    ]
+    all_cards = (*pile_1_cards, *pile_2_cards)
+    if not all_cards:
+        return (), ()
+
+    for card in all_cards:
+        card.face_down = True
+        card.known_to = [controller]
+        card.revealed_to = [controller]
+
+    resolved_instruction_id = (
+        f"ts:{min(c.zone_timestamp for c in all_cards)}"
+        if instruction_id is None and source_object_id is None
+        else instruction_id
+    )
+    pile_1_key = ExilePileKey(
+        source_object_id=resolved_source_id,
+        source_logical_object_id=resolved_source_logical_id,
+        pile_id="pile_1",
+        provenance_kind=ExileProvenanceKind.FACE_DOWN_PILE,
+        owner=controller,
+        instruction_id=resolved_instruction_id,
+    )
+    pile_2_key = ExilePileKey(
+        source_object_id=resolved_source_id,
+        source_logical_object_id=resolved_source_logical_id,
+        pile_id="pile_2",
+        provenance_kind=ExileProvenanceKind.FACE_DOWN_PILE,
+        owner=controller,
+        instruction_id=resolved_instruction_id,
+    )
+    tag_exile_pile_batch(pile_1_cards, pile=pile_1_key, assign_positions=True)
+    tag_exile_pile_batch(pile_2_cards, pile=pile_2_key, assign_positions=True)
+
+    partitions = partition_exile_piles(
+        host.state,
+        owner=controller,
+        source_object_id=resolved_source_id,
+        provenance_kind=ExileProvenanceKind.FACE_DOWN_PILE,
+    )
+    pile_1_part = partitions.get(pile_1_key)
+    pile_2_part = partitions.get(pile_2_key)
+    pile_1_refs = tuple(ident.ref for ident in pile_1_part.face_down) if pile_1_part is not None else ()
+    pile_2_refs = tuple(ident.ref for ident in pile_2_part.face_down) if pile_2_part is not None else ()
+    return pile_1_refs, pile_2_refs
