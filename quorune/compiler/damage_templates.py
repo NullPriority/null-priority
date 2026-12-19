@@ -687,6 +687,13 @@ def _fixed_mass_damage_spec(
                 controller_relation=PermanentControllerRelation.OPPONENTS,
             ),
         ),
+        "each opponent and each creature your opponents control": (
+            PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
+            _permanent_group(
+                types_all=("creature",),
+                controller_relation=PermanentControllerRelation.OPPONENTS,
+            ),
+        ),
         "each opponent and each creature and planeswalker they control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
             _permanent_group(
