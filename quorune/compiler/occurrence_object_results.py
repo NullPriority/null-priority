@@ -256,7 +256,8 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
         from _quorune_rules_native import DestructionCompiler
         from ..rules.damage_permanent_recipients import (
             DAMAGED_CREATURE_DESTROY_TEMPLATE, DAMAGED_CREATURE_EXILE_TEMPLATE,
-            damaged_creature_destroy_effect, damaged_creature_exile_effect, is_source_combat_damage_to_creature,
+            damaged_creature_destroy_effect, damaged_creature_exile_effect,
+            is_combat_damage_to_creature_by_subtype, is_source_combat_damage_to_creature,
         )
 
         from ..native_rules import native
@@ -266,6 +267,16 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
                 and (counter := native.DamageEventBindings.damaged_creature_counter(body))):
             return ("combat-damaged-creature-counter-v1", (damaged_creature_counter_effect(counter),),
                     None, ("cr-122-counters",)), True
+        if (body == binding.body
+                and re.fullmatch(r"destroy that creature\. it can['’]t be regenerated\.", " ".join(body.split()), re.I)
+                and (is_source_combat_damage_to_creature(binding.event_condition)
+                     or is_combat_damage_to_creature_by_subtype(binding.event_condition))):
+            return (
+                DAMAGED_CREATURE_DESTROY_TEMPLATE,
+                (damaged_creature_destroy_effect(regeneration_prohibited=True),),
+                None,
+                ("destroy", "regeneration-prohibition"),
+            ), True
         action = DestructionCompiler.combat_damaged_creature_immediate_action(body)
         if action and is_source_combat_damage_to_creature(binding.event_condition):
             if action == "destroy":
