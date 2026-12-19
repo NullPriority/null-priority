@@ -101,6 +101,7 @@ from .trigger_participation import (
 
 
 from .discard_effect_origin import OPPONENT_SOURCE_DISCARD_EVENT, event_source_zone
+from .zone_trigger_events import VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT
 
 if TYPE_CHECKING:
     from .rules.trigger_limits import TriggerUsagePlan
@@ -113,6 +114,7 @@ _DEPARTURE_EVENTS = frozenset(
         "permanent.graveyard",
         "permanent.leave",
         "spell.countered",
+        VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT,
     }
 )
 _ENTER_EVENTS = frozenset(
@@ -1090,6 +1092,13 @@ def _semantic_trigger_context(
         stack_context.pop(DEPARTURE_PLUS_COUNT, None)
     if 'cipher_grant' in program.provenance:
         stack_context['cipher_grant'] = copy.deepcopy(program.provenance['cipher_grant'])
+    # CR 603.1a: "This ability can't be countered" functions while on the stack
+    # as a property of the triggered ability, separate from its effects.
+    if (
+        isinstance(program.provenance, Mapping)
+        and program.provenance.get("cant_be_countered") is True
+    ):
+        stack_context["cant_be_countered"] = True
     from .rules.state_triggers import state_trigger_context
     stack_context.update(state_trigger_context(source,program))
     from .rules.linked_clue_copy import linked_clue_copy_trigger_context

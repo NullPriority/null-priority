@@ -564,6 +564,24 @@ def _validate_counter_category(host, item):
             raise GameRuleError("Counter target kind conflicts with resolving target schema")
 
 
+def _triggered_ability_uncounterable_by_program(
+    host: StackCounterHost,
+    item: StackItem,
+) -> bool:
+    """CR 603.1a: honor triggered-ability uncounterability carried on its program."""
+    if item.kind not in _TRIGGERS or not item.semantic_key:
+        return False
+    semantics = getattr(host, "semantics", None)
+    if semantics is None:
+        return False
+    program = semantics.get(item.semantic_key)
+    return bool(
+        program is not None
+        and isinstance(getattr(program, "provenance", None), Mapping)
+        and program.provenance.get("cant_be_countered") is True
+    )
+
+
 def stack_item_can_be_countered(
     host: StackCounterHost,
     item: StackItem,
@@ -574,6 +592,8 @@ def stack_item_can_be_countered(
         return False
     if (item.context.get("cant_be_countered") or announced_cast_is_protected(item)
             or paid_mana_protects_cast(item) or protects_spell_from_counter(host, item)):
+        return False
+    if _triggered_ability_uncounterable_by_program(host, item):
         return False
     if static_stack_item_uncounterable(host, item) or _countered_by_restricted_spell(host, item):
         return False
