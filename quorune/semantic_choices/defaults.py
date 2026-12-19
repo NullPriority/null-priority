@@ -50,6 +50,8 @@ from .damage_discard_sacrifice import DamageDiscardSacrificeHandler
 from .spreading_plague import SpreadingPlagueChoiceHandler
 from .great_unclean_one import GreatUncleanOneChoiceHandler
 from .indulgent_tormentor import IndulgentTormentorChoiceHandler
+from .slaughter_the_strong import SlaughterTheStrongChoiceHandler
+from .hostile_negotiations import HostileNegotiationsChoiceHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
 from .optional_hand_plot import OptionalHandPlotChoice
 from .saga_treasure_sacrifice import SagaTreasureSacrificeChoice
@@ -423,4 +425,6 @@ def _selection_and_replacement_handlers():
         SpreadingPlagueChoiceHandler(),
         GreatUncleanOneChoiceHandler(),
         IndulgentTormentorChoiceHandler(),
+        SlaughterTheStrongChoiceHandler(),
+        HostileNegotiationsChoiceHandler(),
     )

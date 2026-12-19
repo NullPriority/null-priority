@@ -495,6 +495,22 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
         from ..rules.laezels_acrobatics import MARKER_FIELD as ACROBATICS_MARKER, bind_laezels_acrobatics
         if ACROBATICS_MARKER in raw_effect:
             return True, bind_laezels_acrobatics(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.command_the_dreadhorde import MARKER_FIELD as DREADHORDE_MARKER, execute_command_the_dreadhorde
+        if DREADHORDE_MARKER in raw_effect:
+            return True, execute_command_the_dreadhorde(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.hostile_negotiations import OPERATION as HN_OP, resolve_hostile_negotiations_exile
+        if raw_effect.get("op") == HN_OP and raw_effect.get("stage") == "start" and "pile_1" not in raw_effect:
+            p1, p2 = resolve_hostile_negotiations_exile(
+                host, controller=item.controller, pile_size=int(raw_effect.get("pile_size", 3)),
+            )
+            return True, {**raw_effect, "player": item.controller, "controller": item.controller, "pile_1": p1, "pile_2": p2}
+        if raw_effect.get("op") == HN_OP and raw_effect.get("face_up_pile") in ("pile_1", "pile_2"):
+            revealed_refs = set(raw_effect.get(raw_effect["face_up_pile"]) or ())
+            for card in host.state.cards.values():
+                if card.zone == "exile" and card.ref in revealed_refs and card.face_down:
+                    card.face_down = False
+                    card.known_to = list(host.active_seats)
+                    card.revealed_to = list(host.active_seats)
     except (ValueError, TypeError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     from ..rules.attached_copy_payment import uses_attached_copy_payment
