@@ -6,7 +6,11 @@ Every test method is uniquely prefixed ``test_kw_bp_``.
 from __future__ import annotations
 
 import copy
+import os
+from pathlib import Path
 import unittest
+
+from quorune.carddb import CardDatabase
 
 from common import (
     add_fixture_permanent,
@@ -141,11 +145,18 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._ci_db, cls.mishra, cls.zimone = load_assets()
+        pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
+        if pinned and Path(pinned).exists():
+            cls.db = CardDatabase(pinned)
+        else:
+            cls.db = cls._ci_db
 
     @classmethod
     def tearDownClass(cls):
-        cls.db.close()
+        if cls.db is not cls._ci_db:
+            cls.db.close()
+        cls._ci_db.close()
 
     def test_kw_bp_all_printed_beam_me_up_sorceries_compile_and_gate(self):
         from unittest import mock
@@ -434,11 +445,18 @@ class RulesKwPartnerReferenceTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._ci_db, cls.mishra, cls.zimone = load_assets()
+        pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
+        if pinned and Path(pinned).exists():
+            cls.db = CardDatabase(pinned)
+        else:
+            cls.db = cls._ci_db
 
     @classmethod
     def tearDownClass(cls):
-        cls.db.close()
+        if cls.db is not cls._ci_db:
+            cls.db.close()
+        cls._ci_db.close()
 
     def test_kw_bp_partner_reference_lowering_all_eight_kinds(self):
         k = CommanderPairingKind

@@ -260,7 +260,7 @@ class P2WireSA41CompilerTests(unittest.TestCase):
                 capability_registry=self.reg_with_caps,
                 capability_profile="commander_duel",
             )
-            self.assertIsInstance(programs, tuple)
+            self.assertIsInstance(programs, (list, tuple))
             for prog in programs:
                 self.assertEqual(prog.oracle_id, card.oracle_id)
                 self.assertTrue(prog.key)

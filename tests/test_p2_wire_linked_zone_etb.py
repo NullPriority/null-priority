@@ -433,7 +433,9 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
         self.assertEqual(res_sac.sacrificed_ref, opp_creature.ref)
 
         # Declining deals 5 damage even if Demanding Dragon already left play.
+        engine.state.players["A"].zones["battlefield"].remove(dragon.ref)
         dragon.zone = "graveyard"
+        engine.state.players["A"].zones["graveyard"].append(dragon.ref)
         res_dmg = resolve_demanding_dragon_etb(
             engine,
             source_identity=src_id,
@@ -448,6 +450,10 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
         # - Mandatory discard even when opponents have fewer creatures than cards discarded.
         # - Opponents choose in APNAP order and sacrifice simultaneously.
         engine = self._session().engine
+        for existing_ref in list(engine.state.players["A"].zones["hand"]):
+            engine.state.players["A"].zones["hand"].remove(existing_ref)
+            engine.state.cards[existing_ref].zone = "library"
+            engine.state.players["A"].zones["library"].append(existing_ref)
         self._add_card(engine, "Plains", owner="A", zone="hand")
         self._add_card(engine, "Swamp", owner="A", zone="hand")
         opp_b = self._add_card(engine, "Grizzly Bears", owner="B", zone="battlefield")
@@ -511,7 +517,8 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
                 timestamp=engine._next_zone_timestamp(),
                 operations=(ContinuousOperation(op="set_controller", value="C"),),
                 origin=ContinuousEffectOrigin.RESOLUTION,
-                duration=ContinuousEffectDuration.UNTIL_END_OF_GAME,
+                duration=ContinuousEffectDuration.WHILE_SOURCE_PRESENT,
+                duration_source=ContinuousObjectIdentity(dragon.object_id, dragon.logical_object_id),
                 locked_objects=(ContinuousObjectIdentity(artifact.object_id, artifact.logical_object_id),),
             ),
         )
