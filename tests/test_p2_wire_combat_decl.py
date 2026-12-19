@@ -9,14 +9,13 @@ import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.p2_wire_combat_decl import (
-    DAXOS_DEPS,
-    GOBLIN_SPYMASTER_DEPS,
-    JESKAI_DEPS,
-    LOCKE_DEPS,
-    ODRIC_DEPS,
-    SABIN_DEPS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_combat_decl to p2_wire_specs/sb_3.json.
+DAXOS_DEPS = ('combat.damage.player_exile_lifegain_any_color_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+GOBLIN_SPYMASTER_DEPS = ('combat.declaration.opponent_forced_attack_token_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+JESKAI_DEPS = ('combat.damage.player_exile_shuffle_manifest_pile', 'keyword_action.manifest.card', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+LOCKE_DEPS = ('combat.attack.mug_mill_treasure_single_graveyard_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+ODRIC_DEPS = ('combat.declaration.attacker_chooses_blockers_on_four_attackers', 'combat.block.capacity', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SABIN_DEPS = ('casting.alternative_cost.blitz_discard_from_graveyard', 'casting.lifecycle.battlefield_blitz_grant', 'combat.damage.participation.strike_steps')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_combat_decl import (

@@ -13,29 +13,28 @@ from quorune.compiler.p2_face_registry import (
     discover_p2_face_handlers,
     reset_p2_face_registry_cache,
 )
-from quorune.compiler.p2_wire_haste_combat import (
-    CAP_CHAOS_DRAGON,
-    CAP_CLOUD_EX_SOLDIER,
-    CAP_GARNA,
-    CAP_HOSTILITY,
-    CAP_LIGHTNING_RUNNER,
-    CAP_SKULLBRIAR,
-    CAP_TERRITORIAL_HELLKITE,
-    CHAOS_DRAGON_DEPS,
-    CHAOS_DRAGON_TEMPLATE,
-    CLOUD_EX_SOLDIER_DEPS,
-    CLOUD_EX_SOLDIER_TEMPLATE,
-    GARNA_DEPS,
-    GARNA_TEMPLATE,
-    HOSTILITY_DEPS,
-    HOSTILITY_TEMPLATE,
-    LIGHTNING_RUNNER_DEPS,
-    LIGHTNING_RUNNER_TEMPLATE,
-    SKULLBRIAR_DEPS,
-    SKULLBRIAR_TEMPLATE,
-    TERRITORIAL_HELLKITE_DEPS,
-    TERRITORIAL_HELLKITE_TEMPLATE,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_haste_combat to p2_wire_specs/sb_3.json.
+CAP_CHAOS_DRAGON = 'trigger.combat_begin.each_player_d20_highest_opponent_cant_attack'
+CAP_CLOUD_EX_SOLDIER = 'trigger.attack.draw_per_equipped_attacker_power_threshold_treasures'
+CAP_GARNA = 'trigger.etb.return_graveyard_creatures_put_this_turn_to_hand'
+CAP_HOSTILITY = 'replacement.damage.prevent_spell_to_opponent_create_elemental_shaman_tokens'
+CAP_LIGHTNING_RUNNER = 'trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat'
+CAP_SKULLBRIAR = 'static.zone_change.retain_counters_except_hand_library'
+CAP_TERRITORIAL_HELLKITE = 'trigger.combat_begin.random_unattacked_opponent_must_attack_or_tap'
+CHAOS_DRAGON_DEPS = ('combat.declaration.typed_components', 'trigger.combat_begin.each_player_d20_highest_opponent_cant_attack', 'trigger.placement.apnap')
+CHAOS_DRAGON_TEMPLATE = 'p2-chaos-dragon-begin-combat-d20-v1'
+CLOUD_EX_SOLDIER_DEPS = ('attachment.action.targeted_equipment', 'trigger.attack.draw_per_equipped_attacker_power_threshold_treasures', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+CLOUD_EX_SOLDIER_TEMPLATE = 'p2-cloud-ex-soldier-attack-trigger-v1'
+GARNA_DEPS = ('trigger.etb.return_graveyard_creatures_put_this_turn_to_hand', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap', 'zone.move.current_turn_graveyard_arrivals')
+GARNA_TEMPLATE = 'p2-garna-etb-graveyard-return-v1'
+HOSTILITY_DEPS = ('combat.attack.haste', 'damage.prevention.aftermath.token_creation', 'replacement.damage.prevent_spell_to_opponent_create_elemental_shaman_tokens')
+HOSTILITY_TEMPLATE = 'p2-hostility-spell-damage-prevention-tokens-v1'
+LIGHTNING_RUNNER_DEPS = ('cost.energy.fixed_resolution_payment', 'trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'turn.phase.extra_combat_after_current')
+LIGHTNING_RUNNER_TEMPLATE = 'p2-lightning-runner-attack-energy-extra-combat-v1'
+SKULLBRIAR_DEPS = ('counter.producer.fixed_effect', 'static.zone_change.retain_counters_except_hand_library', 'trigger.event.normalized_zone_change')
+SKULLBRIAR_TEMPLATE = 'p2-skullbriar-retain-counters-zone-change-v1'
+TERRITORIAL_HELLKITE_DEPS = ('combat.declaration.typed_components', 'trigger.combat_begin.random_unattacked_opponent_must_attack_or_tap', 'trigger.placement.apnap')
+TERRITORIAL_HELLKITE_TEMPLATE = 'p2-territorial-hellkite-begin-combat-v1'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_haste_combat import (

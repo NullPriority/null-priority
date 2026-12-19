@@ -11,21 +11,20 @@ from quorune.compiler.p2_face_registry import (
     discover_p2_face_handlers,
     reset_p2_face_registry_cache,
 )
-from quorune.compiler.p2_wire_gy_command import (
-    CAP_ATTACHED_GY_REANIMATE,
-    CAP_COUNTER_COST_THRESHOLD_EXILE,
-    CAP_GY_EXILE_CONDITIONAL_FLIP,
-    CAP_PLAYER_COMMANDER_RETURN,
-    CAP_SACRIFICE_X_AND_SELF_TOP,
-    CAP_SHARED_X_MODAL,
-    FACE_CHAMPION_OF_STRAY_SOULS,
-    FACE_LEADERSHIP_VACUUM,
-    FACE_MAZEMIND_TOME,
-    FACE_NEZUMI_GRAVEROBBER,
-    FACE_PROFANE_COMMAND,
-    FACE_UNFINISHED_BUSINESS,
-    P2_FACE_HANDLERS,
-)
+# Constants migrated from retired quorune.compiler.p2_wire_gy_command to p2_wire_specs/sb_3.json.
+CAP_ATTACHED_GY_REANIMATE = 'zone.reanimate.creature_with_attached_aura_equipment'
+CAP_COUNTER_COST_THRESHOLD_EXILE = 'artifact.counter_cost.scry_draw_threshold_exile'
+CAP_GY_EXILE_CONDITIONAL_FLIP = 'activation.graveyard.exile_opponent_conditional_flip'
+CAP_PLAYER_COMMANDER_RETURN = 'zone.command.player_return_controlled_commanders'
+CAP_SACRIFICE_X_AND_SELF_TOP = 'activation.graveyard.sacrifice_x_reanimate_and_self_top'
+CAP_SHARED_X_MODAL = 'spell.modal.shared_x_multi_effect'
+FACE_CHAMPION_OF_STRAY_SOULS = 'Champion of Stray Souls'
+FACE_LEADERSHIP_VACUUM = 'Leadership Vacuum'
+FACE_MAZEMIND_TOME = 'Mazemind Tome'
+FACE_NEZUMI_GRAVEROBBER = 'Nezumi Graverobber'
+FACE_PROFANE_COMMAND = 'Profane Command'
+FACE_UNFINISHED_BUSINESS = 'Unfinished Business'
+P2_FACE_HANDLERS = tuple(h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_gy_command")
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
