@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Mapping
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 DEFENDER_PERMISSION_CAPABILITY = 'combat.attack.defender_permission'
@@ -49,10 +49,7 @@ class DefenderAttackPermission:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> 'DefenderAttackPermission':
-        if cls is DefenderAttackPermission:
-            native = _generated_decode("decode_defender_attack_permission", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {'schema_version'}:
+        fields = _native_codecs.decode_defender_attack_permission(value)
+        if fields is None:
             raise ValueError('Defender attack permission has a closed schema')
-        return cls(**dict(value))
+        return cls(**fields)

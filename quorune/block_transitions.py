@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import hashlib
 from typing import Any, Mapping, Protocol, Sequence
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .ability_fragments import (
     CombatKeywordTriggerKind,
@@ -72,15 +72,7 @@ class BlockObjectIdentity:
         _identity(self.reference, field="Block object reference")
 
     def to_dict(self) -> dict[str, str]:
-        if type(self) is BlockObjectIdentity:
-            native = _generated_wire("wire_block_object_identity", self)
-            if native is not None:
-                return native
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "reference": self.reference,
-        }
+        return _native_codecs.wire_block_object_identity(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "BlockObjectIdentity":
@@ -230,14 +222,7 @@ class BlockTransitionAssignment:
             raise BlockTransitionError("A creature cannot block itself")
 
     def to_dict(self) -> dict[str, str]:
-        if type(self) is BlockTransitionAssignment:
-            native = _generated_wire("wire_block_transition_assignment", self)
-            if native is not None:
-                return native
-        return {
-            "attacker_object_id": self.attacker_object_id,
-            "blocker_object_id": self.blocker_object_id,
-        }
+        return _native_codecs.wire_block_transition_assignment(self)
 
     @classmethod
     def from_dict(

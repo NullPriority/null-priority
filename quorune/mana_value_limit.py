@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -30,10 +30,7 @@ class ManaValueLimitSpec:
 
     @classmethod
     def from_dict(cls,value):
-        if cls is ManaValueLimitSpec:
-            native = _generated_decode("decode_mana_value_limit_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','maximum'}:
+        fields = _native_codecs.decode_mana_value_limit_spec(value)
+        if fields is None:
             raise ValueError('Mana-value limit has a closed schema')
-        return cls(**dict(value))
+        return cls(**fields)

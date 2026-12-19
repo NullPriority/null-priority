@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 CONNIVE_OPERATION = 'connive'
@@ -28,13 +28,10 @@ class FixedConniveSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]):
-        if cls is FixedConniveSpec:
-            native = _generated_decode("decode_fixed_connive_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','count'}:
+        fields = _native_codecs.decode_fixed_connive_spec(value)
+        if fields is None:
             raise ValueError('Connive spec has a closed schema')
-        return cls(value['count'],value['schema_version'])
+        return cls(**fields)
 
 
 def connive_effect(spec: FixedConniveSpec, *, card: str, player: str):
@@ -59,13 +56,10 @@ class ConnivingObject:
 
     @classmethod
     def from_dict(cls,value):
-        if cls is ConnivingObject:
-            native = _generated_decode("decode_conniving_object", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,Mapping) or set(value)!={'object_id','logical_object_id','ref','controller'}:
+        fields = _native_codecs.decode_conniving_object(value)
+        if fields is None:
             raise ValueError('Conniving object identity has a closed schema')
-        return cls(**dict(value))
+        return cls(**fields)
 
 
 def source_connive_instructions(effects):

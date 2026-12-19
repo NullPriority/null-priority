@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 @dataclass(frozen=True,slots=True)
 class PhysicalCommanderDamageIdentity:
@@ -16,11 +16,7 @@ class PhysicalCommanderDamageIdentity:
             raise ValueError('Physical commander damage identity requires exact nonempty identifiers')
 
     def to_dict(self):
-        if type(self) is PhysicalCommanderDamageIdentity:
-            native = _generated_wire("wire_physical_commander_damage_identity", self)
-            if native is not None:
-                return native
-        return {'designation_id':self.designation_id,'oracle_id':self.oracle_id}
+        return _native_codecs.wire_physical_commander_damage_identity(self)
 
     @classmethod
     def from_dict(cls,value):

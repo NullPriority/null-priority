@@ -7,7 +7,7 @@ from typing import Mapping
 from ..cast_timing import ActionWindow, CLASSIC_FLASH_HANDLER, CLASSIC_FLASH_MARK, cast_timing_is_legal
 from ..card_program_faces import program_matches_face
 from ..trigger_processing import DelayedTriggerOrigin, schedule_delayed_trigger
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -24,13 +24,10 @@ class ClassicFlashCastMark:
 
     @classmethod
     def from_dict(cls,value):
-        if cls is ClassicFlashCastMark:
-            native = _generated_decode("decode_classic_flash_cast_mark", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','used_intrinsic_permission'}:
+        fields = _native_codecs.decode_classic_flash_cast_mark(value)
+        if fields is None:
             raise ValueError('Classic Flash marker fields are incomplete or unknown')
-        return cls(value['used_intrinsic_permission'],value['schema_version'])
+        return cls(**fields)
 
 
 def has_classic_flash_permission(host,card,face_name=None):

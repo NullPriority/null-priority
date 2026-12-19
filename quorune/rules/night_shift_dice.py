@@ -18,7 +18,7 @@ from .die_roll_occurrence import (
     DieModifier, FixedDieRollOccurrence, ModifierDecision, ModifierPlan, plan_fixed_die_roll,
 )
 from .retained_die_roll import _active_dice_sources, plan_replaced_game_die, publish_replaced_game_die
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -97,13 +97,10 @@ class PaidDieAdjustment:
 
     @classmethod
     def from_dict(cls, data):
-        if cls is PaidDieAdjustment:
-            native = _generated_decode("decode_paid_die_adjustment", data)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(data, Mapping) or set(data) != {"source", "index", "delta"}:
-            raise ValueError("An applied die adjustment has a closed field set")
-        return cls(data["source"], data["index"], data["delta"])
+        fields = _native_codecs.decode_paid_die_adjustment(data)
+        if fields is None:
+            raise ValueError('An applied die adjustment has a closed field set')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)

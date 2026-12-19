@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -26,13 +26,10 @@ class UmbraArmorSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> UmbraArmorSpec:
-        if cls is UmbraArmorSpec:
-            native = _generated_decode("decode_umbra_armor_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
-            raise ValueError("Umbra armor fields are malformed")
-        return cls(**dict(value))
+        fields = _native_codecs.decode_umbra_armor_spec(value)
+        if fields is None:
+            raise ValueError('Umbra armor fields are malformed')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,7 +1,7 @@
 """Closed source-owned exceptions used only when declaring blockers."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .landwalk_permission_model import LandwalkBlockPermission
 
@@ -28,11 +28,7 @@ class BlockAsThoughPermission:
             raise ValueError('Block as-though permission requires a closed version-one scope and assumption')
 
     def to_dict(self):
-        if type(self) is BlockAsThoughPermission:
-            native = _generated_wire("wire_block_as_though_permission", self)
-            if native is not None:
-                return native
-        return {'schema_version':self.schema_version,'scope':self.scope,'assumption':self.assumption}
+        return _native_codecs.wire_block_as_though_permission(self)
 
     @classmethod
     def from_dict(cls,value):

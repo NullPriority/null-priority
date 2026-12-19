@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Mapping
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -61,13 +61,10 @@ class ConditionalRecipientSpec:
 
     @classmethod
     def from_dict(cls, value):
-        if cls is ConditionalRecipientSpec:
-            native = _generated_decode("decode_conditional_recipient_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {'schema_version', 'role'}:
+        fields = _native_codecs.decode_conditional_recipient_spec(value)
+        if fields is None:
             raise ValueError('Conditional recipient fields are closed')
-        return cls(value['role'], value['schema_version'])
+        return cls(**fields)
 
 
 def validate_conditional_recipient_descriptor(row):
