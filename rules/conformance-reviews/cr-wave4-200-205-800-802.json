@@ -1457,26 +1457,36 @@
       "rule_id": "800.4m",
       "rule_text_sha256": "bcafe6cf25d2f74ad471827d5da2d80f3b9ab2c905c820c9dd91dbbdc390b6a7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine._eliminate_players"
+        "quorune.engine.CommanderEngine._eliminate_players",
+        "quorune.continuous_effects"
       ],
       "executable_test_ids": [
-        "tests.test_repair287_concede.PendingExit.test_repair287_concede_PendingExit_control"
+        "tests.test_next_turn_duration.NextTurnJournalTests.test_departed_anchor_expires_at_its_first_eligible_slot",
+        "tests.test_next_turn_duration.NextTurnJournalTests.test_living_anchor_waits_past_a_skipped_extra_turn",
+        "tests.test_next_turn_duration.NextTurnJournalTests.test_omitting_expiry_is_detected_at_the_departed_extra_boundary",
+        "tests.test_next_turn_duration.NextTurnNativeTests.test_actual_mass_diminish_expires_before_the_surviving_extra_turn"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "departed_player_duration_expiry_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full verification of continuous effects lasting until a departed player's next turn remains incomplete."
+        "Verified across 8/8 test_next_turn_duration tests (live in Wave 7k): durations lasting until a departed player's next turn expire when that turn would have begun."
       ]
     },
     {
