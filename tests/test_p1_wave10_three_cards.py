@@ -246,6 +246,43 @@ class Wave10ThreeP1CardsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bind_spreading_plague(None, bad_item, {"op": "destroy_sharing_color_with_event_object"})
 
+    def test_p1_28_spreading_plague_uses_live_colors_with_snapshot_fallback(self):
+        item = SimpleNamespace(
+            kind="triggered_ability",
+            context={
+                "event": "creature.enter",
+                "currently_resolving": True,
+                "card": "C:entrant",
+                "card_object_identity": "entrant@2",
+                "colors": ["B"],
+            },
+        )
+        raw_effect = {"op": "destroy_sharing_color_with_event_object", "regeneration_prohibited": True}
+
+        def _fake_host(card, live_colors):
+            return SimpleNamespace(
+                state=SimpleNamespace(cards={"oid:entrant": card}),
+                _public_object_query_result=lambda obj: SimpleNamespace(colors=tuple(live_colors)),
+            )
+
+        # 10/4/2004 ruling: entering creature became blue before resolution -> destroys blue, not black.
+        live_card = SimpleNamespace(ref="C:entrant", logical_object_id="entrant@2", zone="battlefield", phased_out=False)
+        bound_blue = bind_spreading_plague(_fake_host(live_card, ("u",)), item, raw_effect)
+        self.assertEqual(["U"], bound_blue["event_colors"])
+
+        # Colorless shift before resolution -> empty list (do NOT fall back to snapshot ["B"]).
+        bound_colorless = bind_spreading_plague(_fake_host(live_card, ()), item, raw_effect)
+        self.assertEqual([], bound_colorless["event_colors"])
+
+        # Blinked (new logical_object_id), left battlefield, or phased out -> fall back to sealed snapshot ["B"].
+        for fallback_card in (
+            SimpleNamespace(ref="C:entrant", logical_object_id="entrant@3", zone="battlefield", phased_out=False),
+            SimpleNamespace(ref="C:entrant", logical_object_id="entrant@2", zone="graveyard", phased_out=False),
+            SimpleNamespace(ref="C:entrant", logical_object_id="entrant@2", zone="battlefield", phased_out=True),
+        ):
+            bound_fb = bind_spreading_plague(_fake_host(fallback_card, ("G",)), item, raw_effect)
+            self.assertEqual(["B"], bound_fb["event_colors"])
+
     def test_great_unclean_one_counts_post_loss_opponents_and_respects_teams(self):
         # After each opponent loses 2 life: A=40, B=41->39 (<40), C=42->40 (tied), D=35->33 (<40) => 2 tokens.
         life = {"A": 40, "B": 39, "C": 40, "D": 33}

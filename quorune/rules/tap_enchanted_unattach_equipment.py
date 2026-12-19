@@ -56,9 +56,15 @@ def program_dependencies(program) -> tuple[str, ...]:
 
 
 def _resolve_target(host, source, context: Mapping, *, source_object_id: str | None = None):
+    expected_logical_id = context.get("source_logical_object_id") if isinstance(context, Mapping) else None
     if source is not None:
         live = host.state.cards.get(source.object_id)
-        if live is not None and live.zone == "battlefield" and live.logical_object_id == source.logical_object_id:
+        if (
+            live is not None
+            and live.zone == "battlefield"
+            and expected_logical_id is not None
+            and live.logical_object_id == expected_logical_id
+        ):
             identity = attached_object_identity(host.state.cards, live, players=getattr(host.state, "players", None))
             if identity is not None:
                 return host.state.cards.get(identity.object_id)
@@ -68,7 +74,7 @@ def _resolve_target(host, source, context: Mapping, *, source_object_id: str | N
             host.state.cards, snapshot, _ATTACHMENT,
             players=getattr(host.state, "players", None),
             source_object_id=source_object_id or (source.object_id if source is not None else None),
-            source_logical_object_id=context.get("source_logical_object_id"),
+            source_logical_object_id=expected_logical_id,
         )
     return None
 
