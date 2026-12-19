@@ -329,7 +329,6 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
             owner=owner,
             controller=ctrl,
             zone=zone,
-            logical_object_id=f"LOG-{oid}",
             zone_timestamp=engine._next_zone_timestamp(),
         )
         engine.state.cards[oid] = card
@@ -368,7 +367,7 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
         angel.zone = "graveyard"
         self.assertEqual(resolve_angel_of_serenity_ltb(engine, source_identity=src_id, controller="A"), ())
         dying_target.zone = "graveyard"
-        dying_target.logical_object_id = f"LOG-{engine._next_ref('NEW')}"
+        dying_target.zone_change_counter += 1
 
         result = resolve_angel_of_serenity_etb(
             engine, source_identity=src_id, controller="A", target_bindings=bindings, exile_choice=True

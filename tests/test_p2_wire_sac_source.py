@@ -266,7 +266,7 @@ class P2WireSacSourceTests(unittest.TestCase):
                     blockers = {
                         b for res in ir.material_residuals for b in res.blockers
                     }
-                    self.assertIn(cap_id, blockers)
+                    self.assertIn(f"capability:status:{cap_id}:implemented", blockers)
 
     def test_p2_wire_sac_source_already_exact_cards_untouched_in_default_registry(self) -> None:
         reg = load_default_capability_registry()

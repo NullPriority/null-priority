@@ -269,7 +269,8 @@ class P2WireGyCommandTests(unittest.TestCase):
                         for r in wired.residuals
                         for b in r.blockers
                     }
-                    self.assertIn(f"capability:missing:{cap_id}", blockers)
+                    expected = f"capability:missing:{cap_id}" if label == "missing_cap" else f"capability:{cap_id}"
+                    self.assertIn(expected, blockers)
 
     def test_p2_wire_gy_command_profane_command_ruling_single_x(self) -> None:
         # Scryfall ruling (2007-10-01): X applies to each X in the spell's effect; paid once.

@@ -165,6 +165,7 @@ def _new_state(seats: tuple[str, ...] = ("A", "B", "C"), *, starting_life: int =
     players = {
         seat: PlayerState(
             seat=seat,
+            name=seat,
             life=starting_life,
             zones={"library": [], "hand": [], "battlefield": [], "graveyard": [], "exile": [], "command": []},
         )

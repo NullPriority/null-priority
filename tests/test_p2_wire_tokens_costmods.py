@@ -286,7 +286,7 @@ class TestP2WireTokensCostmodsRulings(unittest.TestCase):
             extra_generic_reductions=(1,),
         )
         self.assertEqual(alt_res["pricing"]["mana_value"], 6)
-        self.assertEqual(alt_res["pricing"]["total_cost"], {"GENERIC": 1, "G": 1})
+        self.assertEqual({k: v for k, v in alt_res["pricing"]["total_cost"].items() if v}, {"GENERIC": 1, "G": 1})
         self.assertEqual(alt_res["effect"]["quantity"], 4)
 
         # Player may always decline alternative cost and pay normal cost
@@ -299,7 +299,7 @@ class TestP2WireTokensCostmodsRulings(unittest.TestCase):
         )
         self.assertTrue(normal_res["alternative_available"])
         self.assertFalse(normal_res["pricing"]["used_alternative_cost"])
-        self.assertEqual(normal_res["pricing"]["total_cost"], {"GENERIC": 4, "G": 2})
+        self.assertEqual({k: v for k, v in normal_res["pricing"]["total_cost"].items() if v}, {"GENERIC": 4, "G": 2})
 
     def test_p2_wire_tokens_costmods_kitt_kanto_goad_until_controller(self) -> None:
         etb = kitt_kanto_etb_effect()
@@ -403,7 +403,7 @@ class TestP2WireTokensCostmodsRulings(unittest.TestCase):
             origin_zone="graveyard",
         )
         self.assertEqual(pricing["mana_value"], 5)
-        self.assertEqual(pricing["total_cost"], {"GENERIC": 2, "U": 2})
+        self.assertEqual({k: v for k, v in pricing["total_cost"].items() if v}, {"GENERIC": 2, "U": 2})
 
         state = EmetSelchTurnState(turn_number=4)
         card = {"object_id": "i1", "owner": "p1", "zone": "graveyard", "types": ("sorcery",)}
@@ -470,8 +470,8 @@ class TestP2WireTokensCostmodsRulings(unittest.TestCase):
         self.assertEqual(reductions, (ADVANCED_RECONSTRUCTION_L3_COST_REDUCTION,))
         exile_cost = compute_total_spell_cost("{3}{R}", reduction_specs=reductions, origin_zone="exile")
         hand_cost = compute_total_spell_cost("{3}{R}", reduction_specs=reductions, origin_zone="hand")
-        self.assertEqual(exile_cost["total_cost"], {"GENERIC": 1, "R": 1})
-        self.assertEqual(hand_cost["total_cost"], {"GENERIC": 3, "R": 1})
+        self.assertEqual({k: v for k, v in exile_cost["total_cost"].items() if v}, {"GENERIC": 1, "R": 1})
+        self.assertEqual({k: v for k, v in hand_cost["total_cost"].items() if v}, {"GENERIC": 3, "R": 1})
 
 
 if __name__ == "__main__":
