@@ -322,9 +322,13 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_laezels_acrobatics_fail_closed_exact_and_both_roll_branches(self):
         record = self.pinned_db.lookup("Lae'zel's Acrobatics", fuzzy=False)
-        # Default registry fails closed with missing capability blocker.
-        denied = compile_oracle_card(
+        # Registered default registry compiles exact; removing the capability stays fail-closed.
+        default_ir = compile_oracle_card(
             record, capability_registry=self.default_registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
+        denied = compile_oracle_card(
+            record, capability_registry=self._registry_without(LA_CAP), capability_profile="commander_review",
         )
         self.assertNotEqual("exact", denied.status)
         self.assertIn(f"capability:missing:{LA_CAP}", [b for r in denied.material_residuals for b in r.blockers])

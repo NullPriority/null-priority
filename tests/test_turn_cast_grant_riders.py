@@ -86,8 +86,14 @@ class TurnCastRiderTests(unittest.TestCase):
             with self.assertRaises((ValueError,TypeError)):TurnCastGrantSpec.from_dict(changed)
         for bad in (line+' Draw a card.',line.replace('artifact spell','creature spell'),line.replace('enters tapped','enters untapped')):
             self.assertIsNone(turn_cast_grant_handler(bad))
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.turn_cast_grant_model import TURN_CAST_SERRA_CAPABILITY
+        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities']=[row for row in raw['capabilities'] if row['id']!=TURN_CAST_SERRA_CAPABILITY]
+        without_serra=CapabilityRegistry(raw);without_serra.mark_evidence_verified(self.registry.evidence_fingerprint)
         for name in ('Maestros Ascendancy','Serra Paragon'):
-            ir=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
+            reg=without_serra if name=='Serra Paragon' else self.registry
+            ir=compile_oracle_card(self.db.lookup(name),capability_registry=reg,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);self.assertTrue(ir.material_residuals)
         binding=CastGrantRiderBinding('graveyard_exile','spell:1','A','source:1')
         self.assertEqual(binding,CastGrantRiderBinding.from_dict(binding.to_dict()))

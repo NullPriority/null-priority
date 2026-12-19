@@ -33,6 +33,7 @@ MODE_2_TEXT = "Put two +1/+1 counters on each permanent you control that's a cre
 def _extended_registry(base_registry: CapabilityRegistry) -> CapabilityRegistry:
     raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
     template = next(e for e in raw["capabilities"] if e["id"] == "library.select.creature_up_to_controlled_lands")
+    raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != BUDGETED_NONLAND_ENTRY_CAPABILITY]
     raw["capabilities"].append(dict(template, id=BUDGETED_NONLAND_ENTRY_CAPABILITY, status="trusted"))
     extended = CapabilityRegistry(raw)
     extended.mark_evidence_verified(base_registry.evidence_fingerprint)
@@ -80,7 +81,13 @@ class AoCreatureOrVehicleCounterTests(InheritedNativeFixture, unittest.TestCase)
 
     def test_ao_default_fails_closed_extended_exact_and_validation(self):
         rec = self.db.lookup(CARD, fuzzy=False)
-        default_ir = compile_oracle_card(rec, capability_registry=self.default_registry, capability_profile=PROFILE)
+        registered_ir = compile_oracle_card(rec, capability_registry=self.default_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != BUDGETED_NONLAND_ENTRY_CAPABILITY]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        default_ir = compile_oracle_card(rec, capability_registry=stripped, capability_profile=PROFILE)
         self.assertEqual("partial", default_ir.status)
         self.assertEqual(1, len(default_ir.material_residuals))
         self.assertEqual(
