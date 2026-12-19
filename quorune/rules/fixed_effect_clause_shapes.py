@@ -822,6 +822,51 @@ def fixed_effect_clause_sequence_node_capabilities(
         return grouped_opponent_attack_life_node_dependencies(effects, target_schema)
     if _uses_controlled_creature_counter_choice(effects):
         return _controlled_counter_proliferate_capabilities(effects, target_schema, mechanics)
+    if (
+        effects[0].get("op") == "reanimate"
+        and effects[1].get("op") == "move_public_zone_set"
+        and isinstance(effects[1].get("set"), Mapping)
+        and isinstance(effects[1]["set"].get("target_seat"), Mapping)
+    ):
+        from ..replacement.immutable import thaw_value
+        from ..target_controller_information import TARGET_OWNER_INFORMATION_MECHANIC, target_owner_reference
+        from .public_zone_move_capability_shapes import public_zone_move_set_payload_dependencies
+        from ..public_zone_moves import (
+            PublicZoneDestination, PublicZoneOrigin, PublicZoneRelationAxis,
+            PublicZoneMoveSetSpec, PublicZoneSeatRelation,
+        )
+        from ..object_predicate import ObjectQuerySpec
+
+        if (
+            TARGET_OWNER_INFORMATION_MECHANIC not in mechanics
+            or thaw_value(effects[1]["set"].get("target_seat")) != target_owner_reference(0)
+            or set(effects[1]) != {"op", "source", "set"}
+            or effects[1].get("source") != "$source"
+        ):
+            return ()
+        try:
+            move_spec = PublicZoneMoveSetSpec.from_dict(effects[1]["set"])
+        except (TypeError, ValueError, KeyError):
+            return ()
+        if (
+            move_spec.schema_version != 1
+            or move_spec.origin is not PublicZoneOrigin.GRAVEYARD
+            or move_spec.destination is not PublicZoneDestination.EXILE
+            or move_spec.relation_axis is not PublicZoneRelationAxis.OWNER
+            or move_spec.seat_relation is not PublicZoneSeatRelation.TARGET_PLAYER
+            or move_spec.query != ObjectQuerySpec(zones=("graveyard",))
+            or move_spec.exclude_source
+            or not isinstance(target_schema, Mapping)
+            or target_schema.get("owner_relation") != "opponent"
+        ):
+            return ()
+        reanimate_caps = fixed_target_reanimation_node_capabilities(
+            effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if not reanimate_caps:
+            return ()
+        exile_caps = public_zone_move_set_payload_dependencies(effects[1])
+        return tuple(sorted({FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *reanimate_caps, *exile_caps}))
     if effects[0].get("op") == "lose_life" and effects[1].get("ability_fragments"):
         from .temporary_ability_grant import life_loss_temporary_trigger_capabilities
 
@@ -925,7 +970,7 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
         except (TypeError, ValueError):
             return False
     elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE,
-                       LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE}:
+                       LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE, "reanimate-opponent-then-exile-owner-graveyard-v1"}:
         required = fixed_effect_clause_sequence_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )

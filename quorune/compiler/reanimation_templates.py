@@ -240,6 +240,45 @@ def fixed_target_reanimation_mana_value_loss_template(text: str) -> FixedTargetR
     return FixedTargetReanimationManaValueLossTemplate(movement) if movement is not None else None
 
 
+def reanimate_then_exile_owner_graveyard_template(text: str):
+    match = re.fullmatch(
+        r"(?P<move>Put target creature card from an opponent['’]s graveyard onto the battlefield "
+        r"(?:tapped )?under your control), then exile that player['’]s graveyard\.?",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    movement = fixed_target_reanimation_effect_template(match["move"] + ".")
+    if movement is None:
+        return None
+    from ..object_predicate import ObjectQuerySpec
+    from ..public_zone_moves import (
+        PublicZoneDestination, PublicZoneMoveSetSpec, PublicZoneOrigin,
+        PublicZoneRelationAxis, PublicZoneSeatRelation,
+    )
+    from ..target_controller_information import TARGET_OWNER_INFORMATION_MECHANIC, target_owner_reference
+    from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+
+    _name, effects, schema, mechanics = movement.compiled()
+    exile_spec = PublicZoneMoveSetSpec(
+        query=ObjectQuerySpec(zones=("graveyard",)),
+        origin=PublicZoneOrigin.GRAVEYARD,
+        destination=PublicZoneDestination.EXILE,
+        relation_axis=PublicZoneRelationAxis.OWNER,
+        seat_relation=PublicZoneSeatRelation.TARGET_PLAYER,
+        target_seat=target_owner_reference(0),
+        exclude_source=False,
+    )
+    exile = {"op": "move_public_zone_set", "source": "$source", "set": exile_spec.to_dict()}
+    return (
+        "reanimate-opponent-then-exile-owner-graveyard-v1",
+        (*effects, exile),
+        schema,
+        (*mechanics, "fixed-public-zone-move", "exile", TARGET_OWNER_INFORMATION_MECHANIC,
+         FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC),
+    )
+
+
 def class_level_reanimation_toughness_template(binding, body):
     from ..rules.reanimation_toughness_life import (
         CLASS_LEVEL_EVENT, LEVEL_THREE_CONDITION, RETURNED_TOUGHNESS_LIFE_MECHANIC,

@@ -582,7 +582,24 @@ class PublicZoneMoveSetSpec:
                 "Historical public zone-move sets cannot carry entry policies"
             )
         if self.seat_relation is PublicZoneSeatRelation.TARGET_PLAYER:
-            _nonempty(self.target_seat, field="Public zone-move target seat")
+            from .target_controller_information import target_owner_reference
+            from .replacement.immutable import thaw_value
+
+            if isinstance(self.target_seat, Mapping):
+                if (
+                    thaw_value(self.target_seat) != target_owner_reference(0)
+                    or self.schema_version != 1
+                    or self.origin is not PublicZoneOrigin.GRAVEYARD
+                    or self.destination is not PublicZoneDestination.EXILE
+                    or self.relation_axis is not PublicZoneRelationAxis.OWNER
+                    or self.query != ObjectQuerySpec(zones=("graveyard",))
+                    or self.exclude_source
+                ):
+                    raise PublicZoneMoveError(
+                        "Target-owner public zone-move seat requires an ordinary graveyard exile set"
+                    )
+            else:
+                _nonempty(self.target_seat, field="Public zone-move target seat")
         elif self.target_seat is not None:
             raise PublicZoneMoveError(
                 "Only target-player sets accept a target seat"
