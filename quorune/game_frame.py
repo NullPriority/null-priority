@@ -342,11 +342,26 @@ class GameFrame:
                 left, moved = _split(zone, restart)
                 saved = saved.with_zone(left)
                 command.append(replace(moved, deck=_shuffle(moved.deck, seed, zone.owner, "supplement")))
+        extra_plan: dict = {}
+        from .rules.variant_spec import MultiplayerSetup, TurnRoster, Variant
+
+        if isinstance(setup, MultiplayerSetup) and setup.opening.seats != tuple(z.owner for z in command):
+            live = tuple(z.owner for z in command)
+            spec = setup.multiplayer
+            if spec.variant is Variant.FREE_FOR_ALL and not setup.teams and len(live) >= 3:
+                radii = (
+                    tuple(r for s, r in zip(spec.seats, spec.radii, strict=True) if s in live)
+                    if spec.radii is not None else None
+                )
+                extra_plan["opening"] = TurnRoster(
+                    replace(spec, seats=live, radii=radii), live, planechase=True,
+                )
         plan = replace(
             setup, first=first, command=tuple(command),
             villains=tuple(s for s in setup.villains if s in seats),
             hand_sizes=tuple(row for row in setup.hand_sizes if row[0] in seats),
             life_pools=tuple(row for row in setup.life_pools if row[0][0] in seats),
+            **extra_plan,
         )
         totals = dict(plan.life_pools)
         players = {
