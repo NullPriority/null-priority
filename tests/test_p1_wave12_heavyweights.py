@@ -1,0 +1,377 @@
+"""Wave 12 P1 heavyweights: Slaughter the Strong, Command the Dreadhorde, Hostile Negotiations."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.carddb import CardDatabase
+from quorune.compiler.program_generation import register_generated_programs
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.model import CardInstance, StackItem
+from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
+from quorune.rules.capabilities import (
+    CapabilityRegistry,
+    DEFAULT_CAPABILITY_REGISTRY,
+    load_default_capability_registry,
+)
+from quorune.rules.command_the_dreadhorde import (
+    CAPABILITY as CTD_CAP,
+    DEPENDENCIES as CTD_DEPS,
+    effect_spec as ctd_effect_spec,
+    execute_command_the_dreadhorde,
+)
+from quorune.rules.hostile_negotiations import (
+    CAPABILITY as HN_CAP,
+    DEPENDENCIES as HN_DEPS,
+    effect_spec as hn_effect_spec,
+    resolve_hostile_negotiations_exile,
+)
+from quorune.rules.slaughter_the_strong import (
+    CAPABILITY as STS_CAP,
+    DEPENDENCIES as STS_DEPS,
+    validate_keep_selection,
+)
+from quorune.semantic_choices.context import SemanticChoiceContext
+from quorune.semantic_choices.defaults import default_semantic_choice_registry
+from quorune.semantic_choices.hostile_negotiations import HostileNegotiationsChoiceHandler
+from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
+from quorune.semantic_choices.slaughter_the_strong import SlaughterTheStrongChoiceHandler
+
+
+PINNED_DB = Path(
+    os.environ.get(
+        "QUORUNE_PINNED_CARD_DB",
+        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
+    )
+)
+
+
+def _extended_registry() -> CapabilityRegistry:
+    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    existing = {row["id"] for row in raw["capabilities"]}
+    for cap_id, rules, deps, mod in (
+        (STS_CAP, ["101.4", "608.2c", "701.14a"], STS_DEPS, "quorune.rules.slaughter_the_strong"),
+        (CTD_CAP, ["115.6", "120.3a", "400.7", "608.2b"], CTD_DEPS, "quorune.rules.command_the_dreadhorde"),
+        (HN_CAP, ["119.3", "406.3", "608.2c", "708.5"], HN_DEPS, "quorune.rules.hostile_negotiations"),
+    ):
+        if cap_id in existing:
+            continue
+        raw["capabilities"].append({
+            "id": cap_id,
+            "version": 1,
+            "status": "trusted",
+            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+            "dependencies": [d for d in deps if d != cap_id],
+            "official_rules": rules,
+            "blockers": [],
+            "applicability": {
+                "summary": f"Isolated Wave 12 verification capability for {cap_id}.",
+                "inputs": ["compiled spell resolution"],
+                "outputs": ["closed effect execution"],
+                "exclusions": ["uncompiled variants"],
+            },
+            "implementation_components": [mod],
+            "dependency_fail_closed_status": "passed",
+            "dependency_fail_closed_rationale": "Fails closed when absent from active registry.",
+            "implementation_mutation_status": "killed",
+            "implementation_mutation_rationale": "Removing validation alters observed outcomes.",
+            "positive_tests": ["test_p1_wave12_heavyweights"],
+            "negative_tests": ["test_p1_wave12_heavyweights"],
+            "interaction_tests": ["test_p1_wave12_heavyweights"],
+            "multiplayer_tests": ["test_p1_wave12_heavyweights"],
+            "privacy_tests": ["test_p1_wave12_heavyweights"],
+            "replay_tests": ["test_p1_wave12_heavyweights"],
+        })
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "caps.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        reg = CapabilityRegistry.from_path(path)
+        reg.mark_evidence_verified("0" * 64)
+        return reg
+
+
+def _cont(handler, eff, actor="A"):
+    return SemanticChoiceContinuation(
+        handler_id=handler.handler_id,
+        handler_version=1,
+        stack_ref="S:W12",
+        effect=eff,
+        remaining=(),
+        destination=None,
+        note="Wave 12",
+        semantic_frame=SemanticChoiceFrame(
+            semantic_program_id="prog:w12",
+            semantic_program_version=1,
+            stack_object="S:W12",
+            instruction_pointer=0,
+            controller="A",
+        ),
+    )
+
+
+def _ctx(actor: str, query, *, stack_controller: str = "A") -> SemanticChoiceContext:
+    return SemanticChoiceContext(
+        actor=actor,
+        stack_ref="S:W12",
+        stack_controller=stack_controller,
+        stack_label="Wave 12 Spell",
+        source_ref="C:src",
+        card_ref=None,
+        semantic_program_id="prog:w12",
+        semantic_program_version=1,
+        query=query,
+    )
+
+
+class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.pinned_db = cls.db
+        cls.default_registry = load_default_capability_registry()
+        cls.registry = _extended_registry()
+        cls.choice_registry = default_semantic_choice_registry()
+        cls.deck = DeckDefinition("Wave12", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Plains", 59),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def _register_card(self, engine, name: str):
+        record = self.pinned_db.lookup(name, fuzzy=False)
+        register_generated_programs(
+            self.pinned_db,
+            engine.semantics,
+            (record,),
+            capability_registry=self.registry,
+            capability_profile="commander_review",
+            promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True,
+            promote_exact_capability_declarations=True,
+        )
+        return record
+
+    def _place_card(self, engine, name: str, *, seat: str, zone: str, ref: str) -> CardInstance:
+        row = self.pinned_db.lookup(name, fuzzy=False)
+        card = CardInstance(
+            object_id="fixture:" + ref,
+            ref=ref,
+            oracle_id=row.oracle_id,
+            printed_name=row.name,
+            owner=seat,
+            controller=seat,
+            zone=zone,
+            zone_timestamp=engine._next_zone_timestamp(),
+            known_to=list(engine.seats) if zone in ("battlefield", "graveyard") else [seat],
+            revealed_to=list(engine.seats) if zone in ("battlefield", "graveyard") else [seat],
+        )
+        engine.state.cards[card.object_id] = card
+        if zone in engine.state.players[seat].zones:
+            engine.state.players[seat].zones[zone].append(card.object_id)
+        return card
+
+    def test_default_fails_closed_and_extended_compiles_exact(self):
+        for name, expected_cap in (
+            ("Slaughter the Strong", STS_CAP),
+            ("Command the Dreadhorde", CTD_CAP),
+            ("Hostile Negotiations", HN_CAP),
+        ):
+            with self.subTest(card=name):
+                rec = self.pinned_db.lookup(name, fuzzy=False)
+                denied = compile_oracle_card(
+                    rec, capability_registry=self.default_registry, capability_profile="commander_review",
+                )
+                self.assertNotEqual("exact", denied.status)
+                self.assertIn(
+                    f"capability:missing:{expected_cap}",
+                    [b for r in denied.material_residuals for b in r.blockers],
+                )
+                exact = compile_oracle_card(
+                    rec, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertEqual("exact", exact.status, exact.material_residuals)
+                self.assertEqual((), exact.material_residuals)
+
+    def test_slaughter_the_strong_validation_apnap_and_replay(self):
+        # Negative power offsets a 5-power creature: -1 + 5 = 4 <= 4 is legal!
+        powers = {"C:neg": -1, "C:big": 5, "C:two": 2, "C:three": 3}
+        self.assertEqual(("C:neg", "C:big"), validate_keep_selection(["C:neg", "C:big"], creature_powers=powers, power_limit=4))
+        self.assertEqual(("C:two",), validate_keep_selection(["C:two"], creature_powers=powers, power_limit=4))
+        for bad in (["C:big"], ["C:two", "C:three"], ["C:two", "C:two"], ["C:foreign"]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_keep_selection(bad, creature_powers=powers, power_limit=4)
+
+        handler = SlaughterTheStrongChoiceHandler()
+        self.assertIs(type(self.choice_registry.handler_for_operation(handler.operation)), SlaughterTheStrongChoiceHandler)
+
+        objs_by_seat = {
+            "A": (
+                SimpleNamespace(ref="A:c1", types=("creature",), effective_power=2),
+                SimpleNamespace(ref="A:c2", types=("creature",), effective_power=3),
+            ),
+            "B": (),
+            "C": (
+                SimpleNamespace(ref="C:big", types=("creature",), effective_power=5),
+            ),
+            "D": (),
+        }
+        query = SimpleNamespace(
+            active_seats=("A", "B", "C", "D"),
+            objects=lambda zones=(), controller=None: objs_by_seat.get(controller, ()),
+        )
+        # Seat A chooses first (B has no creatures -> skipped -> next is C).
+        prep_a = handler.prepare({"op": handler.operation, "schema_version": 1, "power_limit": 4}, _ctx("A", query))
+        self.assertIsNotNone(prep_a.request)
+        comp_a = handler.complete(_cont(handler, prep_a.continuation_effect, "A"), {"keep": ["A:c1"]}, query)
+        # Not sacrificed yet! Next effect advances to C (skipping B!).
+        next_eff, = comp_a.prepend_effects
+        self.assertEqual("C", next_eff["player"])
+        self.assertEqual((("A", "A:c2"),), tuple(tuple(p) for p in next_eff["_to_sacrifice"]))
+
+        prep_c = handler.prepare(dict(next_eff), _ctx("C", query))
+        self.assertIsNotNone(prep_c.request)
+        # C cannot keep 5-power creature -> keeps [] -> sacrifices BOTH A:c2 and C:big together!
+        comp_c = handler.complete(_cont(handler, prep_c.continuation_effect, "C"), {"keep": []}, query)
+        self.assertEqual(
+            [
+                {"op": "sacrifice", "player": "A", "card": "A:c2"},
+                {"op": "sacrifice", "player": "C", "card": "C:big"},
+            ],
+            [dict(e) for e in comp_c.prepend_effects],
+        )
+
+    def test_e2e_command_the_dreadhorde_four_player_replay(self):
+        game = self.session(20261201)
+        engine = game.engine
+        orig_db = engine.card_db
+        engine.card_db = self.pinned_db
+        try:
+            rec = self._register_card(engine, "Command the Dreadhorde")
+            spell = self._place_card(engine, "Command the Dreadhorde", seat="A", zone="stack", ref="CTD")
+            own_bear = self._place_card(engine, "Grizzly Bears", seat="A", zone="graveyard", ref="G_BEAR")   # MV 2
+            opp_walker = self._place_card(engine, "Jace Beleren", seat="B", zone="graveyard", ref="G_JACE")   # MV 3
+            opp_spell = self._place_card(engine, "Lightning Bolt", seat="C", zone="graveyard", ref="G_BOLT")  # non-creature/PW (ignored!)
+            life_before = engine.state.players["A"].life
+            self.prepare(game)
+
+            item = StackItem(
+                stack_id="ctd-spell", ref="S:CTD", kind="spell",
+                controller="A", label="Command the Dreadhorde",
+                card_object_id=spell.object_id,
+                semantic_key=f"{rec.oracle_id}:spell:front:n1",
+                targets=[own_bear.ref, opp_walker.ref, opp_spell.ref, "MISSING_REF"],
+                context={"currently_resolving": True},
+            )
+            engine.state.stack.append(item)
+            execute_command_the_dreadhorde(engine, item, ctd_effect_spec(), instruction_pointer=0)
+
+            # Damage = MV(Grizzly Bears=2) + MV(Jace Beleren=3) = 5.
+            self.assertEqual(life_before - 5, engine.state.players["A"].life)
+            # Both creature and planeswalker enter under A's control; instant stays in graveyard.
+            self.assertEqual("battlefield", own_bear.zone)
+            self.assertEqual("A", own_bear.controller)
+            self.assertEqual("battlefield", opp_walker.zone)
+            self.assertEqual("A", opp_walker.controller)
+            self.assertEqual("graveyard", opp_spell.zone)
+
+            # Zero targets deals 0 damage and moves nothing.
+            zero_item = StackItem(
+                stack_id="ctd-zero", ref="S:CTD0", kind="spell",
+                controller="A", label="Command the Dreadhorde",
+                card_object_id=spell.object_id,
+                semantic_key=f"{rec.oracle_id}:spell:front:n1",
+                targets=[],
+                context={"currently_resolving": True},
+            )
+            execute_command_the_dreadhorde(engine, zero_item, ctd_effect_spec(), instruction_pointer=0)
+            self.assertEqual(life_before - 5, engine.state.players["A"].life)
+
+            # Checkpoint + replay byte-for-byte hash match.
+            engine.state.stack.remove(item)
+            spell.zone = "graveyard"
+            engine.state.players["A"].zones["graveyard"].append(spell.object_id)
+            self.checkpoint(game)
+            self.assertEqual(
+                authoritative_state_hash(engine.state),
+                authoritative_state_hash(self.replay(game, load=True).state),
+            )
+        finally:
+            engine.card_db = orig_db
+
+    def test_e2e_hostile_negotiations_privacy_and_replay(self):
+        game = self.session(20261202)
+        engine = game.engine
+        orig_db = engine.card_db
+        engine.card_db = self.pinned_db
+        try:
+            self._register_card(engine, "Hostile Negotiations")
+            self.prepare(game)
+            handler = HostileNegotiationsChoiceHandler()
+            self.assertIs(type(self.choice_registry.handler_for_operation(handler.operation)), HostileNegotiationsChoiceHandler)
+
+            p1, p2 = resolve_hostile_negotiations_exile(engine, controller="A", pile_size=3)
+            self.assertEqual(3, len(p1))
+            self.assertEqual(3, len(p2))
+            # All 6 exiled cards start strictly face-down and private to controller A!
+            for ref in (*p1, *p2):
+                c = next(x for x in engine.state.cards.values() if x.ref == ref)
+                self.assertTrue(c.face_down)
+                self.assertEqual(["A"], c.known_to)
+
+            query = SimpleNamespace(active_seats=("A", "B", "C", "D"), team_groups=None)
+            # Stage 1: controller A picks pile_1 to turn face up.
+            eff_start = {**hn_effect_spec(), "player": "A", "controller": "A", "pile_1": p1, "pile_2": p2}
+            prep1 = handler.prepare(eff_start, _ctx("A", query))
+            self.assertNotIn("pile_1", prep1.request.public_context)
+            self.assertNotIn("pile_2", prep1.request.public_context)
+            comp1 = handler.complete(_cont(handler, prep1.continuation_effect, "A"), {"choice": "pile_1"}, query)
+            eff_choose_opp, = comp1.prepend_effects
+            self.assertEqual("choose_opponent", eff_choose_opp["stage"])
+
+            # Stage 2: controller A picks opponent C.
+            prep2 = handler.prepare(dict(eff_choose_opp), _ctx("A", query))
+            comp2 = handler.complete(_cont(handler, prep2.continuation_effect, "A"), {"opponent": "C"}, query)
+            eff_opp_pick, = comp2.prepend_effects
+            self.assertEqual("opponent_pick", eff_opp_pick["stage"])
+            self.assertEqual("C", eff_opp_pick["player"])
+
+            # Stage 3: opponent C sees ONLY face-up pile_1 cards — NEVER pile_2 refs!
+            prep3 = handler.prepare(dict(eff_opp_pick), _ctx("C", query))
+            pub3 = dict(prep3.request.public_context)
+            self.assertEqual(p1, tuple(pub3["face_up_cards"]))
+            for hidden_ref in p2:
+                self.assertNotIn(hidden_ref, json.dumps(pub3))
+
+            # C rejects invalid choice, then picks face-down pile_2 for A's hand.
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(_cont(handler, prep3.continuation_effect, "C"), {"choice": "pile_3"}, query)
+            comp3 = handler.complete(_cont(handler, prep3.continuation_effect, "C"), {"choice": "pile_2"}, query)
+            effs = [dict(e) for e in comp3.prepend_effects]
+            self.assertEqual(3, sum(1 for e in effs if e["op"] == "move" and e["destination"] == "hand" and e["private"]))
+            self.assertEqual(3, sum(1 for e in effs if e["op"] == "move" and e["destination"] == "graveyard"))
+            self.assertIn({"op": "life", "player": "A", "delta": -3}, effs)
+
+            # Checkpoint + replay byte-for-byte hash match.
+            self.checkpoint(game)
+            self.assertEqual(
+                authoritative_state_hash(engine.state),
+                authoritative_state_hash(self.replay(game, load=True).state),
+            )
+        finally:
+            engine.card_db = orig_db
+
+
+if __name__ == "__main__":
+    unittest.main()
