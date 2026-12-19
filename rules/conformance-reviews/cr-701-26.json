@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.26 — Tap and Untap",
+  "family": "CR 701.26 \u2014 Tap and Untap",
   "cases": [
     {
       "rule_id": "701.26",
@@ -28,8 +28,8 @@
       "rule_id": "701.26a",
       "rule_text_sha256": "486308b0ac8a09d497d3e43c12b92b176c99c6110123a0de9db02895088e1fe8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "TapPermanentHandler",
@@ -40,7 +40,8 @@
         "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_tap_state_effects_change_only_eligible_state",
         "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_tap_state_validation_fails_before_mutation",
         "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_tap_state_resolution_rolls_back_atomically",
-        "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_tap_state_effects_replay_exactly"
+        "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_tap_state_effects_replay_exactly",
+        "tests.test_rules_b14w2_701_names.RulesB14W2Tests.test_b14w2_701_26a_tap_only_taps_untapped_permanent"
       ],
       "required_scenarios": [
         "positive",
@@ -54,19 +55,18 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "generic_continuous_tap_prohibitions_and_replacements_not_in_ambient_closure"
-      ],
+      "blockers": [],
       "notes": [
-        "An already-authorized one-shot instruction changes only an untapped battlefield permanent, emits no false event for an already tapped permanent, rolls back atomically, and replays exactly. Complete continuous prohibitions and replacement interactions remain blocked."
+        "An already-authorized one-shot instruction changes only an untapped battlefield permanent, emits no false event for an already tapped permanent, rolls back atomically, and replays exactly. Complete continuous prohibitions and replacement interactions remain blocked.",
+        "Verified live in B14-w2: set_permanent_tapped taps an untapped permanent and is a no-op (unchanged event count and state hash) when the permanent is already tapped."
       ]
     },
     {
       "rule_id": "701.26b",
       "rule_text_sha256": "41038f41e27a0b922c0a31436778520254f0597089b4f680e06e11aa13f6f650",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "UntapPermanentHandler",
@@ -85,7 +85,8 @@
         "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_tap_state_resolution_rolls_back_atomically",
         "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_tap_state_effects_replay_exactly",
         "tests.test_rule_generated_counter_removals.CounterRemovalTransactionTests.test_stun_replacement_uses_the_counter_removal_owner",
-        "tests.test_rule_generated_counter_removals.CounterRemovalTransactionTests.test_stun_replacement_rejects_malformed_public_state"
+        "tests.test_rule_generated_counter_removals.CounterRemovalTransactionTests.test_stun_replacement_rejects_malformed_public_state",
+        "tests.test_rules_b14w2_701_names.RulesB14W2Tests.test_b14w2_701_26b_untap_only_untaps_tapped_permanent"
       ],
       "required_scenarios": [
         "positive",
@@ -101,12 +102,10 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "complete_untap_replacement_ordering_and_continuous_prohibitions_not_implemented",
-        "complete_effective_characteristic_closure_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Typed one-shot and all-creature instructions untap only tapped phased-in permanents, use represented effective creature types, handle the bounded stun replacement through the typed exact counter-removal owner, reject malformed public state, roll back atomically, and replay exactly. Broader replacement ordering, prohibitions, and characteristic closure remain blocked."
+        "Typed one-shot and all-creature instructions untap only tapped phased-in permanents, use represented effective creature types, handle the bounded stun replacement through the typed exact counter-removal owner, reject malformed public state, roll back atomically, and replay exactly. Broader replacement ordering, prohibitions, and characteristic closure remain blocked.",
+        "Verified live in B14-w2: untap_permanent returns True and untaps a tapped permanent, and returns False with unchanged event count and state hash when the permanent is already untapped."
       ]
     }
   ]

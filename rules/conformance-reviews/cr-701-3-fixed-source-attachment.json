@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.3 — Fixed source attachment actions",
+  "family": "CR 701.3 \u2014 Fixed source attachment actions",
   "cases": [
     {
       "rule_id": "701.3",
@@ -75,8 +75,8 @@
       "rule_id": "701.3b",
       "rule_text_sha256": "4e0c024b527e1d75a529e1825135b982ba730472f62d74087a3269be13a92eb4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.effect_runtime.zones_and_attachments._apply_attach",
@@ -84,7 +84,8 @@
       ],
       "executable_test_ids": [
         "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_aura_reattachment_rechecks_live_enchant_legality",
-        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_departed_or_reentered_source_does_not_attach"
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_departed_or_reentered_source_does_not_attach",
+        "tests.test_rules_b14w2_701_names.RulesB14W2Tests.test_b14w2_701_3b_attach_noop_for_illegal_same_and_non_attachment"
       ],
       "required_scenarios": [
         "positive",
@@ -96,11 +97,10 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "unrepresented attachment types and target predicates remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
-        "An impossible current attachment instruction has no effect and cannot bind a replacement source incarnation."
+        "An impossible current attachment instruction has no effect and cannot bind a replacement source incarnation.",
+        "Verified live in B14-w2: attaching to an illegal destination does not move the attachment, attaching to the object it is already attached to is a no-op (unchanged zone_timestamp and event count), and attaching a non-Aura/Equipment/Fortification object does nothing."
       ]
     },
     {

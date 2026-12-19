@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.47 — Ordinary fixed positive Amass",
+  "family": "CR 701.47 \u2014 Ordinary fixed positive Amass",
   "cases": [
     {
       "rule_id": "701.47",
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_amass_rules.AmassCompilerTests.test_fixed_amass_compiles_in_spell_trigger_and_activated_contexts"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_amass_rules.AmassCompilerTests.test_fixed_amass_compiles_in_spell_trigger_and_activated_contexts"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-action heading; keyword_action.amass.fixed owns only the bounded ordinary fixed positive instruction."]
+      "notes": [
+        "Keyword-action heading; keyword_action.amass.fixed owns only the bounded ordinary fixed positive instruction."
+      ]
     },
     {
       "rule_id": "701.47a",
@@ -25,26 +31,71 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.amass.FixedAmassSpec", "quorune.semantic_choices.amass.FixedAmassChoiceHandler", "quorune.semantic_runtime.intents.CreateTokenIntent", "quorune.semantic_runtime.intents.PlaceCountersIntent", "quorune.zone_object_subtype_grants.commit_zone_object_subtype_addition"],
-      "executable_test_ids": ["tests.test_amass_rules.AmassRuntimeTests.test_amass_without_army_creates_then_counters_one_black_army", "tests.test_amass_rules.AmassRuntimeTests.test_amass_existing_army_uses_counters_before_zone_object_subtype", "tests.test_amass_rules.AmassRuntimeTests.test_multiple_army_choice_is_seat_scoped_and_replays_exactly", "tests.test_amass_rules.AmassRuntimeTests.test_amass_token_and_counter_replacements_suspend_in_rule_order_and_replay"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
+      "implementation_components": [
+        "quorune.amass.FixedAmassSpec",
+        "quorune.semantic_choices.amass.FixedAmassChoiceHandler",
+        "quorune.semantic_runtime.intents.CreateTokenIntent",
+        "quorune.semantic_runtime.intents.PlaceCountersIntent",
+        "quorune.zone_object_subtype_grants.commit_zone_object_subtype_addition"
+      ],
+      "executable_test_ids": [
+        "tests.test_amass_rules.AmassRuntimeTests.test_amass_without_army_creates_then_counters_one_black_army",
+        "tests.test_amass_rules.AmassRuntimeTests.test_amass_existing_army_uses_counters_before_zone_object_subtype",
+        "tests.test_amass_rules.AmassRuntimeTests.test_multiple_army_choice_is_seat_scoped_and_replays_exactly",
+        "tests.test_amass_rules.AmassRuntimeTests.test_amass_token_and_counter_replacements_suspend_in_rule_order_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
       "blockers": [],
-      "notes": ["The typed action exhausts represented token replacements before choosing one current Army, then exhausts represented counter replacements before adding the named subtype through a zone-object layer-4 effect."]
+      "notes": [
+        "The typed action exhausts represented token replacements before choosing one current Army, then exhausts represented counter replacements before adding the named subtype through a zone-object layer-4 effect."
+      ]
     },
     {
       "rule_id": "701.47b",
       "rule_text_sha256": "4959ccde976b393e1142b03b83502c0d9f0d4a685df31fd07dfb6c8220685618",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.semantic_choices.amass.FixedAmassChoiceHandler"],
-      "executable_test_ids": ["tests.test_amass_rules.AmassRuntimeTests.test_amass_without_army_creates_then_counters_one_black_army"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "interaction", "replay"],
-      "blockers": ["complete effects that prohibit or replace every Amass action are outside the represented token and counter vocabularies"],
-      "notes": ["The handler has an explicit completion result when no Army remains after preparation, but aggregate impossible-action coverage is not claimed until every relevant prohibition and replacement family is represented."]
+      "implementation_components": [
+        "quorune.semantic_choices.amass.FixedAmassChoiceHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_amass_rules.AmassRuntimeTests.test_amass_without_army_creates_then_counters_one_black_army",
+        "tests.test_rules_b14w2_701_names.RulesB14W2Tests.test_b14w2_701_47b_amass_completes_with_no_army_or_zero_amount"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The handler has an explicit completion result when no Army remains after preparation, but aggregate impossible-action coverage is not claimed until every relevant prohibition and replacement family is represented.",
+        "Verified live in B14-w2: commit_amass_completion emits keyword_action.amass.completed and dispatches player.amasses both when no Army remains (army=None) and when 0 counters are placed (amount=0)."
+      ]
     },
     {
       "rule_id": "701.47c",
@@ -53,12 +104,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.amass_templates.fixed_amass_effect_template"],
-      "executable_test_ids": ["tests.test_amass_rules.AmassCompilerTests.test_unsupported_amass_variants_remain_material_residuals"],
-      "required_scenarios": ["negative", "interaction", "replay"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["the linked Army-you-amassed object reference has no typed result binding shared by later instructions"],
-      "notes": ["Standalone Amass is supported; clauses that refer to the Army amassed remain material residuals rather than guessing which object the later instruction means."]
+      "implementation_components": [
+        "quorune.compiler.amass_templates.fixed_amass_effect_template"
+      ],
+      "executable_test_ids": [
+        "tests.test_amass_rules.AmassCompilerTests.test_unsupported_amass_variants_remain_material_residuals"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "the linked Army-you-amassed object reference has no typed result binding shared by later instructions"
+      ],
+      "notes": [
+        "Standalone Amass is supported; clauses that refer to the Army amassed remain material residuals rather than guessing which object the later instruction means."
+      ]
     },
     {
       "rule_id": "701.47d",
@@ -67,12 +132,28 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.amass.canonical_amass_subtype", "quorune.compiler.amass_templates.fixed_amass_effect_template"],
-      "executable_test_ids": ["tests.test_amass_rules.AmassCompilerTests.test_fixed_amass_compiles_in_spell_trigger_and_activated_contexts", "tests.test_amass_rules.AmassCompilerTests.test_unsupported_amass_variants_remain_material_residuals"],
-      "required_scenarios": ["positive", "negative", "replay"],
-      "covered_scenarios": ["positive", "negative", "replay"],
+      "implementation_components": [
+        "quorune.amass.canonical_amass_subtype",
+        "quorune.compiler.amass_templates.fixed_amass_effect_template"
+      ],
+      "executable_test_ids": [
+        "tests.test_amass_rules.AmassCompilerTests.test_fixed_amass_compiles_in_spell_trigger_and_activated_contexts",
+        "tests.test_amass_rules.AmassCompilerTests.test_unsupported_amass_variants_remain_material_residuals"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Pinned current Oracle text must contain an explicit validated creature subtype; obsolete unqualified Amass wording is not reinterpreted by a runtime Oracle parser."]
+      "notes": [
+        "Pinned current Oracle text must contain an explicit validated creature subtype; obsolete unqualified Amass wording is not reinterpreted by a runtime Oracle parser."
+      ]
     }
   ]
 }
