@@ -326,6 +326,8 @@ class CardViewerAttributionTests(unittest.TestCase):
         self.assertEqual(req[0]["value"], "Must attack if able")
         self.assertEqual(req[0]["source"], "War's Toll")
         self.assertEqual(req[0]["source_ref"], "A1")
+        self.assertEqual(req[0]["source_seat"], "A")
+        self.assertEqual(req[0]["source_zone"], "bf")
         self.assertEqual(req[0]["category"], "combat")
         self.assertEqual(req[0]["duration"], "while_source_present")
 
@@ -646,6 +648,8 @@ class CardViewerAttributionTests(unittest.TestCase):
         for row in changes:
             self.assertNotIn("source", row)
             self.assertNotIn("source_ref", row)
+            self.assertNotIn("source_seat", row)
+            self.assertNotIn("source_zone", row)
             self.assertNotIn("match", row)
             serialized = str(row)
             self.assertNotIn("Secret Force Spell", serialized)
@@ -691,6 +695,63 @@ class CardViewerAttributionTests(unittest.TestCase):
         fd_bear = _make_card("b-1", "B1", "bear", "Grizzly Bears", "B", face_down=True)
         projector = _make_projector(self.records, [wars_toll, fd_bear])
         self.assertEqual([], projector._external_rule_changes(fd_bear, projector._effective(fd_bear)))
+
+    def test_cva_public_nonpermanent_zone_sources_emit_seat_zone_and_duration(self) -> None:
+        self.records["panic-attack"] = _record(
+            "panic-attack", "Panic Attack", "Sorcery",
+            "Up to three target creatures can't block this turn.",
+            mana_cost="{2}{R}", mana_value=3, colors=("R",),
+        )
+        self.records["fog"] = _record(
+            "fog", "Fog", "Instant",
+            "Prevent all combat damage that would be dealt this turn.",
+            mana_cost="{G}", mana_value=1, colors=("G",),
+        )
+        panic = _make_card("pa-1", "A5", "panic-attack", "Panic Attack", "A", zone="graveyard")
+        fog = _make_card("fg-1", "A6", "fog", "Fog", "A", zone="exile")
+        bear = _make_card("b-1", "B1", "bear", "Grizzly Bears", "B")
+        ident = ContinuousObjectIdentity(bear.object_id, bear.logical_object_id)
+        panic_effect = ResolutionDeclarationRuleEffect(
+            effect_id="res:panic",
+            source_id=panic.object_id,
+            timestamp=1,
+            restriction=DeclarationRestrictionTemplate(
+                template_id="intrinsic-block-prohibition-v1",
+                declarations=("block",),
+                scope="self",
+            ),
+            locked_objects=(ident,),
+            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+        )
+        fog_shield = DamagePreventionShield(
+            shield_id="sh:fog",
+            source_id=fog.object_id,
+            controller="A",
+            subject=DamageSubject(ref="any", kind="any", controller="A"),
+            mode=PreventionMode.ALL,
+            remaining=None,
+            duration=DamageModifierDuration.UNTIL_END_OF_TURN,
+            created_turn_sequence=1,
+            damage_kind=PreventionDamageKind.COMBAT,
+        )
+        projector = _make_projector(
+            self.records,
+            [panic, fog, bear],
+            continuous_effects=[panic_effect],
+            shields=[fog_shield],
+        )
+        changes = _inspect_card(projector, bear)["display_v1"]["changes"]
+        by_op = {row["operation"]: row for row in changes}
+        self.assertEqual(by_op["restriction"]["source"], "Panic Attack")
+        self.assertEqual(by_op["restriction"]["source_ref"], "A5")
+        self.assertEqual(by_op["restriction"]["source_seat"], "A")
+        self.assertEqual(by_op["restriction"]["source_zone"], "gy")
+        self.assertEqual(by_op["restriction"]["duration"], "until_end_of_turn")
+        self.assertEqual(by_op["prevention"]["source"], "Fog")
+        self.assertEqual(by_op["prevention"]["source_ref"], "A6")
+        self.assertEqual(by_op["prevention"]["source_seat"], "A")
+        self.assertEqual(by_op["prevention"]["source_zone"], "ex")
+        self.assertEqual(by_op["prevention"]["duration"], "until_end_of_turn")
 
 
 if __name__ == "__main__":

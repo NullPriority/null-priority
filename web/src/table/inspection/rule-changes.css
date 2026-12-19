@@ -58,31 +58,6 @@
 .card-inspector-marked-damage { display: inline-flex; gap: .5em; flex-wrap: wrap; }
 .card-inspector-marked-damage [tabindex] { cursor: help; color: #ffaaa1; font-weight: 650; }
 [data-field-renderer] [data-effect-source]:not([data-effect-projected]) { outline: 2px solid #ffe19a; outline-offset: 2px; }
-.rule-modifiers {
-  list-style: none;
-  margin: 0 0 .55em;
-  padding: .45em .6em;
-  display: grid;
-  gap: .3em;
-  border-radius: 7px;
-  border: 1px solid #35545b;
-  background: #0f242b;
-}
-.rule-modifier { line-height: 1.38; }
-.rule-modifier[data-rule-modifier="requirement"] > :first-child { color: #ffd488; font-weight: 600; }
-.rule-modifier[data-rule-modifier="restriction"] > :first-child { color: #ff9e9e; font-weight: 600; }
-.rule-modifier[data-rule-modifier="tax"] > :first-child { color: #9fd3ff; font-weight: 600; }
-.rule-modifier[data-rule-modifier="prevention"] > :first-child { color: #94e9b3; font-weight: 600; }
-.rule-modifier-source { color: #c7dadd; font-weight: 500; }
-.rule-modifier-source .table-card-mention {
-  color: #f3e8cf;
-  text-decoration: underline dotted #8fb1b4;
-  text-underline-offset: .18em;
-  cursor: help;
-}
-.rule-modifier-source .table-card-mention:hover,
-.rule-modifier-source .table-card-mention:focus-visible {
-  color: #fff6de;
-  text-decoration-style: solid;
-}
-.rule-modifier-duration { color: #93aeb2; }
+.rule-modifiers { margin-top: .45em; }
+.rule-modifiers:first-child { margin-top: 0; }
+.rule-modifier-duration { color: #afc5c8; font-size: .92em; }
