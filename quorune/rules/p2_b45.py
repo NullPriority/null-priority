@@ -17,11 +17,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 import random
 from typing import Any
+from .p2_common import apnap_order, state_replay_hash
 
-from ..util import stable_json_bytes
 
 FAMILY_ID = "p2-b45"
 
@@ -36,21 +35,6 @@ FAMILY_CARDS = (
 )
 
 VALID_MANA_COLORS = ("W", "U", "B", "R", "G")
-
-
-def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
-    """Return player seats in APNAP turn order starting with ``active_seat``."""
-    if not seats:
-        raise ValueError("seats must be non-empty")
-    if active_seat not in seats:
-        raise ValueError(f"active_seat {active_seat!r} is not in seats")
-    idx = seats.index(active_seat)
-    return tuple(seats[idx:]) + tuple(seats[:idx])
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
 def _normalize_types(type_line: str) -> set[str]:

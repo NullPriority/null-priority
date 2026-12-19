@@ -45,7 +45,7 @@ import random
 from typing import Any
 
 from ..errors import GameRuleError
-from ..util import stable_json_bytes
+from .p2_common import apnap_order, non_empty_str, state_replay_hash
 
 FAMILY_ID = "p2-b47"
 
@@ -104,25 +104,8 @@ WEATHERED_SENTINELS_BASE_STATS: dict[str, Any] = {
 # ---------------------------------------------------------------------------
 
 
-def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
-    """Return player seats in APNAP order starting with ``active_seat``."""
-    if not seats:
-        raise ValueError("seats must be non-empty")
-    if active_seat not in seats:
-        raise ValueError(f"active_seat {active_seat!r} is not in seats")
-    idx = seats.index(active_seat)
-    return tuple(seats[idx:]) + tuple(seats[:idx])
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
-
-
 def _require_seat(seat: Any, label: str = "seat") -> str:
-    if type(seat) is not str or not seat:
-        raise ValueError(f"{label} must be a non-empty string")
-    return seat
+    return non_empty_str(seat, label, strip=False)
 
 
 def _is_basic_land(card: Mapping[str, Any]) -> bool:

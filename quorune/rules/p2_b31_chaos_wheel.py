@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-import hashlib
 import random
 from typing import Any
 
@@ -35,7 +34,6 @@ from ..temporary_attack_requirement_model import (
     TemporaryAttackRequirementSpec,
 )
 from ..token_copy_recipes import TokenCopyExceptionSpec
-from ..util import stable_json_bytes
 from .exile_piles import ExilePileKey, ExileProvenanceKind
 from .random_selection import (
     CoinOccurrence,
@@ -47,6 +45,7 @@ from .temporary_self_copy import (
     TEMPORARY_SELF_COPY_CAPABILITY,
     TEMPORARY_SELF_COPY_OPERATION,
 )
+from .p2_common import non_empty_str as _require_non_empty_str, state_replay_hash
 
 FAMILY_ID = "p2-b31-chaos-wheel"
 
@@ -156,11 +155,6 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
-
-
 def _normalized_types(obj: Mapping[str, Any]) -> frozenset[str]:
     raw_types = obj.get("types", ())
     out: set[str] = {str(t).strip().casefold() for t in raw_types if str(t).strip()}
@@ -193,12 +187,6 @@ def _is_legendary(obj: Mapping[str, Any]) -> bool:
 def _require_non_neg_int(value: Any, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError(f"{label} must be a non-negative integer")
-    return value
-
-
-def _require_non_empty_str(value: Any, label: str) -> str:
-    if type(value) is not str or not value.strip():
-        raise ValueError(f"{label} must be a non-empty string")
     return value
 
 

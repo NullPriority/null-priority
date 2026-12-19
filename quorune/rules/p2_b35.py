@@ -40,11 +40,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 import re
 from typing import Any
+from .p2_common import apnap_order, non_empty_str, state_replay_hash
 
-from ..util import stable_json_bytes
 
 FAMILY_ID = "p2-b35"
 SCHEMA_VERSION = 1
@@ -125,25 +124,8 @@ P2_B35_SPEC_TABLE: dict[str, dict[str, Any]] = {
 _TYPE_TOKEN_RE = re.compile(r"[A-Za-z]+")
 
 
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
-
-
-def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
-    """Return player seats in APNAP order starting with ``active_seat``."""
-    if not seats:
-        raise ValueError("seats must be non-empty")
-    if active_seat not in seats:
-        raise ValueError(f"active_seat {active_seat!r} is not in seats")
-    idx = seats.index(active_seat)
-    return tuple(seats[idx:]) + tuple(seats[:idx])
-
-
 def _require_nonempty_str(value: Any, field: str) -> str:
-    if type(value) is not str or not value:
-        raise ValueError(f"{field} must be a non-empty string")
-    return value
+    return non_empty_str(value, field, strip=False)
 
 
 def _type_words(card_or_perm: Mapping[str, Any]) -> set[str]:

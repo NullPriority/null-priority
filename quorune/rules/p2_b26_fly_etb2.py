@@ -38,6 +38,7 @@ from .temporary_ability_grant import (
     BACKUP_CONTEXT,
     BACKUP_COVERAGE,
 )
+from .p2_common import PERMANENT_TYPES as PERMANENT_CARD_TYPES
 
 FAMILY_ID = "p2-b26-fly-etb2"
 
@@ -60,7 +61,6 @@ REUSED_CAPABILITIES = (
 )
 
 PARTY_TYPES = ("cleric", "rogue", "warrior", "wizard")
-PERMANENT_CARD_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
 NONLAND_PERMANENT_TYPES = PERMANENT_CARD_TYPES - {"land"}
 
 

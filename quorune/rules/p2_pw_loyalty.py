@@ -38,6 +38,7 @@ from ..loyalty_usage import (
     committed_loyalty_uses,
     loyalty_usage_after_payment,
 )
+from .p2_common import normalize_tokens
 
 FAMILY_ID = "p2-pw-loyalty"
 SCHEMA_VERSION = 1
@@ -254,13 +255,7 @@ RESIDUAL_ABILITY_SPECS: tuple[LoyaltyAbilitySpec, ...] = (
 # ---------------------------------------------------------------------------
 
 def _normalize_types(values: Iterable[str] | None) -> frozenset[str]:
-    if not values:
-        return frozenset()
-    return frozenset(
-        item.strip().casefold()
-        for item in values
-        if isinstance(item, str) and item.strip()
-    )
+    return normalize_tokens(values) if values else frozenset()
 
 
 def _card_types(host: Any, card: Any) -> frozenset[str]:

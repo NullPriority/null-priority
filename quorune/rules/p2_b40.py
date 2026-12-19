@@ -17,16 +17,19 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 from typing import Any
 
 from ..creature_subtypes import canonical_creature_subtype
-from ..util import stable_json_bytes
 from .attachment_actions import (
     CREATED_TOKEN_ATTACHMENT_DEPENDENCIES,
     JOB_SELECT_CAPABILITY,
     FixedEquipAbilitySpec,
     fixed_equip_ability_spec,
+)
+from .p2_common import (
+    non_empty_str as _require_nonempty_str,
+    require_nonneg_int as _require_nonneg_int,
+    state_replay_hash,
 )
 
 FAMILY_ID = "p2-b40"
@@ -58,18 +61,6 @@ VALID_MANA_COLORS: tuple[str, ...] = ("W", "U", "B", "R", "G")
 # ---------------------------------------------------------------------------
 
 
-def _require_nonempty_str(value: Any, label: str) -> str:
-    if type(value) is not str or not value.strip():
-        raise ValueError(f"{label} must be a non-empty string")
-    return value
-
-
-def _require_nonneg_int(value: Any, label: str) -> int:
-    if type(value) is not int or value < 0:
-        raise ValueError(f"{label} must be a non-negative integer")
-    return value
-
-
 def turn_order_from(
     seats: Sequence[str],
     start_seat: str,
@@ -96,11 +87,6 @@ def opponent_turn_order_after(
     """Return opponents in turn order starting with the next opponent after ``seat``."""
     ordered = turn_order_from(seats, seat, eliminated=eliminated)
     return tuple(s for s in ordered if s != seat)
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
 def _parse_mana_cost_tokens(mana_cost: Mapping[str, int]) -> dict[str, int]:

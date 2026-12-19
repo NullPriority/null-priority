@@ -15,10 +15,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
 from typing import Any
+from .p2_common import state_replay_hash
 
-from ..util import stable_json_bytes
 
 FAMILY_ID = "p2-b33-control-steal"
 
@@ -40,11 +39,6 @@ CLUE_TOKEN_DEFINITION: dict[str, Any] = {
         "keywords": [],
     },
 }
-
-
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest for replay verification."""
-    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
 def _is_creature(obj: Mapping[str, Any]) -> bool:
