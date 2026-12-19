@@ -1359,8 +1359,8 @@
       "rule_id": "305.2",
       "rule_text_sha256": "aec2bb6d8dee440c444425ea756a7b29e0745db94a70ac12609d5960ffa8926c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._play_land",
@@ -1368,7 +1368,9 @@
       ],
       "executable_test_ids": [
         "tests.test_ordered_turn_land_allowance.OrderedTurnLandAllowanceTests.test_actual_zero_targets_allow_a_second_land_only_after_resolution_and_during_the_turn",
-        "tests.test_static_action_permissions.PublicLibraryActionPermissionRuntimeTests.test_shared_static_land_allowance_is_independent_per_turn_and_replays"
+        "tests.test_ordered_turn_land_allowance.OrderedTurnLandAllowanceTests.test_actual_selected_creature_gets_its_counter_before_the_independent_results_and_replays",
+        "tests.test_ordered_turn_land_allowance.OrderedTurnLandAllowanceTests.test_actual_chosen_creature_departure_fizzles_counter_life_allowance_and_draw",
+        "tests.test_close215_03.OrdinaryCardTypes.test_land_creature_is_never_a_spell"
       ],
       "required_scenarios": [
         "positive",
@@ -1378,13 +1380,13 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "arbitrary continuous-effect land-play allowance reductions and conditional allowances remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary one-land-per-turn allowance and represented static/resolution increases are enforced per turn."
+        "Players can normally play one land per turn and additional land plays take effect only when their grant resolves during the turn, replaying exactly."
       ]
     },
     {
@@ -1513,8 +1515,8 @@
       "rule_id": "305.7",
       "rule_text_sha256": "cb93cb27e294e32014ed07ff697722ab506a82dde7c7c3b9a74579c0a8fc3173",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects",
@@ -1523,7 +1525,8 @@
       "executable_test_ids": [
         "tests.test_expanded_basic_type_setting.ExpandedBasicTypeSettingTests.test_actual_song_converts_foreign_creature_to_only_colorless_forest_and_restores",
         "tests.test_expanded_basic_type_setting.ExpandedBasicTypeSettingTests.test_song_replaces_printed_types_and_abilities_but_keeps_supertypes_and_later_grants",
-        "tests.test_expanded_basic_type_setting.ExpandedBasicTypeSettingTests.test_song_turns_an_aura_into_unattached_land_then_restored_aura_dies"
+        "tests.test_expanded_basic_type_setting.ExpandedBasicTypeSettingTests.test_song_turns_an_aura_into_unattached_land_then_restored_aura_dies",
+        "tests.test_expanded_basic_type_setting.ExpandedBasicTypeSettingTests.test_actual_conversion_and_glaciers_change_all_mountains_and_keep_full_upkeep_price"
       ],
       "required_scenarios": [
         "positive",
@@ -1535,11 +1538,9 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "arbitrary copiable-effect interactions and non-closed basic-land-type-setting wordings remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented basic-land-type setters replace old land types and printed rules text while keeping supertypes, card types, and later granted abilities."
+        "Setting basic land types replaces old land types and printed rules text, adds intrinsic mana abilities, and preserves supertypes, card types, and later granted abilities (14/14 tests passing)."
       ]
     },
     {

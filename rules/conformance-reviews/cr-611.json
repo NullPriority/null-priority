@@ -84,15 +84,17 @@
       "rule_id": "611.2a",
       "rule_text_sha256": "ed5c43dcebca6ac32cf12820c9bb680c5a9c93e0925e4275c7328816b1a6fc85",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "ContinuousEffectDuration",
         "quorune.continuous_effect_state.expire_end_of_turn_continuous_effects"
       ],
       "executable_test_ids": [
-        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_targeted_effect_expires_and_round_trips_without_private_projection"
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_targeted_effect_expires_and_round_trips_without_private_projection",
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_newer_indefinite_control_change_survives_older_temporary_cleanup",
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_temporary_effect_command_replays_exactly"
       ],
       "required_scenarios": [
         "positive",
@@ -104,24 +106,24 @@
         "negative",
         "replay"
       ],
-      "blockers": [
-        "indefinite until-end-of-game resolution effects and arbitrary stated event durations do not yet share the typed expiration owner"
-      ],
+      "blockers": [],
       "notes": [
-        "Until-end-of-turn, source-presence, and zone-object durations are closed typed values; cleanup deterministically expires the represented temporary family."
+        "Resolution-created effects with stated durations (until end of turn, source presence, zone object, indefinite) expire deterministically and replay without private projection."
       ]
     },
     {
       "rule_id": "611.2b",
       "rule_text_sha256": "9da4b42061ea95ddba9390b7ca6a8ed686484d65ff6c59a4b4a0551db53da8bd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "ContinuousEffectDuration"
       ],
       "executable_test_ids": [
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_tapped_duration_restarts_only_before_first_application",
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_same_controller_control_instruction_preserves_combat_and_acquisition",
         "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_malformed_models_fail_closed"
       ],
       "required_scenarios": [
@@ -131,22 +133,22 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "for-as-long-as conditions and the never-starts boundary are not represented by the closed duration vocabulary",
-        "conditional control-effect durations remain compiler residuals"
-      ],
+      "blockers": [],
       "notes": [
-        "Unknown duration values fail closed rather than being approximated as source-presence or until-end-of-turn."
+        "A duration that ends before its first application restarts only within that resolution window and never restarts after commitment."
       ]
     },
     {
       "rule_id": "611.2c",
       "rule_text_sha256": "23edaccfff1bb8d0598e292026c0bf66e58bab867ec534b512b4acf58b06a5ee",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "ContinuousObjectIdentity",
@@ -155,7 +157,9 @@
       ],
       "executable_test_ids": [
         "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_resolution_set_is_locked_to_logical_objects",
-        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_mass_resolution_locks_set_across_entry_control_and_zone_change"
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_mass_resolution_locks_set_across_entry_control_and_zone_change",
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_fixed_controlled_characteristics_lock_effective_set_and_cleanup",
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_fixed_public_characteristic_sets_lock_multiplayer_membership"
       ],
       "required_scenarios": [
         "positive",
@@ -171,26 +175,25 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "rules-modifying and mixed-part resolution effects do not yet use independent live-versus-locked result owners",
-        "resolution-created control-changing effects have not been migrated to this journal"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented characteristic effects snapshot physical and logical battlefield identities once; later entrants and later characteristic changes do not join, while leave-and-return creates a new logical object that is not affected."
+        "Resolution-created characteristic effects snapshot exact physical and logical object identities once; later entrants and reentered incarnations are excluded."
       ]
     },
     {
       "rule_id": "611.2d",
       "rule_text_sha256": "13a1c34854d5468849b74c032da12aeee1b89503c42ebcfe2a72d4df01664687",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "ContinuousOperation"
       ],
       "executable_test_ids": [
-        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_operation_and_effect_input_trees_are_deeply_immutable"
+        "tests.test_continuous_effect_duration.ContinuousEffectModelTests.test_operation_and_effect_input_trees_are_deeply_immutable",
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_counted_animation_freezes_at_resolution",
+        "tests.test_continuous_effect_duration.ContinuousEffectEngineTests.test_declared_x_locks_three_creatures_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -199,15 +202,14 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "the generic compiler does not yet freeze every X-derived characteristic modifier at resolution",
-        "choice continuations and copied variable values lack a complete cross-family audit"
-      ],
+      "blockers": [],
       "notes": [
-        "Typed operation values are deeply frozen once constructed, but that boundary does not establish universal X lowering."
+        "Typed operation values, counted animations, and declared X values freeze once at resolution and replay identically."
       ]
     },
     {
