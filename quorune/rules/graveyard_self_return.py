@@ -14,7 +14,7 @@ GRAVEYARD_SELF_ENTRY_MECHANIC = 'source-graveyard-battlefield-return'
 GRAVEYARD_SELF_RETURN_EVENTS = frozenset({
     "step.begin", "spell.cast", "land.enter", "permanent.enter", "creature.enter",
     "artifact.enter", "enchantment.enter", "permanent.sacrificed", FIRST_LIFE_GAIN_EVENT, "card.second_draw",
-    DUNGEON_COMPLETED_EVENT,
+    DUNGEON_COMPLETED_EVENT, "player.surveilled",
 })
 GRAVEYARD_SELF_ENTRY_EVENTS = GRAVEYARD_SELF_RETURN_EVENTS | {'player.committed_crime', 'creature.dies'}
 

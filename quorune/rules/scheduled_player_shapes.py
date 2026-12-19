@@ -100,7 +100,7 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
         return effect.get('target') == '$context.player'
     if operation == 'choose_cards_apnap':
         return effect.get('players') == ['$context.player']
-    return (operation in ('life', 'lose_life', 'draw', 'mill')
+    return (operation in ('life', 'lose_life', 'draw', 'mill', 'mana')
             and effect.get('player') == '$context.player')
 
 
@@ -185,11 +185,12 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
             'lose_life':('amount',{'op','player','amount'},'life.change.effect'),
             'draw':('count',{'op','player','count','private'},'zone.draw.library_to_hand'),
             'mill':('count',{'op','player','count'},'zone.mill.fixed'),
+            'mana':('amount',{'op','player','color','amount','source'},'mana.production.fixed_resolution'),
             'damage':('amount',{'op','source','target','amount'},'damage.amount.positive')}
         if op not in layouts:return ()
         field,fields,capability=layouts[op]
         reference='target' if op=='damage' else 'player'
-        players = {'$context.player'} if op == 'damage' else {'$context.player', '$controller'}
+        players = {'$context.player'} if op in {'damage', 'mana'} else {'$context.player', '$controller'}
         if set(effect)!=fields or type(effect.get(reference)) is not str or effect.get(reference) not in players:
             return ()
         if op == 'lose_life':
@@ -198,6 +199,11 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
             if value_capabilities and 'half-current-player-life-loss' not in set(mechanic_ids):return ()
             capabilities.update(value_capabilities)
         elif type(effect.get(field)) is not int or (effect[field]==0 if op=='life' else effect[field]<=0):return ()
+        if op=='mana':
+            if (effect.get('source')!='$source' or type(effect.get('color')) is not str
+                    or len(effect['color'])!=1 or effect['color'] not in 'WUBRGC'
+                    or effect['amount']>10):
+                return ()
         if op=='draw' and effect['private'] is not True:return ()
         if op=='damage':
             if effect['source']!='$source':return ()
@@ -242,6 +248,12 @@ def scheduled_player_result_step(program) -> str | None:
         return None
     if steps in ({'upkeep'}, {'draw'}):
         return next(iter(steps))
+    if (steps == {'main'}
+            and thaw_value(program.event_condition) == {
+                'all': [{'field': 'step', 'op': 'eq', 'value': 'main'},
+                        {'field': 'phase', 'op': 'eq', 'value': 'precombat_main'}]}
+            and any(effect.get('op') == 'mana' for effect in program.effects)):
+        return 'main'
     return None
 
 

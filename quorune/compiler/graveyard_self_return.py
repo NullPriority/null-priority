@@ -21,11 +21,11 @@ def graveyard_self_return_binding(text,*,card_name,compile_binding):
     if split is None:return None
     head=split['head']
     body=split['body']
-    if (head.casefold() == 'at the beginning of your upkeep'
+    if (head.casefold() in {'at the beginning of your upkeep', 'whenever you surveil'}
             and body.casefold().startswith('if this card is in your graveyard, ')):
         inner = body[len('if this card is in your graveyard, '):]
         life_ret = re.fullmatch(
-            r"(?P<pay>you may pay [1-9][0-9]* life)\. If you do, return it to your hand\.?",
+            r"(?P<pay>you may pay [1-9][0-9]* life)\. If you do, return (?:it|this card) to your hand\.?",
             inner, re.I,
         )
         if life_ret is not None:

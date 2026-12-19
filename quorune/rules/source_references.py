@@ -109,6 +109,17 @@ class SourceReferenceSpec:
                 if normalized_leading and normalized_leading != normalized_full:
                     shortened_name = leading
                     normalized_names.append(normalized_leading)
+            else:
+                ranked = re.fullmatch(
+                    r"(?P<rank>Admiral|Captain|Commander|Ensign|Lieutenant)\s+\S+\s+(?P<surname>\S+)",
+                    full_name,
+                )
+                if ranked is not None:
+                    leading = f"{ranked.group('rank')} {ranked.group('surname')}"
+                    normalized_leading = normalize_card_name(leading)
+                    if normalized_leading and normalized_leading != normalized_full:
+                        shortened_name = leading
+                        normalized_names.append(normalized_leading)
 
         object.__setattr__(self, "schema_version", SOURCE_REFERENCE_SCHEMA_VERSION)
         object.__setattr__(self, "full_name", full_name)
