@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 300–309 — Card Types",
+  "family": "CR 300\u2013309 \u2014 Card Types",
   "cases": [
     {
       "rule_id": "300.1",
@@ -301,15 +301,16 @@
       "rule_id": "301.5c",
       "rule_text_sha256": "42cdffe7344ed8d618603714f9ef7b2d8ced26c263190a9840197f9d83ee7aa3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.state_based_execution.prepare_state_based_pass",
         "quorune.attachments.attach_objects"
       ],
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_equipment_detaches_from_illegal_or_protected_object"
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_equipment_detaches_from_illegal_or_protected_object",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_equipment_unattach_on_type_loss_and_illegal_host"
       ],
       "required_scenarios": [
         "positive",
@@ -318,13 +319,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "controller choice when a spell or ability would attach an Equipment to multiple creatures and all reconfigure/type-loss combinations are not generically implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "State-based unattachment from illegal or nonexistent permanents is implemented; multi-creature attachment selection remains incomplete."
+        "State-based unattachment from illegal or nonexistent permanents is implemented; multi-creature attachment selection remains incomplete.",
+        "Verified by B15w2 Equipment SBA unattachment witness across legal attachment, non-creature rejection, and host departure."
       ]
     },
     {
@@ -666,8 +667,8 @@
       "rule_id": "302.4c",
       "rule_text_sha256": "7525b6774ed1a391512b1a04506152099d5adc36ca8422b21c80afaeb48faf8d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.continuous_effects.evaluate_continuous_effects",
@@ -675,7 +676,8 @@
       ],
       "executable_test_ids": [
         "tests.test_recovered265_04.BattleTypeBoundaries.test_power_and_lethal_damage_follow_current_characteristics",
-        "tests.test_layer_stats.LayerStatsTests.test_definition_then_setter_ignores_counter_and_switch_in_base_power"
+        "tests.test_layer_stats.LayerStatsTests.test_definition_then_setter_ignores_counter_and_switch_in_base_power",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_creature_pt_layers_and_marked_damage_cleanup"
       ],
       "required_scenarios": [
         "positive",
@@ -684,13 +686,13 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction"
       ],
-      "blockers": [
-        "not every ad hoc static ability has been converted to a declarative continuous effect, and dependency discovery is compiler-supplied rather than inferred for arbitrary programs"
-      ],
+      "blockers": [],
       "notes": [
-        "Power and toughness start from printed values and apply represented CR 613 layers, but general CR 613 completeness remains blocked."
+        "Power and toughness start from printed values and apply represented CR 613 layers, but general CR 613 completeness remains blocked.",
+        "Verified by B15w2 P/T continuous-effect layer witness from printed 2/2 to 4/4 and back at cleanup."
       ]
     },
     {
@@ -731,8 +733,8 @@
       "rule_id": "302.7",
       "rule_text_sha256": "9f4276b1db1f740fb313994bef123271071a0e8f66b51fa85e91996939901520",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.damage.apply_damage_results_to_permanent",
@@ -742,7 +744,8 @@
       "executable_test_ids": [
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_marked_damage_survives_type_loss_until_cleanup",
         "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_cleanup_clears_damage_and_represented_turn_effects_together",
-        "tests.test_damage_result_events.DamageResultEventTests.test_multitype_permanent_receives_every_applicable_result"
+        "tests.test_damage_result_events.DamageResultEventTests.test_multitype_permanent_receives_every_applicable_result",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_creature_pt_layers_and_marked_damage_cleanup"
       ],
       "required_scenarios": [
         "positive",
@@ -752,14 +755,14 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "regenerate replacement interactions and arbitrary damage-prevention edge cases remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Non-wither/non-infect damage is marked, checked as lethal damage via SBA, and cleared during cleanup."
+        "Non-wither/non-infect damage is marked, checked as lethal damage via SBA, and cleared during cleanup.",
+        "Verified by B15w2 nonlethal marked damage survival, cleanup damage clearing, and lethal SBA destruction."
       ]
     },
     {

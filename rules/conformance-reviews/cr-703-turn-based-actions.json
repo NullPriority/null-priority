@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 703 — Turn-based actions",
+  "family": "CR 703 \u2014 Turn-based actions",
   "cases": [
     {
       "rule_id": "703",
@@ -444,14 +444,22 @@
       "rule_id": "703.4m",
       "rule_text_sha256": "8e515caa2d90a05be091c2d13c23e2f3ab2923126d82f4e2cc681a4106a9f64a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._apply_combat_assignments"
+        "quorune.engine.CommanderEngine._apply_combat_assignments",
+        "quorune.damage.resolve_damage_batch",
+        "quorune.combat_damage_engine_adapter.combat_damage_proposals"
       ],
       "executable_test_ids": [
-        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously"
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_damage_replacement_choices_follow_apnap",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_fixed_prevention_applies_per_controller",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_protection_prevents_player_and_colored_permanent_damage",
+        "tests.test_rules_b4w2_morph_sba.RulesB4w2Tests.test_b4w2_703_4m_combat_damage_tba_simultaneous_no_stack_or_priority",
+        "tests.test_rules_b4w2_morph_sba.RulesB4w2Tests.test_b4w2_703_4m_multiplayer_damage_tba_simultaneous_across_defenders"
       ],
       "required_scenarios": [
         "positive",
@@ -460,13 +468,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "interaction",
+        "multiplayer"
       ],
-      "blockers": [
-        "universal_simultaneous_damage_replacement_prevention_batch_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Mirrors CR 510.2 (blocked) in cr-510.json."
+        "Turn-based action mirrors verified passing CR 510.2 (cr-510.json). All 5 CR 510.2 tests (task-44, 5/5 OK) and 2 dedicated CR 703.4m stackless/simultaneous TBA tests (task-82, 4/4 OK in test_rules_b4w2_morph_sba) passed live."
       ]
     },
     {

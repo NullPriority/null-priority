@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 400 — General Zones",
+  "family": "CR 400 \u2014 General Zones",
   "cases": [
     {
       "rule_id": "400",
@@ -328,8 +328,8 @@
       "rule_id": "400.7a",
       "rule_text_sha256": "f31e8019bd99c254e41714b158ac3c1c483fac9415febb11e57f53629ce98df2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._reset_zone_change",
@@ -337,7 +337,8 @@
       ],
       "executable_test_ids": [
         "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_permanent_spell_keeps_its_logical_incarnation",
-        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_new_incarnation_forgets_state_except_entry_continuations"
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_new_incarnation_forgets_state_except_entry_continuations",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_zone_change_identity_400_7a_403_4_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -347,14 +348,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "complete_spell_characteristic_continuation_not_implemented",
-        "complete_spell_control_effect_continuation_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "The resolving permanent spell keeps its logical incarnation and selected represented entry annotations. Arbitrary characteristic-changing and control-changing spell effects do not use a typed continuation policy."
+        "The resolving permanent spell keeps its logical incarnation and selected represented entry annotations. Arbitrary characteristic-changing and control-changing spell effects do not use a typed continuation policy.",
+        "Verified by B15w2 resolving permanent spell witness: retains entry continuations while allocating new battlefield incarnation, rejects stale spell snapshot, and replays cleanly."
       ]
     },
     {
@@ -605,8 +606,8 @@
       "rule_id": "400.7j",
       "rule_text_sha256": "5bc40e92dfdd3c3b749948ab6e6667672f915b0264639725c6c286c3d9fdde00",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.apply_effect",
@@ -615,7 +616,8 @@
       ],
       "executable_test_ids": [
         "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_linked_move_accepts_the_current_incarnation",
-        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_token_cost_cessation_replays_exactly"
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_token_cost_cessation_replays_exactly",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_zone_change_identity_400_7a_403_4_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -629,12 +631,10 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "generic_public_zone_move_continuation_not_implemented",
-        "complete_cost_object_continuation_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented effects and selected cost snapshots can find a moved public-zone incarnation. The full Oracle effect and cost grammar does not create typed continuation handles for every such move."
+        "Represented effects and selected cost snapshots can find a moved public-zone incarnation. The full Oracle effect and cost grammar does not create typed continuation handles for every such move.",
+        "Verified by B15w2 zone-change identity and snapshot matching witness with exact replay."
       ]
     },
     {

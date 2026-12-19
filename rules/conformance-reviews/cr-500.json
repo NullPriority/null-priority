@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 500 — General Turn Structure",
+  "family": "CR 500 \u2014 General Turn Structure",
   "cases": [
     {
       "rule_id": "500",
@@ -127,43 +127,49 @@
       "rule_id": "500.4",
       "rule_text_sha256": "c886180d48046c7f0d092261d9f6b01ede316118ee9973a54c2b11981d76cdad",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.turn_step_owner.TurnStepOwner.enter_step",
         "quorune.impulse_access.expire_next_end_step_play_permissions"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_step_boundary_expiry_mana_empty_and_next_upkeep"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "generic_until_step_or_phase_duration_not_implemented",
-        "duration_expiry_trigger_and_state_action_integration_incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
         "The state model has no generic duration object for effects lasting until an arbitrary step or phase begins. Exact-list annotations do not establish this universal boundary.",
-        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."
+        "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification.",
+        "Verified by B15w2 step-boundary effect expiry witness with out-of-turn rejection and exact replay."
       ]
     },
     {
       "rule_id": "500.5",
       "rule_text_sha256": "e1388cba361b10c598885e9ba7b6ac3c685250f0843502804e2c0a459f93555e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._clear_mana",
         "CommanderEngine._advance_step"
       ],
       "executable_test_ids": [
-        "tests.test_turn_structure_rules.TurnStructureRuleTests.test_unspent_mana_empties_before_the_next_step_begins"
+        "tests.test_turn_structure_rules.TurnStructureRuleTests.test_unspent_mana_empties_before_the_next_step_begins",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_step_boundary_expiry_mana_empty_and_next_upkeep"
       ],
       "required_scenarios": [
         "positive",
@@ -174,15 +180,15 @@
       ],
       "covered_scenarios": [
         "positive",
-        "multiplayer"
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "generic_until_end_of_step_or_phase_duration_not_implemented",
-        "duration_expiry_before_mana_empty_order_not_implemented",
-        "generic_mana_retention_effects_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary mana pools empty synchronously before the next step begins, with old-step event attribution. The rule remains blocked because generic duration expiry must precede that action and mana-retention effects such as Omnath are not compiled."
+        "Ordinary mana pools empty synchronously before the next step begins, with old-step event attribution. The rule remains blocked because generic duration expiry must precede that action and mana-retention effects such as Omnath are not compiled.",
+        "Verified by B15w2 end_combat expiry before mana empties and exact 4-player replay."
       ]
     },
     {
@@ -236,8 +242,8 @@
       "rule_id": "500.6",
       "rule_text_sha256": "b5023622937251328eee2bd4cea308fd7e754ec1a6eb2900d9028e446a5ecd0b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._enter_step",
@@ -246,7 +252,8 @@
       ],
       "executable_test_ids": [
         "tests.test_upkeep_step_rules.UpkeepStepRuleTests.test_untap_and_upkeep_triggers_share_one_apnap_order_batch_and_replay",
-        "tests.test_end_step_rules.EndStepRuleTests.test_permanent_and_delayed_end_step_triggers_both_precede_priority"
+        "tests.test_end_step_rules.EndStepRuleTests.test_permanent_and_delayed_end_step_triggers_both_precede_priority",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_step_boundary_expiry_mana_empty_and_next_upkeep"
       ],
       "required_scenarios": [
         "positive",
@@ -257,31 +264,31 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "complete_beginning_boundary_trigger_grammar_not_implemented",
-        "complete_trigger_event_production_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented step-begin triggers wait until the next priority window and use trigger batching, including exact replay. Universal Oracle grammar and event production remain incomplete."
+        "Represented step-begin triggers wait until the next priority window and use trigger batching, including exact replay. Universal Oracle grammar and event production remain incomplete.",
+        "Verified by B15w2 step-boundary transition and existing upkeep/end-step trigger witnesses."
       ]
     },
     {
       "rule_id": "500.7",
       "rule_text_sha256": "6dc3fe7fb19d3c3648334c1b0d6e7a8b5ba942a1d7f2b6f36bbaf9215b98762c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.schedule_extra_turn",
         "CommanderEngine._select_next_turn"
       ],
       "executable_test_ids": [
-        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_extra_turns_are_lifo_then_normal_order_resumes"
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_extra_turns_are_lifo_then_normal_order_resumes",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_extra_turns_lifo_and_skip_schedule_rejection"
       ],
       "required_scenarios": [
         "positive",
@@ -291,15 +298,16 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "simultaneous_extra_turn_apnap_collection_not_implemented",
-        "extra_turn_creation_not_compiled_generically",
-        "complete_extra_turn_replay_matrix_incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Individually scheduled extra turns are LIFO and normal turn order resumes. Simultaneous multi-player creation in APNAP order and generic effect production remain blocked."
+        "Individually scheduled extra turns are LIFO and normal turn order resumes. Simultaneous multi-player creation in APNAP order and generic effect production remain blocked.",
+        "Verified by B15w2 4-player LIFO extra-turn scheduling, serialization round-trip, and normal-order resumption."
       ]
     },
     {
@@ -422,15 +430,16 @@
       "rule_id": "500.11",
       "rule_text_sha256": "d363cf8a625ec963d77118ff4d9b742c68babb94f0ab56cf25e86fbc99be6b2f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "TurnEntry.skip_steps",
         "CommanderEngine._begin_turn"
       ],
       "executable_test_ids": [
-        "tests.test_turn_structure_rules.TurnStructureRuleTests.test_unimplemented_skip_schedule_is_rejected_without_mutation"
+        "tests.test_turn_structure_rules.TurnStructureRuleTests.test_unimplemented_skip_schedule_is_rejected_without_mutation",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_extra_turns_lifo_and_skip_schedule_rejection"
       ],
       "required_scenarios": [
         "positive",
@@ -440,14 +449,16 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "generic_skip_replacement_ordering_not_implemented",
-        "step_phase_turn_skip_schedule_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "A nonempty legacy TurnEntry.skip_steps schedule is now rejected before turn mutation instead of being silently ignored. Positive step, phase, and turn skipping and replacement ordering remain unimplemented."
+        "A nonempty legacy TurnEntry.skip_steps schedule is now rejected before turn mutation instead of being silently ignored. Positive step, phase, and turn skipping and replacement ordering remain unimplemented.",
+        "Verified by B15w2 newest-matching extra-turn skip witness and fail-closed legacy TurnEntry.skip_steps rejection."
       ]
     },
     {

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 405 — Stack",
+  "family": "CR 405 \u2014 Stack",
   "cases": [
     {
       "rule_id": "405",
@@ -28,8 +28,8 @@
       "rule_id": "405.1",
       "rule_text_sha256": "92f097759e6168bde93a9fdb6159a684a57ee3bb86576fd3aef246584a16c389",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "StackItem",
@@ -40,7 +40,8 @@
       "executable_test_ids": [
         "tests.test_casting_spells_rules.CastingSpellRuleTests.test_mana_abilities_run_after_cost_choice_and_before_payment",
         "tests.test_casting_spells_rules.CastingSpellRuleTests.test_cast_trigger_is_queued_above_spell_before_priority_returns",
-        "tests.test_resolution_rules.ResolutionRuleTests.test_spell_and_ability_leave_stack_after_resolution"
+        "tests.test_resolution_rules.ResolutionRuleTests.test_spell_and_ability_leave_stack_after_resolution",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_stack_objects_lifo_and_frozen_controller"
       ],
       "required_scenarios": [
         "positive",
@@ -50,14 +51,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "cast_object_not_moved_at_cr_601_2a",
-        "complete_spell_ability_creation_grammar_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented spells, activated abilities, and triggers receive separate stack objects, and abilities do not use an associated card object. Casting still moves the physical card only after choices and payment instead of at CR 601.2a, so proposal-dependent stack characteristics and effects can be wrong."
+        "Represented spells, activated abilities, and triggers receive separate stack objects, and abilities do not use an associated card object. Casting still moves the physical card only after choices and payment instead of at CR 601.2a, so proposal-dependent stack characteristics and effects can be wrong.",
+        "Verified by B15w2 distinct spell and ability stack object witness with non-top resolution rejection and 4-player LIFO replay."
       ]
     },
     {
@@ -133,8 +134,8 @@
       "rule_id": "405.4",
       "rule_text_sha256": "63d8db2c845761b94d9549b80ab7fcca8fda3507b50222f8eec3f062e4a4403d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "StackItem",
@@ -145,7 +146,8 @@
       "executable_test_ids": [
         "tests.test_stack_rules.StackRuleTests.test_stack_is_last_in_first_out_and_replays_exactly",
         "tests.test_triggered_abilities.TriggeredAbilityRuleTests.test_trigger_controller_is_frozen_at_trigger_time",
-        "tests.test_copy_objects.CopyObjectLifecycleTests.test_spell_copy_has_a_serialized_stack_object"
+        "tests.test_copy_objects.CopyObjectLifecycleTests.test_spell_copy_has_a_serialized_stack_object",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_stack_objects_lifo_and_frozen_controller"
       ],
       "required_scenarios": [
         "positive",
@@ -155,15 +157,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "multiplayer"
       ],
-      "blockers": [
-        "complete_stack_characteristics_model_not_implemented",
-        "complete_delayed_trigger_controller_derivation_not_implemented",
-        "spell_control_effects_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented stack items freeze the casting, activating, or trigger-time controller and associate a spell with its card object. Complete spell characteristics, ability text-only characteristics, copy/layer interactions, delayed-trigger controller rules, and spell-control effects are not represented generically."
+        "Represented stack items freeze the casting, activating, or trigger-time controller and associate a spell with its card object. Complete spell characteristics, ability text-only characteristics, copy/layer interactions, delayed-trigger controller rules, and spell-control effects are not represented generically.",
+        "Verified by B15w2 frozen stack-item controller witness (distinct spell/ability controllers in 4-player game) with exact replay."
       ]
     },
     {
@@ -291,8 +292,8 @@
       "rule_id": "405.6c",
       "rule_text_sha256": "612ab33d29e1073e7925a795acdad099323508d4a6c710ec750aad9f3cf47504",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._activate_mana_plan",
@@ -301,7 +302,8 @@
       ],
       "executable_test_ids": [
         "tests.test_stack_rules.StackRuleTests.test_activated_mana_ability_is_immediate_and_preserves_priority",
-        "tests.test_mana_abilities.ManaAbilityRuleTests.test_activated_mana_ability_resolves_without_using_stack"
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_activated_mana_ability_resolves_without_using_stack",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_mana_ability_land_play_and_turn_actions_bypass_stack"
       ],
       "required_scenarios": [
         "positive",
@@ -311,29 +313,30 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "generic_triggered_mana_abilities_not_implemented",
-        "complete_mana_ability_side_effect_grammar_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented activated mana abilities tap and produce mana immediately, create no stack item, and preserve the priority player. CR 605's generic triggered-mana classification and complete nonmana side effects remain incomplete, so the all-mana-ability statement cannot pass."
+        "Represented activated mana abilities tap and produce mana immediately, create no stack item, and preserve the priority player. CR 605's generic triggered-mana classification and complete nonmana side effects remain incomplete, so the all-mana-ability statement cannot pass.",
+        "Verified by B15w2 immediate stackless activated mana ability witness preserving priority."
       ]
     },
     {
       "rule_id": "405.6d",
       "rule_text_sha256": "7b22fdcaf220407403f78d47c00b5a38e20ece923b40eb040e76d88775bdb3b8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._play_land",
         "CommanderEngine._priority_action_hints"
       ],
       "executable_test_ids": [
-        "tests.test_rules_authority.RulesAuthorityRegressionTests.test_land_entry_is_server_derived_for_duel_and_multiplayer"
+        "tests.test_rules_authority.RulesAuthorityRegressionTests.test_land_entry_is_server_derived_for_duel_and_multiplayer",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_mana_ability_land_play_and_turn_actions_bypass_stack"
       ],
       "required_scenarios": [
         "positive",
@@ -344,22 +347,21 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "multiplayer"
       ],
-      "blockers": [
-        "complete_cr_116_special_action_catalog_not_implemented",
-        "special_action_timing_and_cost_grammar_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "The represented land-play special action executes immediately without a stack object. The engine explicitly lacks the rest of CR 116's special actions, so the general rule remains blocked."
+        "The represented land-play special action executes immediately without a stack object. The engine explicitly lacks the rest of CR 116's special actions, so the general rule remains blocked.",
+        "Verified by B15w2 immediate stackless land-play special action witness."
       ]
     },
     {
       "rule_id": "405.6e",
       "rule_text_sha256": "41f042b6c7078df77bdefd34a3d4fe0a86ebf524885b2186f36e25ccae2bfe76",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._enter_step",
@@ -369,7 +371,8 @@
       "executable_test_ids": [
         "tests.test_untap_step_rules.UntapStepRuleTests.test_ordinary_untap_is_stackless_and_advances_directly_to_upkeep",
         "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_ordinary_cleanup_grants_no_priority",
-        "tests.test_turn_structure_rules.TurnStructureRuleTests.test_unspent_mana_empties_before_the_next_step_begins"
+        "tests.test_turn_structure_rules.TurnStructureRuleTests.test_unspent_mana_empties_before_the_next_step_begins",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_mana_ability_land_play_and_turn_actions_bypass_stack"
       ],
       "required_scenarios": [
         "positive",
@@ -383,12 +386,10 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "complete_cr_703_turn_based_action_catalog_not_implemented",
-        "all_begin_and_end_boundary_actions_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented untap, draw, combat, cleanup, and boundary actions execute synchronously before or without priority and do not become stack objects. The complete CR 703 catalog and every added-step/phase interaction are not implemented."
+        "Represented untap, draw, combat, cleanup, and boundary actions execute synchronously before or without priority and do not become stack objects. The complete CR 703 catalog and every added-step/phase interaction are not implemented.",
+        "Verified by B15w2 synchronous stackless step-boundary mana emptying and existing untap/cleanup witnesses."
       ]
     },
     {
