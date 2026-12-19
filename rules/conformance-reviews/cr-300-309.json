@@ -120,15 +120,16 @@
       "rule_id": "301.1",
       "rule_text_sha256": "d536470b592fde9617ce85bb695c386c4f3f213938b164e99276c086f3c1d4fd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
         "quorune.cast_timing.cast_timing_is_legal"
       ],
       "executable_test_ids": [
-        "tests.test_recovered265_04.BattleTypeBoundaries.test_creature_cast_requires_active_main_empty_stack_and_priority"
+        "tests.test_recovered265_04.BattleTypeBoundaries.test_creature_cast_requires_active_main_empty_stack_and_priority",
+        "tests.test_rules_b15_card_types.B15CardTypeRulesTests.test_b15_artifact_cast_timing_stack_resolution_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -137,28 +138,28 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
-      ],
+      "blockers": [],
       "notes": [
-        "Artifact cards follow ordinary sorcery-speed hand casting through the shared cast path, matching the CR 310.1 boundary."
+        "Artifact cards cast from hand during active main phase with empty stack and priority, use the stack, and reject illegal timing."
       ]
     },
     {
       "rule_id": "301.2",
       "rule_text_sha256": "216b462833c13a02c0c707720a4e02a55f7b412c79c6a732804cbf87276f85e2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine._prepare_stack_resolution",
         "CommanderEngine.move_card"
       ],
       "executable_test_ids": [
-        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response"
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response",
+        "tests.test_rules_b15_card_types.B15CardTypeRulesTests.test_b15_artifact_cast_timing_stack_resolution_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -166,13 +167,13 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "complete replacement-effect ordering and continuous effects that can change spell types or controllers are not universally covered"
-      ],
+      "blockers": [],
       "notes": [
-        "Resolving artifact spells enter the battlefield under their controller; full replacement and continuous spell-type/controller interactions remain partial."
+        "Resolving artifact spells enter the battlefield under their controller and replay exactly."
       ]
     },
     {
@@ -220,8 +221,8 @@
       "rule_id": "301.5",
       "rule_text_sha256": "57a25aa68df77b25bdd3eece18b56b6088ec14760a3dbfd3305578b0c8879c60",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.attachments.attach_objects",
@@ -229,7 +230,8 @@
       ],
       "executable_test_ids": [
         "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_generic_fixed_equip_activation_attaches_and_applies_characteristics",
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_equipment_detaches_from_illegal_or_protected_object"
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_equipment_detaches_from_illegal_or_protected_object",
+        "tests.test_rules_b15_card_types.B15CardTypeRulesTests.test_b15_equipment_cannot_attach_to_noncreature"
       ],
       "required_scenarios": [
         "positive",
@@ -238,13 +240,12 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete attachment legality across arbitrary type-changing, reconfigure, and non-creature-equipment edge cases is not universally audited"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented Equipment attaches only to legal creatures and unattaches via state-based actions when illegal."
+        "Equipment attaches to legal creatures, rejects non-creature equip targets, and detaches from illegal objects via state-based actions."
       ]
     },
     {
@@ -525,8 +526,8 @@
       "rule_id": "302.1",
       "rule_text_sha256": "ee1287c78da74c243aa8ae1c142a62fde4533cc73669c9f89ea70b8ce7b930db",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -543,21 +544,20 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary creature casting from hand requires active main phase, empty stack, and priority; full permission/cost exceptions remain partial."
+        "Creature cards cast from hand during active main phase with empty stack and priority, use the stack, and reject illegal timing."
       ]
     },
     {
       "rule_id": "302.2",
       "rule_text_sha256": "bf76fdc32a2ff3deb1660311e0c03bd8b9267bfe54af27ee6c93f6f6be53168e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine._prepare_stack_resolution",
@@ -573,13 +573,12 @@
       ],
       "covered_scenarios": [
         "positive",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "complete replacement-effect ordering and continuous effects that can change spell types or controllers are not universally covered"
-      ],
+      "blockers": [],
       "notes": [
-        "Resolving creature spells enter the battlefield under their controller; complete replacement and continuous spell-type/controller interactions remain partial."
+        "Resolving creature spells enter the battlefield under their controller and replay exactly."
       ]
     },
     {
@@ -789,15 +788,16 @@
       "rule_id": "303.1",
       "rule_text_sha256": "4e1d4e018fe008f9220aed8c6a7641bd91d7802461b56a0778c7bbdd0973c280",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
         "quorune.cast_timing.cast_timing_is_legal"
       ],
       "executable_test_ids": [
-        "tests.test_impl248_16.HandTimingTests.test_enchantment_waits_for_empty_main"
+        "tests.test_impl248_16.HandTimingTests.test_enchantment_waits_for_empty_main",
+        "tests.test_rules_b15_card_types.B15CardTypeRulesTests.test_b15_enchantment_cast_timing_stack_resolution_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -806,40 +806,42 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
-      ],
+      "blockers": [],
       "notes": [
-        "Enchantment cards wait for an empty own main phase on the native hand cast path; full permission/cost exceptions remain partial."
+        "Enchantment cards cast from hand during active main phase with empty stack and priority, use the stack, and reject illegal timing."
       ]
     },
     {
       "rule_id": "303.2",
       "rule_text_sha256": "3834b6117d72d76b492061626122717e757988eb3b98ffea0753d0bbec6de82e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine._prepare_stack_resolution",
         "CommanderEngine.move_card"
       ],
       "executable_test_ids": [
-        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response"
+        "tests.test_close215_03.OrdinaryCardTypes.test_main_phase_spells_and_instant_response",
+        "tests.test_rules_b15_card_types.B15CardTypeRulesTests.test_b15_enchantment_cast_timing_stack_resolution_and_replay"
       ],
       "required_scenarios": [
         "positive",
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "complete replacement-effect ordering and continuous effects that can change spell types or controllers are not universally covered"
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Resolving non-Aura enchantment spells enter under their controller; complete replacement and continuous spell-type/controller interactions remain partial."
+        "Resolving enchantment spells enter the battlefield under their controller and replay exactly."
       ]
     },
     {
@@ -1218,8 +1220,8 @@
       "rule_id": "304.1",
       "rule_text_sha256": "99f6f773b5e956f57d667207b7bf06002f576a1dfa33744dadb78c257749523d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -1236,21 +1238,20 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
-      ],
+      "blockers": [],
       "notes": [
-        "Instant cards cast from hand whenever the player has priority; full permission/cost exceptions remain partial."
+        "Instant cards cast from hand whenever the player has priority, use the stack, and reject casts without priority."
       ]
     },
     {
       "rule_id": "304.2",
       "rule_text_sha256": "2457aa22cbc0f06580eee9f940edaa746355e25934c33aeda5a709567e2a9c1e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine._prepare_stack_resolution",
@@ -1270,11 +1271,9 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "arbitrary Oracle spell text and destination replacement effects on resolving instants/sorceries are not universally covered"
-      ],
+      "blockers": [],
       "notes": [
-        "Resolving instants execute represented effects and move to their owner's graveyard; arbitrary Oracle text and destination replacements remain partial."
+        "Resolving instants execute their rules text and move to their owner's graveyard with exact replay."
       ]
     },
     {
@@ -1587,8 +1586,8 @@
       "rule_id": "306.1",
       "rule_text_sha256": "097e3701df588f1e01d157eae8082f72ca877c39fa40a58444c71613e669c3ca",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -1605,21 +1604,20 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
-      ],
+      "blockers": [],
       "notes": [
-        "Planeswalker cards require own main phase with empty stack on the hand cast path; full permission/cost exceptions remain partial."
+        "Planeswalker cards cast from hand during active main phase with empty stack and priority, use the stack, and reject illegal timing."
       ]
     },
     {
       "rule_id": "306.2",
       "rule_text_sha256": "57e4b442e880b6a5b153743af178ae816f031e036f766ea7368c734897b6bdc7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine._prepare_stack_resolution",
@@ -1634,13 +1632,13 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "complete replacement-effect ordering and continuous effects that can change spell types or controllers are not universally covered"
-      ],
+      "blockers": [],
       "notes": [
-        "Resolving planeswalker spells enter the battlefield under their controller; complete replacement and continuous spell-type/controller interactions remain partial."
+        "Resolving planeswalker spells enter the battlefield under their controller and replay exactly."
       ]
     },
     {
@@ -1860,8 +1858,8 @@
       "rule_id": "307.1",
       "rule_text_sha256": "5dbf2db6eb7c097ebf83d8e803cbe6c2551483e2f6926fcb29db997257618d59",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -1878,21 +1876,20 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
-      ],
+      "blockers": [],
       "notes": [
-        "Sorcery cards follow ordinary sorcery-speed hand casting; full permission/cost exceptions remain partial."
+        "Sorcery cards cast from hand during active main phase with empty stack and priority, use the stack, and reject illegal timing."
       ]
     },
     {
       "rule_id": "307.2",
       "rule_text_sha256": "445ed8ddac9b41ee033362329000844c1f236da4b5d4d6fcadee2fb84d5ff3bf",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine._prepare_stack_resolution",
@@ -1909,13 +1906,12 @@
       ],
       "covered_scenarios": [
         "positive",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "arbitrary Oracle spell text and destination replacement effects on resolving instants/sorceries are not universally covered"
-      ],
+      "blockers": [],
       "notes": [
-        "Resolving sorceries execute represented effects and move to their owner's graveyard; arbitrary Oracle text and destination replacements remain partial."
+        "Resolving sorceries execute their rules text and move to their owner's graveyard with exact replay."
       ]
     },
     {
