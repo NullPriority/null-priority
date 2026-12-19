@@ -301,6 +301,7 @@ class CanonicalPrecon:
         return {
             "provider": "mtgjson",
             "precon_id": self.precon_id,
+            "name": self.name,
             "file_name": self.file_name,
             "code": self.code,
             "release_date": self.release_date,
@@ -404,9 +405,16 @@ def _parse_card_group(raw_cards: Any, board: str) -> list[MtgjsonCardRef]:
         if not isinstance(raw, Mapping):
             continue
         name = str(raw.get("name") or "").strip()
-        count = raw.get("count", 1)
-        if not name or type(count) is not int or count < 1:
-            raise MtgjsonPreconError(f"Malformed MTGJSON card entry in {board!r}")
+        if board == "tokens":
+            # Token quantities in MTGJSON reflect boxed cardboard copies, not a
+            # gameplay or deck-construction constraint.
+            count = 1
+            if not name:
+                raise MtgjsonPreconError(f"Malformed MTGJSON card entry in {board!r}")
+        else:
+            count = raw.get("count", 1)
+            if not name or type(count) is not int or count < 1:
+                raise MtgjsonPreconError(f"Malformed MTGJSON card entry in {board!r}")
         identifiers = raw.get("identifiers")
         ident_map = identifiers if isinstance(identifiers, Mapping) else {}
         set_code = str(raw.get("setCode") or "").strip().casefold() or None
@@ -559,6 +567,7 @@ def resolve_precon_cards(
         "normalized_name": 0,
         "unresolved": 0,
     }
+    seen_tokens: set[tuple[str, str | None, str | None, str | None, str | None]] = set()
     for ref in precon.cards:
         # Tokens are non-deck reference objects; resolve when present in Scryfall
         # but never block playability if a printing-specific token row is absent.
@@ -587,15 +596,29 @@ def resolve_precon_cards(
                 )
         else:
             resolved_name = record.name
-        token_oracle_id = (
-            record.oracle_id
-            if ref.board == "tokens" and record is not None and record.layout in {"token", "double_faced_token"}
-            else None
-        )
+        if ref.board == "tokens":
+            if record is not None and record.layout in {"token", "double_faced_token"}:
+                token_oracle_id = record.oracle_id
+            else:
+                token_oracle_id = ref.scryfall_oracle_id
+            token_key = (
+                token_oracle_id or normalize_card_name(resolved_name),
+                printing.scryfall_id if printing else None,
+                printing.set_code if printing else None,
+                printing.collector_number if printing else None,
+                printing.finish if printing else None,
+            )
+            if token_key in seen_tokens:
+                continue
+            seen_tokens.add(token_key)
+            quantity = 1
+        else:
+            token_oracle_id = None
+            quantity = ref.quantity
         entries.append(
             DeckEntry(
                 name=resolved_name,
-                quantity=ref.quantity,
+                quantity=quantity,
                 board=ref.board,
                 printing=printing,
                 token_oracle_id=token_oracle_id,

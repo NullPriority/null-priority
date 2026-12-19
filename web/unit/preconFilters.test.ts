@@ -4,6 +4,7 @@ import {
   buildPreconQueryParams,
   EMPTY_PRECON_FILTERS,
   formatColorIdentity,
+  preconProvenanceLabel,
   preconReadinessDetail,
   preconReadinessLabel,
   togglePreconColor,
@@ -58,5 +59,31 @@ test("readiness labels and details stay honest", () => {
       format_valid: true,
     }),
     /2 cards missing from the active Scryfall catalog/,
+  );
+});
+
+test("preconProvenanceLabel formats provenance chip copy cleanly", () => {
+  assert.equal(
+    preconProvenanceLabel({
+      provider: "mtgjson",
+      precon_id: "simicpartners_cmm",
+      name: "Simic Partners Precon",
+      code: "cmm",
+      release_date: "2023-08-04",
+      source_url: "https://mtgjson.com/api/v5/decks/SimicPartners_CMM.json",
+      fetched_at: "2026-12-19T00:00:00Z",
+    }),
+    "Based on Simic Partners Precon (CMM)",
+  );
+  assert.equal(
+    preconProvenanceLabel({
+      provider: "mtgjson",
+      precon_id: "simicpartners_cmm",
+      code: "",
+      release_date: "2023-08-04",
+      source_url: "https://mtgjson.com/api/v5/decks/SimicPartners_CMM.json",
+      fetched_at: "2026-12-19T00:00:00Z",
+    }),
+    "Based on simicpartners_cmm",
   );
 });

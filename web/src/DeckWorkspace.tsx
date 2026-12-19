@@ -21,6 +21,7 @@ import { CodexDeckTools } from "./CodexDeckTools";
 import { DeckComboPanel } from "./DeckComboPanel";
 import { blankPrimer, DeckPrimerEditor } from "./DeckPrimer";
 import { artworkPath, savedDeckPath, type LobbyNavigationGuard } from "./lobbyRoutes";
+import { preconProvenanceLabel } from "./preconFilters";
 import "./deck-workspace.css";
 import "./deck-discovery.css";
 
@@ -514,6 +515,11 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
             {archived && " · Read only"}
             {dirty && (revision ? " · Unsaved changes" : "Unsaved changes")}
           </span>}
+          {revision?.precon_source && (
+            <span className="precon-provenance-chip" data-testid="precon-provenance-chip">
+              {preconProvenanceLabel(revision.precon_source)}
+            </span>
+          )}
         </div>
         {revision && !archived && <DeckActivity deck={activity?.id === revision.id ? activity : revision} />}
         {!meridian && <div className="deck-workspace-heading-actions">

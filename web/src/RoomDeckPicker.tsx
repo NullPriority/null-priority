@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import type { DeckTileData, FollowedDeck, PreconSummary, SavedDeck } from "./api";
+import { cardImageUrl } from "./CardSurface";
 import { savedDeckOptionLabel } from "./deckOptionLabel";
 
 const collections = ["saved", "followed", "liked", "precon"] as const;
@@ -16,11 +17,12 @@ function sharedOptions(items: FollowedDeck[], source: "followed" | "liked") {
   return items.flatMap(({ id, deck }) => deck ? [{ ...deck, id: source + ":" + id }] : []);
 }
 
-function preconOptions(items: PreconSummary[]): DeckTileData[] {
+export function preconOptions(items: PreconSummary[]): DeckTileData[] {
   return items.map((precon) => ({
     id: "precon:" + precon.id,
     name: precon.name,
     commanders: precon.commanders,
+    commander_art: precon.commander_art,
     format: "commander",
     creator: [precon.code, precon.year].filter(Boolean).join(" "),
   }));
@@ -120,5 +122,39 @@ export function RoomDeckPicker({ saved, followed, liked, precons = [], selectedI
           onClick={() => changePage(current + 1)}>›</button>
       </div>}
     </div>
+    {active === "precon" && visible.length > 0 && (
+      <div className="room-precon-tiles" role="list" aria-label="Commander precons">
+        {visible.map(deck => {
+          const isSelected = deck.id === selectedId;
+          return <button
+            key={deck.id}
+            type="button"
+            className="room-precon-tile"
+            aria-pressed={isSelected}
+            disabled={busy}
+            onClick={() => choose(deck.id)}
+          >
+            <span className="room-precon-tile-art" aria-hidden="true">
+              {deck.commander_art && deck.commander_art.length > 0
+                ? deck.commander_art.map(({ cid, name }) => (
+                  <img
+                    key={cid}
+                    alt=""
+                    loading="lazy"
+                    src={cardImageUrl({ n: name, cid }, "art_crop")}
+                    onError={(event) => { event.currentTarget.hidden = true; }}
+                  />
+                ))
+                : <span className="room-precon-tile-placeholder">{deck.creator || "Precon"}</span>}
+            </span>
+            <span className="room-precon-tile-copy">
+              <strong>{deck.name}</strong>
+              {deck.commanders.length > 0 && <small>{deck.commanders.join(" · ")}</small>}
+              {deck.creator && <small className="room-precon-tile-meta">{deck.creator}</small>}
+            </span>
+          </button>;
+        })}
+      </div>
+    )}
   </div>;
 }

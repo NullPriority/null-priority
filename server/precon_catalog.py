@@ -21,6 +21,7 @@ from quorune.mtgjson_precons import (
     load_precon_cache,
     resolve_precon_cards,
 )
+from .deck_discovery import add_commander_art
 from .deck_readiness import assess_deck, compact_deck_preflight, has_integrity_blocker, programs_ready
 from .store_errors import StoreNotFound
 
@@ -35,6 +36,7 @@ class PreconEntry:
     readiness: dict[str, Any]
     format_issues: tuple[str, ...]
     total_cards: int
+    commander_art: tuple[dict[str, str], ...] = ()
 
     @property
     def precon(self) -> CanonicalPrecon:
@@ -50,9 +52,10 @@ class PreconEntry:
             "year": precon.year,
             "deck_type": precon.deck_type,
             "commanders": list(self.resolved.deck.commanders),
+            **({"commander_art": [dict(item) for item in self.commander_art]} if self.commander_art else {}),
             "color_identity": list(self.resolved.color_identity),
             "total_cards": self.total_cards,
-            "token_count": sum(e.quantity for e in self.resolved.deck.entries if e.board == "tokens"),
+            "token_count": sum(1 for e in self.resolved.deck.entries if e.board == "tokens"),
             "readiness": {
                 "status": self.readiness_status,
                 "programs_ready": bool(self.readiness.get("programs_ready")),
@@ -228,12 +231,16 @@ class PreconCatalog:
                 total = sum(
                     e.quantity for e in resolved.deck.entries if e.board in {"commander", "mainboard"}
                 )
+                art_carrier: dict[str, Any] = {"commanders": list(resolved.deck.commanders)}
+                add_commander_art([art_carrier], card_db)
+                commander_art = tuple(art_carrier.get("commander_art") or ())
                 entry = PreconEntry(
                     resolved=resolved,
                     readiness_status=status,
                     readiness=preflight,
                     format_issues=format_issues,
                     total_cards=total,
+                    commander_art=commander_art,
                 )
                 entries[precon.precon_id] = entry
                 ordered_list.append(entry)

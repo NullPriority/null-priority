@@ -1,4 +1,4 @@
-import type { PreconReadiness, PreconReadinessStatus } from "./api";
+import type { PreconProvenance, PreconReadiness, PreconReadinessStatus } from "./api";
 
 export const PRECON_COLORS = ["W", "U", "B", "R", "G", "C"] as const;
 export type PreconColorFilter = typeof PRECON_COLORS[number];
@@ -95,4 +95,10 @@ export function preconReadinessDetail(readiness: PreconReadiness): string {
 
 export function formatColorIdentity(colors: readonly string[]): string {
   return colors.length ? colors.join("") : "C";
+}
+
+export function preconProvenanceLabel(source: PreconProvenance): string {
+  const name = source.name?.trim() || source.precon_id?.trim() || "Commander precon";
+  const code = source.code?.trim().toUpperCase();
+  return code ? `Based on ${name} (${code})` : `Based on ${name}`;
 }

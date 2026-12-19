@@ -303,6 +303,7 @@ export type PreconReadinessStatus = "ready" | "partial" | "unsupported" | "unres
 export type PreconProvenance = {
   provider: "mtgjson";
   precon_id?: string;
+  name?: string;
   file_name?: string;
   code: string;
   release_date: string;
