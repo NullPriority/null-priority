@@ -137,9 +137,10 @@ def fixed_public_history_condition(text, *, source_pattern=None):
         if amount>1 and not sacrifice['more']:return None
         kind=sacrifice['types'].removesuffix('s')
         return _condition('permanent_sacrificed',amount=amount,types_all=() if kind=='permanent' else (kind,))
-    life=re.fullmatch(rf'(?P<actor>you|a player|an opponent) (?P<verb>gained|lost)(?: (?P<n>{_N}) or more)? life this turn',text)
+    life=re.fullmatch(rf"(?P<actor>you(?: have|'ve)?|a player|an opponent) (?P<verb>gained|lost)(?: (?P<n>{_N}) or more)? life this turn",text)
     if life:
-        relation={'you':'controller','a player':'any_player','an opponent':'opponents'}[life['actor']]
+        actor = 'you' if life['actor'].startswith('you') else life['actor']
+        relation={'you':'controller','a player':'any_player','an opponent':'opponents'}[actor]
         amount=fixed_number(life['n']) if life['n'] else 1
         return _condition('player_gained_life' if life['verb']=='gained' else 'player_lost_life',relation,amount,
             reduction='sum_amount' if relation=='controller' else 'max_player_amount')

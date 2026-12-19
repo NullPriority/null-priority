@@ -1039,8 +1039,10 @@ def fixed_counter_set_spec_is_closed(
         combat_state=state.attacking is True or state.blocking is True
         if combat_state:
             if (type_shape!=('creature',) or sum((state.attacking is True,state.blocking is True))!=1
-                    or any((state.entered_this_turn,state.counter_name is not None,state.tapped is not None,
+                    or any((state.entered_this_turn,state.tapped is not None,
                         state.enchanted is not None,state.equipped is not None,state.modified is not None,state.monstrous is not None))):return False
+            if state.counter_name is not None and (state.attacking is not True or state.minimum_counter_count != 1):
+                return False
             return not any((query.supertypes_all,query.colors_any,query.keywords_all,query.token is not None,query.tapped is not None))
         if state.attacking is not None or state.blocking is not None:return False
         if state.tapped is not None or sum(
@@ -1195,8 +1197,17 @@ def _fixed_counter_set_query(
         return None
     phrase, state_predicate = state_clause
     if combat_state is not None:
-        if state_predicate is not None:return None
-        state_predicate=combat_state
+        if state_predicate is not None:
+            if (combat_state.attacking is not True or state_predicate.counter_name is None
+                    or state_predicate.minimum_counter_count != 1):
+                return None
+            state_predicate = PermanentStatePredicateSpec(
+                attacking=True,
+                counter_name=state_predicate.counter_name,
+                minimum_counter_count=state_predicate.minimum_counter_count,
+            )
+        else:
+            state_predicate=combat_state
 
     relation = PermanentControllerRelation.ANY
     target_controller: str | None = None

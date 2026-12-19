@@ -14,50 +14,57 @@ from .temporary_ability_grant import decode_temporary_ability_grant
 
 WHITE_CREATURE_PROTECTION_CAPABILITY = "continuous.resolution.white_creature_protection_choice"
 WHITE_CREATURE_PROTECTION_FIELD = "white_creature_protection_color"
+CONTROLLED_CREATURE_PROTECTION_FIELD = "controlled_creature_protection_color"
 
 
-def _white_creature_protection_query(controller):
-    return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller=controller, colors_all=("W",))
+def _white_creature_protection_query(controller, *, white_only=True):
+    return ObjectQuerySpec(
+        zones=("battlefield",), types_all=("creature",), controller=controller,
+        colors_all=("W",) if white_only else (),
+    )
 
 
-def white_creature_protection_result(color, controller="$controller"):
+def white_creature_protection_result(color, controller="$controller", *, white_only=True):
+    field = WHITE_CREATURE_PROTECTION_FIELD if white_only else CONTROLLED_CREATURE_PROTECTION_FIELD
     return {"op": "modify_all_matching_permanents_until_end_of_turn",
-            "predicate": _white_creature_protection_query(controller).to_dict(),
-            "power": 0, "toughness": 0, "keywords": [], WHITE_CREATURE_PROTECTION_FIELD: color}
+            "predicate": _white_creature_protection_query(controller, white_only=white_only).to_dict(),
+            "power": 0, "toughness": 0, "keywords": [], field: color}
 
 
-def white_creature_protection_choice():
+def white_creature_protection_choice(*, white_only=True):
     return {"op": "choose_option", "player": "$controller", "prompt": "Choose a protection color.",
             "options": [{"id": color, "label": label} for color, label in COLORS],
-            "then_by_choice": {color: [white_creature_protection_result(color)] for color, _ in COLORS}}
+            "then_by_choice": {color: [white_creature_protection_result(color, white_only=white_only)] for color, _ in COLORS}}
 
 
-def _white_creature_protection_dependencies():
+def _white_creature_protection_dependencies(*, white_only=True):
     return (WHITE_CREATURE_PROTECTION_CAPABILITY, "protection.typed.debt",
             "continuous.resolution.fixed_characteristics_until_end_of_turn",
-            *object_query_capabilities(_white_creature_protection_query("$controller").to_dict()))
+            *object_query_capabilities(_white_creature_protection_query("$controller", white_only=white_only).to_dict()))
 
 
-def validate_white_creature_protection_result(effect, actor):
-    color = effect.get(WHITE_CREATURE_PROTECTION_FIELD)
+def validate_white_creature_protection_result(effect, actor, *, white_only=True):
+    field = WHITE_CREATURE_PROTECTION_FIELD if white_only else CONTROLLED_CREATURE_PROTECTION_FIELD
+    color = effect.get(field)
     fields = {key: value for key, value in effect.items() if key != "_runtime_source"}
     if (type(color) is not str or color not in dict(COLORS)
-            or FrozenMap(fields) != FrozenMap(white_creature_protection_result(color, actor))
+            or FrozenMap(fields) != FrozenMap(white_creature_protection_result(color, actor, white_only=white_only))
             or any(type(fields.get(key)) is not int for key in ("power", "toughness"))):
-        raise ValueError("Chosen protection requires the exact current controlled white creature set")
+        raise ValueError("Chosen protection requires the exact current controlled creature set")
     return color
 
 
 def source_protection_choice_capabilities(*, effects, target_schema, mechanic_ids):
-    if contains_nested_key(effects, WHITE_CREATURE_PROTECTION_FIELD):
-        if (target_schema is not None or len(effects) != 1
-                or not {"protection", "cr-611-continuous-effects"} <= set(mechanic_ids)
-                or FrozenMap(effects[0]) != FrozenMap(white_creature_protection_choice())):
-            return ()
-        branches = effects[0]["then_by_choice"]
-        if any(any(type(branch[0].get(key)) is not int for key in ("power", "toughness")) for branch in branches.values()):
-            return ()
-        return _white_creature_protection_dependencies()
+    for field, white_only in ((WHITE_CREATURE_PROTECTION_FIELD, True), (CONTROLLED_CREATURE_PROTECTION_FIELD, False)):
+        if contains_nested_key(effects, field):
+            if (target_schema is not None or len(effects) != 1
+                    or not {"protection", "cr-611-continuous-effects"} <= set(mechanic_ids)
+                    or FrozenMap(effects[0]) != FrozenMap(white_creature_protection_choice(white_only=white_only))):
+                return ()
+            branches = effects[0]["then_by_choice"]
+            if any(any(type(branch[0].get(key)) is not int for key in ("power", "toughness")) for branch in branches.values()):
+                return ()
+            return _white_creature_protection_dependencies(white_only=white_only)
     if target_schema is not None or not {MECHANIC, "protection", "cr-611-continuous-effects"} <= set(mechanic_ids) or len(effects) != 1:
         return ()
     choice = effects[0]
@@ -91,7 +98,8 @@ def source_protection_choice_capabilities(*, effects, target_schema, mechanic_id
 
 def source_protection_choice_runtime_dependencies(program):
     if (WHITE_CREATURE_PROTECTION_CAPABILITY in getattr(program, "capability_dependencies", ())
-            or contains_nested_key((program.effects, program.handlers), WHITE_CREATURE_PROTECTION_FIELD)):
+            or contains_nested_key((program.effects, program.handlers), WHITE_CREATURE_PROTECTION_FIELD)
+            or contains_nested_key((program.effects, program.handlers), CONTROLLED_CREATURE_PROTECTION_FIELD)):
         required = source_protection_choice_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )
