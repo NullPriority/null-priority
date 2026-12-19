@@ -14,198 +14,698 @@ from ..resolution_characteristic_model import (
     GRANTED_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
 )
 
+
+_MODS_LOADED = False
+_m_rules_airbend: Any = None
+_m_rules_graveyard_exile_branches: Any = None
+_m_opponent_discard_entry_model: Any = None
+_m_rules_graveyard_exile_tokens: Any = None
+_m_rules_graveyard_exile_type_outcomes: Any = None
+_m_rules_targeted_graveyard_outcomes: Any = None
+_m_rules_graveyard_card_results: Any = None
+_m_rules_targeted_exile_token_results: Any = None
+_m_rules_opponent_exile_draw_results: Any = None
+_m_rules_affected_library_search_batch: Any = None
+_m_rules_land_play_permissions: Any = None
+_m_rules_library_top_turn_life_play: Any = None
+_m_rules_temporary_cast_timing: Any = None
+_m_regeneration: Any = None
+_m_rules_destruction_result_model: Any = None
+_m_rules_delayed_land_untap: Any = None
+_m_rules_main_phase_combats: Any = None
+_m_rules_exile_count_reveal: Any = None
+_m_extra_combat_model: Any = None
+_m_additional_beginning_model: Any = None
+_m_turn_skip_model: Any = None
+_m_rules_one_revealed_card_placement: Any = None
+_m_rules_library_selection_capability_shapes: Any = None
+_m_rules_qualified_destruction: Any = None
+_m_rules_controlled_destruction_source_counters: Any = None
+_m_counter_placement_sets: Any = None
+_m_counter_placement_targets: Any = None
+_m_rules_permanent_resolution_choices: Any = None
+_m_event_spell_copy_model: Any = None
+_m_declaration_rule_effects: Any = None
+_m_rules_detain: Any = None
+_m_resolution_characteristic_model: Any = None
+_m_rules_resolution_characteristic_shapes: Any = None
+_m_rules_loyalty_creature_overwrite: Any = None
+_m_rules_other_attacker_token_modes: Any = None
+_m_rules_temporary_target_interactions: Any = None
+_m_rules_shared_type_library: Any = None
+_m_rules_targeted_graveyard_exile: Any = None
+_m_rules_all_player_basic_search: Any = None
+_m_rules_targeted_search_round: Any = None
+_m_rules_targeted_library_exile: Any = None
+_m_rules_gravestorm: Any = None
+_m_rules_demonstrate: Any = None
+_m_rules_ripple: Any = None
+_m_rules_paid_alternative_cast_facts: Any = None
+_m_rules_colored_hand_reveals: Any = None
+_m_rules_named_sacrifice_costs: Any = None
+_m_qualified_return_cost_model: Any = None
+_m_rules_announced_x_damage_sets: Any = None
+_m_rules_library_result_capability_shapes: Any = None
+_m_rules_compound_target_sets: Any = None
+_m_rules_cast_cascade_grants: Any = None
+_m_rules_next_cast_counter_protection: Any = None
+_m_rules_next_spell_payment: Any = None
+_m_rules_impulse_access_capability_shapes: Any = None
+_m_rules_distinct_sacrifices: Any = None
+_m_drawing_captured_hand: Any = None
+_m_bounded_hand_cast_model: Any = None
+_m_dungeon_progress: Any = None
+_m_initiative_model: Any = None
+_m_rules_manifest_shapes: Any = None
+_m_rules_cloak_shapes: Any = None
+_m_rules_event_counter_threshold: Any = None
+_m_rules_qualified_library_cast: Any = None
+_m_rules_target_spell_counter_protection: Any = None
+_m_self_zone_move_followups: Any = None
+_m_source_self_entry_counter_model: Any = None
+_m_rules_revealed_library_top: Any = None
+_m_rules_revealed_creature_statistics: Any = None
+_m_attachment_destruction_model: Any = None
+_m_rules_event_optional_draw_shapes: Any = None
+_m_rules_target_all_counter_removal: Any = None
+_m_rules_chosen_counter_removal: Any = None
+_m_rules_optional_target_results: Any = None
+_m_mana_value_filter: Any = None
+_m_rules_graveyard_card_targets: Any = None
+_m_rules_earthbend_shapes: Any = None
+_m_rules_suspect_shapes: Any = None
+_m_rules_public_zone_move_capability_shapes: Any = None
+_m_public_zone_moves: Any = None
+_m_rules_public_exile_result_model: Any = None
+_m_counter_permission: Any = None
+_m_fixed_keyword_entry_counters: Any = None
+_m_zone_trigger_events: Any = None
+_m_rules_fixed_dual_damage: Any = None
+_m_announced_damage: Any = None
+_m_damage_death_exile_model: Any = None
+_m_damage_prevention_permission: Any = None
+_m_rules_allocated_damage_riders: Any = None
+_m_rules_fixed_opponent_land_search: Any = None
+_m_rules_colored_permanent_sacrifice: Any = None
+_m_rules_created_token_fights: Any = None
+_m_rules_apnap_library_reveals: Any = None
+_m_rules_repeated_apnap_payment: Any = None
+_m_rules_opponent_blight: Any = None
+_m_apnap_object_payment: Any = None
+_m_rules_opponent_caster_discard_payment: Any = None
+_m_library_search_model: Any = None
+_m_semantic_runtime_chosen_characteristics: Any = None
+_m_reveal_until_library_selection_model: Any = None
+_m_variable_library_selection_model: Any = None
+_m_fixed_token_production: Any = None
+_m_rules_blight_model: Any = None
+_m_rules_endure_model: Any = None
+_m_library_order_model: Any = None
+_m_rules_endure_shapes: Any = None
+_m_rules_any_number_target_shapes: Any = None
+_m_rules_affected_player_discard_capability_shapes: Any = None
+_m_rules_fractional_player_result_shapes: Any = None
+_m_rules_nonhand_cast_draw: Any = None
+_m_rules_mill_capability_shapes: Any = None
+_m_cast_event_amounts: Any = None
+_m_query_effect_amount_model: Any = None
+_m_reflexive_trigger_model: Any = None
+_m_scalar_effect_amount_model: Any = None
+_m_activation_paid_characteristic_model: Any = None
+_m_rules_token_mill_repeat: Any = None
+_m_created_token_counter_model: Any = None
+_m_rules_attachment_actions: Any = None
+_m_incubate_model: Any = None
+_m_rules_token_creation_capability_shapes: Any = None
+_m_rules_current_life_effect_amounts: Any = None
+_m_rules_turn_life_loss_recovery: Any = None
+_m_rules_per_player_query_life: Any = None
+_m_rules_per_player_query_damage: Any = None
+_m_rules_per_player_life_damage: Any = None
+_m_rules_target_player_query_amounts: Any = None
+_m_public_alternative_costs: Any = None
+_m_rules_conditional_free_cast_shapes: Any = None
+_m_rules_announced_x_draw_replacement: Any = None
+_m_rules_announced_x_token_threshold: Any = None
+_m_rules_optional_draw_discard: Any = None
+_m_entry_x_amount_model: Any = None
+_m_rules_graveyard_self_return: Any = None
+_m_alternative_discard_model: Any = None
+_m_discard_result_model: Any = None
+_m_rules_untargeted_untap_shapes: Any = None
+_m_rules_library_order_shapes: Any = None
+_m_public_history_query_model: Any = None
+_m_spell_history_ordinal_model: Any = None
+_m_rules_x_cost_spell_history: Any = None
+_m_rules_modal_node_capabilities: Any = None
+_m_pawprint_modes: Any = None
+_m_rules_all_kind_counter_shapes: Any = None
+_m_rules_counter_target_set_shapes: Any = None
+_m_target_count_cost_model: Any = None
+_m_target_cardinality: Any = None
+_m_static_player_restriction_model: Any = None
+_m_life_gain_permission: Any = None
+_m_rules_casting_additional_cost_groups: Any = None
+_m_fixed_effect_payment: Any = None
+_m_resolution_mana_model: Any = None
+_m_rules_commander_keyword_grants: Any = None
+_m_discover_model: Any = None
+_m_library_battlefield_model: Any = None
+_m_public_zone_quantity_model: Any = None
+_m_prevention_recipient_sets: Any = None
+_m_attached_prevention_model: Any = None
+_m_attachment_references: Any = None
+_m_ability_source_information: Any = None
+_m_designation_prevention: Any = None
+_m_rules_attacking_token_results: Any = None
+_m_rules_created_token_cleanup_shapes: Any = None
+_m_source_prevention: Any = None
+_m_rules_target_controller_prevention: Any = None
+_m_conditional_recipient_model: Any = None
+_m_public_zone_condition_model: Any = None
+_m_untap_step: Any = None
+_m_semantic_runtime_quantified_anthems: Any = None
+_m_land_entry_condition_model: Any = None
+_m_nonmana_kicker: Any = None
+_m_creature_power_damage_model: Any = None
+_m_declared_cost_conditions: Any = None
+_m_declared_cast_cost_model: Any = None
+_m_legend_rule_model: Any = None
+_m_public_quantity_mana_model: Any = None
+
+
+def _load_lazy_modules() -> None:
+    global _MODS_LOADED
+    if _MODS_LOADED:
+        return
+    global _m_rules_airbend
+    global _m_rules_graveyard_exile_branches
+    global _m_opponent_discard_entry_model
+    global _m_rules_graveyard_exile_tokens
+    global _m_rules_graveyard_exile_type_outcomes
+    global _m_rules_targeted_graveyard_outcomes
+    global _m_rules_graveyard_card_results
+    global _m_rules_targeted_exile_token_results
+    global _m_rules_opponent_exile_draw_results
+    global _m_rules_affected_library_search_batch
+    global _m_rules_land_play_permissions
+    global _m_rules_library_top_turn_life_play
+    global _m_rules_temporary_cast_timing
+    global _m_regeneration
+    global _m_rules_destruction_result_model
+    global _m_rules_delayed_land_untap
+    global _m_rules_main_phase_combats
+    global _m_rules_exile_count_reveal
+    global _m_extra_combat_model
+    global _m_additional_beginning_model
+    global _m_turn_skip_model
+    global _m_rules_one_revealed_card_placement
+    global _m_rules_library_selection_capability_shapes
+    global _m_rules_qualified_destruction
+    global _m_rules_controlled_destruction_source_counters
+    global _m_counter_placement_sets
+    global _m_counter_placement_targets
+    global _m_rules_permanent_resolution_choices
+    global _m_event_spell_copy_model
+    global _m_declaration_rule_effects
+    global _m_rules_detain
+    global _m_resolution_characteristic_model
+    global _m_rules_resolution_characteristic_shapes
+    global _m_rules_loyalty_creature_overwrite
+    global _m_rules_other_attacker_token_modes
+    global _m_rules_temporary_target_interactions
+    global _m_rules_shared_type_library
+    global _m_rules_targeted_graveyard_exile
+    global _m_rules_all_player_basic_search
+    global _m_rules_targeted_search_round
+    global _m_rules_targeted_library_exile
+    global _m_rules_gravestorm
+    global _m_rules_demonstrate
+    global _m_rules_ripple
+    global _m_rules_paid_alternative_cast_facts
+    global _m_rules_colored_hand_reveals
+    global _m_rules_named_sacrifice_costs
+    global _m_qualified_return_cost_model
+    global _m_rules_announced_x_damage_sets
+    global _m_rules_library_result_capability_shapes
+    global _m_rules_compound_target_sets
+    global _m_rules_cast_cascade_grants
+    global _m_rules_next_cast_counter_protection
+    global _m_rules_next_spell_payment
+    global _m_rules_impulse_access_capability_shapes
+    global _m_rules_distinct_sacrifices
+    global _m_drawing_captured_hand
+    global _m_bounded_hand_cast_model
+    global _m_dungeon_progress
+    global _m_initiative_model
+    global _m_rules_manifest_shapes
+    global _m_rules_cloak_shapes
+    global _m_rules_event_counter_threshold
+    global _m_rules_qualified_library_cast
+    global _m_rules_target_spell_counter_protection
+    global _m_self_zone_move_followups
+    global _m_source_self_entry_counter_model
+    global _m_rules_revealed_library_top
+    global _m_rules_revealed_creature_statistics
+    global _m_attachment_destruction_model
+    global _m_rules_event_optional_draw_shapes
+    global _m_rules_target_all_counter_removal
+    global _m_rules_chosen_counter_removal
+    global _m_rules_optional_target_results
+    global _m_mana_value_filter
+    global _m_rules_graveyard_card_targets
+    global _m_rules_earthbend_shapes
+    global _m_rules_suspect_shapes
+    global _m_rules_public_zone_move_capability_shapes
+    global _m_public_zone_moves
+    global _m_rules_public_exile_result_model
+    global _m_counter_permission
+    global _m_fixed_keyword_entry_counters
+    global _m_zone_trigger_events
+    global _m_rules_fixed_dual_damage
+    global _m_announced_damage
+    global _m_damage_death_exile_model
+    global _m_damage_prevention_permission
+    global _m_rules_allocated_damage_riders
+    global _m_rules_fixed_opponent_land_search
+    global _m_rules_colored_permanent_sacrifice
+    global _m_rules_created_token_fights
+    global _m_rules_apnap_library_reveals
+    global _m_rules_repeated_apnap_payment
+    global _m_rules_opponent_blight
+    global _m_apnap_object_payment
+    global _m_rules_opponent_caster_discard_payment
+    global _m_library_search_model
+    global _m_semantic_runtime_chosen_characteristics
+    global _m_reveal_until_library_selection_model
+    global _m_variable_library_selection_model
+    global _m_fixed_token_production
+    global _m_rules_blight_model
+    global _m_rules_endure_model
+    global _m_library_order_model
+    global _m_rules_endure_shapes
+    global _m_rules_any_number_target_shapes
+    global _m_rules_affected_player_discard_capability_shapes
+    global _m_rules_fractional_player_result_shapes
+    global _m_rules_nonhand_cast_draw
+    global _m_rules_mill_capability_shapes
+    global _m_cast_event_amounts
+    global _m_query_effect_amount_model
+    global _m_reflexive_trigger_model
+    global _m_scalar_effect_amount_model
+    global _m_activation_paid_characteristic_model
+    global _m_rules_token_mill_repeat
+    global _m_created_token_counter_model
+    global _m_rules_attachment_actions
+    global _m_incubate_model
+    global _m_rules_token_creation_capability_shapes
+    global _m_rules_current_life_effect_amounts
+    global _m_rules_turn_life_loss_recovery
+    global _m_rules_per_player_query_life
+    global _m_rules_per_player_query_damage
+    global _m_rules_per_player_life_damage
+    global _m_rules_target_player_query_amounts
+    global _m_public_alternative_costs
+    global _m_rules_conditional_free_cast_shapes
+    global _m_rules_announced_x_draw_replacement
+    global _m_rules_announced_x_token_threshold
+    global _m_rules_optional_draw_discard
+    global _m_entry_x_amount_model
+    global _m_rules_graveyard_self_return
+    global _m_alternative_discard_model
+    global _m_discard_result_model
+    global _m_rules_untargeted_untap_shapes
+    global _m_rules_library_order_shapes
+    global _m_public_history_query_model
+    global _m_spell_history_ordinal_model
+    global _m_rules_x_cost_spell_history
+    global _m_rules_modal_node_capabilities
+    global _m_pawprint_modes
+    global _m_rules_all_kind_counter_shapes
+    global _m_rules_counter_target_set_shapes
+    global _m_target_count_cost_model
+    global _m_target_cardinality
+    global _m_static_player_restriction_model
+    global _m_life_gain_permission
+    global _m_rules_casting_additional_cost_groups
+    global _m_fixed_effect_payment
+    global _m_resolution_mana_model
+    global _m_rules_commander_keyword_grants
+    global _m_discover_model
+    global _m_library_battlefield_model
+    global _m_public_zone_quantity_model
+    global _m_prevention_recipient_sets
+    global _m_attached_prevention_model
+    global _m_attachment_references
+    global _m_ability_source_information
+    global _m_designation_prevention
+    global _m_rules_attacking_token_results
+    global _m_rules_created_token_cleanup_shapes
+    global _m_source_prevention
+    global _m_rules_target_controller_prevention
+    global _m_conditional_recipient_model
+    global _m_public_zone_condition_model
+    global _m_untap_step
+    global _m_semantic_runtime_quantified_anthems
+    global _m_land_entry_condition_model
+    global _m_nonmana_kicker
+    global _m_creature_power_damage_model
+    global _m_declared_cost_conditions
+    global _m_declared_cast_cost_model
+    global _m_legend_rule_model
+    global _m_public_quantity_mana_model
+    from ..rules import airbend as _m_rules_airbend
+    from ..rules import graveyard_exile_branches as _m_rules_graveyard_exile_branches
+    from .. import opponent_discard_entry_model as _m_opponent_discard_entry_model
+    from ..rules import graveyard_exile_tokens as _m_rules_graveyard_exile_tokens
+    from ..rules import graveyard_exile_type_outcomes as _m_rules_graveyard_exile_type_outcomes
+    from ..rules import targeted_graveyard_outcomes as _m_rules_targeted_graveyard_outcomes
+    from ..rules import graveyard_card_results as _m_rules_graveyard_card_results
+    from ..rules import targeted_exile_token_results as _m_rules_targeted_exile_token_results
+    from ..rules import opponent_exile_draw_results as _m_rules_opponent_exile_draw_results
+    from ..rules import affected_library_search_batch as _m_rules_affected_library_search_batch
+    from ..rules import land_play_permissions as _m_rules_land_play_permissions
+    from ..rules import library_top_turn_life_play as _m_rules_library_top_turn_life_play
+    from ..rules import temporary_cast_timing as _m_rules_temporary_cast_timing
+    from .. import regeneration as _m_regeneration
+    from ..rules import destruction_result_model as _m_rules_destruction_result_model
+    from ..rules import delayed_land_untap as _m_rules_delayed_land_untap
+    from ..rules import main_phase_combats as _m_rules_main_phase_combats
+    from ..rules import exile_count_reveal as _m_rules_exile_count_reveal
+    from .. import extra_combat_model as _m_extra_combat_model
+    from .. import additional_beginning_model as _m_additional_beginning_model
+    from .. import turn_skip_model as _m_turn_skip_model
+    from ..rules import one_revealed_card_placement as _m_rules_one_revealed_card_placement
+    from ..rules import library_selection_capability_shapes as _m_rules_library_selection_capability_shapes
+    from ..rules import qualified_destruction as _m_rules_qualified_destruction
+    from ..rules import controlled_destruction_source_counters as _m_rules_controlled_destruction_source_counters
+    from .. import counter_placement_sets as _m_counter_placement_sets
+    from .. import counter_placement_targets as _m_counter_placement_targets
+    from ..rules import permanent_resolution_choices as _m_rules_permanent_resolution_choices
+    from .. import event_spell_copy_model as _m_event_spell_copy_model
+    from .. import declaration_rule_effects as _m_declaration_rule_effects
+    from ..rules import detain as _m_rules_detain
+    from .. import resolution_characteristic_model as _m_resolution_characteristic_model
+    from ..rules import resolution_characteristic_shapes as _m_rules_resolution_characteristic_shapes
+    from ..rules import loyalty_creature_overwrite as _m_rules_loyalty_creature_overwrite
+    from ..rules import other_attacker_token_modes as _m_rules_other_attacker_token_modes
+    from ..rules import temporary_target_interactions as _m_rules_temporary_target_interactions
+    from ..rules import shared_type_library as _m_rules_shared_type_library
+    from ..rules import targeted_graveyard_exile as _m_rules_targeted_graveyard_exile
+    from ..rules import all_player_basic_search as _m_rules_all_player_basic_search
+    from ..rules import targeted_search_round as _m_rules_targeted_search_round
+    from ..rules import targeted_library_exile as _m_rules_targeted_library_exile
+    from ..rules import gravestorm as _m_rules_gravestorm
+    from ..rules import demonstrate as _m_rules_demonstrate
+    from ..rules import ripple as _m_rules_ripple
+    from ..rules import paid_alternative_cast_facts as _m_rules_paid_alternative_cast_facts
+    from ..rules import colored_hand_reveals as _m_rules_colored_hand_reveals
+    from ..rules import named_sacrifice_costs as _m_rules_named_sacrifice_costs
+    from .. import qualified_return_cost_model as _m_qualified_return_cost_model
+    from ..rules import announced_x_damage_sets as _m_rules_announced_x_damage_sets
+    from ..rules import library_result_capability_shapes as _m_rules_library_result_capability_shapes
+    from ..rules import compound_target_sets as _m_rules_compound_target_sets
+    from ..rules import cast_cascade_grants as _m_rules_cast_cascade_grants
+    from ..rules import next_cast_counter_protection as _m_rules_next_cast_counter_protection
+    from ..rules import next_spell_payment as _m_rules_next_spell_payment
+    from ..rules import impulse_access_capability_shapes as _m_rules_impulse_access_capability_shapes
+    from ..rules import distinct_sacrifices as _m_rules_distinct_sacrifices
+    from ..drawing import captured_hand as _m_drawing_captured_hand
+    from .. import bounded_hand_cast_model as _m_bounded_hand_cast_model
+    from .. import dungeon_progress as _m_dungeon_progress
+    from .. import initiative_model as _m_initiative_model
+    from ..rules import manifest_shapes as _m_rules_manifest_shapes
+    from ..rules import cloak_shapes as _m_rules_cloak_shapes
+    from ..rules import event_counter_threshold as _m_rules_event_counter_threshold
+    from ..rules import qualified_library_cast as _m_rules_qualified_library_cast
+    from ..rules import target_spell_counter_protection as _m_rules_target_spell_counter_protection
+    from .. import self_zone_move_followups as _m_self_zone_move_followups
+    from .. import source_self_entry_counter_model as _m_source_self_entry_counter_model
+    from ..rules import revealed_library_top as _m_rules_revealed_library_top
+    from ..rules import revealed_creature_statistics as _m_rules_revealed_creature_statistics
+    from .. import attachment_destruction_model as _m_attachment_destruction_model
+    from ..rules import event_optional_draw_shapes as _m_rules_event_optional_draw_shapes
+    from ..rules import target_all_counter_removal as _m_rules_target_all_counter_removal
+    from ..rules import chosen_counter_removal as _m_rules_chosen_counter_removal
+    from ..rules import optional_target_results as _m_rules_optional_target_results
+    from .. import mana_value_filter as _m_mana_value_filter
+    from ..rules import graveyard_card_targets as _m_rules_graveyard_card_targets
+    from ..rules import earthbend_shapes as _m_rules_earthbend_shapes
+    from ..rules import suspect_shapes as _m_rules_suspect_shapes
+    from ..rules import public_zone_move_capability_shapes as _m_rules_public_zone_move_capability_shapes
+    from .. import public_zone_moves as _m_public_zone_moves
+    from ..rules import public_exile_result_model as _m_rules_public_exile_result_model
+    from .. import counter_permission as _m_counter_permission
+    from .. import fixed_keyword_entry_counters as _m_fixed_keyword_entry_counters
+    from .. import zone_trigger_events as _m_zone_trigger_events
+    from ..rules import fixed_dual_damage as _m_rules_fixed_dual_damage
+    from .. import announced_damage as _m_announced_damage
+    from .. import damage_death_exile_model as _m_damage_death_exile_model
+    from .. import damage_prevention_permission as _m_damage_prevention_permission
+    from ..rules import allocated_damage_riders as _m_rules_allocated_damage_riders
+    from ..rules import fixed_opponent_land_search as _m_rules_fixed_opponent_land_search
+    from ..rules import colored_permanent_sacrifice as _m_rules_colored_permanent_sacrifice
+    from ..rules import created_token_fights as _m_rules_created_token_fights
+    from ..rules import apnap_library_reveals as _m_rules_apnap_library_reveals
+    from ..rules import repeated_apnap_payment as _m_rules_repeated_apnap_payment
+    from ..rules import opponent_blight as _m_rules_opponent_blight
+    from .. import apnap_object_payment as _m_apnap_object_payment
+    from ..rules import opponent_caster_discard_payment as _m_rules_opponent_caster_discard_payment
+    from .. import library_search_model as _m_library_search_model
+    from ..semantic_runtime import chosen_characteristics as _m_semantic_runtime_chosen_characteristics
+    from .. import reveal_until_library_selection_model as _m_reveal_until_library_selection_model
+    from .. import variable_library_selection_model as _m_variable_library_selection_model
+    from .. import fixed_token_production as _m_fixed_token_production
+    from ..rules import blight_model as _m_rules_blight_model
+    from ..rules import endure_model as _m_rules_endure_model
+    from .. import library_order_model as _m_library_order_model
+    from ..rules import endure_shapes as _m_rules_endure_shapes
+    from ..rules import any_number_target_shapes as _m_rules_any_number_target_shapes
+    from ..rules import affected_player_discard_capability_shapes as _m_rules_affected_player_discard_capability_shapes
+    from ..rules import fractional_player_result_shapes as _m_rules_fractional_player_result_shapes
+    from ..rules import nonhand_cast_draw as _m_rules_nonhand_cast_draw
+    from ..rules import mill_capability_shapes as _m_rules_mill_capability_shapes
+    from .. import cast_event_amounts as _m_cast_event_amounts
+    from .. import query_effect_amount_model as _m_query_effect_amount_model
+    from .. import reflexive_trigger_model as _m_reflexive_trigger_model
+    from .. import scalar_effect_amount_model as _m_scalar_effect_amount_model
+    from .. import activation_paid_characteristic_model as _m_activation_paid_characteristic_model
+    from ..rules import token_mill_repeat as _m_rules_token_mill_repeat
+    from .. import created_token_counter_model as _m_created_token_counter_model
+    from ..rules import attachment_actions as _m_rules_attachment_actions
+    from .. import incubate_model as _m_incubate_model
+    from ..rules import token_creation_capability_shapes as _m_rules_token_creation_capability_shapes
+    from ..rules import current_life_effect_amounts as _m_rules_current_life_effect_amounts
+    from ..rules import turn_life_loss_recovery as _m_rules_turn_life_loss_recovery
+    from ..rules import per_player_query_life as _m_rules_per_player_query_life
+    from ..rules import per_player_query_damage as _m_rules_per_player_query_damage
+    from ..rules import per_player_life_damage as _m_rules_per_player_life_damage
+    from ..rules import target_player_query_amounts as _m_rules_target_player_query_amounts
+    from .. import public_alternative_costs as _m_public_alternative_costs
+    from ..rules import conditional_free_cast_shapes as _m_rules_conditional_free_cast_shapes
+    from ..rules import announced_x_draw_replacement as _m_rules_announced_x_draw_replacement
+    from ..rules import announced_x_token_threshold as _m_rules_announced_x_token_threshold
+    from ..rules import optional_draw_discard as _m_rules_optional_draw_discard
+    from .. import entry_x_amount_model as _m_entry_x_amount_model
+    from ..rules import graveyard_self_return as _m_rules_graveyard_self_return
+    from .. import alternative_discard_model as _m_alternative_discard_model
+    from .. import discard_result_model as _m_discard_result_model
+    from ..rules import untargeted_untap_shapes as _m_rules_untargeted_untap_shapes
+    from ..rules import library_order_shapes as _m_rules_library_order_shapes
+    from .. import public_history_query_model as _m_public_history_query_model
+    from .. import spell_history_ordinal_model as _m_spell_history_ordinal_model
+    from ..rules import x_cost_spell_history as _m_rules_x_cost_spell_history
+    from ..rules import modal_node_capabilities as _m_rules_modal_node_capabilities
+    from .. import pawprint_modes as _m_pawprint_modes
+    from ..rules import all_kind_counter_shapes as _m_rules_all_kind_counter_shapes
+    from ..rules import counter_target_set_shapes as _m_rules_counter_target_set_shapes
+    from .. import target_count_cost_model as _m_target_count_cost_model
+    from .. import target_cardinality as _m_target_cardinality
+    from .. import static_player_restriction_model as _m_static_player_restriction_model
+    from .. import life_gain_permission as _m_life_gain_permission
+    from ..rules import casting_additional_cost_groups as _m_rules_casting_additional_cost_groups
+    from .. import fixed_effect_payment as _m_fixed_effect_payment
+    from .. import resolution_mana_model as _m_resolution_mana_model
+    from ..rules import commander_keyword_grants as _m_rules_commander_keyword_grants
+    from .. import discover_model as _m_discover_model
+    from .. import library_battlefield_model as _m_library_battlefield_model
+    from .. import public_zone_quantity_model as _m_public_zone_quantity_model
+    from .. import prevention_recipient_sets as _m_prevention_recipient_sets
+    from .. import attached_prevention_model as _m_attached_prevention_model
+    from .. import attachment_references as _m_attachment_references
+    from .. import ability_source_information as _m_ability_source_information
+    from .. import designation_prevention as _m_designation_prevention
+    from ..rules import attacking_token_results as _m_rules_attacking_token_results
+    from ..rules import created_token_cleanup_shapes as _m_rules_created_token_cleanup_shapes
+    from .. import source_prevention as _m_source_prevention
+    from ..rules import target_controller_prevention as _m_rules_target_controller_prevention
+    from .. import conditional_recipient_model as _m_conditional_recipient_model
+    from .. import public_zone_condition_model as _m_public_zone_condition_model
+    from .. import untap_step as _m_untap_step
+    from ..semantic_runtime import quantified_anthems as _m_semantic_runtime_quantified_anthems
+    from .. import land_entry_condition_model as _m_land_entry_condition_model
+    from .. import nonmana_kicker as _m_nonmana_kicker
+    from .. import creature_power_damage_model as _m_creature_power_damage_model
+    from .. import declared_cost_conditions as _m_declared_cost_conditions
+    from .. import declared_cast_cost_model as _m_declared_cast_cost_model
+    from .. import legend_rule_model as _m_legend_rule_model
+    from .. import public_quantity_mana_model as _m_public_quantity_mana_model
+    _MODS_LOADED = True
+
 def _movement_result_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
-    from ..rules.airbend import airbend_effect_payload_dependencies
-    from ..rules.graveyard_exile_branches import graveyard_exile_branch_payload_dependencies
-    from ..opponent_discard_entry_model import OPPONENT_DISCARD_ENTRY_HANDLER, OpponentDiscardEntrySpec
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    if value.get("handler_id") == OPPONENT_DISCARD_ENTRY_HANDLER:
-        return OpponentDiscardEntrySpec.from_descriptor(value).dependencies
-    from ..rules.graveyard_exile_tokens import graveyard_exile_token_payload_dependencies
-    from ..rules.graveyard_exile_type_outcomes import graveyard_exile_type_outcome_payload_dependencies
-    from ..rules.targeted_graveyard_outcomes import targeted_graveyard_outcome_payload_dependencies
-    from ..rules.graveyard_card_results import graveyard_card_counter_life_payload_dependencies
-    from ..rules.targeted_exile_token_results import targeted_exile_token_payload_dependencies
-    from ..rules.opponent_exile_draw_results import opponent_exile_draw_payload_dependencies
-    from ..rules.affected_library_search_batch import exile_land_payload_dependencies
+    if value.get("handler_id") == _m_opponent_discard_entry_model.OPPONENT_DISCARD_ENTRY_HANDLER:
+        return _m_opponent_discard_entry_model.OpponentDiscardEntrySpec.from_descriptor(value).dependencies
 
-    return (airbend_effect_payload_dependencies(value)
-        or graveyard_exile_branch_payload_dependencies(value)
-        or graveyard_exile_token_payload_dependencies(value)
-        or graveyard_exile_type_outcome_payload_dependencies(value)
-        or targeted_graveyard_outcome_payload_dependencies(value)
-        or graveyard_card_counter_life_payload_dependencies(value)
-        or targeted_exile_token_payload_dependencies(value)
-        or opponent_exile_draw_payload_dependencies(value)
-        or exile_land_payload_dependencies(value))
+    return (_m_rules_airbend.airbend_effect_payload_dependencies(value)
+        or _m_rules_graveyard_exile_branches.graveyard_exile_branch_payload_dependencies(value)
+        or _m_rules_graveyard_exile_tokens.graveyard_exile_token_payload_dependencies(value)
+        or _m_rules_graveyard_exile_type_outcomes.graveyard_exile_type_outcome_payload_dependencies(value)
+        or _m_rules_targeted_graveyard_outcomes.targeted_graveyard_outcome_payload_dependencies(value)
+        or _m_rules_graveyard_card_results.graveyard_card_counter_life_payload_dependencies(value)
+        or _m_rules_targeted_exile_token_results.targeted_exile_token_payload_dependencies(value)
+        or _m_rules_opponent_exile_draw_results.opponent_exile_draw_payload_dependencies(value)
+        or _m_rules_affected_library_search_batch.exile_land_payload_dependencies(value))
 
 
 def _temporary_play_permission_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
-    from ..rules.land_play_permissions import (
-        TURN_LAND_PLAY_ALLOWANCE_CAPABILITY, TURN_LAND_PLAY_ALLOWANCE_FIELD, turn_land_plays_effect_amount,
-    )
-    from ..rules.library_top_turn_life_play import (
-        LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES, LIBRARY_TOP_LIFE_PLAY_TURN_FIELD,
-        validate_library_top_life_play_turn_effect,
-    )
-    from ..rules.temporary_cast_timing import TEMPORARY_CAST_TIMING_FIELD, temporary_cast_timing_payload_dependencies
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    if LIBRARY_TOP_LIFE_PLAY_TURN_FIELD in value:
-        validate_library_top_life_play_turn_effect(value)
-        return LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES
-    if TURN_LAND_PLAY_ALLOWANCE_FIELD in value:
-        turn_land_plays_effect_amount(value)
-        return (TURN_LAND_PLAY_ALLOWANCE_CAPABILITY,)
-    if TEMPORARY_CAST_TIMING_FIELD in value:
-        return temporary_cast_timing_payload_dependencies(value)
+    if _m_rules_library_top_turn_life_play.LIBRARY_TOP_LIFE_PLAY_TURN_FIELD in value:
+        _m_rules_library_top_turn_life_play.validate_library_top_life_play_turn_effect(value)
+        return _m_rules_library_top_turn_life_play.LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES
+    if _m_rules_land_play_permissions.TURN_LAND_PLAY_ALLOWANCE_FIELD in value:
+        _m_rules_land_play_permissions.turn_land_plays_effect_amount(value)
+        return (_m_rules_land_play_permissions.TURN_LAND_PLAY_ALLOWANCE_CAPABILITY,)
+    if _m_rules_temporary_cast_timing.TEMPORARY_CAST_TIMING_FIELD in value:
+        return _m_rules_temporary_cast_timing.temporary_cast_timing_payload_dependencies(value)
     return ()
 
 
 def _destruction_regeneration_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     """Read typed regeneration or destruction before ordinary operations."""
-    from ..regeneration import controlled_creature_regeneration_dependencies, is_controlled_creature_regeneration
-    from ..rules.destruction_result_model import (
-        CREATURE_TYPE_DESTRUCTION_DEPENDENCIES, CREATURE_TYPE_DESTRUCTION_FIELD,
-        ChosenCreatureTypeDestruction, NEXT_END_STEP_DESTRUCTION_DEPENDENCIES,
-        NEXT_END_STEP_DESTRUCTION_FIELD, validate_next_end_step_destruction,
-    )
-    if is_controlled_creature_regeneration(value):
-        return controlled_creature_regeneration_dependencies(value)
-    if CREATURE_TYPE_DESTRUCTION_FIELD in value:
-        ChosenCreatureTypeDestruction.from_effect(value)
-        return CREATURE_TYPE_DESTRUCTION_DEPENDENCIES
-    if NEXT_END_STEP_DESTRUCTION_FIELD in value:
-        validate_next_end_step_destruction(value)
-        return NEXT_END_STEP_DESTRUCTION_DEPENDENCIES
+    if not _MODS_LOADED:
+        _load_lazy_modules()
+    if _m_regeneration.is_controlled_creature_regeneration(value):
+        return _m_regeneration.controlled_creature_regeneration_dependencies(value)
+    if _m_rules_destruction_result_model.CREATURE_TYPE_DESTRUCTION_FIELD in value:
+        _m_rules_destruction_result_model.ChosenCreatureTypeDestruction.from_effect(value)
+        return _m_rules_destruction_result_model.CREATURE_TYPE_DESTRUCTION_DEPENDENCIES
+    if _m_rules_destruction_result_model.NEXT_END_STEP_DESTRUCTION_FIELD in value:
+        _m_rules_destruction_result_model.validate_next_end_step_destruction(value)
+        return _m_rules_destruction_result_model.NEXT_END_STEP_DESTRUCTION_DEPENDENCIES
     return ()
 
 
 def _turn_phase_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     """Validate instructions that schedule or skip ordinary turn boundaries."""
-    from ..rules.delayed_land_untap import CAPABILITY, FIELD, validate_next_end_step_land_untap
-    from ..rules.main_phase_combats import main_phase_combat_payload_dependencies
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    from ..rules.exile_count_reveal import FIELD as COUNTED, EFFECT, DEPS
-    if COUNTED in value:
-        if value != EFFECT:
+    if _m_rules_exile_count_reveal.FIELD in value:
+        if value != _m_rules_exile_count_reveal.EFFECT:
             raise ValueError("Only the original exile instruction may schedule a counted reveal")
-        return DEPS
-    if FIELD in value:
-        validate_next_end_step_land_untap(value)
-        return (CAPABILITY,)
-    if combats := main_phase_combat_payload_dependencies(value):
+        return _m_rules_exile_count_reveal.DEPS
+    if _m_rules_delayed_land_untap.FIELD in value:
+        _m_rules_delayed_land_untap.validate_next_end_step_land_untap(value)
+        return (_m_rules_delayed_land_untap.CAPABILITY,)
+    if combats := _m_rules_main_phase_combats.main_phase_combat_payload_dependencies(value):
         return combats
-    from ..extra_combat_model import EXTRA_COMBAT_FOLLOWUP_FIELD, extra_combat_effect_capabilities
-    if EXTRA_COMBAT_FOLLOWUP_FIELD in value:
-        return extra_combat_effect_capabilities(value)
-    from ..additional_beginning_model import (
-        ADDITIONAL_BEGINNING_CAPABILITY, ADDITIONAL_BEGINNING_OPERATION,
-        decode_additional_beginning_instruction,
-    )
-    if value.get("op") == ADDITIONAL_BEGINNING_OPERATION:
-        decode_additional_beginning_instruction(value)
-        return (ADDITIONAL_BEGINNING_CAPABILITY,)
+    if _m_extra_combat_model.EXTRA_COMBAT_FOLLOWUP_FIELD in value:
+        return _m_extra_combat_model.extra_combat_effect_capabilities(value)
+    if value.get("op") == _m_additional_beginning_model.ADDITIONAL_BEGINNING_OPERATION:
+        _m_additional_beginning_model.decode_additional_beginning_instruction(value)
+        return (_m_additional_beginning_model.ADDITIONAL_BEGINNING_CAPABILITY,)
     if value.get("op") == "schedule_turn_skip":
-        from ..turn_skip_model import TURN_SKIP_CAPABILITY, decode_turn_skip_instruction
-        decode_turn_skip_instruction(value)
-        return (TURN_SKIP_CAPABILITY,)
+        _m_turn_skip_model.decode_turn_skip_instruction(value)
+        return (_m_turn_skip_model.TURN_SKIP_CAPABILITY,)
     return ()
 
 
 def _library_placement_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     """Validate the closed fixed-library placement instruction family."""
-    from ..rules.one_revealed_card_placement import (
-        ENTER_REVEALED_TOP_OPERATION, OneRevealedCardPlacement, PLACE_REVEALED_TOP_OPERATION,
-        REVEAL_ONE_TOP_OPERATION,
-    )
-    if value.get("op") == REVEAL_ONE_TOP_OPERATION:
-        return OneRevealedCardPlacement.from_effect(value).capabilities
-    if value.get("op") in {PLACE_REVEALED_TOP_OPERATION, ENTER_REVEALED_TOP_OPERATION}:
+    if not _MODS_LOADED:
+        _load_lazy_modules()
+    if value.get("op") == _m_rules_one_revealed_card_placement.REVEAL_ONE_TOP_OPERATION:
+        return _m_rules_one_revealed_card_placement.OneRevealedCardPlacement.from_effect(value).capabilities
+    if value.get("op") in {_m_rules_one_revealed_card_placement.PLACE_REVEALED_TOP_OPERATION, _m_rules_one_revealed_card_placement.ENTER_REVEALED_TOP_OPERATION}:
         raise ValueError("Top-card placement requires the committed reveal result")
     if value.get('op') == 'fixed_library_selection':
-        from ..rules.library_selection_capability_shapes import fixed_library_selection_node_capabilities
-        owners = fixed_library_selection_node_capabilities(effects=(value,), target_schema=None, mechanic_ids=('fixed-library-selection',))
+        owners = _m_rules_library_selection_capability_shapes.fixed_library_selection_node_capabilities(effects=(value,), target_schema=None, mechanic_ids=('fixed-library-selection',))
         if not owners:raise ValueError('Fixed library selection requires its complete owned descriptor')
         return owners
     return ()
 
 
 def _destruction_payload_dependencies(value):
-    from ..rules.qualified_destruction import qualified_destruction_payload_dependencies
-    from ..rules.controlled_destruction_source_counters import (
-        controlled_destruction_source_counter_dependencies, uses_controlled_destruction_source_counters,
-    )
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    if uses_controlled_destruction_source_counters(value):
-        return controlled_destruction_source_counter_dependencies(value)
-    return qualified_destruction_payload_dependencies(value)
+    if _m_rules_controlled_destruction_source_counters.uses_controlled_destruction_source_counters(value):
+        return _m_rules_controlled_destruction_source_counters.controlled_destruction_source_counter_dependencies(value)
+    return _m_rules_qualified_destruction.qualified_destruction_payload_dependencies(value)
 
 
 def _counter_recipient_choice_and_set_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
-    from ..counter_placement_sets import controlled_nonflying_counter_payload_dependencies
-    from ..counter_placement_targets import controlled_creature_counter_choice_dependencies
-    from ..rules.permanent_resolution_choices import controlled_creature_protection_dependencies
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    return (controlled_creature_counter_choice_dependencies(value)
-            or controlled_creature_protection_dependencies(value)
-            or controlled_nonflying_counter_payload_dependencies(value))
+    return (_m_counter_placement_targets.controlled_creature_counter_choice_dependencies(value)
+            or _m_rules_permanent_resolution_choices.controlled_creature_protection_dependencies(value)
+            or _m_counter_placement_sets.controlled_nonflying_counter_payload_dependencies(value))
 
 
 def _delayed_cast_payload_dependencies(value):
-    from ..event_spell_copy_model import (
-        NEXT_CAST_COPY_FIELD, next_cast_copy_payload,
-        SAME_TURN_CAST_KEYWORD_FIELD, SAME_TURN_CAST_KEYWORD_REQUIRED, validate_same_turn_cast_keyword_effect,
-    )
-    if NEXT_CAST_COPY_FIELD in value:
-        return next_cast_copy_payload(value).capability_dependencies
-    if SAME_TURN_CAST_KEYWORD_FIELD in value:
-        validate_same_turn_cast_keyword_effect(value)
-        return SAME_TURN_CAST_KEYWORD_REQUIRED
+    if not _MODS_LOADED:
+        _load_lazy_modules()
+    if _m_event_spell_copy_model.NEXT_CAST_COPY_FIELD in value:
+        return _m_event_spell_copy_model.next_cast_copy_payload(value).capability_dependencies
+    if _m_event_spell_copy_model.SAME_TURN_CAST_KEYWORD_FIELD in value:
+        _m_event_spell_copy_model.validate_same_turn_cast_keyword_effect(value)
+        return _m_event_spell_copy_model.SAME_TURN_CAST_KEYWORD_REQUIRED
     return ()
 
 
 def _permanent_restriction_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
-    from ..declaration_rule_effects import TARGET_TAP_ACTIVATION_LOCK_FIELD, target_tap_activation_lock_dependencies
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    if TARGET_TAP_ACTIVATION_LOCK_FIELD in value:
-        return target_tap_activation_lock_dependencies(value)
+    if _m_declaration_rule_effects.TARGET_TAP_ACTIVATION_LOCK_FIELD in value:
+        return _m_declaration_rule_effects.target_tap_activation_lock_dependencies(value)
     if value.get("op") == "detain_permanents":
-        from ..rules.detain import DETAIN_CAPABILITY, validate_detain_instruction
-        validate_detain_instruction(value)
-        return (DETAIN_CAPABILITY,)
+        _m_rules_detain.validate_detain_instruction(value)
+        return (_m_rules_detain.DETAIN_CAPABILITY,)
     if value.get("op") == "restrict_permanent_actions_until_next_turn":
-        from ..rules.detain import DIRECT_PROHIBITION_CAPABILITY, validate_direct_action_prohibition
-        validate_direct_action_prohibition(value)
-        return (DIRECT_PROHIBITION_CAPABILITY,)
+        _m_rules_detain.validate_direct_action_prohibition(value)
+        return (_m_rules_detain.DIRECT_PROHIBITION_CAPABILITY,)
     return ()
 
 
 def _fixed_characteristic_payload_dependencies(value, version):
+    if not _MODS_LOADED:
+        _load_lazy_modules()
     if value.get("op") != CHARACTERISTIC_OPERATION:
         return ()
-    from ..resolution_characteristic_model import (
-        ALL_CREATURE_ABILITY_LOSS_VERSION, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION, GRANTED_MATCH_PROTECTION_VERSION,
-        PERMANENT_CHARACTERISTIC_MECHANIC,
-    )
-    if type(version) is int and version == ALL_CREATURE_ABILITY_LOSS_VERSION:
-        from ..rules.resolution_characteristic_shapes import fixed_resolution_characteristic_capabilities
+    if type(version) is int and version == _m_resolution_characteristic_model.ALL_CREATURE_ABILITY_LOSS_VERSION:
 
-        owners = fixed_resolution_characteristic_capabilities(
+        owners = _m_rules_resolution_characteristic_shapes.fixed_resolution_characteristic_capabilities(
             effects=(value,), target_schema=None,
-            mechanic_ids=(PERMANENT_CHARACTERISTIC_MECHANIC, "cr-611-continuous-effects"),
+            mechanic_ids=(_m_resolution_characteristic_model.PERMANENT_CHARACTERISTIC_MECHANIC, "cr-611-continuous-effects"),
         )
         if not owners:
             raise ValueError("Ability loss requires the exact public creature-set instruction")
         return owners
-    if version == INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION:
-        from ..rules.loyalty_creature_overwrite import DEPENDENCIES
+    if version == _m_resolution_characteristic_model.INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION:
 
         fixed_resolution_characteristic_instruction(value)
-        return DEPENDENCIES
+        return _m_rules_loyalty_creature_overwrite.DEPENDENCIES
     if (type(version) is int
             and version in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS | {
                 *TARGET_CARD_TYPE_ADDITION_VERSIONS, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
-                GRANTED_LAND_ANIMATION_VERSION, GRANTED_MATCH_PROTECTION_VERSION,
+                GRANTED_LAND_ANIMATION_VERSION, _m_resolution_characteristic_model.GRANTED_MATCH_PROTECTION_VERSION,
             }):
         spec, _selection = fixed_resolution_characteristic_instruction(value)
         return spec.capability_dependencies
@@ -217,96 +717,59 @@ def _fixed_characteristic_payload_dependencies(value, version):
 
 def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     """Validate the closed payloads of independently owned instructions."""
-    from ..rules.other_attacker_token_modes import other_attacker_token_payload_dependencies
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    if tokens := other_attacker_token_payload_dependencies(value):
+    if tokens := _m_rules_other_attacker_token_modes.other_attacker_token_payload_dependencies(value):
         return tokens
     if counters := _counter_recipient_choice_and_set_dependencies(value):
         return counters
-    from ..rules.temporary_target_interactions import land_count_sign_payload_dependencies
-    if land_count := land_count_sign_payload_dependencies(value):
+    if land_count := _m_rules_temporary_target_interactions.land_count_sign_payload_dependencies(value):
         return land_count
-    from ..rules.permanent_resolution_choices import permanent_type_destruction_payload_dependencies
-    if destruction_choice := permanent_type_destruction_payload_dependencies(value):
+    if destruction_choice := _m_rules_permanent_resolution_choices.permanent_type_destruction_payload_dependencies(value):
         return destruction_choice
     if movement_result := _movement_result_payload_dependencies(value):return movement_result
-    from ..rules.shared_type_library import shared_type_library_payload_dependencies
-    if shared_type := shared_type_library_payload_dependencies(value):
+    if shared_type := _m_rules_shared_type_library.shared_type_library_payload_dependencies(value):
         return shared_type
-    from ..rules.targeted_graveyard_exile import targeted_graveyard_exile_payload_dependencies
-    if graveyard_choice := targeted_graveyard_exile_payload_dependencies(value):return graveyard_choice
-    from ..rules.all_player_basic_search import FIELD as collective_field, payload_dependencies as collective_dependencies
-    if collective_field in value:
-        return collective_dependencies(value)
-    from ..rules.targeted_search_round import targeted_search_round_payload_dependencies
-    if target_round := targeted_search_round_payload_dependencies(value):return target_round
-    from ..rules.targeted_library_exile import targeted_library_exile_payload_dependencies
-    if targeted_search := targeted_library_exile_payload_dependencies(value):return targeted_search
-    from ..rules.gravestorm import gravestorm_payload_dependencies
-    if gravestorm := gravestorm_payload_dependencies(value):return gravestorm
-    from ..rules.demonstrate import demonstrate_payload_dependencies
-    if demonstrate := demonstrate_payload_dependencies(value):return demonstrate
-    from ..rules.ripple import ripple_payload_dependencies
-    if ripple := ripple_payload_dependencies(value):return ripple
-    from ..rules.paid_alternative_cast_facts import paid_alternative_payload_dependencies
-    if paid_alternative := paid_alternative_payload_dependencies(value):return paid_alternative
-    from ..rules.colored_hand_reveals import colored_hand_reveal_payload_dependencies
-    if reveal := colored_hand_reveal_payload_dependencies(value):return reveal
-    from ..rules.named_sacrifice_costs import qualified_sacrifice_payload_dependencies
-    if qualified_price := qualified_sacrifice_payload_dependencies(value):return qualified_price
-    from ..qualified_return_cost_model import qualified_return_cost_payload_dependencies
-    if price := qualified_return_cost_payload_dependencies(value):return price
-    from ..rules.announced_x_damage_sets import announced_x_damage_set_dependencies
-    if damage_set := announced_x_damage_set_dependencies(value):return damage_set
-    from ..rules.library_result_capability_shapes import library_result_payload_dependencies
-    if library_required := library_result_payload_dependencies(value):
+    if graveyard_choice := _m_rules_targeted_graveyard_exile.targeted_graveyard_exile_payload_dependencies(value):return graveyard_choice
+    if _m_rules_all_player_basic_search.FIELD in value:
+        return _m_rules_all_player_basic_search.payload_dependencies(value)
+    if target_round := _m_rules_targeted_search_round.targeted_search_round_payload_dependencies(value):return target_round
+    if targeted_search := _m_rules_targeted_library_exile.targeted_library_exile_payload_dependencies(value):return targeted_search
+    if gravestorm := _m_rules_gravestorm.gravestorm_payload_dependencies(value):return gravestorm
+    if demonstrate := _m_rules_demonstrate.demonstrate_payload_dependencies(value):return demonstrate
+    if ripple := _m_rules_ripple.ripple_payload_dependencies(value):return ripple
+    if paid_alternative := _m_rules_paid_alternative_cast_facts.paid_alternative_payload_dependencies(value):return paid_alternative
+    if reveal := _m_rules_colored_hand_reveals.colored_hand_reveal_payload_dependencies(value):return reveal
+    if qualified_price := _m_rules_named_sacrifice_costs.qualified_sacrifice_payload_dependencies(value):return qualified_price
+    if price := _m_qualified_return_cost_model.qualified_return_cost_payload_dependencies(value):return price
+    if damage_set := _m_rules_announced_x_damage_sets.announced_x_damage_set_dependencies(value):return damage_set
+    if library_required := _m_rules_library_result_capability_shapes.library_result_payload_dependencies(value):
         return library_required
     if value.get('selection_kind') == 'attached_permanent_destruction':
-        from ..attachment_destruction_model import AttachmentDestructionSetSpec, ATTACHED_DESTRUCTION_CAPABILITY
-        AttachmentDestructionSetSpec.from_dict(value)
-        return (ATTACHED_DESTRUCTION_CAPABILITY,)
+        _m_attachment_destruction_model.AttachmentDestructionSetSpec.from_dict(value)
+        return (_m_attachment_destruction_model.ATTACHED_DESTRUCTION_CAPABILITY,)
     if 'event_optional_draw_version' in value:
-        from ..rules.event_optional_draw_shapes import validate_event_optional_draw_payload
-        return validate_event_optional_draw_payload(value)
+        return _m_rules_event_optional_draw_shapes.validate_event_optional_draw_payload(value)
     if value.get('op') == 'remove_all_counters' and value.get('schema_version') == 3:
-        from ..rules.target_all_counter_removal import named_target_all_counter_payload_dependencies
-        return named_target_all_counter_payload_dependencies(value)
+        return _m_rules_target_all_counter_removal.named_target_all_counter_payload_dependencies(value)
     if value.get('op') == 'remove_chosen_counter':
-        from ..rules.chosen_counter_removal import chosen_counter_removal_payload_dependencies
-        return chosen_counter_removal_payload_dependencies(value)
+        return _m_rules_chosen_counter_removal.chosen_counter_removal_payload_dependencies(value)
     if 'optional_target_result' in value:
-        from ..rules.optional_target_results import optional_target_result_payload_dependencies
-        return optional_target_result_payload_dependencies(value)
-    from ..rules.compound_target_sets import compound_target_payload_dependencies
-    if compound := compound_target_payload_dependencies(value):return compound
+        return _m_rules_optional_target_results.optional_target_result_payload_dependencies(value)
+    if compound := _m_rules_compound_target_sets.compound_target_payload_dependencies(value):return compound
     if placement := _library_placement_payload_dependencies(value):
         return placement
     if 'mana_value_filter' in value:
-        from ..mana_value_filter import ManaValueFilter
-        return ManaValueFilter.from_dict(value['mana_value_filter']).capability_dependencies
-    from ..rules.cast_cascade_grants import CAST_CASCADE_OPERATION, cast_cascade_payload_dependencies
-    from ..rules.next_cast_counter_protection import (
-        is_versioned_next_cast_protection, next_cast_protection_payload_dependencies,
-    )
-    from ..rules.next_spell_payment import NEXT_SPELL_PAYMENT_OPERATION, next_spell_payment_payload_dependencies
-    from ..rules.impulse_access_capability_shapes import declared_impulse_access_dependencies, next_end_step_impulse_dependencies
-    if impulse := declared_impulse_access_dependencies(value) or next_end_step_impulse_dependencies(value):
+        return _m_mana_value_filter.ManaValueFilter.from_dict(value['mana_value_filter']).capability_dependencies
+    if impulse := _m_rules_impulse_access_capability_shapes.declared_impulse_access_dependencies(value) or _m_rules_impulse_access_capability_shapes.next_end_step_impulse_dependencies(value):
         return impulse
-    from ..rules.distinct_sacrifices import distinct_sacrifice_payload_dependencies
-    from ..drawing.captured_hand import captured_draw_cast_payload_dependencies
-    from ..bounded_hand_cast_model import bounded_hand_cast_payload_dependencies
-    from ..dungeon_progress import venture_payload_dependencies
-    from ..initiative_model import initiative_payload_dependencies
-    from ..rules.manifest_shapes import manifest_result_payload_dependencies
-    from ..rules.cloak_shapes import cloak_payload_dependencies
-    from ..rules.event_counter_threshold import event_counter_threshold_payload_dependencies
-    from ..rules.qualified_library_cast import qualified_library_cast_payload_dependencies
-    if owned_choice := (bounded_hand_cast_payload_dependencies(value)
-                        or distinct_sacrifice_payload_dependencies(value) or captured_draw_cast_payload_dependencies(value)
-                        or venture_payload_dependencies(value) or initiative_payload_dependencies(value)
-                        or manifest_result_payload_dependencies(value) or cloak_payload_dependencies(value)
-                        or event_counter_threshold_payload_dependencies(value)
-                        or qualified_library_cast_payload_dependencies(value)):
+    if owned_choice := (_m_bounded_hand_cast_model.bounded_hand_cast_payload_dependencies(value)
+                        or _m_rules_distinct_sacrifices.distinct_sacrifice_payload_dependencies(value) or _m_drawing_captured_hand.captured_draw_cast_payload_dependencies(value)
+                        or _m_dungeon_progress.venture_payload_dependencies(value) or _m_initiative_model.initiative_payload_dependencies(value)
+                        or _m_rules_manifest_shapes.manifest_result_payload_dependencies(value) or _m_rules_cloak_shapes.cloak_payload_dependencies(value)
+                        or _m_rules_event_counter_threshold.event_counter_threshold_payload_dependencies(value)
+                        or _m_rules_qualified_library_cast.qualified_library_cast_payload_dependencies(value)):
         return owned_choice
     if CHOSEN_IMPULSE_GRANT_FIELD in value:
         raise ValueError("Chosen impulse grants are produced only by an authoritative exile choice")
@@ -314,293 +777,221 @@ def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
         return permission
     if delayed_cast := _delayed_cast_payload_dependencies(value):
         return delayed_cast
-    if is_versioned_next_cast_protection(value):
-        return next_cast_protection_payload_dependencies(value)
-    from ..rules.target_spell_counter_protection import (
-        is_target_spell_counter_protection_effect,
-        target_spell_counter_protection_payload_dependencies,
-    )
-    if is_target_spell_counter_protection_effect(value):
-        return target_spell_counter_protection_payload_dependencies(value)
-    if value.get("op") == CAST_CASCADE_OPERATION:
-        return cast_cascade_payload_dependencies(value)
-    if value.get("op") == NEXT_SPELL_PAYMENT_OPERATION:
-        return next_spell_payment_payload_dependencies(value)
+    if _m_rules_next_cast_counter_protection.is_versioned_next_cast_protection(value):
+        return _m_rules_next_cast_counter_protection.next_cast_protection_payload_dependencies(value)
+    if _m_rules_target_spell_counter_protection.is_target_spell_counter_protection_effect(value):
+        return _m_rules_target_spell_counter_protection.target_spell_counter_protection_payload_dependencies(value)
+    if value.get("op") == _m_rules_cast_cascade_grants.CAST_CASCADE_OPERATION:
+        return _m_rules_cast_cascade_grants.cast_cascade_payload_dependencies(value)
+    if value.get("op") == _m_rules_next_spell_payment.NEXT_SPELL_PAYMENT_OPERATION:
+        return _m_rules_next_spell_payment.next_spell_payment_payload_dependencies(value)
     version = value.get("schema_version")
     if value.get("op") == "return_graveyard_card_to_owner_hand":
-        from ..rules.graveyard_card_targets import public_graveyard_return_payload_dependencies
 
-        return public_graveyard_return_payload_dependencies(value)
+        return _m_rules_graveyard_card_targets.public_graveyard_return_payload_dependencies(value)
     if characteristics := _fixed_characteristic_payload_dependencies(value, version):
         return characteristics
     if restriction := _permanent_restriction_payload_dependencies(value):
         return restriction
-    from ..self_zone_move_followups import self_entry_followup_payload_dependencies
-    from ..source_self_entry_counter_model import source_self_entry_counter_payload_dependencies
-    if owned := source_self_entry_counter_payload_dependencies(value):return owned
-    if owned := self_entry_followup_payload_dependencies(value):return owned
+    if owned := _m_source_self_entry_counter_model.source_self_entry_counter_payload_dependencies(value):return owned
+    if owned := _m_self_zone_move_followups.self_entry_followup_payload_dependencies(value):return owned
     if phase := _turn_phase_payload_dependencies(value):
         return phase
     if value.get("op") in ("earthbend_land", "finish_earthbend_land", "return_earthbent_objects"):
-        from ..rules.earthbend_shapes import earthbend_descriptor_dependencies
-        return earthbend_descriptor_dependencies(value)
+        return _m_rules_earthbend_shapes.earthbend_descriptor_dependencies(value)
     if value.get("op") in {SUSPECT_OPERATION, HARNESS_OPERATION}:
-        from ..rules.suspect_shapes import designation_descriptor_dependencies
-        return designation_descriptor_dependencies(value)
+        return _m_rules_suspect_shapes.designation_descriptor_dependencies(value)
     destruction = _destruction_payload_dependencies(value)
     if value.get("op") == "destroy_all" and "followup" in value:
-        from ..rules.destruction_result_model import DestructionFollowup
 
-        return (*destruction, *DestructionFollowup.from_destruction_effect(value).capability_dependencies)
+        return (*destruction, *_m_rules_destruction_result_model.DestructionFollowup.from_destruction_effect(value).capability_dependencies)
     if destruction:
         return destruction
     if value.get("op") == "move_public_zone_set":
-        from ..rules.public_zone_move_capability_shapes import public_zone_move_set_runtime_dependencies
 
-        dependencies = public_zone_move_set_runtime_dependencies(value)
+        dependencies = _m_rules_public_zone_move_capability_shapes.public_zone_move_set_runtime_dependencies(value)
         if "followup" not in value:
             return dependencies
-        from ..public_zone_moves import PublicZoneMoveSetSpec
-        from ..rules.public_exile_result_model import PublicExileFollowup
 
-        followup = PublicExileFollowup.from_dict(value["followup"])
-        followup.validate_move(PublicZoneMoveSetSpec.from_dict(value["set"]))
+        followup = _m_rules_public_exile_result_model.PublicExileFollowup.from_dict(value["followup"])
+        followup.validate_move(_m_public_zone_moves.PublicZoneMoveSetSpec.from_dict(value["set"]))
         return (*dependencies, *followup.capability_dependencies)
-    from ..rules.revealed_library_top import REVEAL_TOP_OPERATION, RevealedLibraryTopSpec
-    if value.get("op") == REVEAL_TOP_OPERATION:
-        return RevealedLibraryTopSpec.from_effect(value).capability_dependencies
-    from ..rules.revealed_creature_statistics import REVEALED_CREATURE_OPERATION, revealed_creature_dependencies
-    if value.get("op") == REVEALED_CREATURE_OPERATION:
-        return revealed_creature_dependencies(value)
+    if value.get("op") == _m_rules_revealed_library_top.REVEAL_TOP_OPERATION:
+        return _m_rules_revealed_library_top.RevealedLibraryTopSpec.from_effect(value).capability_dependencies
+    if value.get("op") == _m_rules_revealed_creature_statistics.REVEALED_CREATURE_OPERATION:
+        return _m_rules_revealed_creature_statistics.revealed_creature_dependencies(value)
     return ()
 
 
 def _counter_payload_dependencies(value: Mapping[str, Any], mechanics: tuple[str, ...]) -> tuple[str, ...]:
-    from ..counter_placement_sets import PAIRED_PLANESWALKER_LOYALTY_FIELD, paired_planeswalker_loyalty_dependencies
-    from ..counter_permission import counter_prohibition_payload_dependencies
-    from ..fixed_keyword_entry_counters import (
-        FIXED_KEYWORD_ENTRY_CAPABILITY, FIXED_KEYWORD_ENTRY_FRAGMENT, FixedKeywordEntryCounterSpec,
-    )
-    from ..zone_trigger_events import counter_destination_payload_dependencies
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    if PAIRED_PLANESWALKER_LOYALTY_FIELD in value:
-        return paired_planeswalker_loyalty_dependencies(value)
-    if value.get("kind") == FIXED_KEYWORD_ENTRY_FRAGMENT:
-        FixedKeywordEntryCounterSpec.from_dict(value.get("value"))
-        return (FIXED_KEYWORD_ENTRY_CAPABILITY,)
+    if _m_counter_placement_sets.PAIRED_PLANESWALKER_LOYALTY_FIELD in value:
+        return _m_counter_placement_sets.paired_planeswalker_loyalty_dependencies(value)
+    if value.get("kind") == _m_fixed_keyword_entry_counters.FIXED_KEYWORD_ENTRY_FRAGMENT:
+        _m_fixed_keyword_entry_counters.FixedKeywordEntryCounterSpec.from_dict(value.get("value"))
+        return (_m_fixed_keyword_entry_counters.FIXED_KEYWORD_ENTRY_CAPABILITY,)
     return (
-        *counter_prohibition_payload_dependencies(value, coverage=mechanics),
-        *counter_destination_payload_dependencies(value),
+        *_m_counter_permission.counter_prohibition_payload_dependencies(value, coverage=mechanics),
+        *_m_zone_trigger_events.counter_destination_payload_dependencies(value),
     )
 
 
 def _damage_payload_dependencies(value, mechanics):
-    from ..rules.fixed_dual_damage import fixed_dual_damage_payload_dependencies
+    if not _MODS_LOADED:
+        _load_lazy_modules()
     if 'fixed_target_controller_damage' in value:
-        return fixed_dual_damage_payload_dependencies(value,mechanics=mechanics)
-    from ..announced_damage import (
-        ANNOUNCED_DAMAGE_CAPABILITY, ANNOUNCED_DAMAGE_EFFECT_FIELD, VariableDamageAllocationSpec,
-        validate_announced_damage_effect,
-    )
-    from ..damage_death_exile_model import damage_death_exile_payload_dependencies
-    from ..damage_prevention_permission import unpreventability_payload_dependencies
+        return _m_rules_fixed_dual_damage.fixed_dual_damage_payload_dependencies(value,mechanics=mechanics)
 
-    if ANNOUNCED_DAMAGE_EFFECT_FIELD in value:
-        spec = validate_announced_damage_effect(value)
-        from ..rules.allocated_damage_riders import allocated_damage_rider_dependencies
+    if _m_announced_damage.ANNOUNCED_DAMAGE_EFFECT_FIELD in value:
+        spec = _m_announced_damage.validate_announced_damage_effect(value)
 
-        normal = spec.capability_dependencies if isinstance(spec, VariableDamageAllocationSpec) else (ANNOUNCED_DAMAGE_CAPABILITY,)
-        return (*normal, *allocated_damage_rider_dependencies(value))
-    return (*unpreventability_payload_dependencies(value, coverage=mechanics),
-            *damage_death_exile_payload_dependencies(value, coverage=mechanics))
+        normal = spec.capability_dependencies if isinstance(spec, _m_announced_damage.VariableDamageAllocationSpec) else (_m_announced_damage.ANNOUNCED_DAMAGE_CAPABILITY,)
+        return (*normal, *_m_rules_allocated_damage_riders.allocated_damage_rider_dependencies(value))
+    return (*_m_damage_prevention_permission.unpreventability_payload_dependencies(value, coverage=mechanics),
+            *_m_damage_death_exile_model.damage_death_exile_payload_dependencies(value, coverage=mechanics))
 
 
 def _zone_choice_payload_dependencies(value):
-    from ..rules.fixed_opponent_land_search import opponent_land_search_node_capabilities
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    if (search := opponent_land_search_node_capabilities((value,), None, None, ())) is not None:
+    if (search := _m_rules_fixed_opponent_land_search.opponent_land_search_node_capabilities((value,), None, None, ())) is not None:
         if not search:
             raise ValueError("Malformed opponent land search descriptor")
         return search
-    from ..rules.colored_permanent_sacrifice import all_colored_sacrifice_payload_dependencies
 
-    if colored := all_colored_sacrifice_payload_dependencies(value):
+    if colored := _m_rules_colored_permanent_sacrifice.all_colored_sacrifice_payload_dependencies(value):
         return colored
-    from ..rules.created_token_fights import created_token_fight_payload_dependencies
 
-    if fights := created_token_fight_payload_dependencies(value):
+    if fights := _m_rules_created_token_fights.created_token_fight_payload_dependencies(value):
         return fights
-    from ..rules.apnap_library_reveals import library_reveal_round_payload_dependencies
 
-    if library_reveal := library_reveal_round_payload_dependencies(value):
+    if library_reveal := _m_rules_apnap_library_reveals.library_reveal_round_payload_dependencies(value):
         return library_reveal
-    from ..rules.repeated_apnap_payment import is_payment_round, payment_round_payload_dependencies
 
-    if is_payment_round(value):
-        return payment_round_payload_dependencies(value)
+    if _m_rules_repeated_apnap_payment.is_payment_round(value):
+        return _m_rules_repeated_apnap_payment.payment_round_payload_dependencies(value)
 
-    from ..rules.opponent_blight import OPPONENT_BLIGHT_CAPABILITY, uses_opponent_blight, validate_opponent_blight_effect
 
-    if uses_opponent_blight(value):
-        validate_opponent_blight_effect(value)
-        return (OPPONENT_BLIGHT_CAPABILITY,)
+    if _m_rules_opponent_blight.uses_opponent_blight(value):
+        _m_rules_opponent_blight.validate_opponent_blight_effect(value)
+        return (_m_rules_opponent_blight.OPPONENT_BLIGHT_CAPABILITY,)
 
-    from ..apnap_object_payment import APNAP_OBJECT_PAYMENT_CAPABILITY, apnap_object_payment_dependencies
-    from ..rules.opponent_caster_discard_payment import (
-        CASTER_DISCARD_PAYMENT_CAPABILITY, uses_caster_discard_payment, validate_caster_discard_payment,
-    )
-    from ..library_search_model import counted_search_bound_dependencies
-    from ..public_zone_moves import own_graveyard_type_return_dependencies
-    from ..resolution_characteristic_model import chosen_creature_type_result_dependencies
-    from ..semantic_runtime.chosen_characteristics import chosen_source_counter_anthem_dependencies
-    from ..reveal_until_library_selection_model import reveal_until_selection_payload_dependencies
-    from ..variable_library_selection_model import variable_library_selection_payload_dependencies
 
-    if uses_caster_discard_payment(value):
-        validate_caster_discard_payment(value)
-        payment = APNAP_OBJECT_PAYMENT_CAPABILITY, CASTER_DISCARD_PAYMENT_CAPABILITY
+    if _m_rules_opponent_caster_discard_payment.uses_caster_discard_payment(value):
+        _m_rules_opponent_caster_discard_payment.validate_caster_discard_payment(value)
+        payment = _m_apnap_object_payment.APNAP_OBJECT_PAYMENT_CAPABILITY, _m_rules_opponent_caster_discard_payment.CASTER_DISCARD_PAYMENT_CAPABILITY
     else:
-        payment = apnap_object_payment_dependencies(value)
+        payment = _m_apnap_object_payment.apnap_object_payment_dependencies(value)
     return (*payment,
-            *own_graveyard_type_return_dependencies(value),
-            *chosen_creature_type_result_dependencies(value),
-            *chosen_source_counter_anthem_dependencies(value),
-            *counted_search_bound_dependencies(value),
-            *variable_library_selection_payload_dependencies(value),
-            *reveal_until_selection_payload_dependencies(value))
+            *_m_public_zone_moves.own_graveyard_type_return_dependencies(value),
+            *_m_resolution_characteristic_model.chosen_creature_type_result_dependencies(value),
+            *_m_semantic_runtime_chosen_characteristics.chosen_source_counter_anthem_dependencies(value),
+            *_m_library_search_model.counted_search_bound_dependencies(value),
+            *_m_variable_library_selection_model.variable_library_selection_payload_dependencies(value),
+            *_m_reveal_until_library_selection_model.reveal_until_selection_payload_dependencies(value))
 
 
 def _affected_quantity_payload_dependencies(
     value: Mapping[str, Any], *, mechanics: tuple[str, ...],
 ) -> tuple[str, ...] | None:
-    from ..fixed_token_production import (
-        INVESTIGATE_CAPABILITY_ID, SEQUENTIAL_INVESTIGATE_OPERATION, sequential_investigate_count,
-    )
-    if value.get("op") == SEQUENTIAL_INVESTIGATE_OPERATION:
-        count = sequential_investigate_count(value)
-        return (INVESTIGATE_CAPABILITY_ID, *typed_result_amount_runtime_dependencies(count, mechanics=mechanics))
-    from ..rules.blight_model import BLIGHT_CAPABILITY, BLIGHT_OPERATION, fixed_blight_amount
-    if value.get("op") == BLIGHT_OPERATION:
-        fixed_blight_amount(value)
-        return (BLIGHT_CAPABILITY,)
-    from ..rules.endure_model import ENDURE_OPERATION
-    if value.get("op") == ENDURE_OPERATION:
-        from ..rules.endure_shapes import endure_payload_dependencies
+    if not _MODS_LOADED:
+        _load_lazy_modules()
+    if value.get("op") == _m_fixed_token_production.SEQUENTIAL_INVESTIGATE_OPERATION:
+        count = _m_fixed_token_production.sequential_investigate_count(value)
+        return (_m_fixed_token_production.INVESTIGATE_CAPABILITY_ID, *typed_result_amount_runtime_dependencies(count, mechanics=mechanics))
+    if value.get("op") == _m_rules_blight_model.BLIGHT_OPERATION:
+        _m_rules_blight_model.fixed_blight_amount(value)
+        return (_m_rules_blight_model.BLIGHT_CAPABILITY,)
+    if value.get("op") == _m_rules_endure_model.ENDURE_OPERATION:
 
-        return endure_payload_dependencies(value)
+        return _m_rules_endure_shapes.endure_payload_dependencies(value)
     if value == {"op": "shuffle_graveyard_bottom_random", "players": "$targets"}:
         # The reviewed legacy graveyard shuffle already owns its optional target group.
         return ()
     if value.get("players") == "$targets":
-        from ..rules.any_number_target_shapes import selected_player_payload_dependencies
-        return selected_player_payload_dependencies(value)
+        return _m_rules_any_number_target_shapes.selected_player_payload_dependencies(value)
     if (value.get("op") == "choose_cards_apnap" and value.get("zone") == "hand"
             and value.get("then") == "exile" and value.get("predicate") is not None):
-        from ..rules.affected_player_discard_capability_shapes import fixed_hand_exile_payload_dependencies
-        return fixed_hand_exile_payload_dependencies(value)
-    from ..library_order_model import is_affected_hand_top_choice
-    if is_affected_hand_top_choice(value):
-        from ..rules.affected_player_discard_capability_shapes import fixed_hand_top_apnap_payload_dependencies
-        return fixed_hand_top_apnap_payload_dependencies(value)
+        return _m_rules_affected_player_discard_capability_shapes.fixed_hand_exile_payload_dependencies(value)
+    if _m_library_order_model.is_affected_hand_top_choice(value):
+        return _m_rules_affected_player_discard_capability_shapes.fixed_hand_top_apnap_payload_dependencies(value)
     if value.get("op") == "draw" and isinstance(value.get("count"), Mapping):
-        from ..rules.fractional_player_result_shapes import half_library_draw_payload_dependencies
-        from ..rules.nonhand_cast_draw import nonhand_cast_draw_payload_dependencies
 
         return (
-            half_library_draw_payload_dependencies(value)
-            or nonhand_cast_draw_payload_dependencies(value)
+            _m_rules_fractional_player_result_shapes.half_library_draw_payload_dependencies(value)
+            or _m_rules_nonhand_cast_draw.nonhand_cast_draw_payload_dependencies(value)
             or None
         )
     if value.get("op") == "mill" and isinstance(value.get("count"), Mapping):
-        from ..rules.mill_capability_shapes import (
-            half_mill_payload_dependencies, opponent_hand_mill_payload_dependencies,
-            selected_graveyard_mill_payload_dependencies,
-        )
         return (
-            opponent_hand_mill_payload_dependencies(value)
-            or selected_graveyard_mill_payload_dependencies(value)
-            or half_mill_payload_dependencies(value)
+            _m_rules_mill_capability_shapes.opponent_hand_mill_payload_dependencies(value)
+            or _m_rules_mill_capability_shapes.selected_graveyard_mill_payload_dependencies(value)
+            or _m_rules_mill_capability_shapes.half_mill_payload_dependencies(value)
             or None
         )
     return None
 
 
 def _scalar_amount_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
-    from ..cast_event_amounts import CAST_MANA_VALUE_CAPABILITY
-    from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
-    from ..reflexive_trigger_model import SELECTED_REFLEXIVE_SACRIFICE_CAPABILITY
-    from ..scalar_effect_amount_model import (
-        PAID_SACRIFICE_MANA_VALUE_CAPABILITY, PAID_SACRIFICE_STAT_CAPABILITY,
-        SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec,
-    )
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
-    spec = ScalarEffectAmountSpec.from_dict(value)
-    from ..activation_paid_characteristic_model import ACTIVATION_PAID_STAT_CAPABILITY
+    spec = _m_scalar_effect_amount_model.ScalarEffectAmountSpec.from_dict(value)
     origin_capabilities = {
-        ScalarAmountOrigin.REFLEXIVE_PAID_CREATURE: SELECTED_REFLEXIVE_SACRIFICE_CAPABILITY,
-        ScalarAmountOrigin.PAID_SACRIFICE_CREATURE: PAID_SACRIFICE_STAT_CAPABILITY,
-        ScalarAmountOrigin.PAID_ACTIVATION_CREATURE: ACTIVATION_PAID_STAT_CAPABILITY,
-        ScalarAmountOrigin.PAID_SACRIFICE_MANA_VALUE: PAID_SACRIFICE_MANA_VALUE_CAPABILITY,
-        ScalarAmountOrigin.CAST_SPELL_MANA_VALUE: CAST_MANA_VALUE_CAPABILITY,
+        _m_scalar_effect_amount_model.ScalarAmountOrigin.REFLEXIVE_PAID_CREATURE: _m_reflexive_trigger_model.SELECTED_REFLEXIVE_SACRIFICE_CAPABILITY,
+        _m_scalar_effect_amount_model.ScalarAmountOrigin.PAID_SACRIFICE_CREATURE: _m_scalar_effect_amount_model.PAID_SACRIFICE_STAT_CAPABILITY,
+        _m_scalar_effect_amount_model.ScalarAmountOrigin.PAID_ACTIVATION_CREATURE: _m_activation_paid_characteristic_model.ACTIVATION_PAID_STAT_CAPABILITY,
+        _m_scalar_effect_amount_model.ScalarAmountOrigin.PAID_SACRIFICE_MANA_VALUE: _m_scalar_effect_amount_model.PAID_SACRIFICE_MANA_VALUE_CAPABILITY,
+        _m_scalar_effect_amount_model.ScalarAmountOrigin.CAST_SPELL_MANA_VALUE: _m_cast_event_amounts.CAST_MANA_VALUE_CAPABILITY,
     }
-    required = {SCALAR_AMOUNT_CAPABILITY, *spec.referenced_quantity_capabilities}
+    required = {_m_scalar_effect_amount_model.SCALAR_AMOUNT_CAPABILITY, *spec.referenced_quantity_capabilities}
     if capability := origin_capabilities.get(spec.origin):
         required.add(capability)
     if spec.binding_id is not None:
-        required.add(DECLARED_AMOUNT_CAPABILITY)
+        required.add(_m_query_effect_amount_model.DECLARED_AMOUNT_CAPABILITY)
     return tuple(sorted(required))
 
 
 def _token_creation_payload_dependencies(value, mechanics):
 
-    from ..rules.token_mill_repeat import TOKEN_MILL_REPEAT_OPERATION, TokenMillRepeatSpec
-    if value.get("op") == TOKEN_MILL_REPEAT_OPERATION:
-        return TokenMillRepeatSpec.from_effect(value).capability_dependencies
+    if not _MODS_LOADED:
+        _load_lazy_modules()
+    if value.get("op") == _m_rules_token_mill_repeat.TOKEN_MILL_REPEAT_OPERATION:
+        return _m_rules_token_mill_repeat.TokenMillRepeatSpec.from_effect(value).capability_dependencies
     """Collect creation-specific counter, attachment, incubate and definition authority."""
-    from ..created_token_counter_model import created_token_counter_payload_dependencies
-    from ..rules.attachment_actions import created_token_attachment_payload_dependencies
-    from ..incubate_model import incubate_payload_dependencies
-    from ..rules.token_creation_capability_shapes import token_definition_payload_dependencies
     return tuple(sorted({cap for owners in (
-        created_token_counter_payload_dependencies(value),
-        created_token_attachment_payload_dependencies(value),
-        incubate_payload_dependencies(value),
-        token_definition_payload_dependencies(value,mechanics),
+        _m_created_token_counter_model.created_token_counter_payload_dependencies(value),
+        _m_rules_attachment_actions.created_token_attachment_payload_dependencies(value),
+        _m_incubate_model.incubate_payload_dependencies(value),
+        _m_rules_token_creation_capability_shapes.token_definition_payload_dependencies(value,mechanics),
     ) for cap in owners}))
 
 
 def _player_query_amount_runtime_dependencies(value):
     """Delegate closed player-bound values before walking their inner amounts."""
-    from ..rules.current_life_effect_amounts import current_life_value_dependencies
-    from ..rules.turn_life_loss_recovery import turn_life_loss_value_dependencies
-    from ..rules.per_player_query_life import per_player_query_life_value_dependencies
-    from ..rules.per_player_query_damage import per_player_query_damage_value_dependencies
-    from ..rules.per_player_life_damage import per_player_life_damage_value_dependencies
-    from ..rules.target_player_query_amounts import target_player_query_value_dependencies
-    for resolver in (current_life_value_dependencies,turn_life_loss_value_dependencies,per_player_query_life_value_dependencies,per_player_query_damage_value_dependencies,per_player_life_damage_value_dependencies,target_player_query_value_dependencies):
+    if not _MODS_LOADED:
+        _load_lazy_modules()
+    for resolver in (_m_rules_current_life_effect_amounts.current_life_value_dependencies,_m_rules_turn_life_loss_recovery.turn_life_loss_value_dependencies,_m_rules_per_player_query_life.per_player_query_life_value_dependencies,_m_rules_per_player_query_damage.per_player_query_damage_value_dependencies,_m_rules_per_player_life_damage.per_player_life_damage_value_dependencies,_m_rules_target_player_query_amounts.target_player_query_value_dependencies):
         required=resolver(value)
         if required:return required
     return ()
 
 
 def _fixed_alternative_price_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
-    from ..public_alternative_costs import (
-        battlefield_creature_price_payload_dependencies,
-        creature_damage_price_payload_dependencies,
-        life_and_blue_hand_exile_price_payload_dependencies,
-        live_attacking_price_payload_dependencies, opponent_history_price_payload_dependencies,
-        white_and_four_flying_taps_payload_dependencies,
-    )
-    from ..rules.conditional_free_cast_shapes import conditional_free_cast_capabilities
+    if not _MODS_LOADED:
+        _load_lazy_modules()
 
     return (
-        *conditional_free_cast_capabilities(value),
-        *opponent_history_price_payload_dependencies(value),
-        *live_attacking_price_payload_dependencies(value),
-        *battlefield_creature_price_payload_dependencies(value),
-        *creature_damage_price_payload_dependencies(value),
-        *life_and_blue_hand_exile_price_payload_dependencies(value),
-        *white_and_four_flying_taps_payload_dependencies(value),
+        *_m_rules_conditional_free_cast_shapes.conditional_free_cast_capabilities(value),
+        *_m_public_alternative_costs.opponent_history_price_payload_dependencies(value),
+        *_m_public_alternative_costs.live_attacking_price_payload_dependencies(value),
+        *_m_public_alternative_costs.battlefield_creature_price_payload_dependencies(value),
+        *_m_public_alternative_costs.creature_damage_price_payload_dependencies(value),
+        *_m_public_alternative_costs.life_and_blue_hand_exile_price_payload_dependencies(value),
+        *_m_public_alternative_costs.white_and_four_flying_taps_payload_dependencies(value),
     )
 
 
@@ -622,10 +1013,25 @@ def descriptor_requirement_snapshot():
         _descriptor_requirements.reset(token)
 
 
+_SCALAR_TYPES = (str, bool, int, float)
+
+
+def _children_dependencies(children, mechanics: tuple[str, ...]):
+    found = set()
+    for child in children:
+        if child is None or type(child) in _SCALAR_TYPES:
+            continue
+        deps = typed_result_amount_runtime_dependencies(child, mechanics=mechanics)
+        if deps:
+            found.update(deps)
+    return found
+
+
 def typed_result_amount_runtime_dependencies(value: Any, *, mechanics: tuple[str, ...] = ()) -> tuple[str, ...]:
     """Decode persisted public/scalar amounts without trusting annotations."""
     cache = _descriptor_requirements.get()
-    if cache is None or type(value) not in (dict, list, tuple):
+    vtype = type(value)
+    if cache is None or (vtype is not dict and vtype is not list and vtype is not tuple):
         return _scan_typed_result_amount(value, mechanics=mechanics)
     try:
         key = marshal.dumps(value, 2), mechanics
@@ -641,161 +1047,149 @@ def typed_result_amount_runtime_dependencies(value: Any, *, mechanics: tuple[str
 
 
 def _scan_typed_result_amount(value: Any, *, mechanics: tuple[str, ...]) -> tuple[str, ...]:
+    vtype = type(value)
+    if vtype is dict:
+        return _scan_typed_result_mapping(value, mechanics=mechanics)
+    if vtype is list or vtype is tuple:
+        deps = _children_dependencies(value, mechanics)
+        return tuple(sorted(deps)) if deps else ()
+    if value is None or vtype in _SCALAR_TYPES:
+        return ()
     if isinstance(value, Mapping):
         return _scan_typed_result_mapping(value, mechanics=mechanics)
     if isinstance(value, (list, tuple)):
-        return tuple(sorted({cap for child in value for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics)}))
+        deps = _children_dependencies(value, mechanics)
+        return tuple(sorted(deps)) if deps else ()
     return ()
 
 
 def _scan_typed_result_mapping(value: Mapping, *, mechanics: tuple[str, ...]) -> tuple[str, ...]:
-    from ..rules.announced_x_draw_replacement import announced_x_draw_replacement_payload_dependencies
-    if announced_draw := announced_x_draw_replacement_payload_dependencies(value):
+    if not _MODS_LOADED:
+        _load_lazy_modules()
+    if announced_draw := _m_rules_announced_x_draw_replacement.announced_x_draw_replacement_payload_dependencies(value):
         return announced_draw
-    from ..rules.announced_x_token_threshold import announced_x_token_threshold_payload_dependencies
-    if announced_tokens := announced_x_token_threshold_payload_dependencies(value):
+    if announced_tokens := _m_rules_announced_x_token_threshold.announced_x_token_threshold_payload_dependencies(value):
         return announced_tokens
-    from ..rules.optional_draw_discard import source_shared_type_draw_discard_dependencies
-    if shared_source := source_shared_type_draw_discard_dependencies(value):
+    if shared_source := _m_rules_optional_draw_discard.source_shared_type_draw_discard_dependencies(value):
         return shared_source
     affected_quantity = _affected_quantity_payload_dependencies(value, mechanics=mechanics)
     if player_query := _player_query_amount_runtime_dependencies(value):return player_query
     if affected_quantity is not None:
         return affected_quantity
-    from ..entry_x_amount_model import entry_x_amount_dependencies
-    if value.get('kind')=='source_entry_x_amount':return entry_x_amount_dependencies(value)
-    from ..rules.graveyard_self_return import graveyard_self_return_dependencies
-    returned=graveyard_self_return_dependencies(value)
+    kind = value.get('kind')
+    if kind=='source_entry_x_amount':return _m_entry_x_amount_model.entry_x_amount_dependencies(value)
+    returned=_m_rules_graveyard_self_return.graveyard_self_return_dependencies(value)
     if returned:return returned
     if destruction_result := _destruction_regeneration_payload_dependencies(value):
         return destruction_result
     action_result = _owned_operation_payload_dependencies(value)
     if action_result:
         return action_result
-    from ..alternative_discard_model import alternative_discard_runtime_dependencies
-    alternative=alternative_discard_runtime_dependencies(value)
-    if alternative:return tuple(sorted({*alternative,*(cap for child in value.values()
-        for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-    if value.get('op') == 'creature_power_damage':
-        from ..creature_power_damage_model import creature_power_damage_runtime_dependencies
-        if power_damage := creature_power_damage_runtime_dependencies(value):
+    alternative=_m_alternative_discard_model.alternative_discard_runtime_dependencies(value)
+    if alternative:
+        deps = _children_dependencies(value.values(), mechanics)
+        deps.update(alternative)
+        return tuple(sorted(deps))
+    op = value.get('op')
+    if op == 'creature_power_damage':
+        if power_damage := _m_creature_power_damage_model.creature_power_damage_runtime_dependencies(value):
             return power_damage
-    if value.get('op') == 'apply_if_public_condition' and value.get('schema_version') == 12:
-        from ..declared_cost_conditions import validate_declared_cost_instruction
-        from ..declared_cast_cost_model import DECLARED_CAST_COST_CAPABILITY
-        validate_declared_cost_instruction(value)
-        return tuple(sorted({DECLARED_CAST_COST_CAPABILITY, 'resolution.effect.public_condition',
-            *(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child, mechanics=mechanics))}))
-    from ..discard_result_model import DISCARD_RESULT_OPERATION, DISCARD_RESULT_CAPABILITY, validate_discard_draw
-    if value.get('op') == DISCARD_RESULT_OPERATION:
-        validate_discard_draw(value)
-        return (DISCARD_RESULT_CAPABILITY,)
-    from ..rules.untargeted_untap_shapes import untargeted_untap_payload_dependencies
-    untap = untargeted_untap_payload_dependencies(value)
+    if op == 'apply_if_public_condition' and value.get('schema_version') == 12:
+        _m_declared_cost_conditions.validate_declared_cost_instruction(value)
+        deps = _children_dependencies(value.values(), mechanics)
+        deps.add(_m_declared_cast_cost_model.DECLARED_CAST_COST_CAPABILITY)
+        deps.add('resolution.effect.public_condition')
+        return tuple(sorted(deps))
+    if op == _m_discard_result_model.DISCARD_RESULT_OPERATION:
+        _m_discard_result_model.validate_discard_draw(value)
+        return (_m_discard_result_model.DISCARD_RESULT_CAPABILITY,)
+    untap = _m_rules_untargeted_untap_shapes.untargeted_untap_payload_dependencies(value)
     if untap:return untap
-    from ..rules.library_order_shapes import library_order_payload_dependencies
-    library_order=library_order_payload_dependencies(value)
+    library_order=_m_rules_library_order_shapes.library_order_payload_dependencies(value)
     if library_order:return library_order
-    from ..public_history_query_model import public_history_query_dependencies
-    from ..spell_history_ordinal_model import qualified_spell_ordinal_dependencies,QUALIFIED_SPELL_ORDINAL_FIELD
-    from ..public_history_query_model import TOKEN_CREATION_FACT
-    history = public_history_query_dependencies(value) if (
-        'history_query' in value or value.get('kind') in {'history_count_at_least', 'history_count_at_most'}
-        or value.get('fact') == TOKEN_CREATION_FACT
+    history = _m_public_history_query_model.public_history_query_dependencies(value) if (
+        'history_query' in value or kind in {'history_count_at_least', 'history_count_at_most'}
+        or value.get('fact') == _m_public_history_query_model.TOKEN_CREATION_FACT
     ) else ()
-    if value.get('field')==QUALIFIED_SPELL_ORDINAL_FIELD:history=(*history,*qualified_spell_ordinal_dependencies(value))
-    from ..rules.x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, first_x_cost_trigger_dependencies
-    if value.get('field') == X_COST_SPELL_NUMBER_CONTEXT:
-        history = (*history, *first_x_cost_trigger_dependencies(value))
+    if value.get('field')==_m_spell_history_ordinal_model.QUALIFIED_SPELL_ORDINAL_FIELD:history=(*history,*_m_spell_history_ordinal_model.qualified_spell_ordinal_dependencies(value))
+    if value.get('field') == _m_rules_x_cost_spell_history.X_COST_SPELL_NUMBER_CONTEXT:
+        history = (*history, *_m_rules_x_cost_spell_history.first_x_cost_trigger_dependencies(value))
     if history:
-        return tuple(sorted({*history,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-    from ..rules.modal_node_capabilities import modal_schema_runtime_dependencies
-    from ..pawprint_modes import PAWPRINT_MECHANIC
-    modal = modal_schema_runtime_dependencies(value, allow_pawprint_draw=PAWPRINT_MECHANIC in mechanics)
+        deps = _children_dependencies(value.values(), mechanics)
+        deps.update(history)
+        return tuple(sorted(deps))
+    modal = _m_rules_modal_node_capabilities.modal_schema_runtime_dependencies(value, allow_pawprint_draw=_m_pawprint_modes.PAWPRINT_MECHANIC in mechanics)
     if modal:
-        return tuple(sorted({*modal,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-    from ..rules.all_kind_counter_shapes import all_kind_counter_payload_dependencies
-    all_kinds=all_kind_counter_payload_dependencies(value)
+        deps = _children_dependencies(value.values(), mechanics)
+        deps.update(modal)
+        return tuple(sorted(deps))
+    all_kinds=_m_rules_all_kind_counter_shapes.all_kind_counter_payload_dependencies(value)
     if all_kinds:
-        return tuple(sorted({*all_kinds,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-    from ..rules.counter_target_set_shapes import quantified_counter_payload_dependencies
-    counter_targets=quantified_counter_payload_dependencies(value)
+        deps = _children_dependencies(value.values(), mechanics)
+        deps.update(all_kinds)
+        return tuple(sorted(deps))
+    counter_targets=_m_rules_counter_target_set_shapes.quantified_counter_payload_dependencies(value)
     if counter_targets:
-        return tuple(sorted({*counter_targets,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-    from ..target_count_cost_model import TARGET_COUNT_COST_HANDLER, TARGET_COUNT_COST_CAPABILITY, FixedManaPerTargetCostSpec
-    if value.get('handler_id') == TARGET_COUNT_COST_HANDLER:
-        FixedManaPerTargetCostSpec.from_dict(value['target_cost'])
-        return (TARGET_COUNT_COST_CAPABILITY,)
-    from ..target_cardinality import SELECTED_TARGET_COUNT_KIND, ANY_NUMBER_TARGET_CAPABILITY, validate_selected_target_count
-    if value.get('kind') == SELECTED_TARGET_COUNT_KIND:
-        validate_selected_target_count(value)
-        return (ANY_NUMBER_TARGET_CAPABILITY,)
-    from ..static_player_restriction_model import static_player_restriction_capabilities
-    own = static_player_restriction_capabilities(value) if 'player_restriction' in value else ()
-    from ..life_gain_permission import life_gain_prohibition_payload_dependencies
-    own = (*own,*life_gain_prohibition_payload_dependencies(value,coverage=mechanics))
-    own = (*own, *_counter_payload_dependencies(value, mechanics))
-    own = (*own, *_damage_payload_dependencies(value, mechanics))
-    if value.get('kind') == 'legend_rule_exemption':
-        from ..legend_rule_model import legend_rule_payload_dependencies
-        own = (*own, *legend_rule_payload_dependencies(value))
-    from ..rules.casting_additional_cost_groups import selected_zone_cost_payload_dependencies
-    own = (*own, *selected_zone_cost_payload_dependencies(value))
-    from ..fixed_effect_payment import fixed_payment_payload_dependencies
-    own = (*own, *fixed_payment_payload_dependencies(value))
-    from ..resolution_mana_model import resolution_mana_choice_dependencies
-    own = (*own, *resolution_mana_choice_dependencies(value))
-    from ..rules.commander_keyword_grants import commander_permanent_query_dependencies
-    own = (*own, *commander_permanent_query_dependencies(value))
-    own = (*own, *_token_creation_payload_dependencies(value,mechanics))
-    from ..discover_model import discover_payload_dependencies
-    own = (*own,*discover_payload_dependencies(value))
-    own = (*own, *_zone_choice_payload_dependencies(value))
-    from ..library_battlefield_model import library_battlefield_payload_dependencies
-    own = (*own,*library_battlefield_payload_dependencies(value))
-    from ..public_zone_quantity_model import public_zone_quantity_dependencies
-    own = (*own, *public_zone_quantity_dependencies(value))
-    from ..prevention_recipient_sets import prevention_recipient_set_dependencies
-    own = (*own, *prevention_recipient_set_dependencies(value))
-    from ..attached_prevention_model import attached_prevention_dependencies
-    own = (*own, *attached_prevention_dependencies(value))
-    from ..attachment_references import attachment_information_payload_dependencies
-    own = (*own, *attachment_information_payload_dependencies(value))
-    from ..ability_source_information import ability_source_filter_dependencies
-    own = (*own, *ability_source_filter_dependencies(value))
-    from ..designation_prevention import designation_predicate_dependencies
-    own = (*own, *designation_predicate_dependencies(value))
-    from ..rules.attacking_token_results import attacking_token_payload_dependencies
-    own = (*own, *attacking_token_payload_dependencies(value))
-    from ..rules.created_token_cleanup_shapes import created_token_cleanup_payload_dependencies
-    own = (*own, *created_token_cleanup_payload_dependencies(value))
-    from ..source_prevention import source_prevention_dependencies
-    from ..rules.target_controller_prevention import targeted_controller_prevention_dependencies
-    own=(*own,*targeted_controller_prevention_dependencies(value))
-    own = (*own, *source_prevention_dependencies(value))
-    from ..conditional_recipient_model import conditional_recipient_capabilities
-    own = (*own, *conditional_recipient_capabilities(value))
-    from ..public_zone_condition_model import public_zone_condition_capabilities
-    own = (*own, *public_zone_condition_capabilities(value))
-    from ..untap_step import conditional_untap_scope_dependencies
-    own = (*own, *conditional_untap_scope_dependencies(value))
-    own = (*own, *_fixed_alternative_price_dependencies(value))
-    from ..semantic_runtime.quantified_anthems import (
-        dual_zone_subtype_anthem_dependencies, recipient_attack_anthem_dependencies,
-    )
-
-    own = (*own, *recipient_attack_anthem_dependencies(value), *dual_zone_subtype_anthem_dependencies(value))
-    from ..land_entry_condition_model import land_entry_condition_capabilities
-    own = (*own, *land_entry_condition_capabilities(value))
-    from ..nonmana_kicker import NONMANA_KICKER_HANDLER,FixedNonmanaKickerSpec,nonmana_kicker_dependencies
-    if value.get('handler_id')==NONMANA_KICKER_HANDLER:
-        own=(*own,*nonmana_kicker_dependencies(FixedNonmanaKickerSpec.from_dict(value['kicker'])))
-    if value.get('kind') == 'public_quantity_mana':
-        from ..public_quantity_mana_model import PublicQuantityManaOutput
-        return PublicQuantityManaOutput.from_dict(value).capability_dependencies
-    from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, public_query_amount_runtime_dependencies
-    if value.get('kind') == PUBLIC_QUERY_AMOUNT_KIND:
-        return tuple(sorted({*own, *public_query_amount_runtime_dependencies(value)}))
-    if value.get('kind') == 'scalar_effect_amount':
+        deps = _children_dependencies(value.values(), mechanics)
+        deps.update(counter_targets)
+        return tuple(sorted(deps))
+    handler_id = value.get('handler_id')
+    if handler_id == _m_target_count_cost_model.TARGET_COUNT_COST_HANDLER:
+        _m_target_count_cost_model.FixedManaPerTargetCostSpec.from_dict(value['target_cost'])
+        return (_m_target_count_cost_model.TARGET_COUNT_COST_CAPABILITY,)
+    if kind == _m_target_cardinality.SELECTED_TARGET_COUNT_KIND:
+        _m_target_cardinality.validate_selected_target_count(value)
+        return (_m_target_cardinality.ANY_NUMBER_TARGET_CAPABILITY,)
+    own = _m_static_player_restriction_model.static_player_restriction_capabilities(value) if 'player_restriction' in value else ()
+    own_set = set(own) if own else None
+    def _add(extra):
+        nonlocal own_set
+        if extra:
+            if own_set is None:
+                own_set = set(extra)
+            else:
+                own_set.update(extra)
+    _add(_m_life_gain_permission.life_gain_prohibition_payload_dependencies(value,coverage=mechanics))
+    _add(_counter_payload_dependencies(value, mechanics))
+    _add(_damage_payload_dependencies(value, mechanics))
+    if kind == 'legend_rule_exemption':
+        _add(_m_legend_rule_model.legend_rule_payload_dependencies(value))
+    _add(_m_rules_casting_additional_cost_groups.selected_zone_cost_payload_dependencies(value))
+    _add(_m_fixed_effect_payment.fixed_payment_payload_dependencies(value))
+    _add(_m_resolution_mana_model.resolution_mana_choice_dependencies(value))
+    _add(_m_rules_commander_keyword_grants.commander_permanent_query_dependencies(value))
+    _add(_token_creation_payload_dependencies(value,mechanics))
+    _add(_m_discover_model.discover_payload_dependencies(value))
+    _add(_zone_choice_payload_dependencies(value))
+    _add(_m_library_battlefield_model.library_battlefield_payload_dependencies(value))
+    _add(_m_public_zone_quantity_model.public_zone_quantity_dependencies(value))
+    _add(_m_prevention_recipient_sets.prevention_recipient_set_dependencies(value))
+    _add(_m_attached_prevention_model.attached_prevention_dependencies(value))
+    _add(_m_attachment_references.attachment_information_payload_dependencies(value))
+    _add(_m_ability_source_information.ability_source_filter_dependencies(value))
+    _add(_m_designation_prevention.designation_predicate_dependencies(value))
+    _add(_m_rules_attacking_token_results.attacking_token_payload_dependencies(value))
+    _add(_m_rules_created_token_cleanup_shapes.created_token_cleanup_payload_dependencies(value))
+    _add(_m_rules_target_controller_prevention.targeted_controller_prevention_dependencies(value))
+    _add(_m_source_prevention.source_prevention_dependencies(value))
+    _add(_m_conditional_recipient_model.conditional_recipient_capabilities(value))
+    _add(_m_public_zone_condition_model.public_zone_condition_capabilities(value))
+    _add(_m_untap_step.conditional_untap_scope_dependencies(value))
+    _add(_fixed_alternative_price_dependencies(value))
+    _add(_m_semantic_runtime_quantified_anthems.recipient_attack_anthem_dependencies(value))
+    _add(_m_semantic_runtime_quantified_anthems.dual_zone_subtype_anthem_dependencies(value))
+    _add(_m_land_entry_condition_model.land_entry_condition_capabilities(value))
+    if handler_id==_m_nonmana_kicker.NONMANA_KICKER_HANDLER:
+        _add(_m_nonmana_kicker.nonmana_kicker_dependencies(_m_nonmana_kicker.FixedNonmanaKickerSpec.from_dict(value['kicker'])))
+    if kind == 'public_quantity_mana':
+        return _m_public_quantity_mana_model.PublicQuantityManaOutput.from_dict(value).capability_dependencies
+    if kind == _m_query_effect_amount_model.PUBLIC_QUERY_AMOUNT_KIND:
+        deps = own_set if own_set is not None else set()
+        deps.update(_m_query_effect_amount_model.public_query_amount_runtime_dependencies(value))
+        return tuple(sorted(deps))
+    if kind == 'scalar_effect_amount':
         return _scalar_amount_payload_dependencies(value)
-    return tuple(sorted({*own, *(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
+    deps = _children_dependencies(value.values(), mechanics)
+    if own_set is not None:
+        deps.update(own_set)
+    return tuple(sorted(deps)) if deps else ()
