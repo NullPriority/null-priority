@@ -161,15 +161,22 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
 
     def test_kw_bp_all_printed_beam_me_up_sorceries_compile_and_gate(self):
         from unittest import mock
+        from quorune.rules.capabilities import CapabilityRegistry
+        import json
+        from pathlib import Path
 
         base_reg = load_default_capability_registry()
+        raw_without = json.loads((Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+        raw_without["capabilities"] = [c for c in raw_without["capabilities"] if c["id"] != BEAM_ME_UP_CAPABILITY_ID]
+        reg_without = CapabilityRegistry(raw_without, _owns_document=True)
+        reg_without.mark_evidence_verified(base_reg._evidence_fingerprint)
         trusted_gate = _trusted_beam_gate()
         for name in BEAM_ME_UP_CARDS:
             rec = self.db.lookup(name)
             with self.subTest(card=name):
                 # Without capability registered: lowered node MUST fail closed.
                 ir_blocked = compile_oracle_card(
-                    rec, capability_registry=base_reg, capability_profile="commander_review"
+                    rec, capability_registry=reg_without, capability_profile="commander_review"
                 )
                 bmu_nodes_blocked = [
                     n for n in ir_blocked.faces[0].nodes if n.template_id == "beam-me-up-fixed-mana-v1"
@@ -201,8 +208,15 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
 
     def test_kw_bp_marooned_and_scotty_clauses_compile_and_gate(self):
         from unittest import mock
+        from quorune.rules.capabilities import CapabilityRegistry
+        import json
+        from pathlib import Path
 
         base_reg = load_default_capability_registry()
+        raw_without = json.loads((Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+        raw_without["capabilities"] = [c for c in raw_without["capabilities"] if c["id"] != BEAM_ME_UP_CAPABILITY_ID]
+        reg_without = CapabilityRegistry(raw_without, _owns_document=True)
+        reg_without.mark_evidence_verified(base_reg._evidence_fingerprint)
         trusted_gate = _trusted_beam_gate()
 
         self.assertEqual(
@@ -225,7 +239,7 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
             rec = self.db.lookup(name)
             with self.subTest(card=name):
                 ir_blocked = compile_oracle_card(
-                    rec, capability_registry=base_reg, capability_profile="commander_review"
+                    rec, capability_registry=reg_without, capability_profile="commander_review"
                 )
                 nodes_blocked = [n for n in ir_blocked.faces[0].nodes if n.template_id == expected_tmpl]
                 self.assertEqual(1, len(nodes_blocked))

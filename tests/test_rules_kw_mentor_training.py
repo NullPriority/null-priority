@@ -94,6 +94,8 @@ def _augmented_registry() -> CapabilityRegistry:
             ],
         ),
     ):
+        if any(c["id"] == cap_id for c in raw["capabilities"]):
+            continue
         raw["capabilities"].append(
             {
                 "id": cap_id,
@@ -412,8 +414,17 @@ def _resolve_stack(session) -> None:
 class KwMentorTrainingCompilerAndModelTests(unittest.TestCase):
     """Compiler fail-closed gating, augmented exact lowering, and incarnation guards."""
 
+    def _registry_without_kw_mt(self, *cap_ids: str) -> CapabilityRegistry:
+        from pathlib import Path
+        reg_path = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
+        raw = json.loads(reg_path.read_text(encoding="utf-8"))
+        raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in set(cap_ids)]
+        registry = CapabilityRegistry(raw)
+        registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+        return registry
+
     def test_kw_mt_training_compiler_fail_closed_and_exact_with_capability(self):
-        default_reg = load_default_capability_registry()
+        default_reg = self._registry_without_kw_mt(CAP_TRAINS)
         aug_reg = _augmented_registry()
         cases = (
             (
@@ -476,7 +487,7 @@ class KwMentorTrainingCompilerAndModelTests(unittest.TestCase):
                 )
 
     def test_kw_mt_mentor_compiler_fail_closed_and_exact_with_capability(self):
-        default_reg = load_default_capability_registry()
+        default_reg = self._registry_without_kw_mt(CAP_MENTORS)
         aug_reg = _augmented_registry()
         self_cond = training_self_listener_condition()
         cases = (

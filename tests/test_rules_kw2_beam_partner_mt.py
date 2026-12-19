@@ -150,10 +150,17 @@ class Kw2BeamPartnerMtTests(unittest.TestCase):
         return session.engine
 
     def test_kw2_marooned_lowers_untap_step_restriction_and_gates_beam_me_up(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        import json
+        from pathlib import Path
         base_reg = load_default_capability_registry()
+        raw_without = json.loads((Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+        raw_without["capabilities"] = [c for c in raw_without["capabilities"] if c["id"] != BEAM_ME_UP_CAPABILITY_ID]
+        reg_without = CapabilityRegistry(raw_without, _owns_document=True)
+        reg_without.mark_evidence_verified(base_reg._evidence_fingerprint)
         rec = self.db.lookup(MAROONED_NAME)
         ir_blocked = compile_oracle_card(
-            rec, capability_registry=base_reg, capability_profile="commander_review"
+            rec, capability_registry=reg_without, capability_profile="commander_review"
         )
         untap_nodes = [
             n

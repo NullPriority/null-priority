@@ -234,11 +234,16 @@ class P2WireSA63Tests(unittest.TestCase):
         self.assertTrue(set(CORAM_PT_CAPS).issubset(set(CORAM_ALL_CAPS)))
 
     def test_p2_wire_sa_63_fail_closed_without_caps_or_none(self) -> None:
+        raw_base = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+        sa_63_ids = {cap_id for _, cap_id, _, _ in _NEW_CAPS}
+        raw_base["capabilities"] = [c for c in raw_base["capabilities"] if c["id"] not in sa_63_ids]
+        missing_registry = CapabilityRegistry(raw_base, _owns_document=True)
+        missing_registry.mark_evidence_verified(self.base_registry._evidence_fingerprint)
         for name, cap_id, _, _ in _NEW_CAPS:
             card = self.db.lookup(name)
             ir_missing = compile_oracle_card(
                 card,
-                capability_registry=self.base_registry,
+                capability_registry=missing_registry,
                 capability_profile="commander_review",
             )
             blockers_missing = {b for f in ir_missing.faces for r in f.residuals for b in r.blockers}

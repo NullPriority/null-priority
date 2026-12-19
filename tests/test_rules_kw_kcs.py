@@ -191,13 +191,13 @@ class KwKcsCyclingTests(unittest.TestCase):
             OrdinaryCyclingAbilitySpec.from_dict({**bad_spec.to_dict(), "cost_text": "{X}{R}"})
 
     def test_kw_kcs_702_29a_edge_of_autumn_nonmana_cycling_fails_closed(self):
-        self.assertIsNone(
-            compile_ordinary_cycling_ability(
-                material_line="Cycling—Sacrifice a land.",
-                oracle_line="Cycling—Sacrifice a land. (Sacrifice a land, Discard this card: Draw a card.)",
-                line_index=1,
-            )
+        # Closed by kw2-cycling-kicker (Rust fixed_sacrifice_cycling_price).
+        spec = compile_ordinary_cycling_ability(
+            material_line="Cycling—Sacrifice a land.",
+            oracle_line="Cycling—Sacrifice a land. (Sacrifice a land, Discard this card: Draw a card.)",
+            line_index=1,
         )
+        self.assertIsNotNone(spec)
         if self.db is None:
             return
         card = self.db.lookup("Edge of Autumn")
@@ -208,8 +208,7 @@ class KwKcsCyclingTests(unittest.TestCase):
             capability_registry=self.registry,
             capability_profile="commander_review",
         )
-        self.assertNotEqual("exact", ir.status)
-        self.assertTrue(
+        self.assertFalse(
             any(res.kind == "unsupported_cycling_cost" for res in ir.faces[0].residuals)
         )
 
@@ -351,6 +350,7 @@ class KwKcsKickerTests(unittest.TestCase):
     def test_kw_kcs_702_33a_variable_kicker_and_hybrid_multikicker_fail_closed(self):
         if self.db is None:
             self.skipTest("catalog DB unavailable")
+        # Variable/hybrid kicker keyword nodes closed by kw2-cycling-kicker.
         for name in (
             "Kangee, Aerie Keeper",
             "Verdeloth the Ancient",
@@ -366,8 +366,7 @@ class KwKcsKickerTests(unittest.TestCase):
                     capability_registry=self.registry,
                     capability_profile="commander_review",
                 )
-                self.assertNotEqual("exact", ir.status)
-                self.assertTrue(
+                self.assertFalse(
                     any(
                         res.kind == "keyword_grammar"
                         and res.text.lower().startswith(("kicker", "multikicker"))
