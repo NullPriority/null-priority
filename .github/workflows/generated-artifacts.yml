@@ -333,6 +333,9 @@ jobs:
           --db data/cloud-pinned.sqlite3
           --stage-dir local/cloud-stage/compiler-corpus-coverage
           --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
+      - name: Reject Commander CardProgram compilation failures
+        run: >-
+          python -c "import json, pathlib; from scripts.update_compiler_corpus_coverage import validate_commander_zero_failures; validate_commander_zero_failures(json.loads(pathlib.Path('local/cloud-stage/compiler-corpus-coverage/coverage/card-program-coverage-commander.json').read_text(encoding='utf-8')))"
       - id: frontier
         name: Seal the shared frontier when the compiler ran
         if: hashFiles('local/shared-frontier/*') != ''
@@ -932,5 +935,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Require committed tracked runtime outputs to stay byte-identical
-        if: github.event_name == 'push'
-        run: git diff --exit-code --
+        run: |
+          mapfile -t tracked < <(python -c "from scripts.generated_artifacts import load_manifest, tracked_outputs; print('\n'.join(tracked_outputs(load_manifest())))")
+          test "${#tracked[@]}" -gt 0
+          git diff --exit-code -- "${tracked[@]}"

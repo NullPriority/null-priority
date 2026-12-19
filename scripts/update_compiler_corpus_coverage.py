@@ -309,6 +309,33 @@ def validate_reports(reports: Mapping[str, Mapping[str, Any]]) -> None:
         )
 
 
+def validate_commander_zero_failures(
+    program_commander: Mapping[str, Any],
+) -> None:
+    """Reject any Commander CardProgram compilation failure in a census report."""
+    status_counts = program_commander.get("status_counts")
+    commander_failed = (
+        status_counts.get("failed", 0)
+        if isinstance(status_counts, Mapping)
+        else 0
+    )
+    commander_failures = program_commander.get("failures")
+    if commander_failed or commander_failures:
+        failed_ids = (
+            [
+                f"{row.get('card_name')} ({row.get('oracle_id')})"
+                for row in commander_failures
+                if isinstance(row, Mapping)
+            ]
+            if isinstance(commander_failures, list)
+            else []
+        )
+        detail = f": {', '.join(failed_ids)}" if failed_ids else ""
+        raise CompilerCorpusCoverageError(
+            f"Commander CardProgram compilation failed for {commander_failed or len(failed_ids)} card(s){detail}"
+        )
+
+
 def _canonical_text(value: Mapping[str, Any]) -> str:
     return stable_json(value)
 

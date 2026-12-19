@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -96,6 +97,16 @@ jobs:
           --workers 4
           --platform "${{ matrix.platform }}"
           --result-json "local/nightly-python/${{ matrix.platform }}-${{ matrix.shard }}.json"
+      - name: Restore exact-commit generated-reports bundle for generated-validation
+        if: matrix.shard == 'generated-validation'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python scripts/cloud_generated_artifacts.py download-bundle
+          --repository "${{ github.repository }}"
+          --expected-commit "${{ github.sha }}"
+          --bundle-dir local/cloud-download/bundle
+          --no-receipt
       - name: Run sequential generated and governance shard
         if: matrix.shard == 'generated-validation'
         run: >-

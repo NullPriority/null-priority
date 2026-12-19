@@ -374,9 +374,11 @@ def fixed_effect_clause_sequence_template(
             for _tid, effects, _ts, _mechs in compiled
         ):
             return None
+    from .attraction_templates import ATTRACTION_OPERATION
     if any(
         template_id is None
         or len(effects) != 1
+        or effects[0].get("op") == ATTRACTION_OPERATION
         or not mechanics
         or FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC in mechanics
         for template_id, effects, _target_schema, mechanics in compiled
