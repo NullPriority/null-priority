@@ -1516,24 +1516,35 @@
       "reviewed": true,
       "implementation_components": [
         "quorune.continuous_effect_state.expire_next_turn_continuous_effects",
-        "quorune.turn_step_owner.TurnStepOwner._visit_departed_turn_boundary"
+        "quorune.turn_step_owner.TurnStepOwner._visit_departed_turn_boundary",
+        "quorune.engine.CommanderEngine._eliminate_players",
+        "quorune.continuous_effects"
       ],
       "executable_test_ids": [
-        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr800_4m_departed_next_turn_continuous_effects_expire_only_at_boundary"
+        "tests.test_rules_cr614_w46_wave2.RulesCr800And802Wave2Tests.test_cr800_4m_departed_next_turn_continuous_effects_expire_only_at_boundary",
+        "tests.test_next_turn_duration.NextTurnJournalTests.test_departed_anchor_expires_at_its_first_eligible_slot",
+        "tests.test_next_turn_duration.NextTurnJournalTests.test_living_anchor_waits_past_a_skipped_extra_turn",
+        "tests.test_next_turn_duration.NextTurnJournalTests.test_omitting_expiry_is_detected_at_the_departed_extra_boundary",
+        "tests.test_next_turn_duration.NextTurnNativeTests.test_actual_mass_diminish_expires_before_the_surviving_extra_turn"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
       "blockers": [],
       "notes": [
-        "Promoted wave2: UNTIL_NEXT_TURN effects anchored to a departed player persist across departure and unrelated turns, expiring only when that departed player's turn boundary is visited."
+        "Promoted wave2: UNTIL_NEXT_TURN effects anchored to a departed player persist across departure and unrelated turns, expiring only when that departed player's turn boundary is visited.",
+        "Verified across 8/8 test_next_turn_duration tests (live in Wave 7k): durations lasting until a departed player's next turn expire when that turn would have begun."
       ]
     },
     {

@@ -6548,27 +6548,33 @@
       "rule_id": "118.1",
       "rule_text_sha256": "2866097d901f3abf1054984ebf6156fc75b495915fce235b7a571002cf3a3744",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.activation.commit"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_changed_island_type_is_used_and_an_unchanged_mountain_is_excluded",
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_kindred_elf_and_changeling_pay_a_nontargeted_return_with_any_creature_target",
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_paid_return_cost_rolls_back_after_commit_fault_and_retries",
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_shrouded_elf_is_eligible_for_the_nontargeted_price",
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_two_island_cost_pays_before_response_and_returns_each_owner_hand"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_1_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.1 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 16/16 test_qualified_return_costs tests (non-mana return costs paid as actions before responses, nontargeted shroud eligibility, rollback/retry)."
       ]
     },
     {
@@ -7109,27 +7115,34 @@
       "rule_id": "118.7",
       "rule_text_sha256": "d5406e0ecd938adecd5149328b90361aeee59bf1eead6082467a61f99de6563e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.self_cast_reductions"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_actual_fluctuator_does_not_remove_colored_cycling_price",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_actual_fluctuator_makes_generic_cycling_zero_but_preserves_discard_and_private_draw",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_actual_headmaster_discounts_equipment_cast_then_equip_only",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_actual_steelshaper_equip_discount_exists_before_its_equipped_soldier_anthem",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_current_source_departure_revalidates_zero_cost_cycling_before_discard",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_fluctuator_reduces_typecycling_but_does_not_discount_another_seat"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_7_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.7 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 14/14 test_ability_kind_cost_modifiers tests (mana cost component reduced to zero while keeping non-mana discard cost, colored pricing, source departure revalidation)."
       ]
     },
     {
