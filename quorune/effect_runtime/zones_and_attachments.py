@@ -1207,6 +1207,7 @@ def _apply_destroy_selected(
         refs,
         actor=actor,
         reason=reason,
+        regeneration_prohibited=effect.get("regeneration_prohibited") is True,
     )
     return [
         host.state.cards[object_id].ref
