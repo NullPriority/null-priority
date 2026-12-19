@@ -478,6 +478,7 @@ _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
     "variable_library_selection",
     "grant_cast_cascade",
     "next_spell_uncounterable",
+    "protect_stack_spell_from_counter",
     "grant_declaration_restriction_until_end_of_turn",
     "grant_opponent_block_control_this_turn",
     "offer_draw",

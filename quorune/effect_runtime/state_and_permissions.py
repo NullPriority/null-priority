@@ -186,6 +186,12 @@ def _apply_goad(
 
 
 
+def _apply_protect_stack_spell_from_counter(host, effect, *, actor, operation, reason):
+    from ..rules.target_spell_counter_protection import apply_target_spell_counter_protection
+
+    return apply_target_spell_counter_protection(host, effect, actor=actor, reason=reason)
+
+
 def _apply_next_spell_improvise_or_next_spell_uncounterable(
     host: Any,
     effect: Mapping[str, Any],
@@ -695,5 +701,6 @@ HANDLERS = {
     'grant_cast_cascade': _apply_cast_cascade_grant,
     'next_spell_improvise': _apply_next_spell_improvise_or_next_spell_uncounterable,
     'next_spell_uncounterable': _apply_next_spell_improvise_or_next_spell_uncounterable,
+    'protect_stack_spell_from_counter': _apply_protect_stack_spell_from_counter,
     'veil_of_summer': _apply_veil_of_summer,
 }

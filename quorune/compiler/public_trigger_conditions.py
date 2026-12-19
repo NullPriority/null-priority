@@ -809,9 +809,22 @@ def _loyalty_absence_binding(match):
     )
 
 
-def _controller_end_step_hand_refill_binding(match, *, card_name, compile_binding):
-    if (match["prefix"].casefold() != "at the beginning of your end step"
-            or match["body"].casefold() != "draw cards equal to the difference."):
+def _controller_step_hand_refill_binding(match, *, card_name, compile_binding):
+    prefix = match["prefix"].casefold()
+    if match["body"].casefold() != "draw cards equal to the difference.":
+        return None
+    from ..rules.controller_step_hand_refill import END_STEP_HAND_REFILL, UPKEEP_HAND_REFILL
+
+    if prefix == "at the beginning of your end step":
+        profile = END_STEP_HAND_REFILL
+        schedule_ok = is_controller_end_step_schedule
+    elif prefix == "at the beginning of your upkeep":
+        profile = UPKEEP_HAND_REFILL
+        schedule_ok = lambda cond: cond == {"all": [
+            {"field": "player", "op": "eq", "value": "$source.controller"},
+            {"field": "step", "op": "eq", "value": "upkeep"},
+        ]}
+    else:
         return None
     threshold = re.fullmatch(
         rf"you have fewer than (?P<limit>{FIXED_COUNT_PATTERN}) (?P<cards>cards?) in hand",
@@ -819,18 +832,16 @@ def _controller_end_step_hand_refill_binding(match, *, card_name, compile_bindin
     )
     if threshold is None:
         return None
-    from ..rules.controller_end_step_hand_refill import hand_condition
-
     try:
         limit = fixed_number(threshold["limit"])
-        condition = hand_condition(limit)
+        condition = profile.hand_condition(limit)
     except ValueError:
         return None
     if (threshold["cards"].casefold() == "card") != (limit == 1):
         return None
     base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
     if (base is None or (base.event.value, base.active_zone) != ("step.begin", "battlefield")
-            or not is_controller_end_step_schedule(base.event_condition)):
+            or not schedule_ok(base.event_condition)):
         return None
     return replace(base, public_state_condition=condition)
 
@@ -840,7 +851,7 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
 
     if equipped := equipped_first_combat_intervening_binding(match, card_name=card_name, compile_binding=compile_binding):
         return equipped
-    if refill := _controller_end_step_hand_refill_binding(match, card_name=card_name, compile_binding=compile_binding):
+    if refill := _controller_step_hand_refill_binding(match, card_name=card_name, compile_binding=compile_binding):
         return refill
     if loyalty_absence := _loyalty_absence_binding(match):
         return loyalty_absence

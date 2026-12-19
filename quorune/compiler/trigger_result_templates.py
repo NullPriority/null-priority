@@ -66,7 +66,7 @@ def _controller_end_step_hand_refill_result(binding, body):
             "step.begin", "battlefield", "draw cards equal to the difference."):
         return None
     from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
-    from ..rules import controller_end_step_hand_refill as refill
+    from ..rules.controller_step_hand_refill import PROFILES
     from ..replacement.immutable import immutable_fingerprint
 
     condition = binding.public_state_condition
@@ -74,11 +74,12 @@ def _controller_end_step_hand_refill_result(binding, body):
             or condition.kind is not FixedPublicStateConditionKind.CONTROLLER_HAND_COUNT_AT_MOST):
         return None
     limit = condition.amount + 1
-    try:
-        if immutable_fingerprint(binding.event_condition) == immutable_fingerprint(refill.event_condition(limit)):
-            return refill.TEMPLATE, (refill.effect(limit),), None, ("cr-121-drawing-a-card",)
-    except ValueError:
-        return None
+    for refill in PROFILES:
+        try:
+            if immutable_fingerprint(binding.event_condition) == immutable_fingerprint(refill.event_condition(limit)):
+                return refill.template, (refill.effect(limit),), None, ("cr-121-drawing-a-card",)
+        except ValueError:
+            continue
     return None
 
 

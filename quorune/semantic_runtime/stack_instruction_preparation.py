@@ -183,6 +183,7 @@ def _prepare_cast_and_discard_instruction(host, item, raw_effect):
     from ..rules.cast_hand_refill import FIELD as CAST_HAND_REFILL, bind_refill
     from ..rules.matching_discard_counter import FIELD as MATCHING_DISCARD_COUNTER, bind_counter
     from ..rules.controller_end_step_hand_refill import FIELD as END_STEP_REFILL, bind_refill as bind_end_step_refill
+    from ..rules.controller_step_hand_refill import UPKEEP_HAND_REFILL
     from ..cast_event_amounts import CAST_LOCKED_RESULT_FIELD
     from ..rules.casting.spell_context import bind_cast_locked_result
     from ..rules.snow_mana_search_life import FIELD as SNOW_SEARCH_LIFE, bind as bind_snow_search_life
@@ -196,6 +197,8 @@ def _prepare_cast_and_discard_instruction(host, item, raw_effect):
             return True, bind_refill(host, item, raw_effect)
         if END_STEP_REFILL in raw_effect:
             return True, bind_end_step_refill(host, item, raw_effect)
+        if UPKEEP_HAND_REFILL.field in raw_effect:
+            return True, UPKEEP_HAND_REFILL.bind_refill(host, item, raw_effect)
         if MATCHING_DISCARD_COUNTER in raw_effect:
             return True, bind_counter(host, item, raw_effect)
     except (ValueError, TypeError) as exc:
