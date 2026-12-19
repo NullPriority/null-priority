@@ -453,6 +453,9 @@ def fixed_optional_mana_payment_node_capabilities(
         return brynhildr_ch1_dependencies(effects, target_schema)
     if any(BRYNHILDR_HASTE_FIELD in effect for effect in effects):
         return brynhildr_ch23_dependencies(effects, target_schema)
+    if any(effect.get("action") == "etb_discard_draw_nonland_tokens" for effect in effects):
+        from .etb_discard_draw_nonland_tokens import DEPS, closed
+        return DEPS if target_schema is None and closed(effects) else ()
     if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .commander_learn_shapes import commander_learn_node_capabilities
         return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)

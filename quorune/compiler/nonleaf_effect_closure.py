@@ -375,6 +375,9 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.attack_sacrifice_combat_mana import is_closed_program as is_closed_attack_sac_mana
     if is_closed_attack_sac_mana(program):
         return True
+    from ..rules.etb_discard_draw_nonland_tokens import is_closed_program as is_closed_pyro_etb
+    if is_closed_pyro_etb(program):
+        return True
     from ..rules.recover import is_closed_recover_program
     if is_closed_recover_program(program):return True
     from ..rules.paradigm import is_closed_paradigm_program
