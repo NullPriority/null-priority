@@ -235,17 +235,33 @@ class AnnouncedXSourceSacrificeNativeTests(InheritedNativeFixture,unittest.TestC
         self.finish(s,private)
 
     def test_partial_originals_cannot_expose_a_paid_x_action_or_lose_a_source(self):
+        from contextlib import nullcontext
+        from quorune.rules.paid_x_combination_mana import CAPABILITY as PAID_X_COMBO_CAP
+
+        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities']=[row for row in raw['capabilities'] if row['id']!=PAID_X_COMBO_CAP]
+        without_paid_x=CapabilityRegistry(raw)
+        without_paid_x.mark_evidence_verified(self.registry.evidence_fingerprint)
         for name in ('Hearth Kami','Runed Arch',"Wizard's Rockets",'Rod of Absorption'):
             with self.subTest(name=name):
-                s=self.session(20210120+len(name));source=self.add(s.engine,name)
-                source.acquired_control_turn_count=-1
-                self.prepare(s,mana={'C':8});self.checkpoint(s)
-                rows=s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
-                self.assertFalse(any(r['id'].startswith('activate:'+source.ref+':') and r.get('choice_schema',{}).get('x') for r in rows))
-                for ability in parse_activated_abilities(card_name=name,oracle_text=self.db.lookup(name).oracle_text):
-                    if '{X}' in ability.cost_text:
-                        self.reject(s,'A',{'action_id':'activate:'+source.ref+':'+ability.ability_id,'x':2,'pay':'auto'})
-                self.assertEqual('battlefield',s.state.cards[source.object_id].zone)
+                saved=self.registry
+                ctx=(patch('quorune.rules.capabilities.load_default_capability_registry',return_value=without_paid_x)
+                    if name=="Wizard's Rockets" else nullcontext())
+                if name=="Wizard's Rockets":
+                    self.registry=without_paid_x
+                try:
+                    with ctx:
+                        s=self.session(20210120+len(name));source=self.add(s.engine,name)
+                        source.acquired_control_turn_count=-1
+                        self.prepare(s,mana={'C':8});self.checkpoint(s)
+                        rows=s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
+                        self.assertFalse(any(r['id'].startswith('activate:'+source.ref+':') and r.get('choice_schema',{}).get('x') for r in rows))
+                        for ability in parse_activated_abilities(card_name=name,oracle_text=self.db.lookup(name).oracle_text):
+                            if '{X}' in ability.cost_text:
+                                self.reject(s,'A',{'action_id':'activate:'+source.ref+':'+ability.ability_id,'x':2,'pay':'auto'})
+                        self.assertEqual('battlefield',s.state.cards[source.object_id].zone)
+                finally:
+                    self.registry=saved
 
     def test_catalog_requires_the_combination_dependency_without_coverage_annotations(self):
         s,source,private=self.scene('Treasure Vault')

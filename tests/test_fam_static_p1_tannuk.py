@@ -43,6 +43,7 @@ def _synthetic_warp_registry(default_registry):
             "blockers": [],
         }
     )
+    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != HAND_WARP_GRANT_CAPABILITY]
     raw["capabilities"].append(template_row)
     synth = CapabilityRegistry(raw)
     synth.mark_evidence_verified(default_registry.evidence_fingerprint)
@@ -73,14 +74,23 @@ class FamilyStaticP1TannukTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_fam_static_p1_tannuk_fail_closed_default_and_exact_with_cap(self):
         tannuk = self.db.lookup("Tannuk, Steadfast Second", fuzzy=False)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != HAND_WARP_GRANT_CAPABILITY]
+        stripped_registry = CapabilityRegistry(raw)
+        stripped_registry.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        stripped_ir = compile_oracle_card(
+            tannuk,
+            capability_registry=stripped_registry,
+            capability_profile="commander_review",
+        )
+        # When the capability is stripped, stays cleanly partial without emitting an unregistered handler descriptor.
+        self.assertNotEqual("exact", stripped_ir.status)
         default_ir = compile_oracle_card(
             tannuk,
             capability_registry=self.default_registry,
             capability_profile="commander_review",
         )
-        # Under default registry (capability not yet registered), stays cleanly partial
-        # without emitting an unregistered runtime handler descriptor.
-        self.assertNotEqual("exact", default_ir.status)
+        self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
         synth_ir = compile_oracle_card(
             tannuk,
             capability_registry=self.synth_registry,
@@ -90,12 +100,18 @@ class FamilyStaticP1TannukTests(InheritedNativeFixture, unittest.TestCase):
 
         # Bonus sibling: Sliver Weftwinder warp grant compiles cleanly (conjure line stays residual).
         weft = self.db.lookup("Sliver Weftwinder", fuzzy=False)
+        weft_stripped = compile_oracle_card(
+            weft,
+            capability_registry=stripped_registry,
+            capability_profile="commander_review",
+        )
+        self.assertEqual(2, len(weft_stripped.material_residuals))
         weft_def = compile_oracle_card(
             weft,
             capability_registry=self.default_registry,
             capability_profile="commander_review",
         )
-        self.assertEqual(2, len(weft_def.material_residuals))
+        self.assertEqual(1, len(weft_def.material_residuals))
         weft_syn = compile_oracle_card(
             weft,
             capability_registry=self.synth_registry,
