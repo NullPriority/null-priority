@@ -6,8 +6,7 @@ Preserves every already-exact node untouched:
 - Witherbloom Command: wires front:n1..front:n5
 - Yavimaya Bloomsage // Channel: wires Yavimaya Bloomsage:n1 and Channel:n1
 - Zimone, All-Questioning: wires front:n1
-- Bebop, Skull & Crossbones: preserves front:n1:pairing, front:n1:search, front:n2; wires front:n3
-"""
+- Bebop, Skull & Crossbones: preserves front:n1:pairing, front:n1:search, front:n2; wires front:n3"""
 
 from __future__ import annotations
 
@@ -17,6 +16,7 @@ from typing import Any
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, build_face_handler, normalize_line
 
 TOMIK_CAPABILITY = "trigger.attack.opponent_two_plus_at_you_or_planeswalker_drain_draw"
 WARSINGER_CAPABILITY = "trigger.combat_damage.reanimate_creature_mv_le_damage"
@@ -25,7 +25,6 @@ YAVIMAYA_BLOOMSAGE_CAPABILITY = "trigger.end_step.counter_power_seven_prepare"
 CHANNEL_CAPABILITY = "spell.mana_ability_grant.pay_life_for_colorless"
 ZIMONE_CAPABILITY = "trigger.end_step.landfall_prime_lands_primo_token"
 BEBOP_CAPABILITY = "trigger.combat_damage.optional_draw_lose_life_per_counter"
-
 TOMIK_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -36,7 +35,6 @@ TOMIK_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 WARSINGER_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -47,7 +45,6 @@ WARSINGER_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 WITHERBLOOM_COMMAND_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -58,7 +55,6 @@ WITHERBLOOM_COMMAND_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 YAVIMAYA_BLOOMSAGE_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -69,7 +65,6 @@ YAVIMAYA_BLOOMSAGE_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 CHANNEL_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -77,7 +72,6 @@ CHANNEL_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 ZIMONE_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -89,7 +83,6 @@ ZIMONE_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 BEBOP_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -100,9 +93,7 @@ BEBOP_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 _MARKER_FIELD = "p2_sa_37_version"
-
 _TOMIK_TEXT = (
     "Whenever an opponent attacks with creatures, if two or more of those creatures are "
     "attacking you and/or planeswalkers you control, that opponent loses 3 life and you "
@@ -141,15 +132,11 @@ _BEBOP_TEXT = (
     "number of counters on Bebop. If you do, you lose X life."
 )
 
-
-def _norm_text(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
+_PRESERVE = frozenset({'cost', 'event_condition', 'target_schema'})
 
 def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
-    line = material_line_for(node.text)
-    expected = _norm_text(expected_text)
-    return _norm_text(line) == expected or _norm_text(node.text) == expected
+    target = normalize_line(expected_text)
+    return normalize_line(material_line_for(node.text)) == target or normalize_line(node.text) == target
 
 
 def _wired_node(
@@ -214,111 +201,51 @@ def _wired_node(
     )
 
 
-def compile_tomik_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    """Wire Tomik, Wielder of Law's attack trigger while preserving affinity and keywords."""
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if (
-            face.face_name != "Tomik, Wielder of Law"
-            or len(face.nodes) != 3
-            or not (face.nodes[0].exact and face.nodes[1].exact)
-            or not _node_matches(face.nodes[2], _TOMIK_TEXT, material_line_for)
-        ):
-            updated.append(face)
-            continue
-        residuals: list[Any] = []
-        wired_n3 = _wired_node(
-            face=face,
-            node=face.nodes[2],
-            residuals=residuals,
-            kind="triggered_ability",
-            event="opponent.attacks",
-            active_zone="battlefield",
-            template_id="p2-sa-37-tomik-attack-drain-draw-v1",
-            operation="p2_sa_37_tomik_attack",
-            mechanics=(
-                "p2-sa-37-tomik-opponent-attack-trigger",
-                "cr-508-1-declare-attackers",
-                "cr-603-2-triggered-abilities",
-            ),
-            required_capabilities=TOMIK_CAPS,
-            reason=(
-                "Tomik, Wielder of Law requires an opponent attack trigger with intervening-if "
-                "counting creatures attacking you and/or planeswalkers you control."
-            ),
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(face.nodes[0], face.nodes[1], wired_n3),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+_TOMIK_HANDLER = build_face_handler(
+    'Tomik, Wielder of Law',
+    (
+        NodeWireSpec(
+            kind='triggered_ability',
+            active_zone='battlefield',
+            event='opponent.attacks',
+            template_id='p2-sa-37-tomik-attack-drain-draw-v1',
+            effects=({"op": 'p2_sa_37_tomik_attack', _MARKER_FIELD: 1},),
+            capability_deps=TOMIK_CAPS,
+            mechanics=('p2-sa-37-tomik-opponent-attack-trigger', 'cr-508-1-declare-attackers', 'cr-603-2-triggered-abilities'),
+            reason='Tomik, Wielder of Law requires an opponent attack trigger with intervening-if counting creatures attacking you and/or planeswalkers you control.',
+            exact_text=_TOMIK_TEXT,
+            node_index=2,
+            preserve_fields=_PRESERVE,
+        ),
+    ),
+    source="p2_wire_sa_37",
+    expected_node_count=3,
+    require_siblings_exact=True,
+    required_capabilities=TOMIK_CAPS,
+)
 
-
-def compile_warsinger_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    """Wire Venerable Warsinger's combat-damage trigger while preserving keywords."""
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if (
-            face.face_name != "Venerable Warsinger"
-            or len(face.nodes) != 2
-            or not face.nodes[0].exact
-            or not _node_matches(face.nodes[1], _WARSINGER_TEXT, material_line_for)
-        ):
-            updated.append(face)
-            continue
-        residuals: list[Any] = []
-        wired_n2 = _wired_node(
-            face=face,
-            node=face.nodes[1],
-            residuals=residuals,
-            kind="triggered_ability",
-            event="damage.dealt.self",
-            active_zone="battlefield",
-            template_id="p2-sa-37-warsinger-reanimate-v1",
-            operation="p2_sa_37_warsinger_combat_damage",
-            mechanics=(
-                "p2-sa-37-warsinger-reanimate-mv-le-damage",
-                "cr-510-2-combat-damage",
-                "cr-603-2-triggered-abilities",
-            ),
-            required_capabilities=WARSINGER_CAPS,
-            reason=(
-                "Venerable Warsinger requires optional graveyard creature reanimation "
-                "bounded by combat damage dealt to that player."
-            ),
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(face.nodes[0], wired_n2),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
-
+_WARSINGER_HANDLER = build_face_handler(
+    'Venerable Warsinger',
+    (
+        NodeWireSpec(
+            kind='triggered_ability',
+            active_zone='battlefield',
+            event='damage.dealt.self',
+            template_id='p2-sa-37-warsinger-reanimate-v1',
+            effects=({"op": 'p2_sa_37_warsinger_combat_damage', _MARKER_FIELD: 1},),
+            capability_deps=WARSINGER_CAPS,
+            mechanics=('p2-sa-37-warsinger-reanimate-mv-le-damage', 'cr-510-2-combat-damage', 'cr-603-2-triggered-abilities'),
+            reason='Venerable Warsinger requires optional graveyard creature reanimation bounded by combat damage dealt to that player.',
+            exact_text=_WARSINGER_TEXT,
+            node_index=1,
+            preserve_fields=_PRESERVE,
+        ),
+    ),
+    source="p2_wire_sa_37",
+    expected_node_count=2,
+    require_siblings_exact=True,
+    required_capabilities=WARSINGER_CAPS,
+)
 
 def compile_witherbloom_command_faces(
     faces: Sequence[OracleFaceIR],
@@ -474,142 +401,63 @@ def compile_yavimaya_bloomsage_faces(
     return tuple(updated)
 
 
-def compile_zimone_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    """Wire Zimone, All-Questioning's prime-landfall end-step trigger."""
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if (
-            face.face_name != "Zimone, All-Questioning"
-            or len(face.nodes) != 1
-            or not _node_matches(face.nodes[0], _ZIMONE_TEXT, material_line_for)
-        ):
-            updated.append(face)
-            continue
-        residuals: list[Any] = []
-        wired = _wired_node(
-            face=face,
-            node=face.nodes[0],
-            residuals=residuals,
-            kind="triggered_ability",
-            event="step.begin",
-            active_zone="battlefield",
-            template_id="p2-sa-37-zimone-prime-landfall-v1",
-            operation="p2_sa_37_zimone_end_step",
-            mechanics=(
-                "p2-sa-37-zimone-prime-lands",
-                "cr-513-1-end-step",
-                "cr-603-4-intervening-if",
-            ),
-            required_capabilities=ZIMONE_CAPS,
-            reason=(
-                "Zimone, All-Questioning requires an end-step intervening-if trigger checking "
-                "prior land entry this turn and general primality of controlled lands."
-            ),
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(wired,),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+_ZIMONE_HANDLER = build_face_handler(
+    'Zimone, All-Questioning',
+    (
+        NodeWireSpec(
+            kind='triggered_ability',
+            active_zone='battlefield',
+            event='step.begin',
+            template_id='p2-sa-37-zimone-prime-landfall-v1',
+            effects=({"op": 'p2_sa_37_zimone_end_step', _MARKER_FIELD: 1},),
+            capability_deps=ZIMONE_CAPS,
+            mechanics=('p2-sa-37-zimone-prime-lands', 'cr-513-1-end-step', 'cr-603-4-intervening-if'),
+            reason='Zimone, All-Questioning requires an end-step intervening-if trigger checking prior land entry this turn and general primality of controlled lands.',
+            exact_text=_ZIMONE_TEXT,
+            node_index=0,
+            preserve_fields=_PRESERVE,
+        ),
+    ),
+    source="p2_wire_sa_37",
+    expected_node_count=1,
+    required_capabilities=ZIMONE_CAPS,
+)
 
+_BEBOP_HANDLER = build_face_handler(
+    'Bebop, Skull & Crossbones',
+    (
+        NodeWireSpec(
+            kind='triggered_ability',
+            active_zone='battlefield',
+            event='damage.dealt.self',
+            template_id='p2-sa-37-bebop-combat-draw-life-loss-v1',
+            effects=({"op": 'p2_sa_37_bebop_combat_damage', _MARKER_FIELD: 1},),
+            capability_deps=BEBOP_CAPS,
+            mechanics=('p2-sa-37-bebop-counters-draw-loss', 'cr-121-1-drawing-cards', 'cr-510-2-combat-damage'),
+            reason='Bebop, Skull & Crossbones requires optional draw X and lose X life where X is the number of counters on Bebop calculated once on resolution.',
+            exact_text=_BEBOP_TEXT,
+            node_index=3,
+            preserve_fields=_PRESERVE,
+        ),
+    ),
+    source="p2_wire_sa_37",
+    expected_node_count=4,
+    require_siblings_exact=True,
+    required_capabilities=BEBOP_CAPS,
+)
 
-def compile_bebop_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    """Wire Bebop, Skull & Crossbones's combat-damage trigger while preserving Partner and Deathtouch."""
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if (
-            face.face_name != "Bebop, Skull & Crossbones"
-            or len(face.nodes) != 4
-            or not (face.nodes[0].exact and face.nodes[1].exact and face.nodes[2].exact)
-            or not _node_matches(face.nodes[3], _BEBOP_TEXT, material_line_for)
-        ):
-            updated.append(face)
-            continue
-        residuals: list[Any] = []
-        wired_n3 = _wired_node(
-            face=face,
-            node=face.nodes[3],
-            residuals=residuals,
-            kind="triggered_ability",
-            event="damage.dealt.self",
-            active_zone="battlefield",
-            template_id="p2-sa-37-bebop-combat-draw-life-loss-v1",
-            operation="p2_sa_37_bebop_combat_damage",
-            mechanics=(
-                "p2-sa-37-bebop-counters-draw-loss",
-                "cr-121-1-drawing-cards",
-                "cr-510-2-combat-damage",
-            ),
-            required_capabilities=BEBOP_CAPS,
-            reason=(
-                "Bebop, Skull & Crossbones requires optional draw X and lose X life where X "
-                "is the number of counters on Bebop calculated once on resolution."
-            ),
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(face.nodes[0], face.nodes[1], face.nodes[2], wired_n3),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
-
+compile_tomik_faces = _TOMIK_HANDLER.compile_fn
+compile_warsinger_faces = _WARSINGER_HANDLER.compile_fn
+compile_zimone_faces = _ZIMONE_HANDLER.compile_fn
+compile_bebop_faces = _BEBOP_HANDLER.compile_fn
 
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        frozenset({"Tomik, Wielder of Law"}),
-        compile_tomik_faces,
-        required_capabilities=TOMIK_CAPS,
-    ),
-    P2FaceHandler(
-        frozenset({"Venerable Warsinger"}),
-        compile_warsinger_faces,
-        required_capabilities=WARSINGER_CAPS,
-    ),
-    P2FaceHandler(
-        frozenset({"Witherbloom Command"}),
-        compile_witherbloom_command_faces,
-        required_capabilities=WITHERBLOOM_COMMAND_CAPS,
-    ),
-    P2FaceHandler(
-        frozenset({"Yavimaya Bloomsage", "Channel"}),
-        compile_yavimaya_bloomsage_faces,
-        required_capabilities=tuple(sorted(set(YAVIMAYA_BLOOMSAGE_CAPS) | set(CHANNEL_CAPS))),
-    ),
-    P2FaceHandler(
-        frozenset({"Zimone, All-Questioning"}),
-        compile_zimone_faces,
-        required_capabilities=ZIMONE_CAPS,
-    ),
-    P2FaceHandler(
-        frozenset({"Bebop, Skull & Crossbones"}),
-        compile_bebop_faces,
-        required_capabilities=BEBOP_CAPS,
-    ),
+    _TOMIK_HANDLER,
+    _WARSINGER_HANDLER,
+    P2FaceHandler(frozenset({'Witherbloom Command'}), compile_witherbloom_command_faces, source="p2_wire_sa_37", required_capabilities=WITHERBLOOM_COMMAND_CAPS),
+    P2FaceHandler(frozenset({'Yavimaya Bloomsage', 'Channel'}), compile_yavimaya_bloomsage_faces, source="p2_wire_sa_37", required_capabilities=tuple(sorted(set(YAVIMAYA_BLOOMSAGE_CAPS) | set(CHANNEL_CAPS)))),
+    _ZIMONE_HANDLER,
+    _BEBOP_HANDLER,
 )
 
 __all__ = [

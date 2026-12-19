@@ -15,9 +15,6 @@ dedicated ``p2_sa_38`` helpers execute outside generic ``SemanticProgram`` ops).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any
-
 from ..rules.p2_sa_38 import (
     CAPABILITY_COIN_OF_MASTERY_ARTIFACT_MANA_COUNTERS,
     CAPABILITY_ELECTRIC_SEAWEED_DELAYED_DIES_DAMAGE,
@@ -26,11 +23,11 @@ from ..rules.p2_sa_38 import (
     CAPABILITY_HERO_DRAW_X_AND_COPY_TOKEN,
     CAPABILITY_PIZZASAUR_REFLEXIVE_DESTROY,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, build_face_handler
 
 _MARKER_FIELD = "p2_sa_38_version"
+_PRESERVE = frozenset({"cost", "event_condition", "target_schema"})
 
 COIN_OF_MASTERY_DEPS: tuple[str, ...] = (
     "counter.placement.quantity_replacement",
@@ -81,415 +78,205 @@ HERO_CAPS: tuple[str, ...] = tuple(
     sorted({CAPABILITY_HERO_DRAW_X_AND_COPY_TOKEN, *HERO_DEPS})
 )
 
-_COIN_OF_MASTERY_TEXT = (
-    "Each creature you control enters with an additional +1/+1 counter on it for each "
-    "mana from an artifact source spent to cast it."
-)
-_PIZZASAUR_TEXT = (
-    "When this creature enters, put two +1/+1 counters on target creature. When you do, "
-    "destroy up to one target creature with mana value less than or equal to the number "
-    "of counters among permanents you control."
-)
-_ELECTRIC_SEAWEED_TEXT = (
-    "When this creature enters, until end of turn, whenever another creature dies, "
-    "this creature deals 1 damage to each non-Wall creature."
-)
-_FAST_FORWARD_TEXT = (
-    "This spell costs {1} less to cast for each opponent you attacked this turn."
-)
-_FOOT_CHOPPER_TEXT = (
-    "Whenever equipped creature deals combat damage to a player, you may sacrifice it. "
-    "If you do, draw cards equal to its power."
-)
-_HERO_TEXT = (
-    "Target player draws X cards. Create a token that's a copy of up to one target "
-    "creature with mana value X or less."
-)
-
-
-def _norm_text(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def _node_matches(node: OracleNode, expected_text: str, material_line_for: Any) -> bool:
-    line = material_line_for(node.text)
-    target = _norm_text(expected_text)
-    return _norm_text(line) == target or _norm_text(node.text) == target
-
-
-def _wired_node(
-    *,
-    face: OracleFaceIR,
-    node: OracleNode,
-    residuals: list[Any],
-    kind: str,
-    event: str | None,
-    active_zone: str,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    capability_registry: Any,
-    capability_profile: str,
-    cost: dict[str, Any] | None = None,
-    target_schema: dict[str, Any] | None = None,
-    event_condition: dict[str, Any] | None = None,
-    effect_extra: dict[str, Any] | None = None,
-) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    closure = gate.closure
-    span = SourceSpan(node.span.start, node.span.end, node.span.line)
-    text = face.oracle_text[span.start : span.end]
-    blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
+_COIN_OF_MASTERY_HANDLER = build_face_handler(
+    "Coin of Mastery",
+    (
+        NodeWireSpec(
+            kind="static_ability",
+            active_zone="battlefield",
+            event="zone.enter.battlefield",
+            template_id="sa-38-coin-of-mastery-entry-counters-v1",
+            effects=({"op": "sa_38_coin_of_mastery_entry_counters", _MARKER_FIELD: 1},),
+            capability_deps=COIN_OF_MASTERY_CAPS,
+            mechanics=(
+                "sa-38-coin-of-mastery",
+                "cr-122-counters",
+                "cr-614-replacement-effects",
             ),
-        )
-        if gate.blockers
-        else ()
-    )
-    effect_payload: dict[str, Any] = {"op": operation, _MARKER_FIELD: 1}
-    if effect_extra:
-        effect_payload.update(effect_extra)
-    return OracleNode(
-        node_id=node.node_id,
-        kind=kind,
-        text=text,
-        span=span,
-        active_zone=active_zone,
-        event=event,
-        # Dedicated sa-38 runtime helper; op is not a generic SemanticProgram op.
-        lowerable=False,
-        exact=not blocked,
-        template_id=template_id,
-        cost=cost if cost is not None else node.cost,
-        effects=(effect_payload,),
-        target_schema=target_schema if target_schema is not None else node.target_schema,
-        event_condition=event_condition if event_condition is not None else node.event_condition,
-        mechanics=mechanics,
-        residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
-    )
-
-
-def _wire_matching_node(
-    faces: Sequence[OracleFaceIR],
-    *,
-    face_name: str,
-    expected_text: str,
-    material_line_for: Any,
-    kind: str,
-    event: str | None,
-    active_zone: str,
-    template_id: str,
-    operation: str,
-    mechanics: tuple[str, ...],
-    required_capabilities: tuple[str, ...],
-    reason: str,
-    capability_registry: Any,
-    capability_profile: str,
-    target_schema: dict[str, Any] | None = None,
-    event_condition: dict[str, Any] | None = None,
-    effect_extra: dict[str, Any] | None = None,
-) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != face_name:
-            updated.append(face)
-            continue
-        target_idx = next(
-            (i for i, n in enumerate(face.nodes) if _node_matches(n, expected_text, material_line_for)),
-            None,
-        )
-        if target_idx is None:
-            updated.append(face)
-            continue
-        target_node = face.nodes[target_idx]
-        if target_node.exact:
-            updated.append(face)
-            continue
-        dropped_residuals = set(target_node.residual_ids)
-        kept_residuals = [r for r in face.residuals if r.residual_id not in dropped_residuals]
-        new_node = _wired_node(
-            face=face,
-            node=target_node,
-            residuals=kept_residuals,
-            kind=kind,
-            event=event,
-            active_zone=active_zone,
-            template_id=template_id,
-            operation=operation,
-            mechanics=mechanics,
-            required_capabilities=required_capabilities,
-            reason=reason,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-            target_schema=target_schema,
-            event_condition=event_condition,
-            effect_extra=effect_extra,
-        )
-        new_nodes = list(face.nodes)
-        new_nodes[target_idx] = new_node
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(new_nodes),
-                residuals=tuple(kept_residuals),
-            )
-        )
-    return tuple(updated)
-
-
-def compile_coin_of_mastery_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _wire_matching_node(
-        faces,
-        face_name="Coin of Mastery",
-        expected_text=_COIN_OF_MASTERY_TEXT,
-        material_line_for=material_line_for,
-        kind="static_ability",
-        event="zone.enter.battlefield",
-        active_zone="battlefield",
-        template_id="sa-38-coin-of-mastery-entry-counters-v1",
-        operation="sa_38_coin_of_mastery_entry_counters",
-        mechanics=(
-            "sa-38-coin-of-mastery",
-            "cr-122-counters",
-            "cr-614-replacement-effects",
+            reason=(
+                "Coin of Mastery requires entry replacement counters scaling with "
+                "mana from artifact sources spent to cast each creature."
+            ),
+            exact_text=(
+                "Each creature you control enters with an additional +1/+1 counter on it for each "
+                "mana from an artifact source spent to cast it."
+            ),
+            preserve_fields=_PRESERVE,
         ),
-        required_capabilities=COIN_OF_MASTERY_CAPS,
-        reason=(
-            "Coin of Mastery requires entry replacement counters scaling with "
-            "mana from artifact sources spent to cast each creature."
-        ),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
+    ),
+    source="p2_wire_sa_38",
+    required_capabilities=COIN_OF_MASTERY_CAPS,
+)
 
-
-def compile_dimension_x_pizzasaur_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _wire_matching_node(
-        faces,
-        face_name="Dimension X Pizzasaur",
-        expected_text=_PIZZASAUR_TEXT,
-        material_line_for=material_line_for,
-        kind="triggered_ability",
-        event="permanent.enters_battlefield",
-        active_zone="battlefield",
-        template_id="sa-38-pizzasaur-reflexive-destroy-v1",
-        operation="sa_38_pizzasaur_reflexive_destroy",
-        mechanics=(
-            "sa-38-dimension-x-pizzasaur",
-            "cr-603-12-reflexive-triggers",
-            "cr-122-counters",
-            "cr-701-7-destroy",
+_PIZZASAUR_HANDLER = build_face_handler(
+    "Dimension X Pizzasaur",
+    (
+        NodeWireSpec(
+            kind="triggered_ability",
+            active_zone="battlefield",
+            event="permanent.enters_battlefield",
+            template_id="sa-38-pizzasaur-reflexive-destroy-v1",
+            effects=({"op": "sa_38_pizzasaur_reflexive_destroy", _MARKER_FIELD: 1},),
+            capability_deps=PIZZASAUR_CAPS,
+            mechanics=(
+                "sa-38-dimension-x-pizzasaur",
+                "cr-603-12-reflexive-triggers",
+                "cr-122-counters",
+                "cr-701-7-destroy",
+            ),
+            reason=(
+                "Dimension X Pizzasaur requires ETB +1/+1 counter placement followed by "
+                "a CR 603.12 reflexive destroy trigger capped at total counters controlled."
+            ),
+            exact_text=(
+                "When this creature enters, put two +1/+1 counters on target creature. When you do, "
+                "destroy up to one target creature with mana value less than or equal to the number "
+                "of counters among permanents you control."
+            ),
+            event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+            preserve_fields=_PRESERVE,
         ),
-        required_capabilities=PIZZASAUR_CAPS,
-        reason=(
-            "Dimension X Pizzasaur requires ETB +1/+1 counter placement followed by "
-            "a CR 603.12 reflexive destroy trigger capped at total counters controlled."
-        ),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
-    )
+    ),
+    source="p2_wire_sa_38",
+    required_capabilities=PIZZASAUR_CAPS,
+)
 
-
-def compile_electric_seaweed_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _wire_matching_node(
-        faces,
-        face_name="Electric Seaweed",
-        expected_text=_ELECTRIC_SEAWEED_TEXT,
-        material_line_for=material_line_for,
-        kind="triggered_ability",
-        event="permanent.enters_battlefield",
-        active_zone="battlefield",
-        template_id="sa-38-electric-seaweed-delayed-dies-damage-v1",
-        operation="sa_38_electric_seaweed_delayed_dies_damage",
-        mechanics=(
-            "sa-38-electric-seaweed",
-            "cr-603-7-delayed-triggered-abilities",
-            "cr-700-4-dies",
+_ELECTRIC_SEAWEED_HANDLER = build_face_handler(
+    "Electric Seaweed",
+    (
+        NodeWireSpec(
+            kind="triggered_ability",
+            active_zone="battlefield",
+            event="permanent.enters_battlefield",
+            template_id="sa-38-electric-seaweed-delayed-dies-damage-v1",
+            effects=({"op": "sa_38_electric_seaweed_delayed_dies_damage", _MARKER_FIELD: 1},),
+            capability_deps=ELECTRIC_SEAWEED_CAPS,
+            mechanics=(
+                "sa-38-electric-seaweed",
+                "cr-603-7-delayed-triggered-abilities",
+                "cr-700-4-dies",
+            ),
+            reason=(
+                "Electric Seaweed requires an until-end-of-turn delayed dies trigger "
+                "that deals 1 damage to each non-Wall creature."
+            ),
+            exact_text=(
+                "When this creature enters, until end of turn, whenever another creature dies, "
+                "this creature deals 1 damage to each non-Wall creature."
+            ),
+            event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+            preserve_fields=_PRESERVE,
         ),
-        required_capabilities=ELECTRIC_SEAWEED_CAPS,
-        reason=(
-            "Electric Seaweed requires an until-end-of-turn delayed dies trigger "
-            "that deals 1 damage to each non-Wall creature."
-        ),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
-    )
+    ),
+    source="p2_wire_sa_38",
+    required_capabilities=ELECTRIC_SEAWEED_CAPS,
+)
 
-
-def compile_fast_forward_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _wire_matching_node(
-        faces,
-        face_name="Fast Forward",
-        expected_text=_FAST_FORWARD_TEXT,
-        material_line_for=material_line_for,
-        kind="static_ability",
-        event=None,
-        active_zone="stack",
-        template_id="sa-38-fast-forward-cost-reduction-v1",
-        operation="sa_38_fast_forward_cost_reduction",
-        mechanics=(
-            "sa-38-fast-forward",
-            "cr-601-2f-total-cost",
-            "cr-701-38-goad",
+_FAST_FORWARD_HANDLER = build_face_handler(
+    "Fast Forward",
+    (
+        NodeWireSpec(
+            kind="static_ability",
+            active_zone="stack",
+            event=None,
+            template_id="sa-38-fast-forward-cost-reduction-v1",
+            effects=({"op": "sa_38_fast_forward_cost_reduction", _MARKER_FIELD: 1},),
+            capability_deps=FAST_FORWARD_CAPS,
+            mechanics=(
+                "sa-38-fast-forward",
+                "cr-601-2f-total-cost",
+                "cr-701-38-goad",
+            ),
+            reason=(
+                "Fast Forward requires a cross-profile self cost reduction for each "
+                "opponent attacked this turn while keeping mana value unchanged at 5."
+            ),
+            exact_text=(
+                "This spell costs {1} less to cast for each opponent you attacked this turn."
+            ),
+            preserve_fields=_PRESERVE,
         ),
-        required_capabilities=FAST_FORWARD_CAPS,
-        reason=(
-            "Fast Forward requires a cross-profile self cost reduction for each "
-            "opponent attacked this turn while keeping mana value unchanged at 5."
-        ),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
+    ),
+    source="p2_wire_sa_38",
+    required_capabilities=FAST_FORWARD_CAPS,
+)
 
-
-def compile_foot_chopper_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _wire_matching_node(
-        faces,
-        face_name="Foot Chopper",
-        expected_text=_FOOT_CHOPPER_TEXT,
-        material_line_for=material_line_for,
-        kind="triggered_ability",
-        event="combat_damage.dealt_to_player",
-        active_zone="battlefield",
-        template_id="sa-38-foot-chopper-saboteur-sac-draw-v1",
-        operation="sa_38_foot_chopper_saboteur_sac_draw",
-        mechanics=(
-            "sa-38-foot-chopper",
-            "cr-510-2-combat-damage",
-            "cr-608-2h-last-known-information",
-            "cr-701-17a-sacrifice",
+_FOOT_CHOPPER_HANDLER = build_face_handler(
+    "Foot Chopper",
+    (
+        NodeWireSpec(
+            kind="triggered_ability",
+            active_zone="battlefield",
+            event="combat_damage.dealt_to_player",
+            template_id="sa-38-foot-chopper-saboteur-sac-draw-v1",
+            effects=({"op": "sa_38_foot_chopper_saboteur_sac_draw", _MARKER_FIELD: 1},),
+            capability_deps=FOOT_CHOPPER_CAPS,
+            mechanics=(
+                "sa-38-foot-chopper",
+                "cr-510-2-combat-damage",
+                "cr-608-2h-last-known-information",
+                "cr-701-17a-sacrifice",
+            ),
+            reason=(
+                "Foot Chopper requires an equipped-creature combat-damage trigger "
+                "with optional sacrifice and card draw equal to last-known power."
+            ),
+            exact_text=(
+                "Whenever equipped creature deals combat damage to a player, you may sacrifice it. "
+                "If you do, draw cards equal to its power."
+            ),
+            preserve_fields=_PRESERVE,
         ),
-        required_capabilities=FOOT_CHOPPER_CAPS,
-        reason=(
-            "Foot Chopper requires an equipped-creature combat-damage trigger "
-            "with optional sacrifice and card draw equal to last-known power."
-        ),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
+    ),
+    source="p2_wire_sa_38",
+    required_capabilities=FOOT_CHOPPER_CAPS,
+)
 
-
-def compile_here_comes_a_new_hero_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _wire_matching_node(
-        faces,
-        face_name="Here Comes a New Hero!",
-        expected_text=_HERO_TEXT,
-        material_line_for=material_line_for,
-        kind="spell_ability",
-        event="spell.resolve",
-        active_zone="stack",
-        template_id="sa-38-hero-draw-x-copy-token-v1",
-        operation="sa_38_hero_draw_x_copy_token",
-        mechanics=(
-            "sa-38-here-comes-a-new-hero",
-            "cr-107-3-x-spells",
-            "cr-202-3e-mana-value-x",
-            "cr-707-2-copy-tokens",
+_HERO_HANDLER = build_face_handler(
+    "Here Comes a New Hero!",
+    (
+        NodeWireSpec(
+            kind="spell_ability",
+            active_zone="stack",
+            event="spell.resolve",
+            template_id="sa-38-hero-draw-x-copy-token-v1",
+            effects=({"op": "sa_38_hero_draw_x_copy_token", _MARKER_FIELD: 1},),
+            capability_deps=HERO_CAPS,
+            mechanics=(
+                "sa-38-here-comes-a-new-hero",
+                "cr-107-3-x-spells",
+                "cr-202-3e-mana-value-x",
+                "cr-707-2-copy-tokens",
+            ),
+            reason=(
+                "Here Comes a New Hero! requires drawing X cards and creating a copy "
+                "token of up to one target creature with mana value X or less."
+            ),
+            exact_text=(
+                "Target player draws X cards. Create a token that's a copy of up to one target "
+                "creature with mana value X or less."
+            ),
+            preserve_fields=_PRESERVE,
         ),
-        required_capabilities=HERO_CAPS,
-        reason=(
-            "Here Comes a New Hero! requires drawing X cards and creating a copy "
-            "token of up to one target creature with mana value X or less."
-        ),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
+    ),
+    source="p2_wire_sa_38",
+    required_capabilities=HERO_CAPS,
+)
 
+compile_coin_of_mastery_faces = _COIN_OF_MASTERY_HANDLER.compile_fn
+compile_dimension_x_pizzasaur_faces = _PIZZASAUR_HANDLER.compile_fn
+compile_electric_seaweed_faces = _ELECTRIC_SEAWEED_HANDLER.compile_fn
+compile_fast_forward_faces = _FAST_FORWARD_HANDLER.compile_fn
+compile_foot_chopper_faces = _FOOT_CHOPPER_HANDLER.compile_fn
+compile_here_comes_a_new_hero_faces = _HERO_HANDLER.compile_fn
 
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        face_names=frozenset({"Coin of Mastery"}),
-        compile_fn=compile_coin_of_mastery_faces,
-        source="p2_wire_sa_38",
-        required_capabilities=COIN_OF_MASTERY_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Dimension X Pizzasaur"}),
-        compile_fn=compile_dimension_x_pizzasaur_faces,
-        source="p2_wire_sa_38",
-        required_capabilities=PIZZASAUR_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Electric Seaweed"}),
-        compile_fn=compile_electric_seaweed_faces,
-        source="p2_wire_sa_38",
-        required_capabilities=ELECTRIC_SEAWEED_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Fast Forward"}),
-        compile_fn=compile_fast_forward_faces,
-        source="p2_wire_sa_38",
-        required_capabilities=FAST_FORWARD_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Foot Chopper"}),
-        compile_fn=compile_foot_chopper_faces,
-        source="p2_wire_sa_38",
-        required_capabilities=FOOT_CHOPPER_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Here Comes a New Hero!"}),
-        compile_fn=compile_here_comes_a_new_hero_faces,
-        source="p2_wire_sa_38",
-        required_capabilities=HERO_CAPS,
-    ),
+    _COIN_OF_MASTERY_HANDLER,
+    _PIZZASAUR_HANDLER,
+    _ELECTRIC_SEAWEED_HANDLER,
+    _FAST_FORWARD_HANDLER,
+    _FOOT_CHOPPER_HANDLER,
+    _HERO_HANDLER,
 )
 
 __all__ = [

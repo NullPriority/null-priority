@@ -7,17 +7,12 @@ Preserves every already-exact node and card untouched:
 - Nev, the Practical Dean (front:n2 residual wired; front:n1 trample static preserved)
 - Prismari Pianist (front:n1 residual wired)
 - Quintorius, Loremaster (front:n2 and front:n3 residuals wired; front:n1 Vigilance preserved)
-- Mana Bloom (already 100% exact in oracle_ir; NO handler registered)
-"""
+- Mana Bloom (already 100% exact in oracle_ir; NO handler registered)"""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any
-
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
+from .p2_wire_helpers import NodeWireSpec, build_face_handler
 
 LOREHOLD_ARCHIVIST_CAPABILITY = "trigger.upkeep.if_gy_artifact_or_creature_3_become_prepared"
 RESTORE_RELIC_CAPABILITY = "spell.graveyard.exile_artifact_or_creature_token_copy"
@@ -26,7 +21,6 @@ NEV_CAPABILITY = "trigger.first_x_spell_cast.put_x_plus1_counters"
 PRISMARI_PIANIST_CAPABILITY = "trigger.spell_cast.elemental_token_scaled_mv5"
 QUINTORIUS_END_STEP_CAPABILITY = "trigger.end_step.exile_gy_noncreature_nonland_create_spirit"
 QUINTORIUS_ACTIVATED_CAPABILITY = "activated.linked_exile_free_cast_library_bottom"
-
 LOREHOLD_ARCHIVIST_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -37,7 +31,6 @@ LOREHOLD_ARCHIVIST_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 RESTORE_RELIC_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -46,7 +39,6 @@ RESTORE_RELIC_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 MUDDLE_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -58,7 +50,6 @@ MUDDLE_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 NEV_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -69,7 +60,6 @@ NEV_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 PRISMARI_PIANIST_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -79,7 +69,6 @@ PRISMARI_PIANIST_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 QUINTORIUS_END_STEP_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -89,7 +78,6 @@ QUINTORIUS_END_STEP_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 QUINTORIUS_ACTIVATED_CAPS: tuple[str, ...] = tuple(
     sorted(
         {
@@ -99,13 +87,10 @@ QUINTORIUS_ACTIVATED_CAPS: tuple[str, ...] = tuple(
         }
     )
 )
-
 QUINTORIUS_ALL_CAPS: tuple[str, ...] = tuple(
     sorted(set(QUINTORIUS_END_STEP_CAPS) | set(QUINTORIUS_ACTIVATED_CAPS))
 )
-
 _MARKER_FIELD = "p2_sa_35_version"
-
 _LOREHOLD_ARCHIVIST_TEXT = (
     "At the beginning of your upkeep, if there are three or more artifact and/or "
     "creature cards in your graveyard, this creature becomes prepared. "
@@ -141,312 +126,159 @@ _QUINTORIUS_ACTIVATED_TEXT = (
     "would be put into a graveyard, put it on the bottom of its owner's library instead."
 )
 
+_LOREHOLD_ARCHIVIST_HANDLER = build_face_handler(
+    'Lorehold Archivist',
+    (
+        NodeWireSpec(
+            kind='triggered_ability',
+            active_zone='battlefield',
+            event='step.begin',
+            template_id='p2-sa-35-lorehold-archivist-upkeep-prepare-v1',
+            effects=({"op": 'p2_sa_35_lorehold_archivist_upkeep_prepare', _MARKER_FIELD: 1},),
+            capability_deps=LOREHOLD_ARCHIVIST_CAPS,
+            mechanics=('prepared', 'intervening-if', 'cr-603-handling-triggered-abilities'),
+            reason='Lorehold Archivist requires intervening-if upkeep trigger to become prepared.',
+            exact_text=_LOREHOLD_ARCHIVIST_TEXT,
+            node_id='Lorehold Archivist:n2',
+        ),
+    ),
+    source="p2_wire_sa_35",
+    require_siblings_exact=False,
+    required_capabilities=LOREHOLD_ARCHIVIST_CAPS,
+)
 
-def _normalize(text: str) -> str:
-    return " ".join(text.split()).casefold()
+_RESTORE_RELIC_HANDLER = build_face_handler(
+    'Restore Relic',
+    (
+        NodeWireSpec(
+            kind='spell_ability',
+            active_zone='stack',
+            event='resolve',
+            template_id='p2-sa-35-restore-relic-token-copy-v1',
+            effects=({"op": 'p2_sa_35_restore_relic_token_copy', _MARKER_FIELD: 1},),
+            capability_deps=RESTORE_RELIC_CAPS,
+            mechanics=('graveyard-exile', 'token-copy', 'cr-707-copying-objects'),
+            reason='Restore Relic requires exiling target artifact/creature card from graveyard and creating a token copy.',
+            exact_text=_RESTORE_RELIC_TEXT,
+            node_id='Restore Relic:n1',
+        ),
+    ),
+    source="p2_wire_sa_35",
+    require_siblings_exact=False,
+    required_capabilities=RESTORE_RELIC_CAPS,
+)
 
+_MUDDLE_HANDLER = build_face_handler(
+    'Muddle, the Ever-Changing',
+    (
+        NodeWireSpec(
+            kind='triggered_ability',
+            active_zone='battlefield',
+            event='spell.cast',
+            template_id='p2-sa-35-muddle-copy-myriad-v1',
+            effects=({"op": 'p2_sa_35_muddle_copy_myriad', _MARKER_FIELD: 1},),
+            capability_deps=MUDDLE_CAPS,
+            mechanics=('copy-effect', 'myriad', 'cr-707-copying-objects', 'cr-702-116-myriad'),
+            reason='Muddle, the Ever-Changing requires spell-cast trigger to become a copy with myriad until end of turn.',
+            exact_text=_MUDDLE_TEXT,
+            node_id='front:n1',
+        ),
+    ),
+    source="p2_wire_sa_35",
+    require_siblings_exact=False,
+    required_capabilities=MUDDLE_CAPS,
+)
 
-def _replace_single_node(
-    faces: Sequence[OracleFaceIR],
-    *,
-    face_name: str,
-    node_id: str,
-    expected_text: str,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-    capabilities: tuple[str, ...],
-    kind: str,
-    active_zone: str,
-    event: str | None,
-    template_id: str,
-    op_name: str,
-    mechanics: tuple[str, ...],
-    reason: str,
-) -> tuple[OracleFaceIR, ...]:
-    updated: list[OracleFaceIR] = []
-    for face in faces:
-        if face.face_name != face_name:
-            updated.append(face)
-            continue
-        target_idx = next(
-            (idx for idx, node in enumerate(face.nodes) if node.node_id == node_id),
-            None,
-        )
-        if target_idx is None:
-            updated.append(face)
-            continue
-        old_node = face.nodes[target_idx]
-        if _normalize(material_line_for(old_node.text)) != _normalize(material_line_for(expected_text)):
-            updated.append(face)
-            continue
+_NEV_HANDLER = build_face_handler(
+    'Nev, the Practical Dean',
+    (
+        NodeWireSpec(
+            kind='triggered_ability',
+            active_zone='battlefield',
+            event='spell.cast',
+            template_id='p2-sa-35-nev-first-x-spell-counters-v1',
+            effects=({"op": 'p2_sa_35_nev_first_x_spell_counters', _MARKER_FIELD: 1},),
+            capability_deps=NEV_CAPS,
+            mechanics=('x-spell-watcher', 'plus-one-counters', 'cr-107-3-x-costs'),
+            reason='Nev, the Practical Dean requires first-X-spell-each-turn trigger placing X +1/+1 counters.',
+            exact_text=_NEV_TEXT,
+            node_id='front:n2',
+        ),
+    ),
+    source="p2_wire_sa_35",
+    require_siblings_exact=False,
+    required_capabilities=NEV_CAPS,
+)
 
-        old_res_ids = set(old_node.residual_ids)
-        residuals = [res for res in face.residuals if res.residual_id not in old_res_ids]
-        gate = explicit_capabilities_gate(
-            capabilities,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span = SourceSpan(old_node.span.start, old_node.span.end, old_node.span.line)
-        text = face.oracle_text[span.start : span.end]
-        blocked = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=text,
-                    span=span,
-                    reason=reason,
-                    blockers=gate.blockers,
-                ),
-            )
-            if gate.blockers
-            else ()
-        )
-        new_node = OracleNode(
-            node_id=old_node.node_id,
-            kind=kind,
-            text=text,
-            span=span,
-            active_zone=active_zone,
-            event=event,
-            lowerable=False,
-            exact=not blocked,
-            template_id=template_id,
-            effects=({"op": op_name, _MARKER_FIELD: 1},),
-            mechanics=mechanics,
-            residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        nodes = list(face.nodes)
-        nodes[target_idx] = new_node
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=tuple(nodes),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+_PRISMARI_PIANIST_HANDLER = build_face_handler(
+    'Prismari Pianist',
+    (
+        NodeWireSpec(
+            kind='triggered_ability',
+            active_zone='battlefield',
+            event='spell.cast',
+            template_id='p2-sa-35-prismari-pianist-elementals-v1',
+            effects=({"op": 'p2_sa_35_prismari_pianist_elementals', _MARKER_FIELD: 1},),
+            capability_deps=PRISMARI_PIANIST_CAPS,
+            mechanics=('spell-cast-token', 'mana-value-scaling', 'cr-202-3-mana-value'),
+            reason='Prismari Pianist requires spell-cast trigger creating 1 or 3 Elemental tokens scaled on mana value >= 5.',
+            exact_text=_PRISMARI_PIANIST_TEXT,
+            node_id='front:n1',
+        ),
+    ),
+    source="p2_wire_sa_35",
+    require_siblings_exact=False,
+    required_capabilities=PRISMARI_PIANIST_CAPS,
+)
 
+_QUINTORIUS_HANDLER = build_face_handler(
+    'Quintorius, Loremaster',
+    (
+        NodeWireSpec(
+            kind='triggered_ability',
+            active_zone='battlefield',
+            event='step.begin',
+            template_id='p2-sa-35-quintorius-end-step-exile-spirit-v1',
+            effects=({"op": 'p2_sa_35_quintorius_end_step_exile_spirit', _MARKER_FIELD: 1},),
+            capability_deps=QUINTORIUS_END_STEP_CAPS,
+            mechanics=('linked-exile', 'token-creation', 'cr-607-linked-abilities'),
+            reason='Quintorius, Loremaster requires end-step linked exile trigger creating a 3/2 Spirit token.',
+            exact_text=_QUINTORIUS_END_STEP_TEXT,
+            node_id='front:n2',
+        ),
+        NodeWireSpec(
+            kind='activated_ability',
+            active_zone='battlefield',
+            event='activate',
+            template_id='p2-sa-35-quintorius-linked-free-cast-bottom-v1',
+            effects=({"op": 'p2_sa_35_quintorius_linked_free_cast_bottom', _MARKER_FIELD: 1},),
+            capability_deps=QUINTORIUS_ACTIVATED_CAPS,
+            mechanics=('linked-exile', 'free-cast', 'replacement-effect', 'cr-607-linked-abilities', 'cr-614-replacement-effects'),
+            reason='Quintorius, Loremaster requires linked exile free-cast activation with bottom-of-library replacement.',
+            exact_text=_QUINTORIUS_ACTIVATED_TEXT,
+            node_id='front:n3',
+        ),
+    ),
+    source="p2_wire_sa_35",
+    require_siblings_exact=False,
+    require_all_specs_matched=False,
+    required_capabilities=QUINTORIUS_ALL_CAPS,
+)
 
-def compile_lorehold_archivist_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Lorehold Archivist",
-        node_id="Lorehold Archivist:n2",
-        expected_text=_LOREHOLD_ARCHIVIST_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=LOREHOLD_ARCHIVIST_CAPS,
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="step.begin",
-        template_id="p2-sa-35-lorehold-archivist-upkeep-prepare-v1",
-        op_name="p2_sa_35_lorehold_archivist_upkeep_prepare",
-        mechanics=("prepared", "intervening-if", "cr-603-handling-triggered-abilities"),
-        reason="Lorehold Archivist requires intervening-if upkeep trigger to become prepared.",
-    )
-
-
-def compile_restore_relic_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Restore Relic",
-        node_id="Restore Relic:n1",
-        expected_text=_RESTORE_RELIC_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=RESTORE_RELIC_CAPS,
-        kind="spell_ability",
-        active_zone="stack",
-        event="resolve",
-        template_id="p2-sa-35-restore-relic-token-copy-v1",
-        op_name="p2_sa_35_restore_relic_token_copy",
-        mechanics=("graveyard-exile", "token-copy", "cr-707-copying-objects"),
-        reason="Restore Relic requires exiling target artifact/creature card from graveyard and creating a token copy.",
-    )
-
-
-def compile_muddle_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Muddle, the Ever-Changing",
-        node_id="front:n1",
-        expected_text=_MUDDLE_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=MUDDLE_CAPS,
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="spell.cast",
-        template_id="p2-sa-35-muddle-copy-myriad-v1",
-        op_name="p2_sa_35_muddle_copy_myriad",
-        mechanics=("copy-effect", "myriad", "cr-707-copying-objects", "cr-702-116-myriad"),
-        reason="Muddle, the Ever-Changing requires spell-cast trigger to become a copy with myriad until end of turn.",
-    )
-
-
-def compile_nev_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Nev, the Practical Dean",
-        node_id="front:n2",
-        expected_text=_NEV_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=NEV_CAPS,
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="spell.cast",
-        template_id="p2-sa-35-nev-first-x-spell-counters-v1",
-        op_name="p2_sa_35_nev_first_x_spell_counters",
-        mechanics=("x-spell-watcher", "plus-one-counters", "cr-107-3-x-costs"),
-        reason="Nev, the Practical Dean requires first-X-spell-each-turn trigger placing X +1/+1 counters.",
-    )
-
-
-def compile_prismari_pianist_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    return _replace_single_node(
-        faces,
-        face_name="Prismari Pianist",
-        node_id="front:n1",
-        expected_text=_PRISMARI_PIANIST_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=PRISMARI_PIANIST_CAPS,
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="spell.cast",
-        template_id="p2-sa-35-prismari-pianist-elementals-v1",
-        op_name="p2_sa_35_prismari_pianist_elementals",
-        mechanics=("spell-cast-token", "mana-value-scaling", "cr-202-3-mana-value"),
-        reason="Prismari Pianist requires spell-cast trigger creating 1 or 3 Elemental tokens scaled on mana value >= 5.",
-    )
-
-
-def compile_quintorius_faces(
-    faces: Sequence[OracleFaceIR],
-    *,
-    material_line_for: Any,
-    capability_registry: Any,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    step1 = _replace_single_node(
-        faces,
-        face_name="Quintorius, Loremaster",
-        node_id="front:n2",
-        expected_text=_QUINTORIUS_END_STEP_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=QUINTORIUS_END_STEP_CAPS,
-        kind="triggered_ability",
-        active_zone="battlefield",
-        event="step.begin",
-        template_id="p2-sa-35-quintorius-end-step-exile-spirit-v1",
-        op_name="p2_sa_35_quintorius_end_step_exile_spirit",
-        mechanics=("linked-exile", "token-creation", "cr-607-linked-abilities"),
-        reason="Quintorius, Loremaster requires end-step linked exile trigger creating a 3/2 Spirit token.",
-    )
-    return _replace_single_node(
-        step1,
-        face_name="Quintorius, Loremaster",
-        node_id="front:n3",
-        expected_text=_QUINTORIUS_ACTIVATED_TEXT,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-        capabilities=QUINTORIUS_ACTIVATED_CAPS,
-        kind="activated_ability",
-        active_zone="battlefield",
-        event="activate",
-        template_id="p2-sa-35-quintorius-linked-free-cast-bottom-v1",
-        op_name="p2_sa_35_quintorius_linked_free_cast_bottom",
-        mechanics=("linked-exile", "free-cast", "replacement-effect", "cr-607-linked-abilities", "cr-614-replacement-effects"),
-        reason="Quintorius, Loremaster requires linked exile free-cast activation with bottom-of-library replacement.",
-    )
-
+compile_lorehold_archivist_faces = _LOREHOLD_ARCHIVIST_HANDLER.compile_fn
+compile_restore_relic_faces = _RESTORE_RELIC_HANDLER.compile_fn
+compile_muddle_faces = _MUDDLE_HANDLER.compile_fn
+compile_nev_faces = _NEV_HANDLER.compile_fn
+compile_prismari_pianist_faces = _PRISMARI_PIANIST_HANDLER.compile_fn
+compile_quintorius_faces = _QUINTORIUS_HANDLER.compile_fn
 
 P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        face_names=frozenset({"Lorehold Archivist"}),
-        compile_fn=compile_lorehold_archivist_faces,
-        source="p2_wire_sa_35",
-        required_capabilities=LOREHOLD_ARCHIVIST_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Restore Relic"}),
-        compile_fn=compile_restore_relic_faces,
-        source="p2_wire_sa_35",
-        required_capabilities=RESTORE_RELIC_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Muddle, the Ever-Changing"}),
-        compile_fn=compile_muddle_faces,
-        source="p2_wire_sa_35",
-        required_capabilities=MUDDLE_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Nev, the Practical Dean"}),
-        compile_fn=compile_nev_faces,
-        source="p2_wire_sa_35",
-        required_capabilities=NEV_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Prismari Pianist"}),
-        compile_fn=compile_prismari_pianist_faces,
-        source="p2_wire_sa_35",
-        required_capabilities=PRISMARI_PIANIST_CAPS,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({"Quintorius, Loremaster"}),
-        compile_fn=compile_quintorius_faces,
-        source="p2_wire_sa_35",
-        required_capabilities=QUINTORIUS_ALL_CAPS,
-    ),
+    _LOREHOLD_ARCHIVIST_HANDLER,
+    _RESTORE_RELIC_HANDLER,
+    _MUDDLE_HANDLER,
+    _NEV_HANDLER,
+    _PRISMARI_PIANIST_HANDLER,
+    _QUINTORIUS_HANDLER,
 )
 
 __all__ = [
