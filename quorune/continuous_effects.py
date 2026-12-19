@@ -343,33 +343,60 @@ def _matches(
 def _ability_presence_dependency_ids(
     effect: ContinuousEffect,
     candidates: Sequence[ContinuousEffect],
+    *,
+    _live_state_probed: bool = True,
 ) -> frozenset[str]:
     """Order one ability-qualified component after same-layer ability changes."""
 
     if not (effect.applies.keywords_all or effect.applies.keywords_none):
         return frozenset()
     required = {value.casefold() for value in (*effect.applies.keywords_all,*effect.applies.keywords_none)}
+    negative_query = bool(effect.applies.keywords_none)
     from .rules.opponent_defensive_removal import removes_any
 
-    def changes_required_ability(candidate: ContinuousEffect) -> bool:
+    def changes_required_ability(
+        source: ContinuousEffect,
+        wanted: set[str],
+        *,
+        include_additions: bool,
+    ) -> bool:
         return any(
             operation.op == "remove_all_abilities"
-            or (operation.op == "remove_defensive_keyword_families" and removes_any(required))
+            or (operation.op == "remove_defensive_keyword_families" and removes_any(wanted))
             or (operation.op == "remove_landwalk_abilities"
-                and (required.intersection(LANDWALK_KEYWORDS) or "landwalk" in required))
+                and (wanted.intersection(LANDWALK_KEYWORDS) or "landwalk" in wanted))
             or (
                 operation.op in {"add_ability", "remove_ability", "prohibit_ability"}
-                and bool(keyword_type_terms((operation.value,))&required
-                    or operation.op!='add_ability' and any(keyword_is_removed(wanted,operation.value) for wanted in required))
+                and (operation.op != "add_ability" or include_additions)
+                and bool(keyword_type_terms((operation.value,)) & wanted
+                    or operation.op != "add_ability" and any(keyword_is_removed(item, operation.value) for item in wanted))
             )
-            for operation in candidate.operations
+            for operation in source.operations
+        )
+
+    def addition_needed(candidate: ContinuousEffect) -> bool:
+        # When live layer-6 probing already evaluated the candidate against the
+        # current object (CR 613.8a), suppress redundant non-mutual positive
+        # addition edges so unchanged keyword scopes create no false edge.
+        # Keep board-wide edges for negative-keyword queries (e.g. Chaosphere)
+        # and mutual keyword-qualified cycles (e.g. flying <-> menace).
+        if not _live_state_probed or negative_query:
+            return True
+        peer_required = {
+            value.casefold()
+            for value in (*candidate.applies.keywords_all, *candidate.applies.keywords_none)
+        }
+        return bool(peer_required) and changes_required_ability(
+            effect, peer_required, include_additions=True,
         )
 
     return frozenset(
         candidate.effect_id
         for candidate in candidates
         if candidate.effect_id != effect.effect_id
-        and changes_required_ability(candidate)
+        and changes_required_ability(
+            candidate, required, include_additions=addition_needed(candidate),
+        )
     )
 
 
@@ -397,7 +424,7 @@ def order_continuous_effects(
         grouped_effects.extend(group)
         rows.extend(
             (*position, effect.characteristic_defining, effect.timestamp, effect.effect_id,
-             (*effect.depends_on, *_ability_presence_dependency_ids(effect, group)))
+             (*effect.depends_on, *_ability_presence_dependency_ids(effect, group, _live_state_probed=False)))
             for effect in group
         )
     return _order_layer_rows(grouped_effects, rows, legacy=dependency_order_version is None)
