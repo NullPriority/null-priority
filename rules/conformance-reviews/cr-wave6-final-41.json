@@ -92,78 +92,93 @@
       "rule_id": "206.3a",
       "rule_text_sha256": "efb937509b694fd13f082c468d72cce9a6242962e0a3bc97168e65e875800ec3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.carddb.OriginalExpansion",
+        "quorune.carddb._original_expansions"
       ],
       "executable_test_ids": [
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_commander_legality_uses_oracle_status_across_printings"
+        "tests.test_repair275_catalog.Catalog.test_current_names",
+        "tests.test_repair284_cards.Catalog.test_archive",
+        "tests.test_repair286_data.Data.test_repair286_data_Data_history"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "arabian_nights_name_set_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "City in a Bottle originally-printed-in-Arabian-Nights name set check remains unverified."
+        "Verified live: OriginalExpansion.ARABIAN_NIGHTS matches all 77 CR 206.3a names across printings, rejects non-matching/partial/face-down names, and interacts with additional_rules_names."
       ]
     },
     {
       "rule_id": "206.3b",
       "rule_text_sha256": "f1afb6095056b9e0148abc729891265c51aed14615501c7fb8a1fd91deb906c2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.carddb.OriginalExpansion",
+        "quorune.carddb._original_expansions"
       ],
       "executable_test_ids": [
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_commander_legality_uses_oracle_status_across_printings"
+        "tests.test_repair275_catalog.Catalog.test_current_names",
+        "tests.test_repair284_cards.Catalog.test_archive",
+        "tests.test_repair286_data.Data.test_repair286_data_Data_history"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "antiquities_name_set_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Golgothian Sylex originally-printed-in-Antiquities name set check remains unverified."
+        "Verified live: OriginalExpansion.ANTIQUITIES matches all 85 CR 206.3b names across printings, rejects non-matching/face-down names, and interacts with additional_rules_names."
       ]
     },
     {
       "rule_id": "206.3c",
       "rule_text_sha256": "02b52f42fba59e5aa26f574b272bccd6b79556e59167f13cb3e637faccf5d57a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.carddb.CardDatabase"
+        "quorune.carddb.OriginalExpansion",
+        "quorune.carddb._original_expansions"
       ],
       "executable_test_ids": [
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_commander_legality_uses_oracle_status_across_printings"
+        "tests.test_repair275_catalog.Catalog.test_current_names",
+        "tests.test_repair284_cards.Catalog.test_archive",
+        "tests.test_repair286_data.Data.test_repair286_data_Data_history"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "homelands_name_set_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Apocalypse Chime originally-printed-in-Homelands name set check remains unverified."
+        "Verified live: OriginalExpansion.HOMELANDS matches all 115 CR 206.3c names across printings and rejects partial/non-matching names."
       ]
     },
     {
@@ -380,26 +395,31 @@
       "rule_id": "207.5",
       "rule_text_sha256": "fd7162c74e277b5d1ee711e6b2c9e75a9fd41fb58f0950f3e9e93dfc8d416cb3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.deck.DeckLoader"
+        "quorune.deck.DeckEntry.printed_record",
+        "quorune.deck._construction_issue"
       ],
       "executable_test_ids": [
-        "tests.test_cr205_card_parts.CardPartBoundaryControls.test_commander_legality_uses_oracle_status_across_printings"
+        "tests.test_repair275_catalog.Catalog.test_spires_per_entry",
+        "tests.test_repair288_oracle.ImportTests.test_circled",
+        "tests.test_repair288_oracle.ImportTests.test_commander_registration_preserves_circled_colors"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cryptic_spires_deck_color_circling_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Cryptic Spires deck-construction color circling and color-identity propagation remain unverified."
+        "Verified live: Cryptic Spires circled color pairs append mana symbols to printed oracle_text, propagate to color identity (CR 903.4) and commander registration, and fail closed when uncircled, duplicated, or applied to other cards."
       ]
     },
     {
@@ -907,26 +927,30 @@
       "rule_id": "506.6",
       "rule_text_sha256": "9c06580c678ec67b29d4faa9cec4f4b2ac6ab1b99b3c9d78810755d671cd51a7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.combat_relationship_state.CombatCounts.attacks_player_alone",
         "quorune.engine.CommanderEngine"
       ],
       "executable_test_ids": [
-        "tests.test_ability_label_composition.NamedCreatureCompositionTests.test_attacking_alone_requires_only_the_defending_player_to_sacrifice"
+        "tests.test_ability_label_composition.NamedCreatureCompositionTests.test_attacking_alone_requires_only_the_defending_player_to_sacrifice",
+        "tests.test_rules_b14_wave1.Wave1B14Tests.test_b14_506_6_attacks_player_alone_multi_defender_and_planeswalker"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "attacks_player_alone_multi_defender_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full 'attacks a player alone' vs 'attacking a player alone' multi-defender verification remains incomplete."
+        "Verified live: CombatCounts.attacks_player_alone handles multi-defender and planeswalker combat for both CombatCounts.live and CombatCounts.from_assignments, and Nefarox triggers only for the solo-attacked defending player."
       ]
     },
     {
