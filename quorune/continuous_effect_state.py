@@ -1426,27 +1426,32 @@ def active_resolution_declaration_rule_effects(
     card: Any,
     *,
     query_row: ObjectQueryResult | None = None,
+    entries: Any = None,
 ) -> tuple[ResolutionDeclarationRuleEffect, ...]:
     """Return rules matching this incarnation or its current public query row."""
     from .control_effects import controlled_declaration_source_is_current
 
     journal = state.continuous_effects
-    if not journal:
+    if not journal and entries is None:
         return ()
     identity = ContinuousObjectIdentity(
         object_id=card.object_id,
         logical_object_id=card.logical_object_id,
     )
+    if entries is None:
+        from .maximum_hand_size import collect_game_rule_effects
+        entries = collect_game_rule_effects(journal)
+
     return tuple(
-        effect
-        for effect in journal
-        if isinstance(effect, ResolutionDeclarationRuleEffect)
-        and controlled_declaration_source_is_current(state, effect.controlled_source)
+        entry.spec
+        for entry in entries
+        if entry.kind == "resolution_declaration_rule"
+        and controlled_declaration_source_is_current(state, entry.spec.controlled_source)
         and (
-            identity in effect.locked_objects
-            or effect.live_query is not None
+            identity in entry.spec.locked_objects
+            or entry.spec.live_query is not None
             and query_row is not None
-            and object_matches_query(query_row, effect.live_query)
+            and object_matches_query(query_row, entry.spec.live_query)
         )
     )
 

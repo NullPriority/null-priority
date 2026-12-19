@@ -69,9 +69,10 @@ def _equipped_permission_applies(host, card):
 def _resolved_permission_applies(host, card):
     from ..maximum_hand_size import collect_game_rule_effects
 
+    entries = collect_game_rule_effects(host.state.continuous_effects or ())
     permissions = [
         entry.spec
-        for entry in collect_game_rule_effects(host.state.continuous_effects or ())
+        for entry in entries
         if entry.kind == "resolution_declaration_rule"
         and isinstance(entry.spec.restriction, DefenderAttackPermission)
     ]
@@ -82,5 +83,5 @@ def _resolved_permission_applies(host, card):
         row = replace(host._public_object_query_result(card), keywords=tuple(sorted(host._combat_keywords(card))))
     return any(
         isinstance(effect.restriction, DefenderAttackPermission)
-        for effect in active_resolution_declaration_rule_effects(host.state, card, query_row=row)
+        for effect in active_resolution_declaration_rule_effects(host.state, card, query_row=row, entries=entries)
     )

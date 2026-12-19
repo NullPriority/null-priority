@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol, Any, Mapping
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..all_player_turn_rule_model import AllPlayerTurnRule, has_all_player_turn_rule
+from ..all_player_turn_rule_model import AllPlayerTurnRule
 from ..entry_copy import copiable_oracle_id
 from ..team import TeamLedger
 from ..life_gain_permission import (ALLOW_ALL_LIFE_GAIN, FixedLifeGainProhibitionSpec, LifeGainPermissionSnapshot,
@@ -170,12 +170,17 @@ def collect_life_gain_permissions(host: LifeGainPermissionHost, *, sources=None,
 
 
 def _temporary_life_total_denials(host, *, entries=None) -> set[str]:
-    journal = getattr(getattr(host, "state", None), "continuous_effects", None)
-    if has_all_player_turn_rule(journal, AllPlayerTurnRule.NO_LIFE_LOSS):
-        return set(host.active_seats)
     if entries is None:
         from ..maximum_hand_size import collect_game_rule_effects
+        journal = getattr(getattr(host, "state", None), "continuous_effects", None)
         entries = collect_game_rule_effects(journal or ())
+    if any(
+        entry.kind == "player_turn_rule"
+        and entry.spec.rule is AllPlayerTurnRule.NO_LIFE_LOSS
+        and entry.spec.player is None
+        for entry in entries
+    ):
+        return set(host.active_seats)
     return {
         entry.spec.controller for entry in entries
         if entry.kind == "life_gain_prohibition"
