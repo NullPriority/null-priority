@@ -592,7 +592,10 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
 
             # Mode 3: damage equal to target opponent's hand size at resolution.
             balor = self._place_card(engine, "Balor", seat="A", zone="battlefield", ref="BALOR_SRC")
-            engine.state.players[opp2].zones["hand"].clear()
+            from quorune.zone_transitions import ZoneTransitionOwner
+
+            for oid in list(engine.state.players[opp2].zones["hand"]):
+                ZoneTransitionOwner(engine).move_card(oid, "library", reason="test setup")
             for i in range(4):
                 self._place_card(engine, "Plains", seat=opp2, zone="hand", ref=f"O2_H_{i}")
             life_before = engine.state.players[opp2].life
@@ -607,7 +610,8 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(life_before - 4, engine.state.players[opp2].life)
 
             # Empty hand deals 0 damage.
-            engine.state.players[opp2].zones["hand"].clear()
+            for oid in list(engine.state.players[opp2].zones["hand"]):
+                ZoneTransitionOwner(engine).move_card(oid, "library", reason="test setup")
             life_empty = engine.state.players[opp2].life
             execute_balor_mode_3(engine, item, opp2)
             self.assertEqual(life_empty, engine.state.players[opp2].life)
@@ -690,18 +694,24 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
             engine.card_db = orig_db
 
     def test_authoritative_state_hash_determinism(self):
-        hashes = []
-        for _ in range(2):
-            game = self.session(20261499)
-            engine = game.engine
-            orig_db = engine.card_db
-            engine.card_db = self.pinned_db
-            try:
-                c1 = self._place_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="DET_B1")
+        # Independent sessions allocate fresh random game_id/capability/object UUIDs,
+        # so determinism is verified by replaying the same action from an identical snapshot.
+        game = self.session(20261499)
+        engine = game.engine
+        orig_db = engine.card_db
+        engine.card_db = self.pinned_db
+        try:
+            c1 = self._place_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="DET_B1")
+            baseline = engine.state.transaction_snapshot()
+            before_hash = authoritative_state_hash(baseline)
+            hashes = []
+            for _ in range(2):
+                engine.state = baseline.transaction_snapshot()
                 execute_plunge_sacrifice(engine, "A", [c1.ref])
                 hashes.append(authoritative_state_hash(engine.state))
-            finally:
-                engine.card_db = orig_db
+        finally:
+            engine.card_db = orig_db
+        self.assertNotEqual(before_hash, hashes[0])
         self.assertEqual(hashes[0], hashes[1])
 
 
