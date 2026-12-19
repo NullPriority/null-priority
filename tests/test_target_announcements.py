@@ -33,8 +33,9 @@ class TargetAnnouncementTests(unittest.TestCase):
             cap.update(status='blocked', blockers=['Independent target occurrence mutation'])
             with self.subTest(dependency=id):
                 self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=CapabilityRegistry(value)).status)
-        from quorune.compiler import target_announcement_bindings as owner
-        with mock.patch.object(owner, 'target_announcement_binding_spec', return_value=None):
+        from quorune.compiler import tap_state_event_bindings, target_announcement_bindings as owner
+        with mock.patch.object(owner, 'target_announcement_binding_spec', return_value=None), \
+                mock.patch.object(tap_state_event_bindings, '_LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC', None):
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=load_default_capability_registry()).status)
     def test_target_occurrence_pins_stack_controller_and_each_current_object_once(self):
         rows = [SimpleNamespace(ref=ref, object_id=ref, zone_change_counter=1,
