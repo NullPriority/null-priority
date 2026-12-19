@@ -1,14 +1,14 @@
 {
   "assertion_kind_counts": {
-    "executable_engine": 870,
-    "inventory_only": 501,
-    "static_traceability": 778,
-    "unsupported_fail_closed": 1182
+    "executable_engine": 518,
+    "inventory_only": 1473,
+    "static_traceability": 512,
+    "unsupported_fail_closed": 828
   },
-  "behavioral_cases": 2200,
-  "behavioral_passing_cases": 829,
-  "behavioral_passing_fraction": 0.376818,
-  "blocked_cases": 1371,
+  "behavioral_cases": 1325,
+  "behavioral_passing_cases": 479,
+  "behavioral_passing_fraction": 0.361509,
+  "blocked_cases": 846,
   "classification_counts": {
     "behavioral": 2200,
     "definition_only": 765,
@@ -21,14 +21,14 @@
   "inventory_only_cases": 501,
   "schema_version": 1,
   "semantic_failing_cases": 0,
-  "semantic_passing_cases": 850,
+  "semantic_passing_cases": 500,
   "skipped_cases": 0,
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "status_counts": {
-    "blocked": 1371,
-    "definition_only": 765,
-    "passing": 850,
-    "unreviewed": 345
+    "blocked": 846,
+    "definition_only": 512,
+    "passing": 500,
+    "unreviewed": 1473
   },
   "total_cases": 3331,
   "unreviewed_cases": 345

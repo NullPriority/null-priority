@@ -183,8 +183,8 @@
       "rule_id": "104.3d",
       "rule_text_sha256": "fc72267a8324894377165416c1a96c260d27bb6a6d371be9094e9429d6d732fc",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.state_based_actions.player_loss_seats",
@@ -203,13 +203,14 @@
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "team_poison_exception_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Ten poison counters cause individual loss at the next check. Two-Headed Giant ignores the individual threshold and uses fifteen shared counters under 704.6b and 810.8d.",
-        "Individual behavior supported only. Keep paired team poison dependency open pending verified profile applicability and team threshold tests."
+        "Verified across poison boundary, mixed losses after partial draw, and protected-loss/concession interaction tests in standalone Commander. The Two-Headed Giant / team poison exception (CR 704.6b / 810) is outside standalone Commander."
       ]
     },
     {
