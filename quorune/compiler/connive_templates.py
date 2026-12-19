@@ -21,6 +21,16 @@ def fixed_connive_effect_template(text: str, *, source_name: str, source_is_perm
         card='$target.0';player='$target.current_controller.0'
         schema={'zones':['battlefield'],'categories':['permanent'],'types_any':['creature'],'count':1}
         if subject.casefold().endswith('you control'):schema['controller_relation']='you'
+    elif (subtype_match := re.fullmatch(r'target (?P<subtype>[a-z][a-z\' -]*?)(?P<controlled> you control)?', subject.strip(), re.I)) is not None:
+        from ..creature_subtypes import canonical_creature_subtype
+
+        subtype = canonical_creature_subtype(subtype_match['subtype'])
+        if subtype is None:
+            return None
+        card='$target.0';player='$target.current_controller.0'
+        schema={'zones':['battlefield'],'categories':['permanent'],'subtypes_any':[subtype],'count':1}
+        if subtype_match['controlled']:
+            schema['controller_relation']='you'
     else:return None
     try:spec=FixedConniveSpec(fixed_number(match['count']) if match['count'] else 1)
     except ValueError:return None

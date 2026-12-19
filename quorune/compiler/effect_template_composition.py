@@ -420,6 +420,20 @@ def reviewed_effect_template_composition(
             ("return-to-owner-hand", "cr-115-targets", "fixed-homogeneous-target-set", "scry", RING_MECHANIC,
              "fixed-effect-clause-sequence"),
         )
+    if " ".join(text.casefold().split()) in {
+        "transform this land, then untap it.",
+        "transform this creature, then untap it.",
+        "transform this artifact, then untap it.",
+        "transform this permanent, then untap it.",
+    }:
+        from .self_transform_templates import SELF_TRANSFORM_MECHANIC, _source_transform_effect
+
+        return (
+            "transform-source-then-untap-v1",
+            (_source_transform_effect(), {"op": "untap", "card": "$source.zone_object"}),
+            None,
+            (SELF_TRANSFORM_MECHANIC, "cr-701-transform", "tap-and-untap", "fixed-effect-clause-sequence"),
+        )
     from .tempt_draw_token_templates import tempt_draw_token_template, upkeep_treasure_offer_template
 
     if tempting := tempt_draw_token_template(text) or upkeep_treasure_offer_template(text):

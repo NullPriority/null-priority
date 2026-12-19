@@ -812,6 +812,22 @@ def fixed_effect_clause_sequence_node_capabilities(
             "permanent.untap.effect",
             FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
         )
+    if (
+        len(effects) == 2
+        and {"cr-701-transform", "tap-and-untap", "fixed-effect-clause-sequence"} <= set(mechanic_ids)
+        and target_schema is None
+        and [thaw_value(row) for row in effects] == [
+            {"op": "transform", "card": "$source.zone_object", "expected_transform_count": "$source.transform_count"},
+            {"op": "untap", "card": "$source.zone_object"},
+        ]
+    ):
+        from .transform_capability_shapes import PERMANENT_TRANSFORM_CAPABILITY_ID
+
+        return (
+            PERMANENT_TRANSFORM_CAPABILITY_ID,
+            "permanent.untap.effect",
+            FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
+        )
 
     if (
         len(effects) == 3
@@ -962,7 +978,7 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
             return False
     elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE,
                        LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE, "bounce-up-to-two-scry-ring-v1",
-                       "source-counter-and-untap-v1"}:
+                       "source-counter-and-untap-v1", "transform-source-then-untap-v1"}:
         required = fixed_effect_clause_sequence_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )

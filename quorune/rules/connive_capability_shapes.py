@@ -20,10 +20,31 @@ def fixed_connive_node_capabilities(*, effects, target_schema, mechanic_ids, **k
         return (CONNIVE_CAPABILITY,)
     if effect['card'] != '$target.0' or effect['player'] != '$target.current_controller.0':
         return ()
+    from ..replacement.immutable import thaw_value
+
+    schema = thaw_value(target_schema) if target_schema is not None else None
     base = {'zones': ['battlefield'], 'categories': ['permanent'], 'types_any': ['creature'], 'count': 1}
-    if target_schema not in (base, {**base, 'controller_relation': 'you'}):
-        return ()
-    return (CONNIVE_CAPABILITY, 'target.revalidate_resolution')
+    if schema in (base, {**base, 'controller_relation': 'you'}):
+        return (CONNIVE_CAPABILITY, 'target.revalidate_resolution')
+    if (
+        isinstance(schema, dict)
+        and set(schema) in (
+            {'zones', 'categories', 'subtypes_any', 'count'},
+            {'zones', 'categories', 'subtypes_any', 'count', 'controller_relation'},
+        )
+        and schema['zones'] == ['battlefield']
+        and schema['categories'] == ['permanent']
+        and type(schema['count']) is int and schema['count'] == 1
+        and schema.get('controller_relation', 'you') == 'you'
+        and isinstance(schema['subtypes_any'], (list, tuple))
+        and len(schema['subtypes_any']) == 1
+    ):
+        from ..creature_subtypes import canonical_creature_subtype
+
+        subtype = schema['subtypes_any'][0]
+        if type(subtype) is str and canonical_creature_subtype(subtype) == subtype:
+            return (CONNIVE_CAPABILITY, 'target.revalidate_resolution')
+    return ()
 
 
 def is_closed_fixed_connive_program(program):
