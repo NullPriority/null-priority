@@ -266,6 +266,17 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
                 and (counter := native.DamageEventBindings.damaged_creature_counter(body))):
             return ("combat-damaged-creature-counter-v1", (damaged_creature_counter_effect(counter),),
                     None, ("cr-122-counters",)), True
+        destroy_noregen = re.fullmatch(
+            r"Destroy that creature\.\s+(?:It|The creature) can['’]t be regenerated\.",
+            body.strip(), re.I,
+        )
+        if destroy_noregen and is_source_combat_damage_to_creature(binding.event_condition):
+            return (
+                DAMAGED_CREATURE_DESTROY_TEMPLATE,
+                (damaged_creature_destroy_effect(regeneration_prohibited=True),),
+                None,
+                ("destroy", "regeneration-prohibition"),
+            ), True
         action = DestructionCompiler.combat_damaged_creature_immediate_action(body)
         if action and is_source_combat_damage_to_creature(binding.event_condition):
             if action == "destroy":

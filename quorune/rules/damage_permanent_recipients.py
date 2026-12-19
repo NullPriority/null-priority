@@ -41,15 +41,24 @@ def damaged_creature_exile_node_capabilities(*, effects, target_schema, mechanic
     return ()
 
 
-def damaged_creature_destroy_effect():
-    return {"op": "destroy", "card": DAMAGE_PERMANENT_OBJECT}
+def damaged_creature_destroy_effect(*, regeneration_prohibited: bool = False):
+    effect = {"op": "destroy", "card": DAMAGE_PERMANENT_OBJECT}
+    if regeneration_prohibited:
+        effect["regeneration_prohibited"] = True
+    return effect
 
 
 def damaged_creature_destroy_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if (target_schema is None and tuple(effects) == (damaged_creature_destroy_effect(),)
-            and "destroy" in mechanic_ids and "cr-115-targets" not in mechanic_ids):
+    if target_schema is not None or "destroy" not in mechanic_ids or "cr-115-targets" in mechanic_ids:
+        return ()
+    if tuple(effects) == (damaged_creature_destroy_effect(),):
         return (DAMAGED_CREATURE_DESTROY_CAPABILITY, DAMAGE_PERMANENT_CAPABILITY,
                 "trigger.event.normalized_damage", "permanent.destroy.effect")
+    if (tuple(effects) == (damaged_creature_destroy_effect(regeneration_prohibited=True),)
+            and "regeneration-prohibition" in mechanic_ids):
+        return (DAMAGED_CREATURE_DESTROY_CAPABILITY, DAMAGE_PERMANENT_CAPABILITY,
+                "trigger.event.normalized_damage", "permanent.destroy.effect",
+                "permanent.destroy.regeneration_prohibition")
     return ()
 
 

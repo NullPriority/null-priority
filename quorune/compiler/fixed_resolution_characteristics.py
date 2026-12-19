@@ -523,7 +523,7 @@ def _fixed_characteristic_modifiers(
                       or loyalty_land_animation_template(text)
                       or _untap_then_animate_land_template(text) or _optional_artifact_animation_template(text)):
         return fixed_form
-    if source_is_permanent is True and (other := other_creature_stats(text, entry=False)):
+    if source_is_permanent is True and (other := other_creature_stats(text, entry=False) or other_creature_stats(text, entry=True)):
         return other
     from ..native_rules import native
 
