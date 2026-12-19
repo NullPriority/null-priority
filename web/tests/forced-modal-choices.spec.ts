@@ -6912,7 +6912,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     fixture.setLocalZones({ life: 40, gy: [relic, chief, buried], cmd: [], ex: [hidden], lib_n: 91 });
     await fixture.publish(priority("loading"), "active", [], [], []);
     await expect(field.getByTestId("zone-A-graveyard")).toHaveAccessibleName("Graveyard 3");
-    await expect(field).toHaveAttribute("data-field-renderer", /webgl|dom/);
+    await expect(field).toHaveAttribute("data-field-renderer", "webgl");
     fixture.showMotionEvents([]);
     await fixture.publish(priority("source"), "active", [], [], []);
     await expect(pass).toBeEnabled();
