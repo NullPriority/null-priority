@@ -897,7 +897,12 @@ def _apply_reanimate(
 ) -> Any:
     from ..event_card_return import current_death_source_return_effect
     from ..rules.reanimation_followup import reanimation_entry_handler
+    from ..rules.reanimation_subtype_counters import (
+        apply_reanimation_subtype_counters, uses_reanimation_subtype_counters,
+    )
 
+    if uses_reanimation_subtype_counters(effect):
+        return apply_reanimation_subtype_counters(host, effect, actor=actor, reason=reason)
     if (entry_handler := reanimation_entry_handler(effect)) is not None:
         return entry_handler(host, effect, actor=actor, reason=reason)
     if 'attachment_return' in effect or effect.get('schema_version') == 7:

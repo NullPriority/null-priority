@@ -120,6 +120,12 @@ def fixed_target_reanimation_node_capabilities(
 
     if RETURNED_TOUGHNESS_LIFE_MECHANIC in mechanics or any(uses_returned_toughness_life(effect) for effect in effects):
         return returned_toughness_life_node_capabilities(effects, target_schema)
+    from .reanimation_subtype_counters import (
+        reanimation_subtype_counters_node_capabilities, uses_reanimation_subtype_counters,
+    )
+
+    if any(uses_reanimation_subtype_counters(effect) for effect in effects):
+        return reanimation_subtype_counters_node_capabilities(effects, target_schema)
     from .reanimation_entry_subtype import entry_subtype_reanimation_node_capabilities, uses_entry_subtype_reanimation
 
     if any(uses_entry_subtype_reanimation(effect) for effect in effects):

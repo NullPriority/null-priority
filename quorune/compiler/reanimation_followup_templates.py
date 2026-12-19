@@ -108,6 +108,39 @@ class ReturnedCreatureTemplate:
 
 def fixed_reanimation_followup_template(text):
     base_text, separator, tail = text.strip().partition(". ")
+    if base_text.casefold() == "return target creature card from your graveyard to the battlefield":
+        subtype_counter = re.fullmatch(
+            r"if it's an? (?P<subtype>[A-Za-z][A-Za-z'-]*), put "
+            r"(?P<count>a|an|one|two|three|four|five|\d+) (?P<counter>\+1/\+1|-1/-1) counters? on it\.?",
+            tail.replace("’", "'"),
+            re.IGNORECASE,
+        )
+        if subtype_counter is not None:
+            from ..creature_subtypes import canonical_creature_subtype
+            from ..rules.reanimation_subtype_counters import (
+                MECHANIC, OWN_CREATURE_TARGET, TEMPLATE, reanimation_subtype_counters_effect,
+            )
+
+            words = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+            raw_count = subtype_counter["count"].casefold()
+            amount = words[raw_count] if raw_count in words else int(raw_count)
+            subtype = canonical_creature_subtype(subtype_counter["subtype"])
+            if subtype is not None and amount > 0:
+                @dataclass(frozen=True, slots=True)
+                class _SubtypeCounterTemplate:
+                    _subtype: str
+                    _amount: int
+                    _counter: str
+
+                    def compiled(self):
+                        return (
+                            TEMPLATE,
+                            (reanimation_subtype_counters_effect(self._subtype, self._amount, counter=self._counter),),
+                            dict(OWN_CREATURE_TARGET),
+                            (MECHANIC, "cr-115-targets", "cr-122-counters"),
+                        )
+
+                return _SubtypeCounterTemplate(subtype, amount, subtype_counter["counter"])
     if base_text.casefold() == "put target creature card from a graveyard onto the battlefield under your control":
         quality = {
             "it gains haste.": "haste",
