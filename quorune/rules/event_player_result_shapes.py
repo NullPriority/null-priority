@@ -36,7 +36,9 @@ from ..target_controller_information import (
 
 from ..unblocked_attacker_model import (
     UNBLOCKED_ATTACKER_CAPABILITY, UNBLOCKED_ATTACKER_EVENT, UNBLOCKED_DEFENDER_POISON_CAPABILITY,
-    UNBLOCKED_DEFENDER_POISON_MECHANIC, intrinsic_unblocked_condition,
+    UNBLOCKED_DEFENDER_POISON_MECHANIC, UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES,
+    UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC, intrinsic_unblocked_condition,
+    intrinsic_unblocked_player_condition, unblocked_defender_life_one_no_damage_effects,
     unblocked_defender_poison_effect, UNBLOCKED_PLAYER_ATTACK_EVENT, UNBLOCKED_ATTACKER_PLAYER,
     unblocked_player_attack_condition, unblocked_source_control_effects,
 )
@@ -583,6 +585,10 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
         return unblocked_control
     if UNBLOCKED_DEFENDER_POISON_MECHANIC in mechanic_ids:
         return unblocked_defender_poison_node_capabilities(effects, target_schema)
+    if UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC in mechanic_ids:
+        if target_schema is None and tuple(effects) == unblocked_defender_life_one_no_damage_effects():
+            return UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES
+        return ()
     if any(uses_damaged_player_artifact_treasures(effect) for effect in effects):
         return _damaged_player_artifact_treasure_capabilities(effects, target_schema)
     from .combat_damaged_player_metrics import FIELD, node_dependencies
@@ -641,7 +647,12 @@ def fixed_event_player_result_covered_mechanics(supplied):
 
     payment = {ENTRY_PLAYER_COUNTER_PAYMENT_MECHANIC} if ENTRY_PLAYER_COUNTER_PAYMENT_CAPABILITY in supplied else set()
     poison = {UNBLOCKED_DEFENDER_POISON_MECHANIC} if UNBLOCKED_DEFENDER_POISON_CAPABILITY in supplied else set()
-    return payment | poison | ({EVENT_PLAYER_RESULT_MECHANIC} if EVENT_PLAYER_RESULT_CAPABILITY in supplied else set()) | mill_covered_mechanics(supplied) | (
+    life_one = (
+        {UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC, "cr-119-life", "combat-damage-steps"}
+        if set(UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES) <= set(supplied)
+        else set()
+    )
+    return payment | poison | life_one | ({EVENT_PLAYER_RESULT_MECHANIC} if EVENT_PLAYER_RESULT_CAPABILITY in supplied else set()) | mill_covered_mechanics(supplied) | (
         {EVENT_PLAYER_DAMAGE_MECHANIC} if EVENT_PLAYER_DAMAGE_CAPABILITY in supplied else set())
 
 
@@ -664,6 +675,15 @@ def is_closed_fixed_event_player_result_program(program):
     if UNBLOCKED_DEFENDER_POISON_MECHANIC in program.coverage:
         required = unblocked_defender_poison_program_capabilities(program)
         return bool(required) and set(required) <= set(program.capability_dependencies)
+    if UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC in program.coverage:
+        return (
+            program.event == UNBLOCKED_ATTACKER_EVENT
+            and program.active_zone == "battlefield"
+            and FrozenMap(program.event_condition or {}) == FrozenMap(intrinsic_unblocked_player_condition())
+            and program.target_schema is None
+            and tuple(program.effects) == unblocked_defender_life_one_no_damage_effects()
+            and set(UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES) <= set(program.capability_dependencies)
+        )
     required=fixed_event_player_result_node_capabilities(effects=program.effects,
         target_schema=program.target_schema,mechanic_ids=program.coverage)
     if not required or not set(required).issubset(program.capability_dependencies):return False

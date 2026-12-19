@@ -267,8 +267,21 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
                     (EVENT_PLAYER_RESULT_MECHANIC, "cr-122-counters")), False
     from ..unblocked_attacker_model import (
         UNBLOCKED_ATTACKER_EVENT, UNBLOCKED_ATTACKER_VARIANT, UNBLOCKED_DEFENDER_POISON_MECHANIC,
-        unblocked_defender_poison_effect,
+        UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC, intrinsic_unblocked_player_condition,
+        unblocked_defender_life_one_no_damage_effects, unblocked_defender_poison_effect,
     )
+    if (binding.event.value == UNBLOCKED_ATTACKER_EVENT and binding.variant == UNBLOCKED_ATTACKER_VARIANT
+            and binding.event_condition == intrinsic_unblocked_player_condition()
+            and re.fullmatch(
+                r"that player[\x27’]s life total becomes 1\. this creature assigns no combat damage this combat\.?",
+                " ".join(body.casefold().split()),
+            )):
+        return (
+            "fixed-unblocked-life-one-no-combat-damage-v1",
+            unblocked_defender_life_one_no_damage_effects(),
+            None,
+            (UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC, "cr-119-life", "combat-damage-steps"),
+        ), False
     if (binding.event.value == UNBLOCKED_ATTACKER_EVENT and binding.variant == UNBLOCKED_ATTACKER_VARIANT
             and re.fullmatch(r"Defending player gets a poison counter[.]?", body.strip(), re.I)
             and _event_player(binding, "defending player") == "$context.defending_player"):

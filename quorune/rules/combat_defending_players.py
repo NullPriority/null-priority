@@ -152,6 +152,18 @@ def combat_defending_player_runtime_dependencies(program):
     if not _uses_defending_player(program.effects):return ()
     if program.active_zone!='battlefield' or not _event_player_reference_is_closed(program,'$context.defending_player'):
         raise ValueError('Combat defending-player result lacks its closed attacker occurrence scope')
+    if program.event == 'creature.unblocked':
+        from ..unblocked_attacker_model import (
+            UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES,
+            intrinsic_unblocked_player_condition,
+            unblocked_defender_life_one_no_damage_effects,
+        )
+        if (
+            program.target_schema is None
+            and program.event_condition == intrinsic_unblocked_player_condition()
+            and tuple(program.effects) == unblocked_defender_life_one_no_damage_effects()
+        ):
+            return UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES
     if {'afflict','fixed-keyword-event-effect'} <= set(program.coverage):
         # Afflict already owns this same life-loss instruction. Reuse its
         # complete typed shape rather than requiring the prose-result marker.

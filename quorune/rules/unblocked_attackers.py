@@ -22,7 +22,10 @@ def unblocked_attacker_occurrences(host):
         if 'creature'not in host._type_parts(str(host._effective_card_data(card).get('type_line')or''))[0]:continue
         defender=host._defending_player_for_attacker(object_id,target)
         if defender not in host.active_seats:continue
-        rows.append(UnblockedAttackerOccurrence(card.ref,card.object_id,card.logical_object_id,card.controller,defender))
+        rows.append(UnblockedAttackerOccurrence(
+            card.ref, card.object_id, card.logical_object_id, card.controller, defender,
+            target_is_player=(target == defender),
+        ))
     return tuple(sorted(rows,key=lambda r:(r.reference,r.logical_object_id)))
 
 
@@ -61,7 +64,15 @@ def unblocked_attacker_runtime_dependencies(program):
         if not required:
             raise ValueError("Unblocked player combat requires its complete player result and original source")
         return required
-    return (UNBLOCKED_ATTACKER_CAPABILITY,) if UNBLOCKED_ATTACKER_EVENT in events else ()
+    if UNBLOCKED_ATTACKER_EVENT in events:
+        from ..unblocked_attacker_model import (
+            UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES,
+            unblocked_defender_life_one_no_damage_effects,
+        )
+        if tuple(program.effects) == unblocked_defender_life_one_no_damage_effects():
+            return UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES
+        return (UNBLOCKED_ATTACKER_CAPABILITY,)
+    return ()
 
 
 

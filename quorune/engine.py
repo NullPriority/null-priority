@@ -4388,6 +4388,8 @@ class CommanderEngine(
         card: CardInstance,
     ) -> bool:
         combat = self.state.combat
+        if card.logical_object_id in combat.no_combat_damage_attackers:
+            return False
         return assigns_in_damage_step(
             object_id=card.object_id,
             current_keywords=self._combat_keywords(card),
