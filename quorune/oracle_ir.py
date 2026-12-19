@@ -1633,23 +1633,32 @@ def linked_static_paragraph_for_nodes(ir: OracleCardIR) -> dict[str, str]:
     return mapping
 
 
+# Strict CR 607.2h allowlist of `(event, template_id)` pairs that may receive
+# `provenance["linked_static_paragraph"]` from the compiler post-pass.
+# `quorune/trigger_discovery.py:semantic_event_matches` fails closed whenever
+# `linked_static_paragraph` is set unless the dispatched event context contains
+# an exact matching `authorizing_paragraph`. No `_dispatch_semantic_event`
+# emitter in `quorune/` currently produces `authorizing_paragraph`; Enlist's
+# reflexive growth trigger is opted in because `quorune/rules/enlist.py` queues
+# it directly by `semantic_key` (bypassing `semantic_event_matches`) and
+# CR 607.2h dispatch tests target it explicitly. Do NOT widen this allowlist
+# for another event/template until its runtime emitter supplies
+# `context["authorizing_paragraph"]` and passes end-to-end runtime tests.
+_LINKED_STATIC_PARAGRAPH_ALLOWLIST: frozenset[tuple[str, str]] = frozenset({
+    ("combat.enlist.reflexive", "printed-enlist-reflexive-growth-v1"),
+})
+
+
 def _program_qualifies_for_linked_static_paragraph(program: SemanticProgram) -> bool:
     authored_by = str(program.provenance.get("authored_by") or "")
     if not authored_by.startswith("oracle-ir-v"):
         return False
     if not program.ability_id.startswith("trigger:"):
         return False
-    # `permanent.exerted` already enforces `event_condition.linked_exert_program`,
-    # and `quorune/tap_state.py` does not yet supply `authorizing_paragraph`.
-    # Turn-based `step.begin` triggers (e.g. Impending's end-step counter removal)
-    # are not static-authorized events and carry no `authorizing_paragraph`.
-    if program.event in {"permanent.exerted", "step.begin"}:
+    template_id = program.provenance.get("template_id")
+    if type(template_id) is not str:
         return False
-    # `fading-fixed-upkeep-v1` triggers on `step.begin` (which does not carry `authorizing_paragraph`),
-    # even though its keyword line also emits `fading-fixed-entry-counter-v1` as a static ability.
-    if program.provenance.get("template_id") == "fading-fixed-upkeep-v1":
-        return False
-    return True
+    return (program.event, template_id) in _LINKED_STATIC_PARAGRAPH_ALLOWLIST
 
 
 def attach_linked_static_paragraph_provenance(
