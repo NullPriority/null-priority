@@ -319,10 +319,14 @@ def _strip_relative_combat_state(
         (" that's blocking alone", "blocking_alone"),
         (" blocking or blocked by this creature", "blocking_or_blocked_by_source"),
         (" blocking or blocked by it", "blocking_or_blocked_by_source"),
+        (" that's blocking this creature", "blocking_source"),
         (" that's blocking it", "blocking_source"),
         (" that's attacking or blocking", "attacking_or_blocking"),
         (" blocking this creature", "blocking_source"),
         (" blocking it", "blocking_source"),
+        (" blocked by this creature", "blocked_by_source"),
+        (" blocked by it", "blocked_by_source"),
+        (" this creature is blocking", "blocked_by_source"),
         (" it's blocking", "blocked_by_source"),
     ):
         if phrase.endswith(suffix):
