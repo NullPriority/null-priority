@@ -568,6 +568,7 @@ def commit_library_selection(
         str | None | Mapping[str, Any]
     ] = (),
     entry_aura_target_ref: str | None = None,
+    attacking_entry_target: str | None = None,
     require_graveyard_order: bool = False,
     graveyard_orders=None,
     committed_graveyard_treasure: bool = False,
@@ -667,7 +668,8 @@ def commit_library_selection(
         return commit_library_battlefield_selection(host,actor=actor,player=player,arrangement=arrangement,
             cards=cards,reason=reason,source_stack_ref=source_stack_ref,
             looked_are_public=looked_are_public,selected_are_public=selected_are_public,
-            replacement_selections=replacement_selections, entry_aura_target_ref=entry_aura_target_ref)
+            replacement_selections=replacement_selections, entry_aura_target_ref=entry_aura_target_ref,
+            attacking_entry_target=attacking_entry_target)
     destination, changes = _library_selection_zone_changes(
         host, actor=actor, player=player, arrangement=arrangement, cards=cards, source_stack_ref=source_stack_ref,
         looked_are_public=looked_are_public, selected_are_public=selected_are_public,

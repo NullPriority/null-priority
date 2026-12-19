@@ -1074,6 +1074,7 @@ class SemanticChoiceCoordinationMixin:
             )
         )
         from ..rules.attacking_card_entry import attacking_card_entry_choice_facts, attacking_choice_candidates
+        from ..rules.winota_attack_trigger import WINOTA_VERSION, winota_attack_recipients
         from .one_revealed_card_placement import revealed_card_entry_choice_facts
         from .exile_until_same_name import materialize_exile_offer_names
         from .chosen_name_reveal import materialize_resolving_library_names
@@ -1166,6 +1167,8 @@ class SemanticChoiceCoordinationMixin:
             materialized_choice_candidates=(
                 attacking_choice_candidates(self, actor, choice_effect, object_rows)
                 if "attacking_card_entry" in choice_effect else
+                winota_attack_recipients(self, actor, object_rows)
+                if choice_effect.get("schema_version") == WINOTA_VERSION and choice_effect.get("op") == "fixed_library_selection" else
                 self._semantic_choice_candidates(actor, choice_effect, source_ref, stack_item=stack_item)
             ),
             materialized_damage_source_candidates=(
