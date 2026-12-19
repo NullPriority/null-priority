@@ -81,6 +81,7 @@ class OracleNode:
     capability_closure: tuple[str, ...] = ()
     capability_profile: str | None = None
     capability_fingerprint: str | None = None
+    linked_static_paragraph: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         value = {
@@ -120,6 +121,8 @@ class OracleNode:
             value["capability_closure"] = list(self.capability_closure)
             value["capability_profile"] = self.capability_profile
             value["capability_fingerprint"] = self.capability_fingerprint
+        if self.linked_static_paragraph is not None:
+            value["linked_static_paragraph"] = self.linked_static_paragraph
         return value
 
 

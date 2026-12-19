@@ -72,6 +72,11 @@ def exert_permanent(host: Any, card: Any, *, actor: str, linked_program: str | N
                else "Permanent was exerted as a mana ability cost.")
     host._log(actor, 'permanent.exerted', summary,
               context, changed_objects=[card.object_id], changed_players=[actor])
+    # `linked_exert_program` is the dedicated, strictly finer-grained CR 607.2h/701.43
+    # guard for `permanent.exerted` (binding exact `semantic_key`, enforced by
+    # `compiler/exert_nodes.py` and `rules/exert.py`); `oracle_ir.py` intentionally
+    # omits `linked_static_paragraph` on these triggers, so `authorizing_paragraph`
+    # is not emitted here to keep event-log and replay payloads unchanged.
     host._dispatch_semantic_event('permanent.exerted', context, trigger_batch=trigger_batch)
 
 
