@@ -273,7 +273,7 @@ def resolve_sins_of_the_father_chapter_2(
             token = token_factory(controller, spec)
         else:
             tid = _next_object_id(state, "klingon-warrior")
-            token = type(state._card_cls)(
+            token = state._card_cls(
                 object_id=tid,
                 logical_object_id=tid,
                 printed_name=spec.name,
