@@ -1865,14 +1865,21 @@ def collect_watched_combat_draw_triggers(host, context, trigger_batch):
     )
 
 
-def expire_watched_combat_draw_triggers(host: TriggerProcessingHost) -> None:
+def _delay_expired(expires_turn_sequence: int | None, turn_sequence: int, *, include_current_turn: bool) -> bool:
+    if expires_turn_sequence is None:
+        return False
+    return expires_turn_sequence <= turn_sequence if include_current_turn else expires_turn_sequence < turn_sequence
+
+
+def expire_watched_combat_draw_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .rules.combat_damage_controller_reflection import FIELD as REFLECTION_FIELD
     from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
     for trigger in host.state.delayed_triggers:
         if (trigger.active
                 and (WATCHED_COMBAT_DRAW_FIELD in trigger.condition or REFLECTION_FIELD in trigger.condition)
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 
@@ -1915,17 +1922,18 @@ def collect_controlled_combat_token_triggers(host, events, trigger_batch):
         )
 
 
-def expire_controlled_combat_token_triggers(host: TriggerProcessingHost) -> None:
+def expire_controlled_combat_token_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .rules.controlled_combat_monarch import CONTROLLED_COMBAT_MONARCH_FIELD
     from .rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD
 
     for trigger in host.state.delayed_triggers:
         if (trigger.active and {COMBAT_TOKEN_FIELD, CONTROLLED_COMBAT_MONARCH_FIELD}.intersection(trigger.condition)
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 
-def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost) -> None:
+def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .event_spell_copy_model import NEXT_CAST_COPY_FIELD
     from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
     from .rules.same_turn_life_gain_loss import FIELD as LIFE_GAIN_LOSS_FIELD
@@ -1934,20 +1942,24 @@ def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost) -> None:
               NEXT_CREATURE_CAST_ENTRY, LIFE_GAIN_LOSS_FIELD}
     for trigger in host.state.delayed_triggers:
         if (trigger.active and fields.intersection(trigger.condition)
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 
 expire_next_cast_copy_triggers = expire_same_turn_spell_cast_triggers
 
 
-def expire_target_death_return_triggers(host: TriggerProcessingHost) -> None:
+def expire_target_death_return_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .delayed_object_model import TARGET_DEATH_RETURN_EVENT
     from .rules.experience_target_death import EVENT as TARGET_DEATH_EXPERIENCE_EVENT
+    from .rules.watched_death_counter_draw import EVENT as WATCHED_DEATH_COUNTER_DRAW_EVENT
 
+    events = {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT, WATCHED_DEATH_COUNTER_DRAW_EVENT}
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and trigger.event_kind in {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT}
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+        if (trigger.active and trigger.event_kind in events
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 
