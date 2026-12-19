@@ -1267,6 +1267,15 @@ fn evaluate_amount<'py>(
                 Ok(py.None().into_bound(py))
             }
         }
+        "committed_cast_spell_x_value" => {
+            let context = item.getattr("context")?;
+            let value = context.call_method1("get", ("committed_cast_spell_x_value",))?;
+            if whole(&value) {
+                Ok(value)
+            } else {
+                Ok(py.None().into_bound(py))
+            }
+        }
         "public_characteristic_aggregate" => public_aggregate(host, item, spec),
         "controller_commander_cast_count" => call(
             py,

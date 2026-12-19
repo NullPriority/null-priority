@@ -10,6 +10,7 @@ from .opponent_event_mana_templates import opponent_event_mana_result
 
 """Existing typed result leaves bound to one normalized trigger occurrence."""
 
+from collections.abc import Mapping
 from dataclasses import replace
 
 from . import regex_working_set as re
@@ -1802,6 +1803,21 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
     return _bound_target_announcement_result(binding, body, card_name, effect_template)
 
 
+def _condition_requires_has_x_cost(condition) -> bool:
+    if not isinstance(condition, Mapping):
+        return False
+    if (
+        condition.get("field") == "has_x_cost"
+        and condition.get("op") == "truthy"
+        and condition.get("value") is True
+    ):
+        return True
+    children = condition.get("all")
+    return isinstance(children, (list, tuple)) and any(
+        _condition_requires_has_x_cost(child) for child in children
+    )
+
+
 def _bound_target_announcement_result(binding, body, card_name, effect_template):
     body = target_announcement_result(binding, body, card_name=card_name)
     if (binding.event.value == "damage.dealt.self" and binding.variant == "source_combat_damage_player"
@@ -1820,6 +1836,39 @@ def _bound_target_announcement_result(binding, body, card_name, effect_template)
     event_result = tap_state_bound_result(binding, body, effect_template=effect_template, card_name=card_name)
     if event_result is not None:
         return event_result
+    if (
+        binding.event.value == "spell.cast"
+        and _condition_requires_has_x_cost(binding.event_condition)
+    ):
+        from .created_token_counters import created_token_counter_effect_template
+        from ..query_effect_amount_model import CAST_X_AMOUNT_KIND
+        from ..scalar_effect_amount_model import (
+            SCALAR_AMOUNT_MECHANIC,
+            ScalarAmountOrigin,
+            ScalarEffectAmountSpec,
+        )
+
+        created = created_token_counter_effect_template(
+            body, source_name=card_name, cast_x_available=True, forbid_public_x=True,
+        )
+        if created is not None and len(created[1]) == 1:
+            eff = created[1][0]
+            if (
+                eff.get("op") == "create_token_then_counters"
+                and isinstance(eff.get("amount"), Mapping)
+                and eff["amount"].get("kind") == CAST_X_AMOUNT_KIND
+                and eff["amount"].get("coefficient", 1) == 1
+            ):
+                spec = ScalarEffectAmountSpec(ScalarAmountOrigin.CAST_SPELL_X_VALUE).to_dict()
+                return (
+                    (
+                        created[0],
+                        ({**eff, "amount": spec},),
+                        created[2],
+                        tuple(dict.fromkeys((*created[3], SCALAR_AMOUNT_MECHANIC))),
+                    ),
+                    False,
+                )
     scalar = trigger_scalar_effect_amount_template(
         body, source_name=card_name, binding=binding,
         compile_fixed=lambda text: effect_template(text, card_name=card_name),
