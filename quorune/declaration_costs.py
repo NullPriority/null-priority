@@ -613,7 +613,24 @@ def lock_declaration_payment(
     costs: Sequence[DeclarationCost], declaration: Mapping, *, payer: str, phyrexian_payments=None,
 ):
     """Lock the cost due for the selected assignments and each chosen method."""
-    selected = tuple(cost for cost in costs if cost.option in selected_options(declaration.get(cost.variable)))
+    selected_list: list[DeclarationCost] = []
+    seen_per_blocker: set[str] = set()
+    for cost in costs:
+        if cost.option not in selected_options(declaration.get(cost.variable)):
+            continue
+        option_suffix = f":{cost.option}"
+        if (
+            cost.cost_id.startswith(
+                ("block-cost:self:", "block-cost:attached:", "block-cost:global:")
+            )
+            and cost.cost_id.endswith(f":{cost.variable}{option_suffix}")
+        ):
+            per_blocker_key = cost.cost_id[: -len(option_suffix)]
+            if per_blocker_key in seen_per_blocker:
+                continue
+            seen_per_blocker.add(per_blocker_key)
+        selected_list.append(cost)
+    selected = tuple(selected_list)
     if any(cost.payer != payer for cost in selected):
         raise GameRuleError('A declaration cost named a different payer')
     alternatives = {cost.cost_id for cost in selected if cost.phyrexian_life is not None}
