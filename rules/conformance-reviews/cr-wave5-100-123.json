@@ -4619,27 +4619,30 @@
       "rule_id": "113.1b",
       "rule_text_sha256": "38e268327fd1659e98706ecb2055cbdc41229e3ac04c8dfb6f61adf27b2b9077",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.semantic_runtime.hand_visibility.StaticHandVisibilityHandler",
+        "quorune.semantic_runtime.action_permissions.ActionPermissionKind"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_113_1b_player_ability_granted_by_static_hand_visibility"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_1b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.1b (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified StaticHandVisibilityHandler lowers player-level PUBLIC_HAND action permissions for all active players or source opponents, ignores inactive controllers, and fails closed on invalid scopes."
       ]
     },
     {
@@ -4897,54 +4900,59 @@
       "rule_id": "113.6",
       "rule_text_sha256": "f5a9040190d5f91ccecbc547dec2c5309efcc25ef60783dac5c4066da75ab755",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.semantic_runtime.conditional_flash.OwnedOffBattlefieldFlashHandler",
+        "quorune.semantic_runtime.self_graveyard_exile.SelfGraveyardExileHandler"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_113_6_zone_functioning_defaults_and_exceptions"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6 (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified default vs off-battlefield exception zone handling for OwnedOffBattlefieldFlashHandler and SelfGraveyardExileHandler with strict descriptor validation and zone filtering."
       ]
     },
     {
       "rule_id": "113.6a",
       "rule_text_sha256": "f0a22982ed593809fd373902671722957c3978a0c4a1574a682c9be26db9ae46",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.continuous_effect_model.ContinuousEffect"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_113_6a_characteristic_defining_ability_flag_is_strict"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6a (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified ContinuousEffect enforces strict boolean characteristic_defining metadata for CDA sublayer 7a vs non-CDA sublayer 7b effects."
       ]
     },
     {
@@ -5132,27 +5140,29 @@
       "rule_id": "113.6h",
       "rule_text_sha256": "48e0697a38d498fbfd2e9f1c052e83fcf6e0962a402bc14be8fd2dd4a32849e0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.semantic_runtime.turn_cast_grants.turn_cast_rider_handlers"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_113_6h_entry_modification_rider_handler_validates_closed_shape"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6h_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6h (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified tapped_entry modification rider handler cites CR 614.12 and fails closed on incomplete or untrusted descriptors."
       ]
     },
     {
@@ -5186,27 +5196,30 @@
       "rule_id": "113.6j",
       "rule_text_sha256": "c199e651055dbd89b8f6478d7ef5c64dc27c4636fa61a0f12a9e3705f0eb32b1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.ability_fragments",
-        "quorune.compiler"
+        "quorune.semantic_runtime.hand_ninjutsu_grants.HandNinjutsuGrantHandler",
+        "quorune.semantic_runtime.hand_ninjutsu_grants.HAND_NINJUTSU_RECIPIENT"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_113_6j_hand_ninjutsu_functions_from_hand_zone"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6j_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6j (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified HandNinjutsuGrantHandler restricts off-battlefield activated ability grants to creature cards in hand and fails closed on battlefield/malformed descriptors."
       ]
     },
     {
@@ -5693,135 +5706,151 @@
       "rule_id": "115.1a",
       "rule_text_sha256": "4a026daf90149e5f90af6944a92f042f79c956bba9c9c99502fb744ed42cef98",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.semantic_runtime.target_requirements.FlagbearerTargetRequirementHandler",
+        "quorune.target_restrictions.TargetRestrictionSpec",
+        "quorune.target_source.TargetingSource"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_115_1a_spell_targeting_requirement_and_restriction"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_1a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.1a (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified spell targeting requirements and TargetRestrictionSpec spell-kind matching distinguish opposing/colored spells from non-matching spells and ability sources."
       ]
     },
     {
       "rule_id": "115.1b",
       "rule_text_sha256": "a8f74e022a8c62911e1a19ff101d32ac8b9a71714d321c042c0c581ff9f80426",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.aura.runtime.aura_target_identities",
+        "quorune.target_restrictions.TargetRestrictionSpec"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_115_1b_aura_spell_target_identity_and_restriction"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_1b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.1b (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified Aura target identity resolution, missing-target fail-closed AuraRuleError, and Aura-subtype spell targeting restrictions."
       ]
     },
     {
       "rule_id": "115.1c",
       "rule_text_sha256": "921edfa55aaf8820050611f26dc7f5bf849c46a6f3f5249fc6669197c29e3ecd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.semantic_runtime.target_requirements.FlagbearerTargetRequirementHandler",
+        "quorune.semantic_runtime.target_restrictions.TargetRestrictionHandler",
+        "quorune.target_restrictions.TargetRestrictionSpec"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_115_1c_activated_ability_targeting_and_source_controller"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_1c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.1c (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified activated-ability targeting restrictions evaluate source_opponent controller relation and validate closed handler descriptors."
       ]
     },
     {
       "rule_id": "115.1d",
       "rule_text_sha256": "76b23a9f1ec6b62e110d8b8b4055744f2268d43f303ff87531f434ca7929a519",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.semantic_choices.modular.ModularCounterTransferHandler",
+        "quorune.semantic_runtime.target_restrictions.TargetRestrictionHandler"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_115_1d_and_115_1e_triggered_and_keyword_modular_targeting"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_1d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.1d (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified triggered-ability targeting in ModularCounterTransferHandler fails closed on invalid rule_id or mismatched counter snapshot amount."
       ]
     },
     {
       "rule_id": "115.1e",
       "rule_text_sha256": "ca8fdc5b9a1b551d7d29cceb4835aaf27b3c2a002c094f36470fdfb58365784a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.semantic_choices.modular.ModularCounterTransferHandler"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_115_1d_and_115_1e_triggered_and_keyword_modular_targeting"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_1e_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.1e (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified keyword ability Modular (CR 702.43a) enforces targeted triggered-ability rule_id and LKI counter count integrity."
       ]
     },
     {
@@ -6051,54 +6080,60 @@
       "rule_id": "115.7b",
       "rule_text_sha256": "f2dc6350db291d8f8d442c08dac905713bd395a6dcef2667390f0a2f59d194be",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.copy_targets.TargetChange",
+        "quorune.selection.copy_targets.prepare_copy_targets"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_115_7b_change_a_target_changes_exactly_one"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_7b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.7b (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified TargetChange.ONE allows changing exactly 1 target and rejects 0 or 2+ changed targets."
       ]
     },
     {
       "rule_id": "115.7c",
       "rule_text_sha256": "c8e3135d40cac6fc5846103a61d4edfd770a596b96762c823cfe5936657097ec",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.copy_targets.TargetChange",
+        "quorune.selection.copy_targets.prepare_copy_targets"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_115_7c_change_any_targets_allows_subset_and_rejects_fake_change"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_7c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.7c (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified TargetChange.ANY allows changing any subset or retaining all targets via None, while rejecting identical refs submitted as elected changes."
       ]
     },
     {
@@ -6133,54 +6168,59 @@
       "rule_id": "115.7e",
       "rule_text_sha256": "60a7c21933e806c90e40e05741ea1c3fe6a6ef8dd983db9bd01f680327f40dc7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.copy_targets.prepare_copy_targets"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_115_7e_only_final_target_set_evaluated_for_legality"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_7e_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.7e (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified prepare_copy_targets validates only the final target set atomically without mutating original target groups."
       ]
     },
     {
       "rule_id": "115.7f",
       "rule_text_sha256": "a6b81f646b118e394536ab5fc33f409c771e33756fe2724f2fd23927624a2ce3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.targeting",
-        "quorune.compiler.direct_target"
+        "quorune.selection.copy_targets.prepare_copy_targets",
+        "quorune.announced_counter_allocation.announced_counter_target_schema"
       ],
       "executable_test_ids": [
-        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape"
+        "tests.test_bound_effect_programs.BoundEffectProgramCompilerTests.test_bound_creature_prevention_pronouns_preserve_closed_scope_shape",
+        "tests.test_rules_b9w3_113_115.B9w3RulesTests.test_b9w3_115_7f_divided_allocation_cannot_change_count_or_division"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_115_7f_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 115.7f (targeting declaration, legality, and reselection rules) remains unverified; representative section witness linked."
+        "Verified divided counter allocation retargeting preserves announced slot count and rejects expanding or collapsing target count."
       ]
     },
     {

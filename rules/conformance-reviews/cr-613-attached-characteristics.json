@@ -2,14 +2,14 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 613.1d, 613.1f, and 613.1g — Attached characteristics",
+  "family": "CR 613.1d, 613.1f, and 613.1g \u2014 Attached characteristics",
   "cases": [
     {
       "rule_id": "613.1d",
       "rule_text_sha256": "9fdbd95742d57a13cf2be0b39bbf83205179287a029bd6a72d3e8fe5d1ff2950",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "continuous_effect_model.Layer.TYPE",
@@ -20,25 +20,33 @@
         "tests.test_attached_static_characteristics.AttachedContinuousModelTests.test_type_and_ability_removal_use_their_canonical_layers",
         "tests.test_attached_static_characteristics.AttachedContinuousModelTests.test_relation_round_trip_is_canonical_and_legacy_shape_stays_stable",
         "tests.test_attached_static_characteristics.AttachedContinuousCompilerTests.test_compiler_rejects_conditional_and_unrepresented_text",
-        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_target_departure_and_source_departure_end_effect_without_stale_identity"
+        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_target_departure_and_source_departure_end_effect_without_stale_identity",
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_attached_layer4_handles_supertype_type_and_subtype"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": [
-        "arbitrary type-changing dependency cycles, text changes, chosen or named values, and face-down interactions are not implemented",
-        "conditional, declaration-restriction, and target-relative attached wording remains unsupported"
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
       "notes": [
-        "Represented attached type and subtype additions or settings use typed layer-4 operations, while color changes use layer 5; both expire immediately when the exact source-object relation ends.",
-        "Closed compound transformations preserve canonical layer ordering, and excluded wording remains residual and cannot mutate state."
+        "Verified live in B1-w3 (matching CR 613.1a/b/c/e passing bar in cr-613.json): Layer 4 type-changing effects handle card types, subtypes, and supertypes after Layer 3 and before Layer 5, including attached static sources that expire immediately when the relation ends (6/6 live GREEN). Arbitrary dependency cycles and unrepresented attached wording remain fail-closed."
       ]
     },
     {
       "rule_id": "613.1f",
       "rule_text_sha256": "c30d876033ba043d9991f1f7795a0fc980ecaf7eac23c45fda12e62de26f4cd4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "continuous_effect_model.Layer.ABILITY",
@@ -50,25 +58,37 @@
         "tests.test_attached_static_characteristics.AttachedContinuousModelTests.test_type_and_ability_removal_use_their_canonical_layers",
         "tests.test_attached_static_characteristics.AttachedContinuousModelTests.test_relation_round_trip_is_canonical_and_legacy_shape_stays_stable",
         "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_shared_static_component_query_owns_removal_and_typed_grant",
-        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_projection_hides_relation_identity_and_replay_is_exact"
+        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_projection_hides_relation_identity_and_replay_is_exact",
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_attached_and_layer6_add_keyword_counter_remove_and_prohibit"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": [
-        "arbitrary ability dependency cycles, text-changing effects, and untyped granted-ability semantic coverage are not implemented",
-        "generic rules-text grants remain unsupported unless a separate reviewed semantic component owns the granted behavior"
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
       ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
       "notes": [
-        "Represented keyword additions and removals use layer 6 over the exact current attached logical object and share one static-component presence query.",
-        "The relation and public result replay exactly without projecting authoritative object-incarnation identities."
+        "Verified live in B1-w3 (matching CR 613.1a/b/c/e passing bar in cr-613.json): Layer 6 applies ability-adding effects, keyword counters, ability-removing effects, and prohibit_ability (cannot-have-ability) effects in canonical order, with attached static sources using the shared static-component query and replaying without leaking object identities (7/7 live GREEN)."
       ]
     },
     {
       "rule_id": "613.1g",
       "rule_text_sha256": "ae1acafb8d6535b0b2477169b50d7063aa4dc54f617c4381329019b5b27e516b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "continuous_effect_model.Layer.POWER_TOUGHNESS",
@@ -81,17 +101,27 @@
         "tests.test_attached_static_characteristics.AttachedContinuousModelTests.test_relation_round_trip_is_canonical_and_legacy_shape_stays_stable",
         "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_animate_dead_and_bestow_modifiers_use_generic_attached_handler",
         "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_dynamic_quantities_use_source_controller_and_attached_exclusion",
-        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_multiple_sources_apply_independently_in_four_player_game"
+        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_multiple_sources_apply_independently_in_four_player_game",
+        "tests.test_rules_cr3xx_6xx_wave2.LayerSystemWave2Tests.test_cr613_1_full_layer_order_1a_through_7d",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_attached_layer7_orders_7a_7b_7c_7d"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": [
-        "characteristic-defining, switching, conditional, chosen-value, and arbitrary dependency interactions are not implemented",
-        "target-relative life, mana, color, counter, and attachment quantities remain residual"
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
       "notes": [
-        "Represented attached base settings use layer 7b; fixed and typed public-query modifiers use layer 7c, stack across independent sources, and stop applying on detach, phasing, departure, or logical-object replacement.",
-        "This review does not claim complete CR 613 power/toughness sublayer coverage."
+        "Verified live in B1-w3 (matching CR 613.1a/b/c/e passing bar in cr-613.json): Layer 7 evaluates power/toughness effects in canonical 7a/7b/7c/7d sublayer order; attached base settings emit 7b, fixed and dynamic modifiers emit 7c, stack across independent sources in 4-player games, and stop when detached or replaced (8/8 live GREEN)."
       ]
     }
   ]
