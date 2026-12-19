@@ -660,13 +660,64 @@ class PlanarTable:
         staged = _stage_host(host)
         return self._roll(staged, seat, None), staged
 
+    def forced_with_batch(
+        self,
+        host,
+        seat: str,
+        *,
+        base_count: int = 1,
+        extra_ignore_one: int = 0,
+        chooser: str | None = None,
+        ignored_indices: tuple[int, ...] | None = None,
+    ):
+        """Trusted resolving planar-die roll with Ichor Elixir ignore-one replacements.
+
+        Returns ``(new_table, staged_host, batch)``. Only retained occurrences
+        are committed to ``events`` and may trigger chaos or Planeswalk.
+        """
+        from .rules.p2_planar_mana import (
+            apply_planar_die_ignore_choice,
+            sample_planar_die_batch,
+        )
+
+        self._check(host.state, seat)
+        if base_count != 1:
+            raise ValueError("Single planar-die resolution requires base_count == 1")
+        effective_chooser = seat if chooser is None else chooser
+        if effective_chooser != seat:
+            raise ValueError("Only the rolling player may choose which planar dice to ignore")
+        staged = _stage_host(host)
+        state = staged.state
+        events = self.events if self.turn == state.turn_sequence else ()
+        key = f"planar:{state.turn_sequence}:{len(events) + 1}"
+        if self.die_method is not None:
+            if type(self.die_method) is not RandomMethodAgreement:
+                raise ValueError("Invalid planar substitute")
+            self.die_method.require(self.plan.turn_order, seat, range(1, len(self.plan.die) + 1))
+        samples = sample_planar_die_batch(
+            self.plan.die,
+            seed=self.seed,
+            instruction_key=key,
+            seat=seat,
+            base_count=base_count,
+            extra_ignore_one=extra_ignore_one,
+        )
+        batch = apply_planar_die_ignore_choice(
+            samples,
+            seat=seat,
+            chooser=effective_chooser,
+            base_count=base_count,
+            extra_ignore_one=extra_ignore_one,
+            ignored_indices=ignored_indices,
+        )
+        result = self._commit_roll(staged, seat, None, key, events, batch.retained[0])
+        return result, staged, batch
+
     @staticmethod
     def _walk_matches(stack, key):
         return tuple(item for item in stack if key in (item.stack_id, item.ref))
 
     def _roll(self, host, seat: str, price: int | None) -> "PlanarTable":
-        from .rules.die_roll_occurrence import publish_roll_event
-
         state = host.state
         events = self.events if self.turn == state.turn_sequence else ()
         key = f"planar:{state.turn_sequence}:{len(events) + 1}"
@@ -675,6 +726,12 @@ class PlanarTable:
                 raise ValueError("Invalid planar substitute")
             self.die_method.require(self.plan.turn_order, seat, range(1, len(self.plan.die) + 1))
         occurrence = PlanarRoll.sample(self.plan.die, seed=self.seed, instruction_key=key, seat=seat)
+        return self._commit_roll(host, seat, price, key, events, occurrence)
+
+    def _commit_roll(self, host, seat: str, price: int | None, key: str, events, occurrence: PlanarRoll) -> "PlanarTable":
+        from .rules.die_roll_occurrence import publish_roll_event
+
+        state = host.state
         current = self.begin_turn(state)
         planes = current.planes
         chaos = ()
