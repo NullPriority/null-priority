@@ -22,7 +22,7 @@ def _module_exports(source: str) -> frozenset[str] | None:
     return _cached_module_exports(source, parser, getattr(parser, "__code__", None))
 
 
-@lru_cache(maxsize=2048)
+@lru_cache(maxsize=16384)
 def _cached_module_exports(source, parser, _parser_code):
     try:
         tree = parser(source)

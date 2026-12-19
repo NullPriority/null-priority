@@ -734,10 +734,11 @@ class SemanticRegistry:
                 raise ValueError("card_programs must be an object")
             from .card_programs import CardProgram
             from .card_programs.descriptor_requirements import descriptor_requirement_snapshot
+            from .card_programs.runtime_requirements import deck_requirement_snapshot
             from .rules.effect_shape_walkers import decoded_effect_shapes
 
             parsed = {}
-            with descriptor_requirement_snapshot():
+            with descriptor_requirement_snapshot(), deck_requirement_snapshot():
                 for oracle_id, value in serialized_card_programs.items():
                     with decoded_effect_shapes():
                         parsed[str(oracle_id)] = CardProgram.from_dict(value)
