@@ -364,15 +364,16 @@
       "rule_id": "301.5e",
       "rule_text_sha256": "97525a4b2422400bd0691f17bb7e5b90bfc4b990680664d306054cd145ee3b8f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.attachments.attach_objects",
         "quorune.token_creation._commit_token_specs"
       ],
       "executable_test_ids": [
-        "tests.test_assurance260_02.ActivationBoundaries.test_plate_enters_loose_and_equip_checks_control_at_both_ends"
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr301_5e_equipment_token_enters_unattached_on_missing_or_stale_target",
+        "tests.test_repair279_attachment.AttachmentTests.test_repair279_attachment_AttachmentTests_entry"
       ],
       "required_scenarios": [
         "positive",
@@ -380,13 +381,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "arbitrary effect-driven Equipment-token and non-Aura attached-entry producers outside closed entry paths are not exhaustively audited"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary Equipment enters unattached; full token/effect illegal-target unattached entry coverage remains partial."
+        "Equipment tokens and effects attempting to attach to a missing, stale-incarnation, or non-creature target enter the battlefield unattached without error."
       ]
     },
     {
@@ -985,26 +986,28 @@
       "rule_id": "303.4h",
       "rule_text_sha256": "b6facc7596ee367ab6739d526f5c42ff30eb9302bc56839dd5703b772ae3277c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.attachments.attach_objects"
       ],
       "executable_test_ids": [
-        "tests.test_attachment_transition.AttachmentEffectTests.test_aura_and_nonattachment_rejection_preserve_previous_relation"
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr303_4h_non_attachment_enters_unattached_and_consumes_pending_target"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "unattached-entry behavior for arbitrary non-Aura/Equipment/Fortification permanents pushed by effect-driven attached entries is not exhaustively audited"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Non-attachment types reject direct attachment transitions without corrupting existing relations."
+        "ZoneTransitionOwner consumes any pending attachment instruction on battlefield entry and drops it for permanents that are not Auras, Equipment, Fortifications, or bestowed."
       ]
     },
     {
@@ -1071,26 +1074,28 @@
       "rule_id": "303.4k",
       "rule_text_sha256": "42588250802c46cfb88e84cb5826757e312bfdef31b163d795eaf89a8f1c6e8d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.aura.runtime.prepare_aura_entry"
       ],
       "executable_test_ids": [
-        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_nonspell_entry_with_no_legal_object_stays_in_origin_zone"
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr303_4k_prepare_face_up_attachment_validates_provisional_face"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "choosing a legal attachment while turning a face-down Aura face up is not implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Face-down Aura turn-face-up attachment selection has no generic runtime owner yet."
+        "prepare_face_up_attachment validates the provisional face-up Enchant restriction on the battlefield, rejects face-down or already-attached Auras, and rejects illegal targets."
       ]
     },
     {
@@ -1701,13 +1706,14 @@
       "rule_id": "306.5a",
       "rule_text_sha256": "7db4d35ea680a20d7462ce44526a0e3c6eb2a52645727254880cc938e6eeb17e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_counter_model.intrinsic_entry_counters"
       ],
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr306_5a_and_5c_loyalty_off_and_on_battlefield",
         "tests.test_evidence268_02.PrintedTypes.test_loyalty_field_is_type_gated"
       ],
       "required_scenarios": [
@@ -1718,24 +1724,23 @@
         "positive",
         "negative"
       ],
-      "blockers": [
-        "arbitrary non-numeric, variable, and copy off-battlefield loyalty queries are not exhaustively audited"
-      ],
+      "blockers": [],
       "notes": [
-        "Printed loyalty is type-gated to planeswalkers; CR 306.5b entry counters are reviewed separately in cr-306-intrinsic-entry.json."
+        "Off the battlefield, LiveCharacteristics.project preserves printed loyalty (numeric and X) for planeswalkers and gates it to None for non-planeswalkers."
       ]
     },
     {
       "rule_id": "306.5c",
       "rule_text_sha256": "71c5372801584a99f2a87d76a76ed2309acdd2efac9b1b5a454d6e8439be583e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.state_based_execution.prepare_state_based_pass"
       ],
       "executable_test_ids": [
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr306_5a_and_5c_loyalty_off_and_on_battlefield",
         "tests.test_close215_03.OrdinaryCardTypes.test_zero_loyalty_goes_to_owner_before_token_cleanup"
       ],
       "required_scenarios": [
@@ -1744,13 +1749,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "continuous type-loss and copy edge cases across all battlefield loyalty readers are not exhaustively audited"
-      ],
+      "blockers": [],
       "notes": [
-        "Battlefield loyalty reads loyalty counters on tested SBA and damage paths."
+        "On the battlefield, LiveCharacteristics.battlefield reads loyalty counters clamped at 0 when planeswalker, masks to None on type loss without removing counters, and triggers the zero-loyalty SBA."
       ]
     },
     {
@@ -1936,27 +1941,29 @@
       "rule_id": "307.4",
       "rule_text_sha256": "c28dcd6d0c1c241f93e36522f1f174bd8cd7f8bd298e0737a32dd4725be7b122",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.move_card",
         "quorune.zone_transitions.ZoneTransitionOwner"
       ],
       "executable_test_ids": [
-        "tests.test_recovered265_04.BattleTypeBoundaries.test_instant_cannot_move_to_battlefield_but_creature_can"
+        "tests.test_rules_cr3xx_6xx_wave2.CardTypeWave2Tests.test_cr307_4_sorcery_cannot_enter_battlefield_from_any_zone"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "no dedicated sorcery-to-battlefield negative test is cited separately from the shared instant move guard"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Shares the nonpermanent battlefield-entry guard with CR 304.4, pending a dedicated sorcery-specific witness test."
+        "Sorceries attempting to enter the battlefield from hand, graveyard, or exile remain in their previous zone with preserved zone order and logical identity, while creatures enter normally."
       ]
     },
     {
