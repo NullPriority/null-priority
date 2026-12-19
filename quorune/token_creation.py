@@ -24,7 +24,7 @@ from .aura import (
 from .card_overrides import normalize_game_record_v3_runtime_handler
 from .model import CardInstance
 from .token_creation_identity import (
-    TokenCreationError, token_copy_snapshot, _token_catalog_record, _preview_token_object, _token_oracle_id,
+    TokenCreationError, token_copy_snapshot, _token_catalog_record, _preview_token_for_preflight, _token_oracle_id,
     _ordinary_token_inputs, _validate_copy_snapshot, _validate_token_projection,
 )
 from .control_history import record_battlefield_acquisition
@@ -698,7 +698,7 @@ def _preflight_aura_token_specs(
         if int(spec.get("quantity", 1)) <= 0:
             prepared.append(spec)
             continue
-        preview = _preview_token_object(host, controller, spec)
+        preview, sealed_oracle_id = _preview_token_for_preflight(host, controller, spec)
         data = host._effective_card_data(preview)
         card_types, subtypes, _supertypes = host._type_parts(
             str(data.get("type_line") or "")
@@ -709,9 +709,7 @@ def _preflight_aura_token_specs(
             continue
         if seal_identity:
             spec["_validated_identity"] = _ValidatedTokenIdentity(
-                None
-                if preview.oracle_id == "custom-token:aura-entry-preview"
-                else preview.oracle_id,
+                sealed_oracle_id,
                 preview.printed_name,
                 FrozenMap(preview.annotations),
             )
