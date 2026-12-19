@@ -48,6 +48,8 @@ def commit_single_zone_move(host, card, intent, *, types, tapped, selections, pr
         options["triggered_movement_cause"] = cause
     if intent.destination == "battlefield" and card.zone != "battlefield":
         options["putting_player"] = intent.actor
+    if intent.destination == "exile" and card.zone != "exile":
+        options["exiling_controller"] = intent.actor
     move(
         card.object_id,
         intent.destination,

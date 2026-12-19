@@ -131,6 +131,9 @@ def _event_subscription_runtime_requirements(program):
 
         required.update(sacrifice_lesser_return_dependencies(program))
         required.update(owned_land_arrival_program_dependencies(program))
+        from ..rules.hero_exile_batch import hero_exile_batch_program_dependencies
+
+        required.update(hero_exile_batch_program_dependencies(program))
         required.update(opponent_attack_draw_cast_runtime_dependencies(program, subscriptions))
         from ..rules.opposing_end_step_advantage import opposing_end_step_runtime_dependencies
         required.update(opposing_end_step_runtime_dependencies(program))

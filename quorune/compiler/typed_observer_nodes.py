@@ -7,6 +7,7 @@ from .token_attack_play import token_attack_play_node
 from .attacker_cadet import attacker_damage_node
 from .controlled_connive_trigger import controlled_connive_node
 from .death_or_exile import death_or_exile_node
+from .hero_exile_batch import hero_exile_batch_node
 from .graveyard_entry_counters import graveyard_entry_counter_node
 from .monarch_combat_creatures import monarch_combat_creatures_node
 from .bounty_target_and_death import bounty_node
@@ -226,6 +227,7 @@ def typed_observer_node(*, card_name, **source):
             or graveyard_entry_counter_node(card_name=card_name, **source)
             or controlled_connive_node(**source)
             or death_or_exile_node(card_name=card_name, **source)
+            or hero_exile_batch_node(**source)
             or _historic_cast_source_untap_node(card_name=card_name, **source)
             or attacker_damage_node(**source))
 

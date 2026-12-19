@@ -518,6 +518,7 @@ class ZoneTransitionOwner:
         _devour_batch: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         putting_player: str | None = None,
+        exiling_controller: str | None = None,
         private_library_exile_viewer: str | None = None,
         unviewed_library_exile: bool = False,
         private_replacement_journal: bool = False,
@@ -624,6 +625,7 @@ class ZoneTransitionOwner:
             card,
             semantic_events=semantic_events,
             putting_player=putting_player,
+            exiling_controller=exiling_controller,
         )
         exposure = self._departure_exposure((card,)) if not _devour_batch else ()
         self._commit_move(
@@ -868,6 +870,7 @@ class ZoneTransitionOwner:
         *,
         semantic_events: bool,
         putting_player: str | None = None,
+        exiling_controller: str | None = None,
     ) -> ZoneDepartureSnapshot:
         from .conditional_exile_model import source_conditional_bindings
         from .creature_power_damage import with_occurrence_power_departure
@@ -903,6 +906,7 @@ class ZoneTransitionOwner:
             characteristics=characteristics,
             counters=dict(card.counters) if semantic_events else None,
             putting_player=putting_player,
+            exiling_controller=exiling_controller,
             attachments=attachments,
             attached_to=attached_to,
             trigger_sources=capture_departure_trigger_sources(
@@ -1471,6 +1475,7 @@ class ZoneTransitionOwner:
         require_graveyard_order: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         putting_players: Mapping[str, str] | None = None,
+        exiling_controllers: Mapping[str, str] | None = None,
         private_top_exile=None,
         simultaneous_life=None,
         battle_protectors: Mapping[str, str] | None = None,
@@ -1689,7 +1694,8 @@ class ZoneTransitionOwner:
                 battle_protectors=battle_protectors, counter_results=committed_counters,
                 discard_effect_origin=discard_effect_origin, equipment_entry_targets=equipment_entry_targets,
                 library_positions=positions, ordered_ids=ordered_ids,
-                entry_additions=entry_additions, component_stamps=component_stamps)
+                entry_additions=entry_additions, component_stamps=component_stamps,
+                exiling_controllers=exiling_controllers)
         finally:
             self._staged_library_ids = prior_staging
             self._entry_sticker_stamps = prior_stickers
@@ -1718,7 +1724,7 @@ class ZoneTransitionOwner:
         for oid, _ in changes:
             self._preflight_departure(self.state.cards[oid])
 
-    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None,equipment_entry_targets=None,library_positions=None,ordered_ids=(),entry_additions=(),component_stamps=None):
+    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None,equipment_entry_targets=None,library_positions=None,ordered_ids=(),entry_additions=(),component_stamps=None,exiling_controllers=None):
         """Commit an already validated group without publishing partial facts."""
         self._validate_prepared_batch(changes, prepared)
         for object_id, destination in changes:
@@ -1729,6 +1735,7 @@ class ZoneTransitionOwner:
         reveals = prepare_zone_side_effects(self.host, prepared.values())
         snapshots = capture_simultaneous_departures(
             self.host, changes, source_snapshot=source_snapshot, putting_players=entry_players,
+            exiling_controllers=exiling_controllers,
         )
         self.pin_characteristic_departures(
             tuple(snapshot[0] for snapshot in snapshots)
