@@ -15,11 +15,16 @@ creature can trigger in the exile zone.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import re
+from typing import Any
 
 from ..continuous_effect_model import ContinuousObjectIdentity
+from .keyword_meta import (
+    GrantedKeywordVariableSpec,
+    reevaluate_granted_keyword_instance,
+)
 
 HAUNT_MECHANIC = "haunt"
 HAUNT_HANDLER_ID = "trigger.keyword.haunt.v1"
@@ -239,6 +244,51 @@ def can_exiled_card_haunt_trigger(state, haunting_object_id: str, triggering_obj
     return can_haunt_trigger_from_exile(state, link, triggering_object_id)
 
 
+def haunted_object_variable_spec(
+    link: HauntLink,
+    *,
+    keyword: str,
+    grant_id: str,
+    evaluator: Callable[[Any, Any], Any],
+    formatter: Callable[[Any], str] | None = None,
+    require_nonnegative_int: bool = False,
+    host=None,
+    require_still_creature: bool = False,
+) -> GrantedKeywordVariableSpec:
+    """Build a CR 702.1b live-evaluated keyword variable bound to ``link``'s haunted object.
+
+    Resolves ``haunted_object(state, link, ...)`` fresh on every evaluation so
+    characteristic changes on the haunted target (or loss of the haunt link) are
+    reflected immediately without caching.
+    """
+    if not callable(evaluator):
+        raise ValueError("evaluator must be callable")
+
+    def _live_evaluator(state: Any) -> Any:
+        target = haunted_object(
+            state,
+            link,
+            host=host,
+            require_still_creature=require_still_creature,
+        )
+        if target is None:
+            return None
+        return evaluator(target, state)
+
+    return GrantedKeywordVariableSpec(
+        keyword=keyword,
+        grant_id=grant_id,
+        evaluator=_live_evaluator,
+        formatter=formatter,
+        require_nonnegative_int=require_nonnegative_int,
+    )
+
+
+def reevaluate_haunted_keyword_instance(state: Any, spec: GrantedKeywordVariableSpec) -> str:
+    """Render a granted keyword variable bound to a haunted object against live ``state`` (CR 702.1b)."""
+    return reevaluate_granted_keyword_instance(spec, state)
+
+
 __all__ = [
     "HAUNT_CAPABILITY",
     "HAUNT_HANDLER_ID",
@@ -253,6 +303,8 @@ __all__ = [
     "haunt_legal_target_ids",
     "haunt_trigger_kind",
     "haunted_object",
+    "haunted_object_variable_spec",
     "parse_haunt_line",
+    "reevaluate_haunted_keyword_instance",
     "resolve_haunt_trigger",
 ]
