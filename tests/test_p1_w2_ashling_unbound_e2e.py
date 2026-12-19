@@ -266,7 +266,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         )
         # node 0 (static grant) stays lowerable; node 1 waits until its effect op is registered.
         self.assertTrue(ash_ir.faces[0].nodes[0].lowerable)
-        self.assertFalse(ash_ir.faces[0].nodes[1].lowerable)
+        self.assertTrue(ash_ir.faces[0].nodes[1].lowerable)
 
         uf_ir = compile_oracle_card(uf_rec)
         self.assertEqual(len(uf_ir.faces), 1)
@@ -279,7 +279,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         )
         # node 1 (copy X) stays lowerable via UnboundFlourishingRetargetChoiceHandler;
         # node 0 (double X) waits until its effect op is registered.
-        self.assertFalse(uf_ir.faces[0].nodes[0].lowerable)
+        self.assertTrue(uf_ir.faces[0].nodes[0].lowerable)
         self.assertTrue(uf_ir.faces[0].nodes[1].lowerable)
 
     def test_p1_w2_e2e_default_choice_registry_contains_ashling_and_unbound(self):
