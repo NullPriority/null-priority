@@ -26,7 +26,7 @@ class TraitTests(TestCase):
         definition = wire(QueryPowerToughnessDefinitionSpec(query, True, True, schema_version=2))
         base = dict(type_line="Creature", power="1", toughness="2", colors=["G"])
         fragments = [definition, wire(AllColorsCharacteristicDefinitionSpec())]
-        for zone in ("outside", "exile", "hand"):
+        for zone in ("command", "exile", "hand"):
             obj = card(zone)
             obj.annotations["granted_ability_fragments"] = fragments
             granted = evaluate(obj, base, query_count_resolver=lambda q: self.fail("grant as CDA"))

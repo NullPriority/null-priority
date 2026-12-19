@@ -91,20 +91,24 @@ def recipient_quantity_amount(spec,state,context):
 def apply_stat_operation(state,operation,context):
     """Return false for operations belonging to another characteristic layer."""
     op=operation.op;value=operation.value
-    if op=='set_power':state.power=int(value);return True
-    if op=='set_toughness':state.toughness=int(value);return True
-    if op=='set_power_toughness':state.power=int(value[0]);state.toughness=int(value[1]);return True
+    if op=='set_power':state.power=int(value);state._unresolved_power=False;return True
+    if op=='set_toughness':state.toughness=int(value);state._unresolved_toughness=False;return True
+    if op=='set_power_toughness':state.power=int(value[0]);state.toughness=int(value[1]);state._unresolved_power=state._unresolved_toughness=False;return True
     if op == "set_power_toughness_to_mana_value":
         state.power = state.toughness = int(state.mana_value)
+        state._unresolved_power = state._unresolved_toughness = False
         return True
     if op == "default_creature_stats":
         if any(kind.casefold() == "creature" for kind in state.card_types):
-            if state.power is None:
+            if state.power is None and not state._unresolved_power:
                 state.power = 0
-            if state.toughness is None:
+            if state.toughness is None and not state._unresolved_toughness:
                 state.toughness = 0
         return True
-    if op=='switch_power_toughness':state.power,state.toughness=state.toughness,state.power;return True
+    if op=='switch_power_toughness':
+        state.power,state.toughness=state.toughness,state.power
+        state._unresolved_power,state._unresolved_toughness=state._unresolved_toughness,state._unresolved_power
+        return True
     if op==RECIPIENT_MODIFIER_OPERATION:
         spec=validate_recipient_modifier(value)
         if spec.kind is RecipientQuantityKind.SHARED_CREATURE_TYPES:

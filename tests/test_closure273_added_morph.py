@@ -14,12 +14,15 @@ from quorune.rules import morph_actions as actions
 class MorphBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.spec = compile_fixed_mana_face_down_method("Disguise {1}{G}")
-        self.card = NS(zone="battlefield", controller="B", ref="P1", printed_name="Private",
-                       logical_object_id="original", face_down=True, phased_out=False,
-                       annotations={}, permanent_composition=None, zone_timestamp=3)
+        self.card = NS(object_id="o1", oracle_id="oracle-1", owner="B", zone="battlefield", controller="B",
+                       ref="P1", printed_name="Private", active_face="Private", object_kind="card",
+                       is_token=False, logical_object_id="original", face_down=True, phased_out=False,
+                       annotations={}, permanent_composition=None, zone_timestamp=3,
+                       known_to=("B",), revealed_to=(), transform_count=0, shared_type_doors=None)
         self.events = []
         self.host = NS(
-            state=NS(revision=1, face_down_characteristics_version=1, players={"B": NS(stats={})}),
+            state=NS(revision=1, face_down_characteristics_version=1, cards={"o1": self.card},
+                     players={"B": NS(stats={})}),
             _check_priority=lambda seat: None, _resolve_object=lambda *a, **kw: self.card,
             _cost_is_affordable=lambda *a, **kw: True,
             _log=lambda *args: self.events.append(args), _pay_for_cost=self.pay,

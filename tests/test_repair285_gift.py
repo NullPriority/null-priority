@@ -19,15 +19,14 @@ from quorune.rules.staged_cast_lifecycles import PlotOrigin, build_staged_cast_o
 from quorune.zone_object_state import mark_foretold_by_effect
 
 
-_runtime = fixture.FixedZoneCastLifecycleRuntimeTests
-
-
 class StageTests(unittest.TestCase):
+    _runtime = fixture.FixedZoneCastLifecycleRuntimeTests
     setUpClass = classmethod(_runtime.setUpClass.__func__)
     tearDownClass = classmethod(_runtime.tearDownClass.__func__)
     session = _runtime.session
     add_card = _runtime.add_card
     prepare_main = staticmethod(_runtime.prepare_main)
+    del _runtime
 
     def test_unpriced(self):
         session = self.session(28531, players=3)

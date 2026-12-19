@@ -502,13 +502,19 @@ def pin_chosen_damage_source(
     *,
     source_ref: str | None,
     controller: str,
-    predicate: ObjectQuerySpec = ObjectQuerySpec(),
+    predicate: ObjectQuerySpec | None = None,
 ) -> ChosenDamageSource | None:
     """Pin one legal source choice to physical identity and current LKI."""
 
     ref = source_ref
     if ref is None:
         return None
+    if predicate is None:
+        from .damage_source import REPRESENTED_DAMAGE_SOURCE_ZONES
+        predicate = ObjectQuerySpec(
+            zones=REPRESENTED_DAMAGE_SOURCE_ZONES,
+            known_to_actor=True,
+        )
     if not isinstance(predicate, ObjectQuerySpec):
         raise DamagePreventionCreationError(
             "Chosen damage sources require a typed predicate"

@@ -133,7 +133,7 @@ class CollectEvidenceTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(evidence_collected(replace(restored, controller="B"), self.cost))
         self.assertFalse(evidence_collected(restored, EvidenceCost(5, "additional:2")))
         self.assertFalse(evidence_collected(replace(restored, stack_id="other"), self.cost))
-        self.assertFalse(evidence_collected(replace(restored, card_object_id="other"), self.cost))
+        self.assertFalse(evidence_collected(replace(restored, card_object_id="other", mana_spent_counts=None), self.cost))
         self.assertFalse(evidence_collected(replace(restored, context={}), self.cost))
         before = authoritative_state_hash(self.engine.state)
         with self.assertRaises(GameRuleError):

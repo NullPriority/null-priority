@@ -59,10 +59,10 @@ class PriceTests(InheritedNativeFixture, unittest.TestCase):
 
         for price in (None, "", " "):
             with self.assertRaises(ActivationProposalError) as caught:
-                validate_activation_price(None, SimpleNamespace(cost_text=price, compiled_cost=True))
+                validate_activation_price(None, SimpleNamespace(ability_id="fixture:ability", cost_text=price, compiled_cost=True))
             self.assertEqual("missing_activation_price", caught.exception.reason)
         for price in ("{0}", "{T}"):
-            validate_activation_price(None, SimpleNamespace(cost_text=price, compiled_cost=True))
+            validate_activation_price(None, SimpleNamespace(ability_id="fixture:ability", cost_text=price, compiled_cost=True))
 
     def test_life_x_entry(self):
         game = self.session(1073279)

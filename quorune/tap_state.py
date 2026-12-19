@@ -616,6 +616,7 @@ def untap_all_creatures(
             ):
                 changed.append(object_id)
     if changed:
+        synchronize_control_effects(host, reason="simultaneous source tap states changed")
         dispatch_tap_state_members(
             host, (host.state.cards[object_id] for object_id in changed),
             tapped=False, reason=reason,

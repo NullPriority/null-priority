@@ -138,7 +138,7 @@ def generated_ability_id(
                 _EVOLVE_MECHANIC,
                 _CASCADE_MECHANIC,
                 _PROWESS_MECHANIC,
-                'increment', 'myriad', 'numeric-instance',
+                'extort', 'increment', 'myriad', 'numeric-instance',
                 AFTERLIFE_MECHANIC_ID,
                 "chapter",
                 "backup",

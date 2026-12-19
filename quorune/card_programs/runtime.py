@@ -1359,7 +1359,7 @@ def collect_card_program_continuous_effects(
                         identity = commander_identity_resolver(source.controller)
                         if identity is None:
                             without_commander = True
-                        elif type(identity) is frozenset and all(type(color) is str for color in identity):
+                        elif type(identity) is frozenset and all(type(color) is str and color in {"W", "U", "B", "R", "G"} for color in identity):
                             commander_colors = tuple(sorted(identity))
                         else:
                             raise SemanticNodeError("Malformed registered commander identity")

@@ -131,8 +131,11 @@ class CounterTests(unittest.TestCase):
         third = replace(self.card, object_id="C", ref="third", controller="B")
         self.state.cards.update(B=other, C=third)
         with self.assertRaises(TransformTimestampOrderRequired) as raised:
-            select_transform_timestamp_cards(self, [self.card, other, third], reason="transform",
-                                             day_night_instruction=False, expected_counts={})
+            select_transform_timestamp_cards(
+                self, [self.card, other, third], reason="transform",
+                day_night_instruction=False,
+                expected_counts={c.object_id: c.transform_count for c in (self.card, other, third)},
+            )
         request = raised.exception.request
         self.assertEqual(request.choices, (("A", ("target", "second")),))
         self.apnap_order = lambda: ("B", "A")

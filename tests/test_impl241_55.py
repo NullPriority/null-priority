@@ -2,7 +2,9 @@ import unittest
 from dataclasses import replace
 from types import SimpleNamespace
 
-from quorune.ability_fragments import SpellCastKeywordTriggerKind, SpellCastKeywordTriggerSpec
+from quorune.ability_fragments import (
+    SpellCastKeywordTriggerKind, SpellCastKeywordTriggerSpec, ability_fragment_to_dict,
+)
 from quorune.continuous_effects import (
     CharacteristicState, ContinuousEffect, ContinuousEffectDuration, ContinuousEffectError,
     ContinuousEffectOrigin, ContinuousObjectIdentity, ContinuousOperation, Layer, TextTransfer,
@@ -34,7 +36,7 @@ class LayerInteractionTests(unittest.TestCase):
 
     def test_trigger_instances_and_prohibition(self):
         trigger = SpellCastKeywordTriggerSpec(SpellCastKeywordTriggerKind.PROWESS)
-        grant = effect("trigger", "6", 5, "add_ability_fragment", trigger.to_dict())
+        grant = effect("trigger", "6", 5, "add_ability_fragment", ability_fragment_to_dict(trigger))
         label = effect("label", "6", 4, "add_ability", "Prowess")
         boost = effect("stats", "7c", 1, "modify_power_toughness", [2, 1])
 
@@ -48,7 +50,7 @@ class LayerInteractionTests(unittest.TestCase):
             return result.characteristics["ability_fragments"], state.abilities
 
         self.assertEqual(evaluate("remove_ability", 6), ([], ["Vigilance"]))
-        self.assertEqual(evaluate("remove_ability", 2), ([trigger.to_dict()], ["Vigilance", "Prowess"]))
+        self.assertEqual(evaluate("remove_ability", 2), ([ability_fragment_to_dict(trigger)], ["Vigilance", "Prowess"]))
         for stamp in (2, 6):
             self.assertEqual(evaluate("prohibit_ability", stamp), ([], ["Vigilance"]))
 

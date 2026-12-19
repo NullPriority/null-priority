@@ -16,7 +16,7 @@ class CasualtyModelCompilerTests(unittest.TestCase):
         sibling = FixedCasualtySpec("front:casualty:line:2", 2)
         creature = {"ref": "BODY", "logical_object_id": "before-sacrifice"}
         paid = source.payment_fact(creature)
-        option = {"casualty_spec": source.to_dict(), CASUALTY_FIELD: paid}
+        option = {"id": f"normal+casualty:{source.instance_id}", "casualty_spec": source.to_dict(), CASUALTY_FIELD: paid}
         self.assertEqual({}, casualty_cast_context({}))
         self.assertEqual({CASUALTY_FIELD: paid}, casualty_cast_context(option))
         self.assertEqual((), casualty_trigger_items(
@@ -49,7 +49,7 @@ class CasualtyModelCompilerTests(unittest.TestCase):
                 spell = SimpleNamespace(context={
                     CASUALTY_FIELD: wrong, "fixed_cast_lifecycle_cost_objects": [committed],
                 })
-                with patch("quorune.casualty.compiled_casualty_spec", return_value=source):
+                with patch("quorune.rules.casting.casualty_costs.compiled_casualty_specs", return_value=(source,)):
                     with self.assertRaises(StateInvariantError):
                         casualty_trigger_items(None, spell=spell, card=None, program=None)
                 item.context[CASUALTY_FIELD] = wrong
@@ -60,7 +60,7 @@ class CasualtyModelCompilerTests(unittest.TestCase):
                 {**committed, "logical_object_id": "returned"},
             ],
         })
-        with patch("quorune.casualty.compiled_casualty_spec", return_value=source):
+        with patch("quorune.rules.casting.casualty_costs.compiled_casualty_specs", return_value=(source,)):
             with self.assertRaisesRegex(StateInvariantError, "incarnation"):
                 casualty_trigger_items(None, spell=spell, card=None, program=None)
         self.assertEqual({CASUALTY_FIELD: paid}, casualty_cast_context(option))

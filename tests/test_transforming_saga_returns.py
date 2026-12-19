@@ -79,7 +79,7 @@ class TransformingSagaModelTests(unittest.TestCase):
             self.assertEqual('physical-back', transformed_return_face(record(layout)))
         for layout in ('normal','split','flip','meld'):
             self.assertIsNone(transformed_return_face(record(layout)))
-        self.assertIsNone(transformed_return_face(record('modal_dfc', front='Sorcery', back='Land')))
+        self.assertEqual('physical-back', transformed_return_face(record('modal_dfc', front='Sorcery', back='Land')))
         self.assertIsNone(transformed_return_face(record('transform', back='Instant')))
         self.assertIsNone(transformed_return_face(None))
 

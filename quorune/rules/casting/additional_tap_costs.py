@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass
+import re
 from ...object_predicate import ObjectQuerySpec
 from ...object_query import object_query_result,query_objects
 from ..activation_costs import FixedTapCostCandidate
@@ -48,6 +49,20 @@ def _fact(cost,cards):
     return {'schema_version':1,'cost':cost.to_descriptor(),'objects':[asdict(FixedTapCostCandidate(c.object_id,c.ref,c.logical_object_id)) for c in cards]}
 
 
+_DISCRIMINATOR_KEYS = (
+    "kind", "type", "field", "purpose", "cast_method", "mechanic", "id",
+    "cost_option", "payment", "condition", "requires", "count_parameter",
+    "alternative_cost", "additional_cost", "cast_condition",
+    "mechanic_id", "ability_id", "handler_id", "cost_id",
+    "capability_id", "choice_field", "base_cost_option",
+    "op", "template_id", "ability", "method", "cost_kind",
+    "payment_kind", "payment_method", "source_kind", "keyword",
+    "mode", "predicate", "parameter", "param", "rule", "rule_id",
+)
+_NAMESPACE_SPLIT = re.compile(r"[./]")
+_CAMEL_BOUNDARY = re.compile(r"([a-z0-9])([A-Z])")
+
+
 def reject_unbound_cast_declarations(option):
     # Fixed reservations (including convoke) cannot establish a declaration.
     # Until a separate admitted producer exists, reject imitation receipts.
@@ -61,30 +76,25 @@ def reject_unbound_cast_declarations(option):
             seen.add(id(row))
             # Scalar discriminator values carry the same authority as keys.
             # Never inspect free text, labels or arbitrary target values.
-            for name in (*row.keys(), *(row.get(k) for k in (
-                    "kind", "type", "field", "purpose", "cast_method", "mechanic", "id",
-                    "cost_option", "payment", "condition", "requires", "count_parameter",
-                    "alternative_cost", "additional_cost", "cast_condition",
-                    "mechanic_id", "ability_id", "handler_id", "cost_id",
-                    "capability_id", "choice_field", "base_cost_option"))):
+            for name in (*row.keys(), *(row.get(k) for k in _DISCRIMINATOR_KEYS)):
                 if not isinstance(name, str):
                     continue
                 # Composite option IDs encode additions after '+' and instance
-                # IDs after ':'. Inspect the mechanic of each addition only.
+                # IDs after ':'. Inspect each '::', '.', or '/' namespace segment
+                # while keeping single-colon instance refs opaque.
                 for component in name.split("+"):
-                    # Capability and handler IDs use dotted namespaces. Strip
-                    # instance data before splitting so refs remain opaque.
-                    parts = component.partition(":")[0].split(".")
-                    for part in parts:
-                        _reject_unbound_mechanic(part)
+                    for namespace in component.split("::"):
+                        for part in _NAMESPACE_SPLIT.split(namespace.partition(":")[0]):
+                            _reject_unbound_mechanic(part)
             pending.extend(row.values())
-        elif isinstance(row, (list, tuple)):
+        elif isinstance(row, (list, tuple, set, frozenset)):
             seen.add(id(row))
             pending.extend(row)
 
 
 def _reject_unbound_mechanic(part):
-    token = "_".join(part.casefold().replace("-", " ").split())
+    normalized = _CAMEL_BOUNDARY.sub(r"\1_\2", part)
+    token = "_".join(normalized.casefold().replace("-", " ").split())
     for keyword in ("teamwork", "using_teamwork", "used_teamwork",
                     "beam_me_up", "sticker_kicker"):
         if token == keyword or token.startswith(keyword + "_"):

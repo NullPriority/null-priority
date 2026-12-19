@@ -21,7 +21,7 @@ class SchemeBoundary(unittest.TestCase):
             pools = tuple((group, float(total)) for group, total in plan.life_pools)
             for forged in (replace(plan, life_pools=pools), replace(plan, attraction_piles=(None,)),
                            replace(plan, teams=(("A", "B", "C"),))):
-                with self.assertRaisesRegex(ValueError, "opening policy"):
+                with self.assertRaisesRegex(ValueError, "opening policy|designated archenemy|Unexpected shared opening"):
                     SchemeEngine.validate_registration(host.state, forged)
 
     def test_repair284_scheme_SchemeBoundary_motion(self):

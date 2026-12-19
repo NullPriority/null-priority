@@ -137,6 +137,45 @@ class LinkedAbilityRuleTests(unittest.TestCase):
             )
         )
 
+    def test_linked_static_paragraph_scopes_trigger_discovery(self):
+        from quorune.semantics import SemanticProgram
+
+        engine = self.make_engine(60728)
+        source = self.card(engine, "A", "Sensei's Divining Top")
+        engine.move_card(source.object_id, "battlefield", controller="A", log=False)
+        engine.semantics.put(
+            SemanticProgram(
+                key=f"{source.oracle_id}:test:607.2h",
+                label="CR 607.2h linked paragraph trigger",
+                oracle_id=source.oracle_id,
+                ability_id="test:607.2h",
+                active_zone="battlefield",
+                event="test.cr607-para",
+                effects=[],
+                provenance={"linked_static_paragraph": "p1"},
+            )
+        )
+        engine.semantics.put(
+            SemanticProgram(
+                key=f"{source.oracle_id}:test:607.2h-bad",
+                label="CR 607.2h malformed paragraph",
+                oracle_id=source.oracle_id,
+                ability_id="test:607.2h-bad",
+                active_zone="battlefield",
+                event="test.cr607-para",
+                effects=[],
+                provenance={"linked_static_paragraph": ""},
+            )
+        )
+        self.assertEqual([], engine._dispatch_semantic_event("test.cr607-para", {}, sources=[source]))
+        self.assertEqual(
+            [], engine._dispatch_semantic_event("test.cr607-para", {"authorizing_paragraph": "p2"}, sources=[source]),
+        )
+        refs = engine._dispatch_semantic_event("test.cr607-para", {"authorizing_paragraph": "p1"}, sources=[source])
+        self.assertEqual(1, len(refs))
+        engine._grant_priority("A")
+        self.assertEqual("CR 607.2h linked paragraph trigger", engine.state.stack[-1].label)
+
 
 if __name__ == "__main__":
     unittest.main()

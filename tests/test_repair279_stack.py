@@ -24,12 +24,14 @@ class StackTests(unittest.TestCase):
                        _record_turn_history=lambda kind, **kwargs: self.events.append(NS(**kwargs)))
 
     def ability(self, copied):
+        context = dict(event="permanent.enter", token=True, to="battlefield",
+                       source_logical_object_id="source:1", targets_revalidated=True)
+        if copied:
+            context["copied_from_stack"] = "original"
         return NS(kind="triggered_ability_copy" if copied else "triggered_ability",
                   controller="B" if copied else "A", targets=[], semantic_key="trigger:x",
                   ref="copy" if copied else "original",
-                  context=dict(event="permanent.enter", token=True, to="battlefield",
-                               source_logical_object_id="source:1", targets_revalidated=True,
-                               copied_from_stack="original" if copied else None))
+                  context=context)
 
     def bind(self, item):
         return bind_ability_resolution_ordinals(self.host, item, [token.instruction()])

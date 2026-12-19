@@ -954,6 +954,38 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
         stale_rejection(7012506)
+        from quorune.rules.library_surveillance import (
+            SurveilArrangement,
+            SurveilError,
+            SurveilObjectIdentity,
+            commit_surveil_arrangement,
+        )
+
+        def direct_stale_rejection(seed: int) -> None:
+            session = self.session(seed)
+            engine = session.engine
+            expected = self.begin_surveil(session, count=1)
+            raw = engine.state.pending_decision.continuation["effect"]["_looked_objects"]
+            looked = tuple(SurveilObjectIdentity.from_dict(value) for value in raw)
+            arrangement = SurveilArrangement(
+                looked=looked,
+                top_top_first=tuple(expected),
+                graveyard_refs=(),
+            )
+            top = engine.state.cards[engine.state.players["A"].zones["library"][-1]]
+            engine.move_card(top.object_id, "hand", log=False)
+            engine.move_card(top.object_id, "library", position="top", log=False)
+            with self.assertRaises(SurveilError):
+                commit_surveil_arrangement(
+                    engine,
+                    actor="A",
+                    player="A",
+                    arrangement=arrangement,
+                    requested_count=1,
+                    reason="Surveil mutant check",
+                )
+
+        direct_stale_rejection(7012507)
         with patch(
             "quorune.rules.library_surveillance._validated_looked_ids",
             side_effect=lambda host, actor, player, arrangement: {
@@ -962,7 +994,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             },
         ):
             with self.assertRaises(AssertionError):
-                stale_rejection(7012507)
+                direct_stale_rejection(7012508)
 
 
 if __name__ == "__main__":

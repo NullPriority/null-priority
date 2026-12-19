@@ -24,14 +24,19 @@ class ReflexiveDispatchTests(unittest.TestCase):
             },
         )
         seats = tuple("ABCD")
-        serial = itertools.count(1)
+        serial = {}
+
+        def next_ref(prefix):
+            serial[prefix] = serial.get(prefix, 0) + 1
+            return f"{prefix}{serial[prefix]}"
+
         self.host = SimpleNamespace(
             semantics={}, seats=seats, active_seats=seats, apnap_order=lambda: seats,
             state=SimpleNamespace(
                 stack=[self.parent], pending_trigger_batches=[], turn_sequence=1, priority_epoch=1,
                 cards={"source": SimpleNamespace(logical_object_id="new", controller="C")},
             ),
-            _next_ref=lambda prefix: f"{prefix}{next(serial)}",
+            _next_ref=next_ref,
             _stable_runtime_id=lambda kind, ref: f"{kind}-{ref}",
         )
         self.child = SimpleNamespace(

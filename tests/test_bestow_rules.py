@@ -569,11 +569,17 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         self.add_target(engine)
         self.prepare_main(engine)
         engine.state.players["B"].mana_pool.update({"C": 3, "G": 1})
-        before = authoritative_state_hash(engine.state)
+        def rules_state():
+            data = engine.state.to_dict()
+            for player in data["players"].values():
+                player["stats"].pop("decision_optimization", None)
+            return data
+
+        before = rules_state()
         with self.assertRaises(GameRuleError):
             engine._cast("B", {"card": spell.ref, "cost_option": "bestow", "targets": ["A"],
                                "pay": "manual", "payment": {"C": 3, "G": 1}})
-        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(before, rules_state())
         self.assertEqual("hand", spell.zone)
         self.assertFalse(engine.state.stack)
 

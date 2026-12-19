@@ -50,7 +50,11 @@ class SubtypeTermTests(unittest.TestCase):
 
     def apply(self, types, subtypes, *operations):
         def state():
-            return CharacteristicState(name="Subject", controller="A", card_types=set(types), subtypes=set(subtypes))
+            stat = 2 if any(kind.casefold() == "creature" for kind in types) else None
+            return CharacteristicState(
+                name="Subject", controller="A", card_types=set(types), subtypes=set(subtypes),
+                power=stat, toughness=stat,
+            )
 
         effect = ContinuousEffect(
             effect_id="type-change", source_id="subject", layer=Layer.TYPE, sublayer="4", timestamp=1,

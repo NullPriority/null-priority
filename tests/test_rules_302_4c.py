@@ -175,12 +175,14 @@ class LiveCharacteristicTests(unittest.TestCase):
         self.assertEqual("6", engine._effective_card_data(card, printed_entry_characteristics=True)["defense"])
         for zone in ("stack", "hand", "graveyard"):
             with self.subTest(zone=zone):
-                other = replace(card, zone=zone, counters={}, known_to=[], revealed_to=[])
+                other = replace(card, zone=zone, counters={}, keyword_counter_timestamps={},
+                                known_to=[], revealed_to=[])
                 self.assertEqual("6", engine._effective_card_data(other)["defense"])
                 if zone == "hand":
                     projection = StateProjector(engine.card_db, engine.state)
                     self.assertEqual(other.printed_name, projection._obj(other, "pilot:A")["n"])
                     for seat in ("B", "C", "D"):
                         hidden = projection._obj(other, f"pilot:{seat}")
-                        self.assertFalse({"cid", "n", "t", "ctr", "defense"}.intersection(hidden))
+                        self.assertEqual("?", hidden.get("n"))
+                        self.assertFalse({"cid", "t", "ctr", "defense"}.intersection(hidden))
         self.assertEqual(2, card.counters["defense"])

@@ -306,7 +306,7 @@ class NamedCardCopyTests(InheritedNativeFixture, TestCase):
             self.assertEqual(("B", seat), (snapshot["owner"], snapshot["controller"]))
         restored = CommanderEngine(self.db, GameState.from_dict(game.state.to_dict()), game.engine.semantics)
         self.assertEqual("B", restored._target_snapshot(copy.ref)["owner"])
-        self.assertEqual(frozenset(), end_player_stack_control_effects(restored, ("A",)))
+        self.assertEqual(frozenset({parent.ref}), end_player_stack_control_effects(restored, ("A",)))
         snapshot = restored._target_snapshot(copy.ref)
         self.assertEqual(("B", "C"), (snapshot["owner"], snapshot["controller"]))
         self.assertEqual(frozenset({copy.ref}), end_player_stack_control_effects(restored, ("B",)))

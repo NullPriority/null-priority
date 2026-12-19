@@ -48,7 +48,7 @@ class FixedAmassSpec:
 
     subtype: str
     amount: int
-    allow_zero: bool = field(default=False, kw_only=True)
+    allow_zero: bool = field(default=False, kw_only=True, compare=False)
 
     def __post_init__(self) -> None:
         subtype = canonical_amass_subtype(self.subtype)

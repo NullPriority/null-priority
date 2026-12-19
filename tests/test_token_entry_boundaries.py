@@ -250,6 +250,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
                        "Generic Entry Counter Double", "Generic Entry Counter Add")
         self.register(session, (source_name, spell_name, *bonus_names))
         source = self.add(session, source_name, "ORIGINAL", owner="B", controller="A", zone="battlefield")
+        source.counters["loyalty"] = 4
         spell = self.add(session, spell_name, "COPY")
         for index, name in enumerate(bonus_names):
             self.add(session, name, f"BONUS{index}", zone="battlefield")

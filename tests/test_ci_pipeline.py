@@ -97,6 +97,7 @@ runpy.run_path(path, run_name='__main__')
                 rows = selected_test_plan(classify_changes([path]))['python_matrix']['include']
                 selected = {row['shard'] for row in rows}
                 self.assertGreater(len(selected), 1)
+                self.assertNotIn('generated-validation', selected)
                 self.assertEqual([name for name in expected if name in selected], [row['shard'] for row in rows])
 
     def test_quick_gate_isolates_only_the_compile_step_bytecode_cache(self):
@@ -299,7 +300,7 @@ runpy.run_path(path, run_name='__main__')
 
     def test_pr_matrix_preserves_public_recovery_headroom(self):
         expected = {
-            False: (13, 1, 1, 19, 1),
+            False: (12, 1, 1, 18, 2),
             True: (11, 1, 3, 19, 1),
         }
         for browser_full, values in expected.items():
@@ -577,9 +578,9 @@ runpy.run_path(path, run_name='__main__')
             [(row["platform"], row["shard"]) for row in rows],
         )
         budget = nightly_concurrency_budget()
-        self.assertEqual(6, budget["python_max_parallel"])
-        self.assertEqual(15, budget["peak_jobs"])
-        self.assertEqual(5, budget["headroom"])
+        self.assertEqual(9, budget["python_max_parallel"])
+        self.assertEqual(18, budget["peak_jobs"])
+        self.assertEqual(2, budget["headroom"])
 
     def test_certification_fails_for_any_non_success_dependency(self):
         self.assertEqual(
@@ -1535,6 +1536,17 @@ runpy.run_path(path, run_name='__main__')
         child = pr.split("  artifact_verification:", 1)[1].split("  certification:", 1)[0]
         self.assertIn("needs: plan", child)
         self.assertIn("uses: ./.github/workflows/generated-artifacts.yml", child)
+        self.assertIn("compact_db_artifact_id: ${{ needs.plan.outputs.compact_db_artifact_id }}", child)
+        self.assertIn("generated_test_modules: ${{ needs.plan.outputs.generated_test_modules }}", child)
+        bundle = cloud.split("\n  bundle:\n", 1)[1]
+        self.assertLess(
+            bundle.index("python scripts/finalize_generated.py --assemble"),
+            bundle.index("Run generated-validation shard with assembled artifacts"),
+        )
+        self.assertLess(
+            bundle.index("Run generated-validation shard with assembled artifacts"),
+            bundle.index("Stage immutable generated-reports bundle"),
+        )
         final = pr.split("  certification:", 1)[1]
         self.assertIn("needs.plan.result != 'success'", final)
         self.assertIn("needs.artifact_verification.result != 'success'", final)

@@ -342,7 +342,7 @@ class SpliceRuntimeTests(unittest.TestCase):
                 life = session.state.players["C"].life
                 self.start_splice(session, host)
                 self.add_splice(session, ray)
-                result = session.act("pilot:A", {"action_id": "cast", "targets": ["C"], "pay": "auto"})
+                result = session.act("pilot:A", {"action_id": "cast", "targets": ["C"], "pay": "auto", "reserve": {"U": 1}})
                 self.assertTrue(result.ok, result.summary)
                 spell, = session.state.stack
                 incarnation = session.state.cards[host.object_id].logical_object_id

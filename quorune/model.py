@@ -1251,6 +1251,8 @@ class GameConfig:
         if (type(spec) is not VariantSpec or not isinstance(players, Mapping)
                 or set(players) != set(spec.seats)):
             raise InfluenceError("Multiplayer setup disagrees with players")
+        if any(hasattr(player, "seat") and player.seat != key for key, player in players.items()):
+            raise InfluenceError("Multiplayer setup disagrees with player seat")
         if (type(order) not in (tuple, list) or not order or order[0] not in spec.seats
                 or tuple(order) != SeatingPlan.rotate(spec.seats, order[0])):
             raise InfluenceError("Multiplayer seat order disagrees with setup")
@@ -2296,6 +2298,8 @@ class MarkerPlan:
                     or (not m.active and (m.removals or m.holder not in self.live
                                          or not self._near(m, 1)))):
                 raise ValueError("Invalid marker turn")
+            if m.active and m.priority is not None and not self._eligible(m, m.priority):
+                raise ValueError("Active marker priority out of range")
         if len(ids) - sum(m.removals for m in self.markers.values()) != len(self.live) // 4:
             raise ValueError("Marker count disagrees with departures")
 
@@ -2464,6 +2468,10 @@ class MarkerPlan:
         if (not isinstance(item, StackItem) or item.controller not in self.live
                 or type(item.stack_id) is not str or not item.stack_id or item.stack_id in locations):
             raise ValueError("Invalid stack entry")
+        if (type(targets) is not tuple
+                or any(type(ref) is not str or not ref for ref in targets)
+                or (cause is not None and (type(cause) is not str or not cause))):
+            raise ValueError("Invalid stack reference")
         refs = targets if cause is None else (*targets, cause)
         if any(ref not in locations for ref in refs):
             raise ValueError("Missing stack reference")

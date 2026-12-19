@@ -397,7 +397,10 @@ def validate_morph_face_down_state(
     card: Any,
     spec: FixedManaFaceDownMethodSpec,
 ) -> None:
-    marker = getattr(card, "annotations", {}).get(MORPH_METHOD_ANNOTATION)
+    annotations = getattr(card, "annotations", None)
+    if not isinstance(annotations, Mapping):
+        raise MorphError("Face-down permanent is not the represented method object")
+    marker = annotations.get(MORPH_METHOD_ANNOTATION)
     if getattr(card, "face_down", False) is not True or not isinstance(marker, Mapping):
         raise MorphError("Face-down permanent is not the represented method object")
     validated_face_down_mask(card)

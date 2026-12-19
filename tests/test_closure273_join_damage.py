@@ -45,7 +45,7 @@ class JoinedDamageTests(DamageReplacementPipelineBase):
             read = engine._effective_card_data
             def effective(card, *args, **kwargs):
                 row = read(card, *args, **kwargs)
-                return {**row, **data} if card is target else row
+                return {**row, **data, "executable_oracle_text": data["oracle_text"]} if card is target else row
             hits = tuple(self.proposal(engine, source=card, target=target, event_id=card.ref,
                                        unpreventable=locked) for card in (source, peer))
             with patch.object(engine, "_effective_card_data", side_effect=effective):

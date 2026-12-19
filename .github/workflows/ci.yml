@@ -173,20 +173,11 @@ jobs:
         with:
           node-version: "24"
       - name: Run functional shard
-        if: matrix.backend != 'unittest'
         run: >-
           python scripts/test_shards.py run-modules ${{ matrix.modules }}
           --suite-name "${{ matrix.suite }}"
           --backend pytest-xdist
           --workers 4
-          --platform ubuntu
-          --result-json "local/python-results/${{ matrix.shard }}.json"
-      - name: Run governance shard sequentially
-        if: matrix.backend == 'unittest'
-        run: >-
-          python scripts/test_shards.py run-modules ${{ matrix.modules }}
-          --suite-name "${{ matrix.suite }}"
-          --backend unittest
           --platform ubuntu
           --result-json "local/python-results/${{ matrix.shard }}.json"
       - name: Upload Linux shard result
@@ -409,6 +400,8 @@ jobs:
     with:
       source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
       base_sha: ${{ github.event.pull_request.base.sha || '' }}
+      compact_db_artifact_id: ${{ needs.plan.outputs.compact_db_artifact_id }}
+      generated_test_modules: ${{ needs.plan.outputs.generated_test_modules }}
 
   certification:
     name: PR / Certification

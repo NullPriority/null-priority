@@ -697,11 +697,13 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             replace(intent, response=FrozenMap({**response, "cast_method": "prototype"})),
         ):
             before = authoritative_state_hash(session.state)
-            with self.assertRaises(GameRuleError):
+            with self.assertRaises(GameRuleError), engine.transaction():
                 execute_discover_cast(engine, invalid)
             self.assertEqual(before, authoritative_state_hash(session.state))
         from quorune.rules.named_card_copy import CopyCastOrigin, begin_copy_series
 
+        parent = session.state.stack[-1]
+        card = session.state.cards[card.object_id]
         exiled = session.state.cards[original.object_id]
         repeated = LibrarySelectionObjectIdentity(exiled.object_id, exiled.logical_object_id, exiled.ref)
         before = authoritative_state_hash(engine.state)
@@ -724,7 +726,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         # A suspended payment cannot rely on its old option hash alone.
         with patch.object(engine, "semantic_program_is_current_trusted", return_value=False):
             before = authoritative_state_hash(session.state)
-            with self.assertRaises(GameRuleError):
+            with self.assertRaises(GameRuleError), engine.transaction():
                 execute_discover_cast(engine, intent)
             self.assertEqual(before, authoritative_state_hash(session.state))
         self._cast_copy(session, option, ["C"])

@@ -282,7 +282,8 @@ class ExileRuleTests(unittest.TestCase):
             hidden.ref,
             engine._target_candidates("A", creature_group),
         )
-        self.assertIn(
+        # CR 406.3a applies independently of whether the viewer can look.
+        self.assertNotIn(
             hidden.ref,
             engine._target_candidates("B", creature_group),
         )

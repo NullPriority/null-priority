@@ -17,10 +17,12 @@ class DungeonBoundaryTests(unittest.TestCase):
         self.player = NS(in_game=True, dungeon_journey=None, zones={"command": [], "library": []})
         self.state = NS(players={"A": self.player}, cards={}, stack=[])
         self.host = NS(state=self.state, active_seats=("A",), _stable_runtime_id=lambda k, v: v)
+        from quorune.dungeon_catalog import DUNGEON_CATALOG
         self.offer, _ = prepare_venture("A", DungeonJourney(), VentureMode.ORDINARY)
         self.room = self.offer.destinations[0]
         self.card = NS(object_kind="dungeon", object_id="A:1", zone="command", owner="A",
-                       controller="A", is_card_object=False)
+                       controller="A", is_card_object=False,
+                       printed_name=DUNGEON_CATALOG[self.room.dungeon].source_name.split(" // ", 1)[0])
 
     def test_duplicate_zone(self):
         self.player.dungeon_journey = accept_venture("A", self.offer.journey, self.offer, self.room)

@@ -202,6 +202,8 @@ class CombatSelectionTests(InheritedNativeFixture, unittest.TestCase):
         first = self.token("B")
         second = self.token("B")
         stale.controller = "C"
+        self.state.players["A"].zones["battlefield"].remove(stale.object_id)
+        self.state.players["C"].zones["battlefield"].append(stale.object_id)
         pairs = (
             BlockDeclarationAssignment(first.object_id, stale.object_id),
             BlockDeclarationAssignment(second.object_id, live.object_id),

@@ -153,7 +153,8 @@ class EntryTests(unittest.TestCase):
         original = read_card_fixture(source / "trigger-view-equivalence-cards.json")
         apprentice, = [c for c in original["cards"] if c["name"] == "Marionette Apprentice"]
         addition = folder / "apprentice.json"
-        addition.write_text(json.dumps({**original, "cards": [apprentice], "rulings": []}), encoding="utf8")
+        rulings = [r for r in original["rulings"] if r["oracle_id"] == apprentice["oracle_id"]]
+        addition.write_text(json.dumps({**original, "cards": [apprentice], "rulings": rulings}), encoding="utf8")
         path = folder / "combined.sqlite3"
         build_fixture_database([source / "cayth-famed-mechanist-cards.json",
                                 source / "targeted-same-turn-graveyard-return-cards.json", addition], path)

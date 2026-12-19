@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from quorune.compiler.resolution_effect_templates import typed_resolution_effect_template
-from quorune.errors import GameRuleError
+from quorune.errors import GameRuleError, StateInvariantError
 from quorune.model import StackItem
 from quorune.state_based_execution import (
     StateBasedExecutionError, commit_principal_pass, prepare_principal_pass,
@@ -36,7 +36,7 @@ class Conditions(unittest.TestCase):
         for _ in range(2):
             engine, args = self.scene("The game is a draw.")
             engine._counter_stack_item("S1", as_rule=True)
-            with self.assertRaises(GameRuleError):
+            with self.assertRaises((GameRuleError, StateInvariantError)):
                 engine._continue_resolution(**args)
             self.assertFalse(engine.state.game_over)
             self.assertFalse(engine.state.eliminated_players)

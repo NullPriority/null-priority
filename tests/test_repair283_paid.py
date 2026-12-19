@@ -38,7 +38,7 @@ class ZonePriceTests(InheritedNativeFixture, unittest.TestCase):
     def test_exile_x_entry(self):
         game = self.session(1073279)
         card = self.add(game.engine, "Price Witness", zone="hand")
-        costs = [self.add(game.engine, "Grizzly Bears", zone="graveyard") for _ in range(2)]
+        costs = [self.add(game.engine, "Grizzly Bears", zone="graveyard", ref=f"cost-{i}") for i in range(2)]
         self.assert_closed(game, card)
         self.prepare(game, mana={"C": 1, "G": 1})
         self.checkpoint(game)

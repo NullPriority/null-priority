@@ -33,7 +33,7 @@ def compiled(text):
     dependencies = capability_dependencies_for_node(
         effects=effects, target_schema=schema, mechanic_ids=mechanics)
     return SimpleNamespace(effects=effects, target_schema=schema, coverage=mechanics,
-                           capability_dependencies=dependencies)
+                           capability_dependencies=dependencies, provenance={})
 
 
 def option(program, chosen, **updates):

@@ -230,6 +230,8 @@ def selected_attacking_entry_card(host, move, *, actor):
             return None
         oid = move["card"]
         if "reselector" in move:
+            if move["reselector"] != actor:
+                return None
             card = live_reselection_source(host, oid, move["existing_identity"])
             return card if card is not None and card.controller == move["controller"] else None
         card = host.state.cards.get(oid)

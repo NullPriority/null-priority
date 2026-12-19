@@ -488,6 +488,7 @@ class BlockTransitionCommitAndResolutionTests(unittest.TestCase):
             state=SimpleNamespace(
                 cards={card.object_id: card},
                 continuous_effects=[],
+                timestamp_sequence=0,
             ),
             _refs=iter(("CE1",)),
             _timestamps=iter((1,)),
@@ -531,6 +532,7 @@ class BlockTransitionCommitAndResolutionTests(unittest.TestCase):
             state=SimpleNamespace(
                 cards={card.object_id: card},
                 continuous_effects=[],
+                timestamp_sequence=16,
             ),
             _refs=iter(("CE1",)),
             _timestamps=iter((17,)),
@@ -584,6 +586,7 @@ class BlockTransitionCommitAndResolutionTests(unittest.TestCase):
             state=SimpleNamespace(
                 cards={affected.object_id: affected},
                 continuous_effects=[],
+                timestamp_sequence=18,
             ),
             _refs=iter(("CE1",)),
             _timestamps=iter((19,)),

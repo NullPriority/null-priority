@@ -34,19 +34,22 @@ class ConcealTests(TestCase):
 
     def test_show_before_debit(self):
         for method in ("manifest", "cloak", "disguise"):
-            card = NS(ref="r", printed_name="Secret", logical_object_id="first",
-                      zone="battlefield", controller="A", face_down=True, phased_out=False)
+            card = NS(object_id="o", ref="r", oracle_id="oid", owner="A", printed_name="Secret",
+                      logical_object_id="first", zone="battlefield", controller="A",
+                      face_down=True, phased_out=False, active_face=None, object_kind="card",
+                      is_token=False, permanent_composition=None, known_to=("A",), revealed_to=(),
+                      transform_count=0, shared_type_doors=None, zone_timestamp=0, annotations={})
             seen = []
             def debit(*args, **kwargs):
                 self.assertEqual([("permanent.show_" + method + "_cost",
                                    {"object": "r", "cost": "{2}", **(
                                        {} if method == "disguise" else {"card_type": "Creature"})})], seen)
                 card.logical_object_id = "second"
-            host = NS(state=NS(face_down_characteristics_version=1, players={"A": NS(stats={})}),
+            host = NS(state=NS(face_down_characteristics_version=1, revision=0, cards={"o": card}, players={"A": NS(stats={})}),
                       _check_priority=Mock(), _resolve_object=Mock(return_value=card),
                       _pay_for_cost=debit, _log=lambda actor, code, summary, details: seen.append((code, details)))
             spec = NS(method=method, cost_text="{2}", printed_cost="{2}")
-            offer = NS(to_dict=lambda: {"requirements": {}})
+            offer = NS(to_dict=lambda: {"requirements": {}}, matches_submission=lambda *a, **kw: True)
             with patch.object(actions, "_offer_and_spec", return_value=(offer, spec)), patch(
                     "quorune.replacement.face_status_copy.split_face_up_copy_payment",
                     return_value=({}, {})), patch.object(actions, "clear_mana_undo_stack"):

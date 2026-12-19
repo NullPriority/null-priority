@@ -274,6 +274,7 @@ class LiveQualityTests(unittest.TestCase):
         with self.assertRaises(GameRuleError):
             engine._validate_semantic_targets(
                 "A", None, [target.ref], source_ref=None, target_schema=schema,
+                record_optimization=False,
             )
         self.assertEqual(before, json.dumps(engine.state.to_dict(), sort_keys=True))
         engine.state = GameState.from_dict(json.loads(before))
@@ -414,6 +415,7 @@ class LiveQualityTests(unittest.TestCase):
         with self.assertRaises(GameRuleError):
             self.engine._validate_semantic_targets(
                 "B", None, [target.ref], source_ref=None, target_schema=schema,
+                record_optimization=False,
             )
         self.assertEqual(before, json.dumps(self.engine.state.to_dict(), sort_keys=True))
         restored = DirectPermanentTargetSpec.from_target_schema(json.loads(json.dumps(schema)))

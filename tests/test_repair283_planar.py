@@ -47,8 +47,15 @@ class HostWalk(unittest.TestCase):
         f.turn(f.a)
         first = self.table.deck_for(f.a)
         other = self.table.deck_for(f.c)
-        crossed = self.table.plan.with_zone(replace(
-            first, deck=other.deck)).with_zone(replace(other, deck=first.deck))
+        crossed = replace(
+            self.table.plan,
+            command=tuple(
+                replace(first, deck=other.deck) if z is first
+                else replace(other, deck=first.deck) if z is other
+                else z
+                for z in self.table.plan.command
+            ),
+        )
         bad = replace(self.table, plan=crossed)
         f.state.planar_table = bad
         with self.assertRaises(ValueError):

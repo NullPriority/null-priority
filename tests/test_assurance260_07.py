@@ -115,7 +115,7 @@ class DelveTotal(unittest.TestCase):
         spell, record = self.fixture.add_real_card(session, "Gurmag Angler")
         own = self.fixture.graveyard_cards(engine, 7, exclude_refs=(spell.ref,))
         engine.state.players["B"].mana_pool["B"] = 1
-        program = engine.semantics.get(_spell_semantic_key(record, None))
+        program = next(iter(engine.semantics.programs_for_oracle(record.oracle_id)), None)
         self.assertIsNotNone(program)
         # Supply the external cost facts at their query boundaries. Leave
         # total construction, price selection, and payment validation live.

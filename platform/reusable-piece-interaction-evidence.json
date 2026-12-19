@@ -19994,7 +19994,7 @@
       "test_id": "tests.test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_original_new_untap_public_set_and_copy_siblings_reject_runtime_admission",
       "piece_ids": [
         "capability.zone.draw.library_to_hand",
-        "residual.copy_or_face.multiple-granted-instances-permanent-variable-copy-exceptions-and-mixed-consuming-costs"
+        "residual.copy_or_face.granted-instances-permanent-variable-copy-exceptions-and-mixed-consuming-costs"
       ],
       "capability_ids": [
         "zone.draw.library_to_hand"

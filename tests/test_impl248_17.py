@@ -118,10 +118,10 @@ class BattleProtectorTests(unittest.TestCase):
 
     def test_entry_rechecks_proposed_type_and_live_seats_before_assignment(self):
         battle = SimpleNamespace(
-            zone="stack", controller="A", battle_protector=None,
+            zone="stack", controller="A", battle_protector=None, is_spell_copy=False,
             ref="card:1", logical_object_id="instance", object_id="card", phased_out=False,
         )
-        item = SimpleNamespace(ref="spell", default_destination="battlefield", card_object_id="card")
+        item = SimpleNamespace(ref="spell", kind="spell", controller="A", default_destination="battlefield", card_object_id="card")
 
         class Host(PublicChoiceOwnerMixin):
             active_seats = ("A", "B", "C", "D")

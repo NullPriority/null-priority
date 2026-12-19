@@ -706,6 +706,7 @@ class ManaAbilityRuleTests(unittest.TestCase):
 
         engine._complete_priority(
             SimpleNamespace(
+                kind="priority",
                 actors=["A"],
                 responses={"A": {"action": "pass"}},
             )

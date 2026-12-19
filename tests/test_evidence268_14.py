@@ -154,7 +154,7 @@ class DiscoverBoundaryTests(unittest.TestCase):
         target = self.add(engine, "Generic Bound Body", seat="B")
         spell = self.add(engine, "Daring Discovery", zone="hand")
         self.closed(spell)
-        action = self.ready(game, spell, {"R": 2, "C": 4})
+        action = self.ready(game, spell, {"R": 1, "C": 4})
         self.checkpoint(game)
         accepted = game.act("pilot:A", {"action_id": action["id"], "targets": [target.ref], "pay": "auto"})
         self.assertTrue(accepted.ok, accepted.summary)

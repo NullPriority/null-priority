@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from types import SimpleNamespace
 import unittest
 
@@ -641,9 +642,18 @@ class CardProgramTrustTests(unittest.TestCase):
             "damage.result.infect",
             match["match_closure"]["reachable"],
         )
+        # Preserve fail-closed dynamic blocking against a cloned registry where
+        # damage.combat.excess is blocked (the shipped registry promotes it).
+        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        for row in raw_registry["capabilities"]:
+            if row["id"] == "damage.combat.excess":
+                row["status"] = "blocked"
+                row["blockers"] = ["Fixture blocked capability"]
+        blocked_registry = CapabilityRegistry(raw_registry)
         blocked = compute_match_trust_closure(
             [self.bolt],
-            registry=self.capabilities,
+            registry=blocked_registry,
             profile="commander_duel",
             dynamic_capabilities=["damage.combat.excess"],
         )
@@ -837,6 +847,8 @@ class CardProgramTrustTests(unittest.TestCase):
                 "random.die.pay_life_adjust_one",
                 "zone.draw.replacement.controller_library_choice",
                 "ability.activated.catalog",
+                "ability.static.cant_crew_vehicles",
+                "deck.construction.designated",
                 "ability.activated.class-level",
                 "ability.activated.mana.artifact-hand-reveal",
                 "ability.activated.mana.color-set",
@@ -1189,7 +1201,28 @@ class CardProgramTrustTests(unittest.TestCase):
             },
             {row["family"] for row in status["runtime_components"]},
         )
-        self.assertFalse(status["strict_capability_ready"])
+        self.assertTrue(status["strict_capability_ready"])
+        # Preserve fail-closed assertion when any component dependency is blocked.
+        from unittest.mock import patch
+        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+        dep_id = status["runtime_components"][0]["capability_dependencies"][0]
+        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        by_id = {row["id"]: row for row in raw_registry["capabilities"]}
+        blocked_ids = {dep_id}
+        changed = True
+        while changed:
+            changed = False
+            for row in raw_registry["capabilities"]:
+                if row["id"] not in blocked_ids and blocked_ids.intersection(row.get("dependencies", ())):
+                    blocked_ids.add(row["id"])
+                    changed = True
+        for cid in blocked_ids:
+            by_id[cid]["status"] = "blocked"
+            by_id[cid]["blockers"] = ["Fixture blocked capability"]
+        with patch("quorune.card_programs.commands.load_default_capability_registry",
+                   return_value=CapabilityRegistry(raw_registry)):
+            blocked_status = runtime_component_status("commander_review")
+        self.assertFalse(blocked_status["strict_capability_ready"])
         self.assertTrue(
             all(
                 row["capability_closure"]["registry_fingerprint"]

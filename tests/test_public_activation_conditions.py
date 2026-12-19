@@ -1009,6 +1009,9 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         with mock.patch(
             "quorune.rules.activation.commit.activation_condition_status",
             return_value=("payable", None),
+        ), mock.patch(
+            "quorune.rules.activation.availability.activation_condition_status",
+            return_value=("payable", None),
         ):
             with self.assertRaises(AssertionError):
                 self._stale_query_rejected()

@@ -1468,10 +1468,18 @@ def project_damage_result_host(
                      if transition.counter_name == "poison" else (transition.subject_id,))
             for seat in seats:
                 player = players[seat]
-                players[seat] = replace(player, counters=dict(player.counters))
+                players[seat] = replace(
+                    player,
+                    counters=dict(player.counters),
+                    counter_timestamps=dict(player.counter_timestamps),
+                )
         else:
             card = cards[transition.subject_id]
-            cards[transition.subject_id] = replace(card, counters=dict(card.counters))
+            cards[transition.subject_id] = replace(
+                card,
+                counters=dict(card.counters),
+                keyword_counter_timestamps=dict(card.keyword_counter_timestamps),
+            )
     for transition in plan.life.transitions:
         for seat in plan.life.ledger.members(transition.player):
             players[seat] = replace(players[seat], life=transition.after)

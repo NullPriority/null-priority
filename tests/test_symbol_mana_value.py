@@ -52,7 +52,7 @@ class SymbolManaValueTests(TestCase):
                 return [{"id": "free", "private": "secret"}]
 
         card = SimpleNamespace(zone="exile", annotations={})
-        record = SimpleNamespace(oracle_id="unit", faces=(), type_line="Creature",
+        record = SimpleNamespace(oracle_id="unit", layout="normal", faces=(), type_line="Creature",
                                  mana_cost="{X}{X}{2/W}{U/R/P}{HW}")
         offered = []
         options = Offers()._one_shot_exile_cast_options

@@ -49,17 +49,18 @@ class OpeningTests(unittest.TestCase):
                 self.assertEqual(len(child.players["B"].zones["hand"]), 7)
                 self.assertTrue(child.players["A"].attempted_empty_draw)
                 self.assertFalse(child.players["B"].attempted_empty_draw)
-                for seat in child.turn_order:
-                    capability = engine.permissions.capability_for(seat)
+                for _ in child.turn_order:
+                    seat = child.pending_decision.actors[0]
+                    capability = engine.permissions.capability_for(f"pilot:{seat}")
                     engine.submit(
-                        principal=seat, token=capability.token,
+                        principal=f"pilot:{seat}", token=capability.token,
                         action="mulligan" if seat == "A" else "keep",
                     )
                 self.assertEqual(child.players["A"].mulligans_taken, 1)
                 self.assertTrue(child.players["A"].in_game)
                 self.assertEqual(player_loss_seats(child, child.active_seats()), ("A",))
-                cap = engine.permissions.capability_for("A")
-                engine.submit(principal="A", token=cap.token, action="keep")
+                cap = engine.permissions.capability_for("pilot:A")
+                engine.submit(principal="pilot:A", token=cap.token, action="keep")
                 self.assertTrue(child.started)
                 self.assertFalse(child.players["A"].in_game)
                 self.assertTrue(child.players["B"].in_game)

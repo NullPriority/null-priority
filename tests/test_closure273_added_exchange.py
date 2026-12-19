@@ -30,7 +30,7 @@ class ExchangeTests(unittest.TestCase):
 
     def test_attached_pair(self):
         game, old, target = self.runtime.begin(273011)
-        new = self.runtime.add(game.engine, "Pacifism", zone="hand")
+        new = self.runtime.add(game.engine, "Pacifism", zone="hand", ref="swap-pacifism")
         plan = ZoneExchangePlan.aura_swap(game.state, "A", identity(old), identity(new))
         self.assertNotIn(new.object_id, repr(plan))
         self.assertTrue(plan.commit(game.engine, reason="exchange"))

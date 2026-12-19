@@ -1188,6 +1188,7 @@ class CommanderEngine(
         tapped: bool | None = None,
         entry_pay_life: bool = False,
         enter_face: str | None = None,
+        entry_instruction: str | None = None,
         battle_protector: str | None = None,
         aura_target_ref: str | None = None,
         resolving_as_aura_spell: bool = False,
@@ -1214,6 +1215,7 @@ class CommanderEngine(
             tapped=tapped,
             entry_pay_life=entry_pay_life,
             enter_face=enter_face,
+            entry_instruction=entry_instruction,
             battle_protector=battle_protector,
             aura_target_ref=aura_target_ref,
             resolving_as_aura_spell=resolving_as_aura_spell,
@@ -1354,6 +1356,7 @@ class CommanderEngine(
                         "event": "artifact.graveyard",
                         "card": card.ref,
                         "card_zone_change_counter": card.zone_change_counter,
+                        **({"source_logical_object_id": emblem.logical_object_id} if emblem is not None else {}),
                     },
                 )
             )
@@ -4208,7 +4211,9 @@ class CommanderEngine(
                 if not apply_effect_with_replacement_choice(self, item, effect, replacement_frame, plan=typed_plan):
                     # Departure can remove the resolving object itself. There
                     # is then no terminal move to reopen the priority window.
-                    if (effect.get("op") == "simultaneous_result"
+                    from .semantic_runtime.intents import SimultaneousResultIntent
+
+                    if (any(isinstance(intent, SimultaneousResultIntent) for intent in typed_plan.intents)
                             and not self.state.game_over and item not in self.state.stack
                             and self.state.pending_decision is None
                             and self._semantic_pause_annotation() is None):

@@ -79,7 +79,7 @@ def apply_counter_permissions(event, permissions=None, *, excluded_sources=(), l
         raise CounterPermissionError('Prohibited counter placement lost its original amount')
     fact = counter_event_fact(event, amount=requested if was_denied else None)
     denied = not permissions.allows(fact)
-    payload = thaw_value(event.payload)
+    payload = dict(thaw_value(event.payload))
     payload[COUNTER_PERMISSIONS_FIELD] = permissions.to_dict()
     if denied:
         payload['amount'] = 0

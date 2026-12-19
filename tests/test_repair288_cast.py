@@ -90,6 +90,7 @@ class CastTests(TestCase):
             for oid in ids:
                 card = engine.state.cards[oid]
                 card.oracle_id, card.printed_name = record.oracle_id, record.name
+                card.initial_identity = None
             self.assertEqual(count, len(engine.draw("A", count, private=True)))
             self.assertEqual(set(ids), set(player.zones["hand"]) & set(ids))
             fixture.enter_cleanup(session)

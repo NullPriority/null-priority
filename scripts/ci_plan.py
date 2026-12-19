@@ -126,20 +126,9 @@ def selected_test_plan(impact: ImpactPlan) -> dict[str, object]:
         for module in primary[GENERATED_VALIDATION_SHARD]
         if module in selected
     )
-    if generated_modules:
-        functional.insert(
-            0,
-            {
-                "shard": GENERATED_VALIDATION_SHARD,
-                "suite": (
-                    GENERATED_VALIDATION_SHARD
-                    if impact.risk_class == "high_risk_source"
-                    else f"impact-{GENERATED_VALIDATION_SHARD}"
-                ),
-                "modules": " ".join(generated_modules),
-                "backend": "unittest",
-            },
-        )
+    # generated-validation reads artifact-delivered coverage/ and platform/
+    # outputs, so PR CI runs it inside artifact_verification's bundle job
+    # after assembly rather than in the parallel functional python matrix.
     return {
         "python_matrix": {"include": functional},
         "generated_test_modules": generated_modules,
@@ -240,7 +229,7 @@ def ci_concurrency_budget(
         - browser_jobs
     )
     if python_job_count is None:
-        python_job_count = len(manifest["execution_order"])
+        python_job_count = len(functional_shards(manifest))
     windows_jobs = 1 if windows_required else 0
     python_jobs = min(python_job_count, available_shard_jobs - windows_jobs)
     if python_jobs <= 0 and python_job_count:

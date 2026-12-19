@@ -22,7 +22,7 @@ class CounterLayers(unittest.TestCase):
                                   (ContinuousOperation("set_colors", ("U",)),),
                                   origin=ContinuousEffectOrigin.RESOLUTION,
                                   duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
-                                  locked_objects=(ContinuousObjectIdentity("c", "c:1"),))
+                                  locked_objects=(ContinuousObjectIdentity("c", self.card.logical_object_id),))
         return own, setter
 
     def test_simultaneous_refresh(self):

@@ -183,8 +183,9 @@ class KeywordBoundaries(unittest.TestCase):
         with fixture(VanishingRuntimeTests) as f:
             # Preserve the fixed body and price, changing only the keyword.
             root = Path(f.temporary.name)
-            data = json.loads((ROOT / "tests/fixtures/vanishing-cards.json").read_text(encoding="utf-8"))
-            row = next(card for card in data["cards"] if card["name"] == "Generic Vanishing One")
+            from scripts.compact_ci_dependencies import read_card_fixture
+            data = read_card_fixture(ROOT / "tests/fixtures/vanishing-cards.json")
+            row = next(card for card in data["cards"] if card.get("name") == "Generic Vanishing One")
             row["oracle_text"] = "Vanishing"
             path = root / "bare.json"
             path.write_text(json.dumps(data), encoding="utf-8")
@@ -232,7 +233,10 @@ class KeywordBoundaries(unittest.TestCase):
                     f.checkpoint(game)
                     result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
                     self.assertTrue(result.ok, result.summary)
-                    self.assertIsNone(f.resolve(game))
+                    while (decision := f.resolve(game)) is not None:
+                        self.assertEqual("replacement.order", decision.kind)
+                        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                        self.assertTrue(game.act("pilot:A", {"action_id": "choose", "replacement": options[0]["id"]}).ok)
                     self.assertEqual(count, source.counters["time"])
                     f.replay(game)
                     f.upkeep(game)

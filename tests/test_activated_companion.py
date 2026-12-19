@@ -140,7 +140,7 @@ class ActivatedCompanionTests(InheritedNativeFixture,unittest.TestCase):
         lookup = self.db.lookup
         leader = lookup(deck.commanders[0])
         def white_only(name, **kwargs):
-            return replace(leader, color_identity=("W",)) if name == leader.name else lookup(name, **kwargs)
+            return replace(leader, color_identity=("W",), mana_cost="{W}") if name == leader.name else lookup(name, **kwargs)
 
         with patch.object(self.db, "lookup", side_effect=white_only):
             issues = loader.validate_commander_deck(deck)

@@ -39,7 +39,8 @@ class Snapshot(TestCase):
         self.host._log = lambda *args, **kwargs: events.append(args[3])
         part = deepcopy(self.card)
         part.object_id, part.ref, part.printed_name = "p", "rp", "Part"
-        self.card.permanent_composition = NS(validate_carrier=lambda root: None)
+        self.card.permanent_composition = NS(validate_carrier=lambda root: None, parts=(part,),
+                                             topology=NS(components=(part,)))
         with patch("quorune.composition_departure_commit._physical_cards", return_value={"p": part}):
             reveal_face_down_results(self.host, departing=("B",))
             self.assertEqual([], events)

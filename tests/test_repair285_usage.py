@@ -45,7 +45,10 @@ class UsageTests(unittest.TestCase):
             self.assertEqual(int(performed), len(f.uses(session)))
 
     def test_repair285_usage_UsageTests_window(self):
+        from types import SimpleNamespace as NS
         f = self.f
+        f.host.state.players = {s: NS(zones={"exile": []}) for s in "ABC"}
+        f.host.state.active_player = "A"
         def schedule(seat):
             return f.owner.schedule_delayed_trigger(controller=seat, **{
                 **f.args, "condition": {"step": "upkeep"}})
@@ -57,7 +60,7 @@ class UsageTests(unittest.TestCase):
         f.host._next_ref.side_effect = (f"ref{i}" for i in range(20))
         f.host._dispatch_semantic_event.side_effect = dispatch
         def step(name):
-            return [i.controller for i in collect_trigger_items(f.host, "step.begin", {"step": name})]
+            return [i.controller for i in collect_trigger_items(f.host, "step.begin", {"step": name, "player": "A"})]
         self.assertEqual(["B", "C"], step("upkeep"))
         f.host._dispatch_semantic_event.side_effect = None
         self.assertEqual([], step("end"))

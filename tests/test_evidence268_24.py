@@ -40,7 +40,7 @@ class KeywordResolutionTests(unittest.TestCase):
                             self.assertIsNone(f.resolve(game))
                         else:
                             self.assertIsNone(decision)
-                        self.assertEqual(int(restore), len(game.state.soulbond_pairs))
+                        self.assertEqual(int(restore), len(game.state.soulbond_pairs or ()))
                         for endpoint in (source, entrant):
                             current = game.state.cards[endpoint.object_id]
                             self.assertEqual(restore, "flying" in engine._combat_keywords(current))

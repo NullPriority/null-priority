@@ -152,6 +152,8 @@ def _prepare_hand_manifest(effect, context):
 
 def _complete_hand_manifest(continuation, response, query):
     effect = continuation.effect
+    if "_manifest_top_entries" in effect:
+        raise SemanticChoiceError("Hand manifest continuation cannot carry library entries")
     actor = effect["_choice_actor"]
     refs = tuple(effect["_looked_refs"])
     submitted = response.get("card")
@@ -160,8 +162,10 @@ def _complete_hand_manifest(continuation, response, query):
     if actor != effect["player"] or submitted not in refs:
         raise SemanticChoiceError("Manifest selection requires one original card from your hand")
     selected = query.object(submitted, zones=("hand",))
-    if (selected is None or selected.owner != actor
-            or selected.logical_object_id != effect["_looked_incarnations"][refs.index(submitted)]):
+    incarnations = tuple(effect["_looked_incarnations"])
+    index = refs.index(submitted)
+    if (selected is None or selected.owner != actor or index >= len(incarnations)
+            or selected.logical_object_id != incarnations[index]):
         raise SemanticChoiceError("The selected hand incarnation changed")
     try:
         entered = _manifest_intent(selected.ref, selected.logical_object_id, actor,

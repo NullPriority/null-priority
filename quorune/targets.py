@@ -505,7 +505,13 @@ class TargetGroup:
         if self.owner_seat is not None and (
             type(self.owner_seat) is not str or not self.owner_seat or self.owner_seat.strip() != self.owner_seat
             or self.owner_seat.startswith('$') and self.owner_seat != '$context.target'
-            or self.zones != ("graveyard",) or self.categories != ("card",)
+            or not (
+                (self.zones, self.categories) == (("graveyard",), ("card",))
+                or (
+                    (self.zones, self.categories) == (("stack",), ("spell",))
+                    and not self.owner_seat.startswith('$')
+                )
+            )
             or self.owner_relation not in {"any", "opponent"}
         ):
             raise ValueError("Exact owner seat targets require one represented public graveyard")

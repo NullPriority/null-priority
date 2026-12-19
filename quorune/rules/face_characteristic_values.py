@@ -84,7 +84,8 @@ def printed_face_colors(face: Mapping[str, object], *, fixed_spell: bool = False
             return []
         keywords = face.get("keywords")
         if (not cached
-                and isinstance(keywords, (tuple, list)) and "Devoid" in keywords):
+                and isinstance(keywords, (tuple, list, set, frozenset))
+                and any(isinstance(keyword, str) and keyword.casefold() == "devoid" for keyword in keywords)):
             return []
         if cached and face.get("color_indicator") is None:
             # Preserve supplied order for stored faces, including CDA metadata.

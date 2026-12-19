@@ -129,6 +129,9 @@ def _complete_mana_replacement(host, decision, item, continuation, actor, pendin
             raise GameRuleError("Mana contribution replacement authority changed")
         selection = _replacement_selection(response, required.pending, error_type=GameRuleError)
         selections[event_id] = [*selections.get(event_id, ()), selection]
+    from ..stack_resolution import live_resolution_item
+
+    item = live_resolution_item(host, continuation.stack_ref)
     _resume_mana(host, item, continuation, actor, activation, payment_id, selections)
 
 

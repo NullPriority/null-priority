@@ -149,7 +149,7 @@ class KeywordEventTests(unittest.TestCase):
             self.assertIsNone(fixed_keyword_event_effect_spec(text))
 
     def test_infinity_requires_a_present_harnessed_permanent(self):
-        stone = SimpleNamespace(zone="battlefield", phased_out=False, harnessed=False)
+        stone = SimpleNamespace(zone="battlefield", phased_out=False, face_down=False, harnessed=False)
         self.assertFalse(current_harnessed(stone))
         stone.harnessed = True
         self.assertTrue(current_harnessed(stone))

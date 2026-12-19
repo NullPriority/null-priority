@@ -176,9 +176,11 @@ class PhysicalCardTests(unittest.TestCase):
                 self.assertNotIn(invalid.ref, action["target_schema"]["legal_refs"])
                 self.checkpoint(s)
                 before = authoritative_state_hash(s.state)
-                for face in (forbidden, allowed, forbidden):
-                    offer = build_cast_offer(e, "A", source, face_name=face)
-                    self.assertEqual(face == allowed, offer.offer is not None)
+                from quorune.turn_priority_owner import inspection_telemetry_scope
+                with inspection_telemetry_scope(e.state):
+                    for face in (forbidden, allowed, forbidden):
+                        offer = build_cast_offer(e, "A", source, face_name=face)
+                        self.assertEqual(face == allowed, offer.offer is not None)
                 self.assertEqual(before, authoritative_state_hash(s.state))
                 request = {"action_id": action["id"], "pay": "auto"}
                 rejected = s.act("pilot:A", {**request, "targets": [invalid.ref]})

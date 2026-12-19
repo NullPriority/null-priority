@@ -671,8 +671,8 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         from quorune.entry_copy import COPIABLE_ORACLE_FIELD, COPIABLE_FACE_FIELD
         original = engine_module.copiable_card_characteristics
 
-        def omitted(*args):
-            values = original(*args)
+        def omitted(*args, **kwargs):
+            values = original(*args, **kwargs)
             values.pop(COPIABLE_ORACLE_FIELD, None)
             values.pop(COPIABLE_FACE_FIELD, None)
             return values
@@ -691,8 +691,8 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         from quorune.entry_copy import COPIABLE_ORACLE_FIELD, COPIABLE_FACE_FIELD
         capture = owner.copiable_card_characteristics
 
-        def without_legacy_fields(*args):
-            values = dict(capture(*args))
+        def without_legacy_fields(*args, **kwargs):
+            values = dict(capture(*args, **kwargs))
             values.pop(COPIABLE_ORACLE_FIELD, None)
             values.pop(COPIABLE_FACE_FIELD, None)
             return values

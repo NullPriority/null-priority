@@ -69,7 +69,7 @@ class RoomOwnershipTests(InheritedNativeFixture, unittest.TestCase):
             with patch.dict(current.state.cards, {"extra": replace(current.state.cards[source_a], object_id="extra")}):
                 commands.append("extra")
                 try:
-                    with self.assertRaisesRegex(StateInvariantError, "exactly the active"):
+                    with self.assertRaisesRegex(StateInvariantError, "outside its owner's active visit"):
                         dungeon_runtime.validate_dungeon_membership(current.engine)
                 finally:
                     commands.pop()

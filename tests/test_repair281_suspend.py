@@ -27,11 +27,15 @@ class ResolutionTests(unittest.TestCase):
         self.assertEqual(1, host._validate_semantic_frame.call_count)
 
     def test_payment_roundtrip_and_blink(self):
-        card = NS(object_id="card", logical_object_id="card@2", zone="stack")
+        card = NS(object_id="card", logical_object_id="card@2", zone="stack", owner="A")
         payment = SpellManaSpentCounts.from_payment(card, {"W": 2, "G": 1})
-        item = NS(kind="spell", card_object_id="card", mana_spent_counts=payment,
-                  context={"mana_spent_total": 3})
-        host = NS(state=NS(cards={"card": card}, players={"A": None}))
+        item = NS(ref="S1", kind="spell", card_object_id="card", mana_spent_counts=payment,
+                  context={"mana_spent_total": 3, "cast_origin": "hand"})
+        history = NS(schema_version=1, turn_sequence=1, events=(
+            NS(kind="spell_cast", actor="A", origin="hand", object_incarnation="card@2"),
+        ))
+        host = NS(state=NS(cards={"card": card}, players={"A": None}, stack=[item],
+                           turn_history=history, turn_sequence=1))
         receipt = entry.CastSpellReceipt("A", "hand", "A", "S1", "card@2")
         departure = NS(origin="stack", logical_object_id="card@2")
         with patch("quorune.rules.unpaid_creature_entry.reader_present", return_value=True), \

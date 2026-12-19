@@ -83,6 +83,8 @@ class CharacteristicState:
         default=(), init=False, repr=False, compare=False
     )
     _copied_static_tracking: bool = field(default=False,init=False,repr=False,compare=False)
+    _unresolved_power: bool = field(default=False, init=False, repr=False, compare=False)
+    _unresolved_toughness: bool = field(default=False, init=False, repr=False, compare=False)
 
     def snapshot(
         self, *, _ordered_categories=None, _ordered_prohibited=None, _retain_activated_models=False,
@@ -733,6 +735,8 @@ def _edit_printed_text(state: CharacteristicState, old: str, new: str) -> None:
     # A layer-six grant may already be appended to a projected display.
     # Only the executable prefix belongs to the underlying printed program.
     if state._display_only and not state.executable_text:
+        if domain is None:
+            state.text = edit(state.text)
         return
     if state.executable_text and state.text.startswith(state.executable_text + "\n"):
         executable = edit(state.executable_text)

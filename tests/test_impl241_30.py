@@ -22,7 +22,8 @@ def begin(host):
 
 def optional_program():
     schema = {"modes": {"first": {"groups": []}}, "min_modes": 0, "max_modes": 1}
-    return SimpleNamespace(target_schema=schema, capability_dependencies=(optional_trigger_mode_capability(schema),))
+    return SimpleNamespace(event="trigger.test", target_schema=schema,
+                           capability_dependencies=(optional_trigger_mode_capability(schema),))
 
 
 class PlacementTests(unittest.TestCase):

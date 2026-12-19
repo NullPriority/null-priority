@@ -15,15 +15,14 @@ from quorune.semantic_runtime.action_permissions import GrantedKind
 from quorune.zone_object_state import mark_fixed_zone_cast_designation
 
 
-_runtime = fixture.FixedZoneCastLifecycleRuntimeTests
-
-
 class StageTests(unittest.TestCase):
+    _runtime = fixture.FixedZoneCastLifecycleRuntimeTests
     setUpClass = classmethod(_runtime.setUpClass.__func__)
     tearDownClass = classmethod(_runtime.tearDownClass.__func__)
     session = _runtime.session
     add_card = _runtime.add_card
     prepare_main = staticmethod(_runtime.prepare_main)
+    del _runtime
 
     def test_main_only_and_wrong_actor(self):
         session = self.session(27301, players=3)

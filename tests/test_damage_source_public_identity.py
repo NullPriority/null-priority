@@ -317,6 +317,8 @@ class LiveDamageSourceTests(DamageReplacementPipelineBase):
         redirection = DamageRedirectionEffect(
             redirection_id="move", destination=DamageSubject("B", "player", "B"), label="Redirect", **shared,
         )
+        from dataclasses import replace
+
         engine.move_card(card.object_id, "graveyard", reason="former source", log=False)
         def current_rows():
             return tuple(obj for obj in engine._semantic_choice_object_rows("A", EFFECT)
@@ -327,12 +329,26 @@ class LiveDamageSourceTests(DamageReplacementPipelineBase):
 
         self.assertEqual((), current_rows())
         self.assertEqual((), refs())
+        # CR 400.7: a shield bound to the prior battlefield incarnation must not
+        # expose a new graveyard incarnation (see test_repair288_target.py).
         engine.state.damage_prevention_shields.append(shield)
+        self.assertEqual((), current_rows())
+        self.assertEqual((), refs())
+        engine.state.damage_prevention_shields.clear()
+        current_chosen = replace(
+            chosen,
+            logical_object_id=card.logical_object_id,
+            zone=card.zone,
+            identity_keys=(f"{card.logical_object_id}|{card.zone}",),
+        )
+        current_shield = replace(shield, chosen_source=current_chosen)
+        current_redirection = replace(redirection, chosen_source=current_chosen)
+        engine.state.damage_prevention_shields.append(current_shield)
         row, = current_rows()
         self.assertEqual("graveyard", row.zone)
-        self.assertNotEqual(chosen.logical_object_id, row.logical_object_id)
+        self.assertEqual(current_chosen.logical_object_id, row.logical_object_id)
         self.assertEqual((row.ref,), refs())
-        engine.state.damage_redirections.append(redirection)
+        engine.state.damage_redirections.append(current_redirection)
         self.assertEqual((row.ref,), refs())
         engine.state.damage_prevention_shields.clear()
         self.assertEqual((row.ref,), refs())

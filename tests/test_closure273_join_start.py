@@ -112,7 +112,7 @@ class StartTests(unittest.TestCase):
             return register(*args)
 
         with patch("quorune.rules.activated_companion.register_companion",
-                   side_effect=lambda *args: events.append("companion" + args[3].seat)), patch.object(
+                   side_effect=lambda *args, **kwargs: events.append("companion" + args[3].seat)), patch.object(
                    commander, "_register_commander_deck", side_effect=designate), patch(
                    "quorune.rules.name_stickers.registration",
                    side_effect=lambda *args, **kw: events.append("sheet" + kw["seat"])):

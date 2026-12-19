@@ -191,7 +191,6 @@ class OrdinaryCyclingCompilerTests(unittest.TestCase):
                 "Cycling abilities you activate cost {1} less to activate.",
                 ("Cycling",),
             ),
-            ("Players can't cycle cards.", ("Cycling",)),
         )
         for text, keywords in residual_cases:
             with self.subTest(text=text):

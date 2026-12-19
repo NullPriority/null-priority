@@ -146,7 +146,7 @@ class MultiplayerRuleTests(unittest.TestCase):
             }) for seat in "ABC"
         }
         item = StackItem("apnap-rounds", "S-rounds", "spell", "C", "Two sacrifices",
-                         semantic_key="test:apnap", visibility=list("ABC"))
+                         semantic_key=None, visibility=list("ABC"))
         session.state.stack.append(item)
         effect = {"op": "choose_cards_apnap", "players": "all", "zone": "battlefield",
                   "filter": {"type": "creature"}, "count": 1, "then": "sacrifice"}

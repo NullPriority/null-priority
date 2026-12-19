@@ -830,7 +830,7 @@ class PlanarTable:
         elif orders is not None:
             raise ValueError("No departure walk to order")
         staged = _stage_host(host)
-        remove_walks = any(not card.phenomenon for card in lost.values())
+        remove_walks = any(not card.phenomenon and card.position is Position.FACE_UP for card in lost.values())
         walks = self._walk_rollers()
         if remove_walks:
             for key in walks:
@@ -839,10 +839,11 @@ class PlanarTable:
                     raise ValueError("Ambiguous departing planeswalking ability")
         retained = []
         for item in staged.state.stack:
-            if remove_walks and item.stack_id in walks:
+            if item.stack_id in walks:
                 if not self._walk_item(item, item.stack_id) or item.controller != walks[item.stack_id]:
                     raise ValueError("Invalid departing planeswalking ability")
-                continue
+                if remove_walks:
+                    continue
             origin = lost.get(item.source_object_id)
             if origin and origin.phenomenon and item.kind in ("triggered_ability", "activated_ability"):
                 # A spell or a foreign generation cannot inherit an exception
@@ -970,8 +971,28 @@ class MeleeOpening:
         scheduler = deepcopy(self.marker_plan)
         if scheduler is not None:
             scheduler.depart((seat,))
+            holders = scheduler.live_holders()
+            remaining_numbers = {
+                number for number, turn in scheduler.markers.items()
+                if turn.holder in scheduler.live
+            }
+            previous_numbers = tuple(
+                number for number, turn in self.marker_plan.markers.items()
+                if turn.holder in self.marker_plan.live
+            )
+            owners = tuple(
+                owner_seat for number, owner_seat in zip(previous_numbers, self._owners())
+                if number in remaining_numbers
+            )
+            if len(owners) != len(holders):
+                raise ValueError("Departed active marker retained its planar source")
+            retained_owners = set(owners)
+            zones = tuple(_bottom_zone(z, z.placed) if z.owner not in retained_owners else z
+                          for z in self.zones if z.owner != seat)
+        else:
+            holders = tuple(s for s in self.holders if s != seat)
+            owners = tuple(s for s in self._owners() if s != owner)
         result = MeleeOpening(tuple(s for s in self.order if s != seat),
-                              tuple(s for s in self.holders if s != seat),
-                              zones, scheduler, tuple(s for s in self._owners() if s != owner))
+                              holders, zones, scheduler, owners)
         result.sources()
         return result

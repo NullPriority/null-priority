@@ -37,6 +37,7 @@ class ActivatedCompanionTests(InheritedNativeFixture, unittest.TestCase):
                     **command, "_mana_replacement_selections": journal,
                 })
             self.assertEqual(before, authoritative_state_hash(game.state))
+        game.state.pending_decision = None
         commit_companion_action(engine, seat="A", response=command)
         role = game.state.players["A"].stats[ROLE_FIELD]
         self.assertTrue(role["used"])

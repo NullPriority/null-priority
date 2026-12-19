@@ -73,7 +73,10 @@ class Allies(TestCase):
 
     def test_prevention_recipient_rechecked(self):
         state = self.host.state
-        effect = NS(effect_id="prevention.shield:one", controller="a", conditions={"target": {}})
+        from quorune.replacement.operations import PreventAmount
+        effect = NS(effect_id="prevention.shield:one", source_id="prevention:one", controller="a",
+                    conditions={"target": {}}, planar_origin=False,
+                    operations=(PreventAmount(1),), decline_operations=())
         state.damage_prevention_shields = [effect]
         event = seal_damage_influence(state, Event(dict(
             combat=True, source_controller="c", target_kind="player", target="b",

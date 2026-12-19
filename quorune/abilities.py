@@ -909,8 +909,9 @@ def activation_origin_allowed(ability: ActivatedAbility, zone: str) -> bool:
     try:
         return zone in _ability_zones(
             line=ability.oracle_line, cost_text=ability.cost_text,
-            keyword_prefix=None, keywords=(), discard_source=ability.discard_source,
-            declared=ability.zones, exile_source=ability.exile_source,
+            keyword_prefix="forecast" if ability.forecast else None, keywords=(),
+            discard_source=ability.discard_source,
+            declared=None, exile_source=ability.exile_source,
             battlefield_payment=ability.tap_source or ability.untap_source or ability.sacrifice_source,
         )
     except ValueError:
@@ -952,7 +953,7 @@ def _ability_zones(
         "this ability does not function ", lower_line,
     )
     lower_line = re.sub(
-        r"\bthis ability does not function (?=(?:your |the )?(?:graveyard|hand|library|exile|command zone|battlefield|stack)\b)",
+        r"\bthis ability does not function (?=(?:(?:your|the|a|an|any|its owner[’']s) )?(?:graveyard|hand|library|exile|command zone|battlefield|stack|ante)\b)",
         "this ability does not function in ", lower_line,
     )
     allowed = declared
@@ -968,10 +969,17 @@ def _ability_zones(
             denied.update(choices)
     # An explicit scope cannot make an impossible source payment legal.
     required = set()
-    if prefix == "channel" or ("channel" in keyword_set and lower_line.startswith("channel")):
+    if (
+        prefix == "channel"
+        or ("channel" in keyword_set and lower_line.startswith("channel"))
+        or re.match(r"^(?:channel|ninjutsu|[a-z -]*cycling)\b", lower_line)
+    ):
         required.add("hand")
-    if discard_source or prefix in {"cycling", "forecast"}:
+    if discard_source or prefix in {"cycling", "forecast"} or re.match(r"^forecast\b", lower_line):
         required.add("hand")
+    if re.match(r"^commander ninjutsu\b", lower_line):
+        ninjutsu_origins = ("hand", "command")
+        allowed = ninjutsu_origins if allowed is None else tuple(z for z in allowed if z in ninjutsu_origins)
     from .fixed_mana_abilities import HAND_EXILE_MANA_COSTS
 
     if lower_cost in HAND_EXILE_MANA_COSTS:
@@ -993,9 +1001,11 @@ def _ability_zones(
             if exile_source is False:
                 raise ValueError("Missing source exile payment")
             allowed = origins if allowed is None else tuple(z for z in allowed if z in origins)
-    if any(keyword in keyword_set for keyword in {"unearth", "encore", "scavenge", "embalm", "eternalize"}):
-        if any(lower_line.startswith(keyword) for keyword in {"unearth", "encore", "scavenge", "embalm", "eternalize"}):
-            required.add("graveyard")
+    if (
+        any(keyword in keyword_set for keyword in {"unearth", "encore", "scavenge", "embalm", "eternalize"})
+        and any(lower_line.startswith(keyword) for keyword in {"unearth", "encore", "scavenge", "embalm", "eternalize"})
+    ) or re.match(r"^(?:unearth|encore|scavenge|embalm|eternalize)\b", lower_line):
+        required.add("graveyard")
     # CR 113.6m includes movement instructed by a delayed trigger.
     # Match only known prefixes that cannot put the source in that zone.
     # A sacrifice, blink or departure of an enchanted object stays outside
@@ -1671,7 +1681,8 @@ def _parse_activated_line(
     # Preserve actual activations whose effects contain the same headings.
     introduction = re.compile(
         r"^(?:when|whenever|at (?:the beginning|the end) of|"
-        r"choose (?:one|two|three|any number|one or more|up to two)(?: of the following)?)\b", re.I,
+        r"choose (?:one or both|one that hasn['’]t been chosen|one or more|one|two|three|four|"
+        r"any number|up to (?:two|three|four))(?: of the following)?)\b", re.I,
     )
     # An ability word can introduce a triggered paragraph as well.
     if introduction.match(line) or introduction.match(_strip_keyword_prefix(line.partition(":")[0])[0]):

@@ -60,7 +60,10 @@ class PaymentTests(unittest.TestCase):
             ref.card.zone = zone
             spell = ref.spell if zone == "stack" else None
             price = _ReferencedManaCost.read(ref.host, ref.card, spell=spell).ordinary_payment()
-            receipt = pay_for_cost(game.engine, "A", price, {"allow_mana_abilities": False})
+            payment_opts = {"allow_mana_abilities": False}
+            if generic == 3:
+                payment_opts.update(pay="manual", payment={"G": 1, "C": 3})
+            receipt = pay_for_cost(game.engine, "A", price, payment_opts)
             self.assertEqual(1, receipt.spent["G"])
             self.assertEqual(generic, receipt.spent["C"])
             if spell:

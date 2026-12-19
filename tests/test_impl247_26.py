@@ -52,7 +52,12 @@ class IndependentConcessionTests(unittest.TestCase):
         self.assertEqual("C", session.state.priority_player)
 
     def test_private_discard_resumes_and_replays_without_leaking_the_prompt(self):
+        from copy import deepcopy
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameState
+
         session = self.window(cleanup=True)
+        initial_state = deepcopy(session.state.to_dict())
         original = session.state.pending_decision
         ref = original.payload_by_actor["A"]["hand"][0]["id"]
         previous = session.engine.permissions.capability_for("pilot:A")
@@ -69,10 +74,13 @@ class IndependentConcessionTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:C", self.leave(session)).ok)
         result = session.act("pilot:A", {"action": "discard", "cards": [ref]})
         self.assertTrue(result.ok, result.summary)
-        replay = self.window(cleanup=True)
+        replay_engine = CommanderEngine(
+            session.engine.card_db, GameState.from_dict(deepcopy(initial_state)), session.engine.semantics,
+        )
+        replay_engine.permissions.reissue_pending()
         count, digest = _apply_replay_commands(
-            replay.engine, session.commands, replay.engine.semantics,
-            verify=True, capability_profile=replay.state.config.review_profile,
+            replay_engine, session.commands, replay_engine.semantics,
+            verify=True, capability_profile=replay_engine.state.config.review_profile,
             require_runtime_provenance=True,
         )
         self.assertEqual(2, count)
@@ -123,18 +131,26 @@ class IndependentConcessionTests(unittest.TestCase):
         self.assertEqual({}, session.decisions[-1]["decision_context"])
 
     def test_replay_rejects_changed_departing_actor_before_mutation(self):
+        from copy import deepcopy
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameState
+
         session = self.window()
+        initial_state = deepcopy(session.state.to_dict())
         self.assertTrue(session.act("pilot:C", self.leave(session)).ok)
         forged = {**session.commands[-1], "actor": "A"}
-        replay = self.window()
-        before = authoritative_state_hash(replay.state)
+        replay_engine = CommanderEngine(
+            session.engine.card_db, GameState.from_dict(deepcopy(initial_state)), session.engine.semantics,
+        )
+        replay_engine.permissions.reissue_pending()
+        before = authoritative_state_hash(replay_engine.state)
         with self.assertRaisesRegex(ValueError, "Malformed self-concession"):
             _apply_replay_commands(
-                replay.engine, [forged], replay.engine.semantics, verify=True,
-                capability_profile=replay.state.config.review_profile,
+                replay_engine, [forged], replay_engine.semantics, verify=True,
+                capability_profile=replay_engine.state.config.review_profile,
                 require_runtime_provenance=True,
             )
-        self.assertEqual(before, authoritative_state_hash(replay.state))
+        self.assertEqual(before, authoritative_state_hash(replay_engine.state))
 
     def test_departing_controller_cannot_answer_protected_cleanup(self):
         session = self.window(cleanup=True, controlled=True)

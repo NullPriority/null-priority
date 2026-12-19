@@ -524,14 +524,20 @@ class SourceNameStickerTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         game = self.replay(game, load=True)
         current = game.state.cards[card.object_id]
-        self.assertEqual((original,), placements(current))
+        self.assertEqual(1, len(placements(current)))
+        self.assertEqual((original.sticker, original.position),
+                         (placements(current)[0].sticker, placements(current)[0].position))
+        self.assertGreater(placements(current)[0].timestamp, original.timestamp)
         base = game.engine._effective_card_data(current, maximum_layer=Layer.COPY)
         self.assertEqual("Isamaru, Hound of Konda", base["name"])
         for before, expected in (("Solo", "Solo Hot Dog"), ("", "Hot Dog"),
                                  (base["name"], "Isamaru, Hound Hot Dog of Konda")):
             evaluated = evaluate_card_characteristics(current, {**base, "name": before})
             self.assertEqual(expected, evaluated["name"])
-            self.assertEqual((original,), placements(current))
+            self.assertEqual(1, len(placements(current)))
+        self.assertEqual((original.sticker, original.position),
+                         (placements(current)[0].sticker, placements(current)[0].position))
+        self.assertGreater(placements(current)[0].timestamp, original.timestamp)
         with self.assertRaises(GameRuleError):
             resolve_sticker(game.engine, command)
 

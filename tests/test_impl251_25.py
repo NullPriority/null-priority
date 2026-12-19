@@ -79,7 +79,7 @@ class CoupledCastTests(InheritedNativeFixture, unittest.TestCase):
     def test_later_x_enables_both_exile_modes_and_rejects_stale_pair(self):
         game, source, hidden = self.world(2512501)
         victim = self.add(game.engine, "Grizzly Bears", seat="B")
-        cards = [self.add(game.engine, "Generic Bound Plains", seat=seat, zone="graveyard")
+        cards = [self.add(game.engine, "Generic Bound Plains", seat=seat, zone="graveyard", ref=f"grave-{seat}")
                  for seat in ("C", "D")]
         self.start(game, mana={"C": 4})
         command = self.command(

@@ -52,6 +52,8 @@ class StickerTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(game.engine, fixture.SOURCE, ref="first")
         next_card = self.add(game.engine, fixture.SOURCE, ref="next")
         first.controller = "B"
+        game.state.players["A"].zones["battlefield"].remove(first.object_id)
+        game.state.players["B"].zones["battlefield"].append(first.object_id)
         owner = game.state.players["A"]
         owner.stats[ACCESS] = limited_registration(opened=[SHEET], chosen=[SHEET])
         owner.counters["ticket"] = 2

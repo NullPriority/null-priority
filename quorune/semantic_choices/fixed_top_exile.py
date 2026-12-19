@@ -263,6 +263,8 @@ def _complete_offer(continuation, response, query):
     if len(matches) != 1:
         raise SemanticChoiceError("Select one current exiled card and cost")
     chosen = matches[0]
+    if cast.get("card") not in (None, chosen["card"]):
+        raise SemanticChoiceError("The selected card does not match the casting option")
     candidates = [(owner, identity) for owner, identity in rows if identity.ref == chosen["card"]]
     if len(candidates) != 1:
         raise SemanticChoiceError("The casting option lost its captured exile incarnation")

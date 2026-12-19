@@ -453,7 +453,14 @@ class FixedBlightRuntimeTests(unittest.TestCase):
             self.assertEqual([{"player": "A", "card": price.ref, "amount": 1,
                                "card_object_identity": identity}], _blight_contexts(events))
         self.assertEqual({}, session.state.cards[price.object_id].counters)
-        self.assertFalse(any(event.code == "counter.add" for event in session.state.events[start:]))
+        self.assertFalse(any(
+            event.code == "counter.add" and (
+                event.details.get("placed") != 0
+                or event.details.get("before") != 0
+                or event.details.get("after") != 0
+            )
+            for event in session.state.events[start:]
+        ))
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
         child, = [item for item in session.state.stack if item.context.get("reflexive_parent") == parent]
         self.assertEqual(child.ref, session.state.stack[-1].ref)

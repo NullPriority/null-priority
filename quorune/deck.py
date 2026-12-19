@@ -390,7 +390,8 @@ def _construction_issue(card: CardRecord, *, supplemental=False, circled=False, 
     from .characteristic_evaluation import type_parts
 
     # A printed choice cannot be inferred from produced_mana or deck metadata.
-    if card.name == "Cryptic Spires" and not circled:
+    oracle_lines = (card.oracle_text or "").splitlines()
+    if "As you create your deck, circle two of the colors below." in oracle_lines and not circled:
         return "Cryptic Spires requires unsupported circled colors during deck construction"
     lines = card.type_line.split("//")
     lines.extend(face.get("type_line") or "" for face in card.faces)
@@ -400,7 +401,7 @@ def _construction_issue(card: CardRecord, *, supplemental=False, circled=False, 
 
     special = supplementary_card(card)
     for line in lines:
-        types, subtypes, _ = type_parts(line)
+        types = type_parts(line.partition("—")[0])[0]
         if "conspiracy" in types and not (draft_reserve and is_conspiracy(card)):
             return f"{card.name} is a conspiracy and cannot occupy a deck slot"
         if unpaired_kindred(types):

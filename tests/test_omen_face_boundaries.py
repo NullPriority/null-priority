@@ -47,7 +47,7 @@ class OmenFaceBoundaryTests(actions.OptionalResultFollowupFixture, unittest.Test
         self.assertEqual(before, authoritative_state_hash(s.state))
         s.state.cast_face_offers_version = 1
         self.assertEqual(
-            {"charring bite": self.name},
+            {"charring bite": "Charring Bite"},
             engine._semantic_choice_canonical_names({"card_name": "Charring Bite"}),
         )
 

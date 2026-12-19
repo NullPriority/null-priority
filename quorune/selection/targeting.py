@@ -1594,6 +1594,7 @@ class TargetSelectionOwnerMixin:
             from .copy_targets import _groups_for_plan, _announced_snapshot
             grouped, _ = _groups_for_plan(
                 self, plan, item.targets, item.context.get("target_groups", {}),
+                fix_counts=False,
             )
             history = item.context.get("target_snapshots", {})
             snapshots = {ref: _announced_snapshot(self, history, ref) for ref in item.targets}

@@ -194,7 +194,7 @@ class UmbraArmorRepresentationTests(unittest.TestCase):
 
     def test_current_aura_relationship_keeps_source_and_recipient_ability_loss_distinct(self):
         recipient = CardInstance(object_id="body", ref="C", oracle_id="body", printed_name="Body",
-                                 owner="A", controller="A", zone="battlefield")
+                                 owner="A", controller="A", zone="battlefield", attachments=["aura"])
         aura = CardInstance(object_id="aura", ref="U", oracle_id="aura", printed_name="Aura",
                             owner="B", controller="B", zone="battlefield", attached_to="body")
         rows = {"aura": {"type_line": "Enchantment — Aura", "ability_fragments": (UmbraArmorSpec(),)},

@@ -273,7 +273,8 @@ class GameFrame:
             if (parent.game_id != saved.state.game_id or parent.game_over
                     or parent.players != saved.state.players or parent.cards != saved.state.cards):
                 raise ValueError("Leave collection changed suspended game objects")
-            if (parent.stack != old_stack or parent.priority_player is not None
+            if (parent.stack != old_stack or parent.revision != saved.state.revision
+                    or parent.priority_player is not None
                     or parent.pending_decision or parent.cards.get(uid) != card):
                 raise ValueError("Parent leave triggers must stay deferred")
             seat = source.controller if source.zone == "battlefield" else source.owner
@@ -416,7 +417,7 @@ class GameFrame:
         self._verify_child(Position(current, self.opening.setup), current.revision)
         if (host.state is not current or current.game_id != self._identity
                 or current.turn_order != list(self.opening.setup.turn_order)
-                or current.started or current.stack or current.priority_player is not None
+                or current.started or current.game_over or current.stack or current.priority_player is not None
                 or current.pending_decision is not None):
             raise ValueError("Restart triggers must wait for first priority")
 
@@ -475,23 +476,25 @@ class GameFrame:
         if any(value != state.config.opening_hand_size for value in sizes.values()):
             raise ValueError("Per-seat mulligan hand sizes are unavailable")
         engine = CommanderEngine(card_db, state, semantics)
-        if self._restart_instruction is not None:
+        short = tuple(seat for seat, player in state.players.items()
+                      if len(player.zones["library"]) < sizes[seat])
+        if self._restart_instruction is not None or short:
             from .turn_step_owner import TurnStepOwner
 
             frame = self
-            short = tuple(seat for seat, player in state.players.items()
-                          if len(player.zones["library"]) < sizes[seat])
 
-            class RestartTurnOwner(TurnStepOwner):
+            class FrameOpeningTurnOwner(TurnStepOwner):
                 def start_first_turn(self):
                     # All mulligans and opening hand actions have completed.
-                    frame._finish_restart(self._host, tail)
-                    # Preserve opening failures across mulligan resets until the normal SBA.
+                    if frame._restart_instruction is not None:
+                        frame._finish_restart(self._host, tail)
+                    # CR 728.3 and CR 730.3: preserve opening draw failures across
+                    # mulligan resets until the first upkeep state-based action check.
                     for seat in short:
                         self.state.players[seat].attempted_empty_draw = True
                     super().start_first_turn()
 
-            engine.turn_steps = RestartTurnOwner(engine)
+            engine.turn_steps = FrameOpeningTurnOwner(engine)
         engine._deal_opening_hands()
         return engine
 

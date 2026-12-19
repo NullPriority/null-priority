@@ -57,7 +57,7 @@ class EntryOrderTests(unittest.TestCase):
         self.assertEqual({"first": 6, "second": 9}, stamps)
         card.zone_timestamp = stamps["first"]
         owner._renew_stickers(card)
-        self.assertEqual([(0, 8), (1, 7)], [(row.position, row.timestamp) for row in placements(card)])
+        self.assertEqual([(0, 8), (1, 7)], [(row.position, row.timestamp) for row in sorted(placements(card), key=lambda r: r.position)])
         self.assertEqual(9, host.state.timestamp_sequence)
 
     def test_strict_version(self):

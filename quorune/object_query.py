@@ -673,7 +673,8 @@ def _native_object_table(rows, need_keywords, need_state, need_counters):
     facts = []
     for row in rows:
         if (type(row) is not ObjectQueryResult
-                or not all(type(getattr(row, name)) is str for name in ("owner", "controller", "ref", "zone"))
+                or not all(type(getattr(row, name)) is str for name in ("owner", "ref", "zone"))
+                or not (row.controller is None or type(row.controller) is str)
                 or not all(type(term) is str for values in (
                     row.types, row.subtypes, row.supertypes, row.colors,
                 ) for term in values)
@@ -696,7 +697,7 @@ def _native_object_table(rows, need_keywords, need_state, need_counters):
             counters, total = numeric_counters
         facts.append({
             "row": (row.zone, row.types, row.subtypes, row.supertypes, row.colors, row.phased_out),
-            "owner": row.owner, "controller": row.controller, "reference": row.ref,
+            "owner": row.owner, "controller": "" if row.controller is None else row.controller, "reference": row.ref,
             "commander": row.commander, "token": row.token, "tapped": row.tapped,
             "known_to_actor": row.known_to_actor, "mana_value": row.mana_value,
             "keyword_types": tuple(keyword_type_terms(row.keywords)) if need_keywords else (),
@@ -707,8 +708,21 @@ def _native_object_table(rows, need_keywords, need_state, need_counters):
     return _quorune_rules_native.ObjectTable(facts)
 
 
+def _has_empty_controller_filter(spec: ObjectQuerySpec) -> bool:
+    return (
+        spec.controller == ""
+        or "" in spec.excluded_controllers
+        or any(
+            isinstance(part, ObjectQuerySpec) and _has_empty_controller_filter(part)
+            for part in spec.any_of
+        )
+    )
+
+
 def _query_objects_native(rows, spec):
     if type(spec) is not ObjectQuerySpec or any(getattr(spec, name) != default for name, default in _OTHER_SPEC_FIELDS):
+        return None
+    if _has_empty_controller_filter(spec):
         return None
     if type(spec.mana_value_max) is int and abs(spec.mana_value_max) >= 2**53:
         return None

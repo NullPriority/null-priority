@@ -65,5 +65,5 @@ class OrderingTests(unittest.TestCase):
         game = fixture.engine(True)
         game._eliminate_players(["B"], reason="conceded")
         fixture.apply_result(game, result="draw")
-        self.assertEqual(list("DE"), list(game.active_seats))
+        self.assertEqual(list("CDE"), list(game.active_seats))
         self.assertFalse(game.state.game_over)

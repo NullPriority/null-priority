@@ -20,6 +20,7 @@ CONTROLLED_ATTACHMENT_PROTECTION_HANDLER = "continuous.attached.source-chosen-co
 CONTROLLED_ATTACHMENT_PROTECTION_VERSION = 5
 PROTECTION_ATTACHMENT_CUTOFF_FIELD = "controlled_protection_attachment_cutoff"
 _BATCH_ENTRIES = ContextVar("controlled_protection_batch_entries", default=None)
+_COMMITTING_ENTRY = ContextVar("committing_protection_batch_entry", default=None)
 
 
 class RetentionKind(Enum):
@@ -119,9 +120,27 @@ def simultaneous_protection_attachment_entries(state, entries):
         _BATCH_ENTRIES.reset(marker)
 
 
+@contextmanager
+def committing_simultaneous_attachment(state, card):
+    marker = _COMMITTING_ENTRY.set((state, card.object_id))
+    try:
+        yield
+    finally:
+        _COMMITTING_ENTRY.reset(marker)
+
+
 def simultaneous_attachment_protection_sources(state, entering):
     active = _BATCH_ENTRIES.get()
-    if active is None or active[0] is not state or entering.zone == "battlefield" or entering.object_id not in active[1]:
+    committing = _COMMITTING_ENTRY.get()
+    same_commit = (
+        committing is not None and committing[0] is state
+        and committing[1] == entering.object_id and entering.attached_to is None
+    )
+    if (
+        active is None or active[0] is not state
+        or (entering.zone == "battlefield" and not same_commit)
+        or entering.object_id not in active[1]
+    ):
         return frozenset()
     # Only grants already materialized during this batch can affect later entrants.
     return frozenset(

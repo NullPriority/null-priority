@@ -155,8 +155,9 @@ class DraftRegistration:
                 raise ValueError("Changed physical draft roster")
             reserve, = board.sides
             indexes = choices[actor]
-            if type(indexes) is not tuple or any(type(i) is not int or not 0 <= i < len(reserve)
-                                                or cards[reserve[i]] is None for i in indexes):
+            if (type(indexes) is not tuple or len(set(indexes)) != len(indexes)
+                    or any(type(i) is not int or not 0 <= i < len(reserve)
+                           or cards[reserve[i]] is None for i in indexes)):
                 raise ValueError("Expected conspiracy reserve slots")
             seats.append(Seat(actor, sideboard=tuple(cards[i] for i in reserve if cards[i] is not None),
                               selected=tuple(cards[reserve[i]].uid for i in indexes)))

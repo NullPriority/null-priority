@@ -161,8 +161,15 @@ def dynamic_entry_counter_amount(
     # Use the same live incarnation for every price and X reader. A card
     # elsewhere cannot inherit a stale stack row, even by physical ID.
     try:
-        item = live_spell_for_card(host, card, entry=True) if card.zone == "stack" else None
-        payment = resolving_spell_payment(card, item)
+        cards = getattr(host.state, "cards", None)
+        current = cards.get(card.object_id) if cards is not None else None
+        target = (current if current is not None and current is not card
+                  and current.zone == card.zone and current.logical_object_id == card.logical_object_id
+                  and getattr(current, "ref", None) == getattr(card, "ref", None)
+                  and getattr(current, "owner", None) == getattr(card, "owner", None)
+                  else card)
+        item = live_spell_for_card(host, target, entry=True) if card.zone == "stack" else None
+        payment = resolving_spell_payment(target, item)
     except (AttributeError, ValueError) as exc:
         raise EntryCounterError("Invalid resolving spell or payment identity") from exc
     was_cast = item is not None and item.kind == "spell"

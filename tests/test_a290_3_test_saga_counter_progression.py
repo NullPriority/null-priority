@@ -158,5 +158,5 @@ class SagaCounterProgressionTests(unittest.TestCase):
             dispatch_saga_chapters(engine, saga, previous_lore=previous, trigger_batch=batch)
             self.assertEqual(
                 [f"saga.chapter.{n}" for n in expected],
-                [item.normalized_event_id for item in batch],
+                [item.context["event"] for item in batch],
             )

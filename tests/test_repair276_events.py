@@ -29,8 +29,12 @@ class EventTests(unittest.TestCase):
         self.assertEqual(("A", False), (observer.controller, observer.phased_out))
 
     def test_registration(self):
-        row = NS(trigger_id="one", ref="DT1", active=True, event_kind="step.begin")
-        other = NS(trigger_id="two", ref="DT1", active=True, event_kind="life.gained")
+        row = NS(trigger_id="one", ref="DT1", active=True, once=False, event_kind="step.begin",
+                 created_turn_sequence=1, expires_turn_sequence=None, stack_template={},
+                 source_logical_object_id="s@1", source_object_id="s")
+        other = NS(trigger_id="two", ref="DT1", active=True, once=False, event_kind="life.gained",
+                   created_turn_sequence=1, expires_turn_sequence=None, stack_template={},
+                   source_logical_object_id="s@1", source_object_id="s")
         emit = Mock()
         host = NS(state=NS(delayed_triggers=[row, other], turn_sequence=1),
                   _dispatch_semantic_event=emit, _semantic_pause_annotation=lambda: "paused")
@@ -39,16 +43,28 @@ class EventTests(unittest.TestCase):
         emit.assert_not_called()
         self.assertTrue(row.active and other.active)
         other.active = False
+        other.ref = "DT2"
         self.assertFalse(collect_trigger_items(host, "step.begin", {}))
         emit.assert_called_once()
 
     def test_committed_group(self):
-        card = NS(object_id="a", logical_object_id="new", zone="hand", zone_change_counter=2)
-        departure = NS(origin="graveyard", logical_object_id="old")
-        event = NS(object_id="a", previous_logical_object_id="old", origin="graveyard",
-                   current_logical_object_id="new", destination="hand", zone_change_counter=2)
+        card = NS(object_id="a", ref="A", owner="A", logical_object_id="new", zone="hand",
+                  controller="A", zone_change_counter=2, is_token=False, is_card_object=True, counters={})
+        departure = NS(origin="graveyard", logical_object_id="old", controller="A",
+                       attachments=(), attached_to=None, counters={}, characteristics={}, copy_snapshot=None)
+        event = NS(object_id="a", card_ref="A", owner="A", previous_logical_object_id="old", origin="graveyard",
+                   current_logical_object_id="new", destination="hand", previous_controller="A",
+                   current_controller="A", zone_change_counter=2, token=False, card_object=True,
+                   current_counters=None, previous_attachments=(), previous_attached_to=None,
+                   previous_counters={}, previous_characteristics={}, previous_copy_snapshot=None,
+                   cast_option=None, paid_entry_copy=None, multikicker_paid=None,
+                   declared_cast_costs=None, putting_player=None,
+                   source_entry_cast_information=None, source_entry_x_information=None,
+                   paid_alternative_entry_information=None)
         pending = []
-        for group in ([], [event, event], [event, NS(object_id="x")]):
+        other = copy(event)
+        other.object_id = "x"
+        for group in ([], [event, event], [event, other]):
             with self.assertRaises(StateInvariantError):
                 dispatch_committed_batch_zone_events(NS(), [(card, departure)] * 2, group,
                                                      trigger_batch=pending)

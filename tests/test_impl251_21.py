@@ -179,7 +179,7 @@ class PlanarDispatch(unittest.TestCase):
         opened = PlanarSetup.finish_opening(plan, game)
         slots = {card.uid: self.slots for seat in seats for card in seat.supplement}
         planes = PlanarState.from_opening(opened, printed=slots)
-        table = PlanarTable(opened, planes, game.game_id, game.config.seed)
+        table = PlanarTable(opened, planes, game.game_id, game.config.seed, opening=(opened, planes))
         game.started = True
         game.turn_sequence = 1
         game.current_turn = TurnEntry("one", a)

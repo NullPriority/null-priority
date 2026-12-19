@@ -17,8 +17,9 @@ from quorune.selection import searching, targeted_search_round as rounds
 class TransformTests(unittest.TestCase):
     def test_incoming_before_publication(self):
         from contextlib import ExitStack
-        card = NS(object_id="a")
-        host = NS(state=NS(cards={"a": card}), semantics=NS(programs_for_event=lambda _: ("key",)),
+        card = NS(object_id="a", zone="graveyard", phased_out=False)
+        host = NS(state=NS(cards={"a": card}, day_night=None),
+                  semantics=NS(programs_for_event=lambda _: (NS(key="key", active_zone="graveyard", provenance={}),)),
                   _log=lambda *args, **kw: None, _semantic_event_sources=lambda **kw: ())
         events = []
         host._dispatch_semantic_event = lambda *args, **kw: events.append("event")

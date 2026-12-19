@@ -9,8 +9,8 @@ from quorune.manifest import library_face_down_annotations, manifest_turn_up_spe
 
 class ManifestFrontTests(unittest.TestCase):
     def setUp(self):
-        self.front = {"type_line": "Creature", "mana_cost": "{0}"}
-        self.back = {"type_line": "Creature", "mana_cost": "{G}"}
+        self.front = {"name": "Front", "type_line": "Creature", "mana_cost": "{0}"}
+        self.back = {"name": "Back", "type_line": "Creature", "mana_cost": "{G}"}
         self.record = SimpleNamespace(oracle_id="fixture", layout="modal_dfc",
                                       faces=(self.front, self.back))
         self.host = SimpleNamespace(

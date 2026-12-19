@@ -12,7 +12,7 @@ class RangeTests(unittest.TestCase):
     def setUp(self):
         self.ring = InfluenceSnapshot(tuple("ABCD"), (1,) * 4)
         self.sources = tuple(N(controller=c, object_id=c, zone="battlefield") for c in "CABD")
-        self.host = N(state=N(influence_snapshot=self.ring, players=tuple("ABCD")),
+        self.host = N(state=N(influence_snapshot=self.ring, players=tuple("ABCD"), cards={}),
                       active_seats=tuple("ABCD"), _semantic_event_sources=lambda: self.sources,
                       _dispatch_semantic_event=Mock())
 
@@ -35,7 +35,8 @@ class RangeTests(unittest.TestCase):
         self.assertEqual(self.host._dispatch_semantic_event.call_args.args[1]["causing_player"], "B")
 
     def test_frames(self):
-        move = N(previous_controller="A", current_controller="C")
+        move = N(object_id="x", previous_controller="A", current_controller="C", origin="battlefield",
+                 destination="battlefield", previous_characteristics={}, current_characteristics={})
         zone._dispatch_before_move(self.host, zone.DepartureTriggerSnapshot(self.sources),
                                    "permanent.leave", {}, [], occurrence=move)
         zone._dispatch_after_move(self.host, "permanent.enter", {}, [], move)
@@ -50,7 +51,9 @@ class RangeTests(unittest.TestCase):
         self.host._type_parts = lambda line: ((line,), (), ())
         for melee in (False, True):
             self.host.state.influence_snapshot = InfluenceSnapshot(tuple("ABCD"), (1,) * 4, True, melee)
-            zone._dispatch_after_move(self.host, "permanent.enter", {}, [], N(current_controller="A"))
+            zone._dispatch_after_move(self.host, "permanent.enter", {}, [],
+                                      N(object_id="x", current_controller="A", destination="battlefield",
+                                        current_characteristics={}))
             call = self.host._dispatch_semantic_event.call_args
             self.assertEqual(plane in call.kwargs["sources"], not melee)
 

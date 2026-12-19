@@ -26,7 +26,7 @@ class CombatBoundaryTests(unittest.TestCase):
                 game.state.combat.attackers_declared = True
                 if case in ("protected", "self_protected"):
                     siege = attacks.DeclareAttackersRuleTests.token(
-                        engine, "Siege", type_line="Token Battle ? Siege", keywords=(),
+                        engine, "Siege", type_line="Token Battle \u2014 Siege", keywords=(),
                     )
                     recipient = AttackingEntryRecipient(siege.ref, siege.logical_object_id)
                     if case == "self_protected":

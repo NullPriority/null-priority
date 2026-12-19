@@ -52,7 +52,7 @@ def original_copy_groups(host: CopyTargetHost, schema: Mapping[str, Any], modes:
     return _groups_for_plan(host, plan, targets, groups)[0]
 
 
-def _groups_for_plan(host, plan, targets, groups):
+def _groups_for_plan(host, plan, targets, groups, *, fix_counts: bool = True):
     if not isinstance(groups, Mapping):
         raise GameRuleError("Original target groups must be a mapping")
     if groups:
@@ -70,6 +70,12 @@ def _groups_for_plan(host, plan, targets, groups):
     from .target_validation import validate_target_distinctness
 
     validate_target_distinctness(plan, result)
+    if not fix_counts:
+        for group in plan.groups:
+            count = len(result[group.group_id])
+            if not group.min_targets <= count <= group.max_targets:
+                raise GameRuleError("Original copied target count is unavailable")
+        return result, plan
     return result, _fixed_copy_plan(plan, result)
 
 

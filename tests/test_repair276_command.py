@@ -51,7 +51,7 @@ class CommandRepair(unittest.TestCase):
         first, second = host.schemes.exposed
         trigger = host.state.pending_trigger_batches[0].items[0]
         self.assertEqual(trigger.source_object_id, first.source)
-        self.assertEqual(trigger.context["subject"], second.source)
+        self.assertEqual(trigger.payload["context"]["subject"], second.source)
         for source in (first.uid, second.source):
             with self.assertRaises(ValueError):
                 host._motion_trigger(source, "A", "watch", second.source)

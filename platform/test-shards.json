@@ -1151,6 +1151,7 @@
       "test_cumulative_alternative_mana_upkeep",
       "test_curse_of_verbosity",
       "test_damage_then_same_target_attack_requirement",
+      "test_damage_tier3_capabilities",
       "test_dark_realms_loyalty",
       "test_darkness_crystal_linked",
       "test_deadly_tempest",
@@ -1375,7 +1376,8 @@
       "test_upkeep_hand_differences",
       "test_upkeep_life_or_tap",
       "test_variable_subset_discard_draw",
-      "test_ward_waterbend"
+      "test_ward_waterbend",
+      "test_wave_b2i_numbers_ending_attack_range"
     ],
     "functional-03": [
       "test_a290_1_test_fixed_choose_one_modal_spells",
@@ -1969,6 +1971,8 @@
       "test_ur_dragon_c10",
       "test_vault_mana_value_reveal",
       "test_ward_sacrifice",
+      "test_wave_b1c_untap_and_keywords",
+      "test_wave_b2j_variants_teams_casting",
       "test_whole_hand_discard",
       "test_worldslayer_source_exclusion",
       "test_zenos_transform_win",
@@ -2270,7 +2274,9 @@
       "test_umbra_armor",
       "test_upkeep_player_loss_counter",
       "test_variable_actual_life_transfer",
-      "test_void_counter_play"
+      "test_void_counter_play",
+      "test_wave_b1d_case_gift_transform",
+      "test_wave_b2k_general_costs_expansion"
     ],
     "functional-06": [
       "test_a290_3_test_casualty_compiler",
@@ -2567,6 +2573,8 @@
       "test_unpreventable_damage_permissions",
       "test_untapped_opponent_entry_tap_or_token",
       "test_upkeep_random_discard",
+      "test_wave_b2d_morph_sectors_craft_exchange",
+      "test_wave_b2m_ten_sections",
       "test_whole_hand_mana",
       "test_zero_mana_damage_and_life_gain_permission"
     ],
@@ -3165,6 +3173,8 @@
       "test_virtue_of_courage",
       "test_wall_of_frost",
       "test_waterbender_ascension",
+      "test_wave_b2e_subgame_restart_stickers",
+      "test_wave_b2n_tail_sweep_a",
       "test_zone_trigger_events"
     ],
     "functional-09": [
@@ -3460,6 +3470,8 @@
       "test_veil_color_spell_protection",
       "test_wakka_source_counter_receipt",
       "test_waterbend",
+      "test_wave_b2g_abilities_mana",
+      "test_wave_b2o_tail_sweep_b",
       "test_wild_ricochet",
       "test_windswift_slice",
       "test_wizard_conditional_cast_modes",
@@ -4060,6 +4072,8 @@
       "test_variant_spec_obligations",
       "test_verity_circle",
       "test_vote",
+      "test_wave_b2h_planar",
+      "test_wave_b2q_model_variants",
       "test_zenos_linked_card"
     ],
     "functional-12": [

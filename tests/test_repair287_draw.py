@@ -48,6 +48,28 @@ class SkipTests(InheritedNativeFixture, unittest.TestCase):
     setUpClass = classmethod(skips.StaticStepSkipNativeTests.setUpClass.__func__)
     first_main = skips.StaticStepSkipNativeTests.first_main
 
+    def advance_main(self, session, seat):
+        for _ in range(120):
+            if (session.state.active_player, session.state.phase) == (seat, "precombat_main"):
+                return
+            decision = session.state.pending_decision
+            self.assertIsNotNone(decision)
+            principal = session.pending_principals()[0]
+            if decision.kind == "cleanup.discard":
+                ctx = session.packet(principal, full=True)["decision"]["ctx"]
+                command = {"action_id": "discard", "cards": [row["id"] for row in ctx["hand"][:ctx["count"]]]}
+            elif decision.kind == "priority":
+                command = {"action_id": "pass"}
+            elif decision.kind == "combat.attackers":
+                command = {"action_id": "attack", "attackers": {}}
+            elif decision.kind == "combat.blockers":
+                command = {"action_id": "block", "blocks": {}}
+            else:
+                self.fail("Unexpected decision: " + decision.kind)
+            result = session.act(principal, command)
+            self.assertTrue(result.ok, result.summary)
+        self.fail(f"Failed to reach {seat} precombat_main")
+
     def test_spell_mixed_skip_orders_replay(self):
         text = "Target player skips their next turn. That player skips their next turn, then loses 3 life."
         effects = resolving_skip_spell_effects(text)
@@ -69,6 +91,7 @@ class SkipTests(InheritedNativeFixture, unittest.TestCase):
                 key = "fixture:mixed-skip"
                 engine.semantics.put(SemanticProgram(
                     key=key, ability_id=key, label=text, effects=[],
+                    target_schema=engine.semantics.get(item.semantic_key).target_schema,
                     trust_level="provisional", requires_arbiter=True,
                 ))
                 item.semantic_key = key
@@ -95,8 +118,8 @@ class SkipTests(InheritedNativeFixture, unittest.TestCase):
                 remaining, = session.state.scheduled_turn_skips
                 self.assertEqual((grant.grant_id, 1), (remaining.grant_id, remaining.spec.count))
                 session = self.replay(session, load=True)
-                self.first_main(session, "D")
-                self.first_main(session, "C")
+                self.advance_main(session, "D")
+                self.advance_main(session, "C")
                 self.assertFalse(session.state.scheduled_turn_skips)
                 self.assertEqual(37, session.state.players["B"].life)
                 self.assertFalse(any(row.get("kind") == "turn.skip.then_lose_life"

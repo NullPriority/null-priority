@@ -288,6 +288,11 @@ class PawprintModeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, bounce)
         self.assert_closed(game, copier)
         game.state.players["B"].mana_pool.update({"R": 2, "U": 1})
+        game.engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        game.state.priority_player = None
+        game.engine._grant_priority("A")
+        game.engine.pump()
         self.checkpoint(game)
         action = self.action(game, "A", source)
         modes = ["mode_2", "mode_2_repeat_2"]

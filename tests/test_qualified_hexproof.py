@@ -210,6 +210,7 @@ class QualifiedHexproofTests(unittest.TestCase):
         target = self.add(game.engine, "Nevinyrral, Urborg Tyrant", ref="protected-zombie")
         icy = self.add(game.engine, "Icy Manipulator", seat="B")
         walker = self.add(game.engine, "Generic Qualified Hexproof Planeswalker", seat="B")
+        walker.counters["loyalty"] = 3
         self.assertTrue(self.binding(game, target)["strict_capability_ready"])
         self.prepare(game, actor="B", active="B", mana={"C": 1})
         self.checkpoint(game)
@@ -233,6 +234,7 @@ class QualifiedHexproofTests(unittest.TestCase):
     def test_actual_planeswalker_ability_is_blocked_but_colorless_artifact_ability_is_allowed(self):
         session=self.session(750150);target=self.add(session.engine,'Eradicator Valkyrie')
         walker=self.add(session.engine,'Generic Qualified Hexproof Planeswalker',seat='B')
+        walker.counters["loyalty"] = 3
         icy=self.add(session.engine,'Icy Manipulator',seat='B')
         self.prepare(session,actor='B',active='B',mana={'C':1});self.checkpoint(session)
         self.assertTrue(self.binding(session,walker)['strict_capability_ready'])

@@ -70,7 +70,8 @@ class KeywordWindows(unittest.TestCase):
         # Rebuild only the fixture database. The second keyword goes through
         # ordinary compilation, trigger discovery, ordering and payment.
         folder = Path(f.temporary.name)
-        data = json.loads((ROOT / "tests/fixtures/gravestorm-cards.json").read_text(encoding="utf-8"))
+        from scripts.compact_ci_dependencies import read_card_fixture
+        data = read_card_fixture(ROOT / "tests/fixtures/gravestorm-cards.json")
         source = next(row for row in data["cards"] if row["name"] == "Follow the Bodies")
         source["name"] = "Twin Investigation"
         source["oracle_id"] = "00000000-0000-4000-8000-000026869001"

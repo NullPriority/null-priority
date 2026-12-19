@@ -31,7 +31,11 @@ class OriginAndTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 engine.change_control(uid, "B", reason="Borrow the registered permanent")
                 with self.assertRaisesRegex(GameRuleError, "abort return"):
                     with engine.transaction():
-                        engine.move_card(uid, "hand", log=False)
+                        card = engine.state.cards[uid]
+                        selections = ()
+                        if uid == commander:
+                            selections = (f"decline:rule.commander-zone-replacement:{card.commander_designation_id}:{card.logical_object_id}",)
+                        engine.move_card(uid, "hand", log=False, replacement_selections=selections)
                         self.assertIn(uid, engine.state.players["C"].zones["hand"])
                         self.assertNotIn(uid, engine.state.players["B"].zones["hand"])
                         raise GameRuleError("abort return")

@@ -85,10 +85,34 @@ def commit_companion_action(host,*,seat,response):
         if (type(expiry) is not int or host.state.revision not in {expiry,expiry+1}
                 or str(supplied)!=replace(offer,expiry_revision=expiry).fingerprint):
             raise GameRuleError('The advertised companion action is stale')
-    journal=response.get('_mana_replacement_selections') or {}
-    if not isinstance(journal,Mapping):raise GameRuleError('Companion replacement journal is malformed')
-    rows=[value for key,value in journal.items() if type(key) is str and key.startswith('zone.change:') and key.endswith(':'+card.ref)]
-    if len(rows)>1 or any(not isinstance(row,(tuple,list)) for row in rows):
+    if '_mana_replacement_selections' not in response:
+        journal={}
+    else:
+        journal=response['_mana_replacement_selections']
+        if not isinstance(journal,Mapping):raise GameRuleError('Companion replacement journal is malformed')
+    from ..mana_mode_effects import mana_damage_event_belongs_to_payment, mana_result_event_belongs_to_payment
+    from .mana_life_result import mana_life_event_belongs_to_payment
+    from .mana_point_result import mana_counter_event_belongs_to_payment
+    payment_id=response.get('_mana_payment_id')
+    has_payment=type(payment_id) is str and bool(payment_id)
+    rows=[]
+    for key,value in journal.items():
+        if type(key) is not str:
+            raise GameRuleError('Companion replacement journal is malformed')
+        if key.startswith('zone.change:'):
+            parts=key.split(':')
+            if (len(parts)!=4 or not (parts[1].isascii() and parts[1].isdigit())
+                    or not (parts[2].isascii() and parts[2].isdigit())
+                    or parts[3]!=card.ref or not isinstance(value,(tuple,list))):
+                raise GameRuleError('Companion movement replacement journal is malformed')
+            rows.append(value)
+        elif not (has_payment and (
+                mana_result_event_belongs_to_payment(key,payment_id)
+                or mana_life_event_belongs_to_payment(key,payment_id)
+                or mana_counter_event_belongs_to_payment(key,payment_id)
+                or mana_damage_event_belongs_to_payment(key,payment_id))):
+            raise GameRuleError('Companion replacement journal contains an unexpected event')
+    if len(rows)>1:
         raise GameRuleError('Companion movement replacement journal is malformed')
     clear_mana_undo_stack(host.state.players[seat].stats)
     paid=host._pay_for_cost(seat,REQUIREMENTS,response,spend_context=None)

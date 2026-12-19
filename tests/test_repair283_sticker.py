@@ -52,6 +52,8 @@ class Placement(InheritedNativeFixture, unittest.TestCase):
         a = self.add(game.engine, fixture.SOURCE, ref="first")
         b = self.add(game.engine, fixture.SOURCE, ref="second")
         a.controller = "B"
+        game.state.players["A"].zones["battlefield"].remove(a.object_id)
+        game.state.players["B"].zones["battlefield"].append(a.object_id)
         grant = slots.Marker(SHEET, slots.MarkerKind.ABILITY, 1)
         game.state.players["A"].counters["ticket"] = 3
         game.state.players["B"].counters["ticket"] = 7

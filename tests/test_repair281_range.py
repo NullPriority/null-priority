@@ -18,6 +18,7 @@ class RangeTests(TestCase):
     def test_repair281_range_RangeTests_boundary(self):
         fixture = fixtures.RuntimeRange()
         host = fixture.start()
+        saved_ref = host.next_reference
         host.state.players["B"].in_game = False
         previous = host.state.to_dict()
         fixture.advance(host)
@@ -35,6 +36,7 @@ class RangeTests(TestCase):
         self.assertEqual(legacy, GameState.from_dict(legacy).to_dict())
         legacy.pop("influence_turn_marker")
         host.state = GameState.from_dict(legacy)
+        host.next_reference = saved_ref
         self.assertFalse(influence_snapshot(host.state).reaches("A", "C"))
         fixture.advance(host)
         self.assertEqual(current, host.state.to_dict())

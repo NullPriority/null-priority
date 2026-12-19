@@ -64,7 +64,7 @@ class RandomMethodAgreement:
                 or any(type(p) is not str or not p for p in participants + self.approvals)
                 or len(set(participants)) != len(participants)
                 or sorted(participants) != sorted(self.approvals) or actor not in participants
-                or type(self.outcomes) is not tuple or len(self.outcomes) != len(expected)
+                or type(self.outcomes) is not tuple or not self.outcomes or len(self.outcomes) != len(expected)
                 or any(type(a) is not type(b) or a != b for a, b in zip(self.outcomes, expected))
                 or type(self.weights) is not tuple or len(self.weights) != len(expected)
                 or any(type(w) is not int or w <= 0 or w != self.weights[0] for w in self.weights)):

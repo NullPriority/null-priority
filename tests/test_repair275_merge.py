@@ -19,7 +19,7 @@ class MergeTests(unittest.TestCase):
         part = NS(object_id="part", zone="battlefield", face_down=True, is_card_object=True)
         plan = ZoneMovePlan(part, "hand", "hand", "battlefield", True, None, "", None,
                             None, None, None, None)
-        group = NS(plan=plan, subject=NS(component_destinations={"part": "library"}))
+        group = NS(plan=plan, subject=NS(component_destinations={"part": "library"}, position=None))
         physical = _component_move_plan(state, group, part)
         self.assertEqual(("library", False, True), (physical.destination,
                          physical.origin_identity_public, physical.reveal_face_down_departure))
@@ -58,7 +58,9 @@ class MergeTests(unittest.TestCase):
                   _effective_card_data=lambda *a, **kw: row)
         spec = NS(exception=TokenCopyExceptionSpec(), conditional_vanishing=False,
                   conditional_exception=None, legendary_snow=False, retains_color=False)
-        with patch("quorune.face_down_copy._status_mask", return_value={"text": ""}):
+        mask = {"name": "", "mana_cost": "", "mana_value": 0, "card_types": ["Creature"],
+                "power": 2, "toughness": 2, "colors": [], "abilities": [], "text": ""}
+        with patch("quorune.face_down_copy._status_mask", return_value=mask):
             values = entry_copy._copiable_values(host, donor, spec)
         self.assertNotIn("secret", repr(values))
         self.assertEqual([], values["produced_mana"])

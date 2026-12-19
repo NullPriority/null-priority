@@ -6,7 +6,7 @@ from quorune.attachments import (
 )
 from quorune.aura.runtime import aura_resolution_move_kwargs
 from quorune.copied_token_aura_entry import CopiedAuraTokenSelection
-from quorune.enchant_spec import SimpleEnchantSpec
+from quorune.enchant_spec import SimpleEnchantSpec, enchant_spec_to_dict
 from quorune.model import CardInstance
 from quorune.rules.attachment_actions import artifact_attachment_is_legal
 from quorune.token_creation import TokenCreationError, _preflight_aura_token_specs
@@ -35,7 +35,7 @@ class AttachmentRepair(TestCase):
         self.assertIsNone(attachment_target_ref(self.cards, players, self.source))
 
     def test_stack_single_ref(self):
-        context = {"aura_spell": True, "aura_enchant_spec": SimpleEnchantSpec("creature").to_dict()}
+        context = {"aura_spell": True, "aura_enchant_spec": enchant_spec_to_dict(SimpleEnchantSpec("creature"))}
         for targets, expected in [(["T"], "T"), (["T", "S"], None), ([None], None), ([1], None)]:
             result = aura_resolution_move_kwargs(SimpleNamespace(context=context, targets=targets))
             self.assertEqual(result["aura_target_ref"], expected)

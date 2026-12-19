@@ -1150,8 +1150,38 @@ def _compile_face(
 ) -> OracleFaceIR:
     nodes: list[OracleNode] = []
     residuals: list[OracleResidual] = []
-    (card_types, permanent, spell, support_source_is_permanent,
-     source_attachment_relation) = _face_type_context(type_line)
+    try:
+        (card_types, permanent, spell, support_source_is_permanent,
+         source_attachment_relation) = _face_type_context(type_line)
+    except ValueError as exc:
+        span = SourceSpan(start=0, end=len(type_line), line=1)
+        residual_id = _residual(
+            residuals,
+            kind="unrecognized_type_line",
+            text=type_line,
+            span=span,
+            reason=str(exc) or "printed type line is not recognized",
+            blockers=("unrecognized_type_line",),
+        )
+        return OracleFaceIR(
+            face_id=face_id,
+            face_name=face_name,
+            oracle_text=oracle_text,
+            nodes=(
+                OracleNode(
+                    node_id=f"{face_id}:type",
+                    kind="static_ability",
+                    text=type_line,
+                    span=span,
+                    active_zone="unknown",
+                    event="unresolved",
+                    lowerable=False,
+                    exact=False,
+                    residual_ids=(residual_id,),
+                ),
+            ),
+            residuals=tuple(residuals),
+        )
     contextual_effect_template, contextual_trigger_effect_template = _contextual_effect_templates(
         support_source_is_permanent, tuple(sorted(card_types)), source_attachment_relation, record=record, face_name=face_name)
     (material_rows, leveler_context, station_context, cipher_context, compile_inner,

@@ -32,9 +32,10 @@ class LayerFamilyTests(unittest.TestCase):
         for active in (effect, ContinuousEffect.from_dict(saved)):
             def initial():
                 types, terms, supers = type_parts(printed)
+                stat = 2 if "creature" in types else None
                 return CharacteristicState(
                     name="Frost" if "Snow" in printed else "Snow in the name", controller="B", card_types=types, subtypes=terms,
-                    supertypes=supers,
+                    supertypes=supers, power=stat, toughness=stat,
                 )
 
             native = continuous_native.evaluate_static_layers(

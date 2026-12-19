@@ -9,6 +9,7 @@ from quorune.errors import GameRuleError
 from quorune.face_down_characteristics_model import reveal_face_down_results
 from quorune.face_down_copy import current_face_down_copy_values
 from quorune.rules.morph_actions import build_turn_face_up_offers
+from quorune.turn_priority_owner import inspection_telemetry_scope
 
 
 class PaidFaceTests(unittest.TestCase):
@@ -25,7 +26,8 @@ class PaidFaceTests(unittest.TestCase):
         engine = session.engine
         manifested = method == "manifest"
         card = f.add_card(session, name="Riftburst Hellion", ref="HIDDEN",
-                          zone="library" if manifested else "hand")
+                          zone="library" if manifested else "hand",
+                          promote_exact_capability_declarations=True)
         if manifested:
             spell = f.add_card(session, name="Soul Summons", ref="SUMMON")
             library = engine.state.players["B"].zones["library"]
@@ -42,7 +44,16 @@ class PaidFaceTests(unittest.TestCase):
             self.assertTrue(result.ok, result.summary)
             f.resolve_spell_with_passes(session, spell)
         else:
-            f.cast_face_down(session, card, method=method)
+            with inspection_telemetry_scope(engine.state):
+                action = next(
+                    value for value in engine._priority_action_hints(card.controller)["actions"]
+                    if value["id"] == f"cast-{method}:{card.ref}"
+                )
+            result = session.act("pilot:" + card.controller, {"action_id": action["id"]})
+            self.assertTrue(result.ok, result.summary)
+            f.resolve_spell_with_passes(session, card)
+            self.assertEqual("battlefield", card.zone)
+            self.assertTrue(card.face_down)
         return session, card
 
     def interrupted(self, method):
@@ -54,9 +65,10 @@ class PaidFaceTests(unittest.TestCase):
         self.assertEqual("2", values["power"])
         self.assertEqual(method == "disguise", bool(values["keywords"]))
         self.assertNotIn(card.printed_name, json.dumps(values))
-        offer = next(row for row in engine._priority_action_hints("B")["actions"]
-                     if row["id"].startswith("turn-face-up:" + card.ref)
-                     and row["method"] == method)
+        with inspection_telemetry_scope(engine.state):
+            offer = next(row for row in engine._priority_action_hints("B")["actions"]
+                         if row["id"].startswith("turn-face-up:" + card.ref)
+                         and row["method"] == method)
         response = {"action_id": offer["id"], "pay": "auto"}
         before = fixtures.authoritative_state_hash(engine.state)
         events = []

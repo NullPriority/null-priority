@@ -88,7 +88,8 @@ class ImportTests(unittest.TestCase):
             self.build(dict(row, type_line="Tribal — Elf"))
 
     def test_circled(self):
-        self.build(dict(name="Cryptic Spires", oracle_id="o", type_line="Land"))
+        self.build(dict(name="Cryptic Spires", oracle_id="o", type_line="Land",
+                        oracle_text="As you create your deck, circle two of the colors below."))
         with CardDatabase(self.path) as db:
             entry = DeckEntry("Cryptic Spires", circled=("B", "R"))
             card = DeckEntry(**entry.to_dict()).printed_record(db)
@@ -98,6 +99,26 @@ class ImportTests(unittest.TestCase):
             entry.quantity = 2
             with self.assertRaises(ValueError):
                 entry.printed_record(db)
+
+    def test_commander_registration_preserves_circled_colors(self):
+        from quorune.commander import _register_commander_deck
+        from quorune.deck import DeckDefinition
+        from quorune.model import GameConfig, PlayerState
+
+        self.build(dict(name="Cryptic Spires", oracle_id="o", type_line="Land",
+                        oracle_text="As you create your deck, circle two of the colors below."))
+        with CardDatabase(self.path) as db:
+            deck = DeckDefinition(
+                name="circled-test",
+                commanders=[],
+                entries=[DeckEntry("Cryptic Spires", circled=("B", "R"))],
+            )
+            player = PlayerState(seat="A", name="A", life=40)
+            cards = {}
+            _register_commander_deck(db, None, deck, GameConfig(), player, ["A", "B"], cards, {})
+            self.assertEqual(1, len(cards))
+            registered = next(iter(cards.values()))
+            self.assertEqual(("B", "R"), registered.initial_identity.printed)
 
     def test_command_names(self):
         from quorune.ring_model import RingEmblemState, RingStateError

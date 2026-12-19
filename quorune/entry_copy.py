@@ -221,6 +221,8 @@ def entry_copy_view(card, values, *, tapped=False):
                   attached_to=None, transform_count=0, source_continuity=None,
                   tapped=tapped, face_down=False, phased_out=False, phasing_record=None,
                   counters={}, keyword_counter_timestamps={}, marked_damage=0, deathtouch_damage=False)
+    if doors:
+        status["zone"] = "battlefield"
     return replace(card, annotations=annotations, active_face=values.get(COPIABLE_FACE_FIELD),
                    **{f.name: status[f.name] for f in fields(card) if f.name in status})
 

@@ -157,7 +157,7 @@ class EntryTests(unittest.TestCase):
         for origin in ("hand", "stack"):
             card = SimpleNamespace(ref="private", owner="A", zone=origin, logical_object_id="old")
             state = SimpleNamespace(cards={"key": card})
-            event = ReplaceableEvent(event_id="entry", kind="zone.change",
+            event = ReplaceableEvent(event_id="entry", kind="zone.change", affected_player=None,
                                      affected_object=AffectedObject("key", "A", "A"),
                                      payload={"object_ref": card.ref, "origin": origin, "logical_object_id": "old"})
             batch = ReplacementEventBatch("batch", (event,), ("A", "B"))

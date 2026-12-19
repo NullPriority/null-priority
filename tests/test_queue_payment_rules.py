@@ -74,7 +74,7 @@ class QueuePaymentRules(unittest.TestCase):
                 self.assertEqual(("battlefield", zone), (source.zone, material.zone))
                 paid = engine._pay_ability_choice_costs("B", source, ability, {"cost_cards": [material.ref]})
                 self.assertEqual([material.object_id], paid)
-                _commit_source_cost(engine, source, ability, {}, actor="B")
+                _commit_source_cost(engine, source, ability, {}, actor="B", source_incarnation=source.logical_object_id)
                 self.assertEqual(("exile", "exile"), (source.zone, material.zone))
                 exiled = source.logical_object_id
                 engine.apply_effect({"op": "return_transformed", "card": source.ref}, actor="B")

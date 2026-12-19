@@ -747,6 +747,9 @@ class StationRuntimeTests(unittest.TestCase):
             "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
         )
         self.assertTrue(result.ok, result.summary)
+        worker = engine.state.cards[worker.object_id]
+        other = engine.state.cards[other.object_id]
+        source = engine.state.cards[source.object_id]
         self.assertTrue(worker.tapped)
         self.assertFalse(other.tapped)
         projector = StateProjector(self.db, engine.state)

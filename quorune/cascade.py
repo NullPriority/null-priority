@@ -172,7 +172,8 @@ class CascadeWindow:
         if self.candidate is not None and (not self.cards or self.cards[-1] != self.candidate):
             raise GameRuleError("Cascade candidate must be the last exile")
         if (len({card.object_id for card in self.cards}) != len(self.cards)
-                or len({card.ref for card in self.cards}) != len(self.cards)):
+                or len({card.ref for card in self.cards}) != len(self.cards)
+                or len({card.logical_object_id for card in self.cards}) != len(self.cards)):
             raise GameRuleError("Cascade window has repeated exile incarnations")
 
     def current(self, host: CascadeHost, *, strict: bool) -> tuple[list[CardInstance], CardInstance | None]:

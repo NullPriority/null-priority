@@ -34,7 +34,7 @@ class SharedCombat(unittest.TestCase):
     def test_damage(self):
         sides = EngineCombatDamageQuery(self.host).shared_combat()
         attacker = CombatDamageParticipant("a", "a", "B", 2, 2, 0, frozenset(), True)
-        blocker = replace(attacker, object_id="b", reference="b", controller="D")
+        blocker = replace(attacker, object_id="b", reference="b", logical_object_id="b", controller="D")
         target = CombatDamageRecipient("C", "player:C", "C", "player", True, defending_player="C")
         snapshot = CombatDamageSnapshot(
             "step", 0, False, "A", (attacker, blocker), (CombatAttackRelationship("a", target),),

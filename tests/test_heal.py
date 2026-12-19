@@ -160,3 +160,68 @@ class HealTests(DamageReplacementPipelineBase):
         self.assertEqual(1, separate.marked_damage)
         self.assertEqual({"+1/+1": 10}, subject.counters)
         self.assertEqual(expected, committed_permanent_damage_totals(result.events))
+
+    def test_apply_heal_dispatch_privacy_and_mutation_guards(self):
+        from unittest.mock import patch
+
+        from quorune.effect_runtime.damage_life_and_turns import _apply_heal
+        from quorune.errors import GameRuleError
+
+        engine, subject, other = self.marked_pair()
+        subject.deathtouch_damage = True
+        for bad in (
+            {"op": "heal", "target": subject.ref, "passive": "yes"},
+            {"op": "heal", "target": "", "passive": True},
+            {"op": "heal", "target": subject.ref, "passive": True, "extra": 1},
+            {"op": "other", "target": subject.ref, "passive": True},
+        ):
+            before = authoritative_state_hash(engine.state)
+            with self.subTest(bad=bad), self.assertRaises(GameRuleError):
+                _apply_heal(engine, bad, actor="A", operation="heal", reason="bad")
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(GameRuleError):
+            _apply_heal(engine, {"op": "heal", "target": subject.ref, "passive": False},
+                        actor="D", operation="heal", reason="inactive")
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        snapshot = checkpoint_envelope(engine.state)
+        replayed = CommanderEngine(self.db, GameState.from_dict(snapshot["state"]), engine.semantics)
+        for host in (engine, replayed):
+            removed = _apply_heal(
+                host, {"op": "heal", "target": subject.ref, "passive": True},
+                actor="A", operation="heal", reason="dispatch heal",
+            )
+            self.assertEqual(3, removed)
+            live = host.state.cards[subject.object_id]
+            self.assertEqual((0, True), (live.marked_damage, live.deathtouch_damage))
+            self.assertEqual(1, host.state.cards[other.object_id].marked_damage)
+            event = host.state.events[-1]
+            self.assertEqual(("damage.healed", "B"), (event.code, event.actor))
+            for viewer in ("pilot:A", "pilot:B", "pilot:C"):
+                serialized = json.dumps([StateProjector(self.db, host.state)._obj(live, viewer), event.details])
+                self.assertNotIn(subject.object_id, serialized)
+                self.assertNotIn(subject.logical_object_id, serialized)
+        self.assertEqual(authoritative_state_hash(engine.state), authoritative_state_hash(replayed.state))
+
+        def mutant_clear_deathtouch(card):
+            removed = card.marked_damage
+            card.marked_damage = 0
+            card.deathtouch_damage = False
+            return removed
+
+        with patch("quorune.damage_results._remove_marked_damage", side_effect=mutant_clear_deathtouch):
+            eng2, subj2, _ = self.marked_pair()
+            subj2.deathtouch_damage = True
+            _apply_heal(eng2, {"op": "heal", "target": subj2.ref, "passive": True},
+                        actor="A", operation="heal", reason="mutant")
+            with self.assertRaises(AssertionError):
+                self.assertTrue(subj2.deathtouch_damage)
+
+        with patch("quorune.damage_results._damage_subject",
+                   side_effect=lambda host, oid, logical_object_id: host.state.cards[oid]):
+            eng3, subj3, _ = self.marked_pair()
+            subj3.zone_change_counter += 2
+            with self.assertRaises(AssertionError):
+                with self.assertRaises(DamageResultError):
+                    heal_permanent(eng3, HealIntent(subj3.object_id, subj3.logical_object_id))

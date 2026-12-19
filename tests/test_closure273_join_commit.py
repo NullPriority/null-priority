@@ -61,7 +61,7 @@ class JoinCommit(unittest.TestCase):
 
     def test_reveal(self):
         host = SimpleNamespace(seats=["A", "B", "C", "D"])
-        card = SimpleNamespace(zone="exile", object_kind="card", face_down=True, known_to=["A"])
+        card = SimpleNamespace(zone="exile", object_kind="card", face_down=True, known_to=["A"], annotations={})
         with patch.object(commit, "_face_down_method_spec_from_details", return_value=object()):
             commit._reveal_cast_source(host, card, {})
         self.assertTrue(card.face_down)

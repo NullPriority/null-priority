@@ -23,7 +23,7 @@ class SchemeRoutes(unittest.TestCase):
             plan = VariantSetup.resolve(Profile.RUMBLE, seats, seed)
             starters.add(plan.first)
             state = host.state
-            state.config = replace(state.config, seed=seed)
+            state.config = replace(state.config, seed=seed, vanguard_modifiers=None)
             state.turn_order = list(plan.turn_order)
             current = SchemeEngine(host.card_db, state, plan=plan, catalog=host._texts)
             self.assertFalse(current.scheme_view()["shared_turns"])

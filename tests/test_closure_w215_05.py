@@ -137,7 +137,7 @@ class SeparateTriggers(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         helper.order_triggers(session)
         self.assertEqual(3, len(session.state.stack))
-        self.assertEqual(2, len({item.source_ability_id for item in session.state.stack
+        self.assertEqual(2, len({item.semantic_key for item in session.state.stack
                                  if item.kind == "triggered_ability"}))
         for payment in ("W", "decline"):
             if getattr(session.state.pending_decision, "kind", None) != "semantic.choice":

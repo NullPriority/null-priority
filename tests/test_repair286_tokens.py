@@ -79,7 +79,7 @@ class TokenTests(InheritedNativeFixture, unittest.TestCase):
                                             characteristics=override, **args)
             self.assertEqual({"artifact", "kindred"}, effects.call_args.args[2])
             self.assertEqual({"clue"}, effects.call_args.args[3])
-        exception = TokenCopyExceptionSpec(add_card_types=("Artifact",))
+        exception = TokenCopyExceptionSpec(add_card_types=("artifact",))
         for line in ("Land", "Instant", "Kindred Sorcery"):
             image["characteristics"]["type_line"] = line
             self.assertIsNone(_recipe_snapshot(engine, image, exception, spell=True))

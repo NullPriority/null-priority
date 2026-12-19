@@ -41,11 +41,26 @@ class Session(unittest.TestCase):
             f.draft.prepare_commander(f.db, builds)
 
     def test_journal(self):
+        from unittest.mock import patch
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameState
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.session import CommanderSession, _compile_session_rules, _state_projector
+
         cards = self.fixture.db.cards
         cards["Lead"] = replace(cards["Lead"], mana_cost="{0}", toughness="0")
         cards["Wastes"] = replace(cards["Wastes"], oracle_text="{T}: Add {C}{C}.",
                                   produced_mana=("C",))
-        game = self.fixture.open_table()
+        self.fixture.db.lookup = lambda name, fuzzy=False: cards[name]
+        self.fixture.db.rulings = lambda _record: ()
+        registry = _compile_session_rules(
+            self.fixture.db, (("Wastes",),), load_default_capability_registry(), "commander_review",
+        )
+        with patch("quorune.session._compile_session_rules", return_value=registry):
+            game = CommanderSession.create_private_commander_draft(
+                self.fixture.db, self.fixture.draft, self.fixture.builds,
+            )
+        snapshot = json.loads(json.dumps(game.state.to_dict()))
         keep_all(game)
 
         def act(**payload):
@@ -86,7 +101,8 @@ class Session(unittest.TestCase):
         self.assertTrue(card(land).tapped)
         self.assertEqual([physical_cast_count(game.state, seat, card(k)) for k in (first, other)], [2, 1])
 
-        replay = self.fixture.open_table()
+        replay_engine = CommanderEngine(self.fixture.db, GameState.from_dict(snapshot), registry)
+        replay = CommanderSession(self.fixture.db, replay_engine, _state_projector(self.fixture.db, replay_engine))
         for row in json.loads(json.dumps(list(game.commands))):
             result = replay.act(row["principal"], {"action": row["action"], **row["normalized_payload"]})
             self.assertTrue(result.ok, result.summary)

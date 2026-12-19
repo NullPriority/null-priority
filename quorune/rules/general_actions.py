@@ -23,7 +23,9 @@ def dilemmas_this_turn(state: GameState, seat: str) -> int:
         raise ValueError("Unknown mode chooser")
     chosen = set()
     for event in reversed(state.events):
-        if event.turn_sequence != state.turn_sequence:
+        if event.turn_sequence > state.turn_sequence:
+            raise ValueError("Modal choice event is from a future turn")
+        if event.turn_sequence < state.turn_sequence:
             break
         if event.actor != seat or event.code not in {"stack.cast", "stack.activate", "stack.trigger"}:
             continue

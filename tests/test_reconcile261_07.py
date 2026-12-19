@@ -43,11 +43,11 @@ class BandEffectTests(InheritedNativeFixture, unittest.TestCase):
         expected = {oid: [] for oid in self.ids}
         collect = adapter._block_transition_trigger_items
 
-        def observe(engine, event):
+        def observe(engine, event, **kwargs):
             self.assertEqual(expected, engine.state.combat.blockers)
             if event.participants[0].object_id == self.ids[1]:
                 raise RuntimeError("second trigger")
-            return collect(engine, event)
+            return collect(engine, event, **kwargs)
 
         with patch.object(adapter, "_block_transition_trigger_items", observe):
             with self.assertRaisesRegex(RuntimeError, "second trigger"):

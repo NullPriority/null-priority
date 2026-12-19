@@ -111,6 +111,8 @@ class HistoryEntryCharacteristicReproduction(unittest.TestCase):
                     [(card.object_id, "battlefield") for card in moved],
                     reason="isolated ordinary simultaneous history/characteristic owner diagnostic",
                 )
+                session.engine.permissions.invalidate_current()
+                session.engine._stabilize()
                 session.engine.pump()
                 self.order_triggers(session)
             else:

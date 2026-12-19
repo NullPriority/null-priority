@@ -70,7 +70,7 @@ class TurnBoundaryTests(InheritedNativeFixture, TestCase):
         for last in ("C", "B"):
             with self.subTest(last=last):
                 game = self.session(2681702)
-                lands = [self.add(game.engine, "Plains", seat=seat) for seat in "AB"]
+                lands = [self.add(game.engine, "Plains", seat=seat, ref=f"plains-{seat}") for seat in "AB"]
                 self.prepare(game, actor="A", active="A")
                 for actor in ("A", last):
                     _apply_control_next_turn(

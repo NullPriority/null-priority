@@ -66,7 +66,7 @@ class RetargetTests(TestCase):
         original = NS(kind="activated_ability", ref="s1", semantic_key="ability", label="same",
                       controller="P1", context={"source_logical_object_id": "old"})
         context = stack_copy_context(original, {}, {}, permanent_spell=False, characteristics={})
-        copied = NS(context=context, semantic_key=original.semantic_key, controller="P3")
+        copied = NS(ref="s2", context=context, semantic_key=original.semantic_key, controller="P3")
         with self.assertRaises(GameRuleError):
             _record_ability_resolution_ordinal(host, copied)
         self.assertFalse(events)

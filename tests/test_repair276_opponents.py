@@ -109,7 +109,10 @@ class TeamScopes(unittest.TestCase):
             fixture.place(host, "D", "Seedborn Muse")
             return host
 
-        host, other = game(), game()
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameState
+        host = game()
+        other = CommanderEngine(assets[0], GameState.from_dict(host.state.to_dict()), host.semantics)
         text = "Clash with an opponent."
         with patch("quorune.rules.clash.clash_opponents", side_effect=lambda h, a: ("B",) if a == "D" else ()):
             result = resolve_clash(host, text, "D", choose_opponent=lambda *_: "B",

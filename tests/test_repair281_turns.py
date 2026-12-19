@@ -84,7 +84,8 @@ class PlanarActions(unittest.TestCase):
         f = self.f
         slot = PlanarAbility("watch", Ability.TRIGGERED)
         cards = tuple(replace(c, printed=(slot,)) for c in f.table.planes.cards)
-        table = replace(f.table, planes=replace(f.table.planes, cards=cards))
+        planes = replace(f.table.planes, cards=cards)
+        table = replace(f.table, planes=planes, opening=(f.table.plan, planes))
         f.state.planar_table = table
         grant, = table.grants(f.state, Ability.TRIGGERED)
         self.assertIs(table.before_priority(f.host, pending=(grant,)), table)

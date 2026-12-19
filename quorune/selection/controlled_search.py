@@ -39,6 +39,7 @@ def _offer(host, control, state):
             kind=state["kind"], decision_id=state["decision_id"], actors=[seat],
             created_revision=state["revision"],
             continuation=deepcopy(state["search"]), responses={seat: deepcopy(state["response"])},
+            payload_by_actor=deepcopy(state["payload_by_actor"]),
             controlled_find_choices=tuple(choices),
         )
         if resumed.kind == "search.fetch":
@@ -79,6 +80,7 @@ def controlled_find_recipients(host, decision, *, item, actor, zones, refs, libr
             _offer(host, control, {
                 "kind": decision.kind, "decision_id": decision.decision_id, "revision": decision.created_revision,
                 "search": deepcopy(decision.continuation), "response": deepcopy(decision.responses[actor]),
+                "payload_by_actor": deepcopy(decision.payload_by_actor),
                 "find_refs": list(refs), "choices": [],
             })
             return None

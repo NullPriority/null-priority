@@ -189,7 +189,7 @@ def _single_fixed_token_creation_effect_template(
         name = predefined.group("name").casefold()
         definition = _PREDEFINED_CREATION_DEFINITIONS.get(f"{name} token")
         bonus = bool(predefined.group("bonus"))
-        if definition is None or (bonus and name != "food"):
+        if definition is None or (bonus and name == "shard"):
             return None
         values = {field: value for field, value in definition.items() if field != "name"}
         token_name, characteristics = predefined_token_identity(

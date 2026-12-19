@@ -79,6 +79,84 @@ class BoundaryTests(unittest.TestCase):
             self.assertEqual(expected, physical_entry_plan(host, card, "Back").destination)
             self.assertEqual(("stack", "Front"), (card.zone, card.active_face))
 
+    def test_zone_transitions_forward_entry_instruction(self):
+        from quorune.entry_results import EntryFacePlan
+        from quorune.errors import GameRuleError
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        card = fixtures.CompositionSnapshotTests().card(zone="stack", face_down=False, active_face="Front")
+        state = NS(cards={card.object_id: card}, players={"A": NS(zones={"library": []})})
+        owner = ZoneTransitionOwner(NS(state=state, active_seats=("A", "B")))
+        owner._command_bound = lambda *_: False
+        owner._departed_token_cannot_move = lambda *_: False
+
+        with self.assertRaisesRegex(GameRuleError, "transformed or converted"):
+            owner.move_card(card.object_id, "battlefield", entry_instruction="invalid")
+        with self.assertRaisesRegex(GameRuleError, "Simultaneous entry options changed"):
+            owner.move_cards_simultaneously(
+                ((card.object_id, "battlefield"),), reason="test",
+                entry_instructions={"missing": "transformed"},
+            )
+        with self.assertRaisesRegex(GameRuleError, "Simultaneous entry options changed"):
+            owner.move_cards_simultaneously(
+                ((card.object_id, "battlefield"),), reason="test",
+                entry_instructions={card.object_id: "invalid"},
+            )
+        with self.assertRaisesRegex(GameRuleError, "Simultaneous entry options changed"):
+            owner.move_cards_simultaneously(
+                ((card.object_id, "graveyard"),), reason="test",
+                entry_instructions={card.object_id: "transformed"},
+            )
+
+        for instruction in ("transformed", "converted"):
+            with patch("quorune.zone_transitions.physical_entry_plan",
+                       return_value=EntryFacePlan(None)) as mocked:
+                result = owner._prepare_move(
+                    card, "battlefield", controller="A", tapped=None, entry_pay_life=False,
+                    enter_face=None, entry_instruction=instruction, battle_protector=None,
+                    aura_target_ref=None, resolving_as_aura_spell=False, aura_enchant_spec=None,
+                    position="top", reason="test", log=False, replacement_selections=(),
+                    prepared_replacement=None, transition_kind=None,
+                )
+                self.assertIs(result, card)
+                mocked.assert_called_once_with(
+                    owner.host, card, None, entry_instruction=instruction,
+                )
+
+        # Simultaneous batch forwards entry_instructions to physical_entry_plan and
+        # routes CR 701.27j / 701.28h nonpermanent reverse faces without mutating input.
+        owner.host.state = owner.state
+        owner._entry_controller = lambda c, d, ctrl, put: ctrl or "A"
+        owner.host._type_parts = lambda line: (set(line.casefold().split()), set(), set())
+        with (patch("quorune.zone_transitions.physical_entry_plan",
+                    return_value=EntryFacePlan(None)) as mocked,
+              patch("quorune.semantic_runtime.zone_replacement_inputs.validated_zone_change_snapshot_inputs"),
+              patch("quorune.zone_transitions.normalized_transition_kind_map", return_value={})):
+            moved = owner.move_cards_simultaneously(
+                ((card.object_id, "battlefield"),), reason="test",
+                entry_instructions={card.object_id: "converted"},
+            )
+            self.assertEqual([], moved)
+            mocked.assert_called_once_with(
+                owner.host, card, None, entry_instruction="converted",
+            )
+
+    def test_engine_move_card_forwards_entry_instruction(self):
+        from quorune.engine import CommanderEngine
+
+        sentinel = object()
+        engine = CommanderEngine.__new__(CommanderEngine)
+        with patch("quorune.engine.ZoneTransitionOwner") as owner_cls:
+            owner_cls.return_value.move_card.return_value = sentinel
+            result = engine.move_card(
+                "obj1", "battlefield", entry_instruction="transformed",
+            )
+            self.assertIs(result, sentinel)
+            self.assertEqual(
+                "transformed",
+                owner_cls.return_value.move_card.call_args.kwargs["entry_instruction"],
+            )
+
 
 class BoundTests(unittest.TestCase):
     register_fixture_cards_on_add = True

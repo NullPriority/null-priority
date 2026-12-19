@@ -35,7 +35,7 @@ class Avatar:
 
 
 _LIFE = ActivatedAbility(
-    ability_id="avatar-life", line_index=0, oracle_line="{1}: You gain 1 life.",
+    ability_id="avatar-life", line_index=0, oracle_line="{1}: You gain 1 life. Activate only from the command zone.",
     cost_text="{1}", effect_text="You gain 1 life.", zones=("command",),
     mana={"GENERIC": 1}, builtin_semantic_key="builtin:gain-life:1",
 )

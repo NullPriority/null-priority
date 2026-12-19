@@ -98,5 +98,65 @@ class CrewRoutes(unittest.TestCase):
         source = restored.state.cards[source.object_id]
         pilot = restored.state.cards[pilot.object_id]
         self.assertNotIn(pilot.ref, [c.ref for c in payments.crew_candidates(engine, "A", source)])
+        for seat in "BCD":
+            packet = payments.json.dumps(restored.packet(f"pilot:{seat}", full=True))
+            self.assertNotIn(restored.state.players["A"].zones["library"][-1], packet)
+            self.assertNotIn(pilot.object_id, packet)
         del pilot.annotations["granted_ability_fragments"]
         self.assertIn(pilot.ref, [c.ref for c in payments.crew_candidates(engine, "A", source)])
+
+    def test_crew_prohibition_mutation_and_non_vehicle_boundary(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.compiler.crew_nodes import crew_prohibition_handler
+        from quorune.semantic_runtime.ability_fragments import CrewProhibitionHandler
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        for unsupported in (
+            "Creatures you control can't crew Vehicles.",
+            "This creature can't crew Vehicles or saddle Mounts.",
+            "This creature can't crew Vehicles this turn.",
+        ):
+            self.assertIsNone(crew_prohibition_handler(unsupported), unsupported)
+
+        _, descriptor, capability = crew_prohibition_handler("This creature can't crew Vehicles.")
+        self.assertEqual("activation.crew.prohibition", capability)
+        handler = CrewProhibitionHandler()
+        for bad in (
+            {**descriptor, "schema_version": 2},
+            {**descriptor, "event": "continuous"},
+            {**descriptor, "extra": True},
+        ):
+            with self.assertRaises(SemanticNodeError):
+                handler.lower(bad, None)
+
+        fragment, = handler.lower(descriptor, None)
+        session = self.session(702122289)
+        engine = session.engine
+        vehicle = self.add(engine, "Reaver Titan")
+        pilot = self.creature(engine, "A", "Restricted Pilot", 8)
+        pilot.annotations["granted_ability_fragments"] = [payments.ability_fragment_to_dict(fragment)]
+        self.prepare(session)
+
+        # CR 702.122d: prohibition applies to Vehicles, not non-Vehicle sources.
+        non_vehicle = replace(vehicle, object_id="non-vehicle", ref="non-vehicle")
+        original_effective = engine._effective_card_data
+
+        def non_vehicle_data(card, **options):
+            data = original_effective(card, **options)
+            if card.object_id == "non-vehicle":
+                return {**data, "type_line": "Artifact"}
+            return data
+
+        with patch.object(engine, "_effective_card_data", side_effect=non_vehicle_data):
+            self.assertIn(pilot.ref, [c.ref for c in payments.crew_candidates(engine, "A", non_vehicle)])
+        self.assertNotIn(pilot.ref, [c.ref for c in payments.crew_candidates(engine, "A", vehicle)])
+        cost = {"seat": "A", "source": vehicle, "threshold": 4, "response": {"cost_cards": [pilot.ref]}}
+        with self.assertRaises(payments.CrewAbilityError):
+            payments.prepare_crew_cost(engine, **cost)
+
+        # Mutation guard: disabling crew_contribution_allowed breaks the prohibition contract.
+        with patch("quorune.crew.crew_contribution_allowed", return_value=True):
+            self.assertIn(pilot.ref, [c.ref for c in payments.crew_candidates(engine, "A", vehicle)])
+            self.assertEqual(8, payments.prepare_crew_cost(engine, **cost).total_power)
+        self.assertNotIn(pilot.ref, [c.ref for c in payments.crew_candidates(engine, "A", vehicle)])

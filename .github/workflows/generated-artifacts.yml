@@ -19,6 +19,14 @@ on:
         description: Optional native manifest digest from caller
         required: false
         type: string
+      compact_db_artifact_id:
+        description: Optional pre-built compact card database artifact from caller
+        required: false
+        type: string
+      generated_test_modules:
+        description: Optional space-separated generated-validation test modules from caller
+        required: false
+        type: string
     outputs:
       bundle_artifact_name:
         description: Immutable generated-reports bundle artifact name
@@ -851,6 +859,47 @@ jobs:
         run: |
           python scripts/finalize_generated.py --assemble
           python scripts/validate_repository.py --source-contracts
+      - name: Download shared compact card database for generated-validation
+        if: (inputs.generated_test_modules != '' || inputs.source_sha == '') && inputs.compact_db_artifact_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ inputs.compact_db_artifact_id }}
+          path: data
+          merge-multiple: true
+      - name: Build compact card database for standalone generated-validation
+        if: (inputs.generated_test_modules != '' || inputs.source_sha == '') && inputs.compact_db_artifact_id == ''
+        run: |
+          python scripts/build_test_database.py validate-ci
+          python scripts/build_test_database.py build-ci --output data/test-ci.sqlite3
+      - name: Run generated-validation shard with assembled artifacts
+        if: inputs.generated_test_modules != '' || inputs.source_sha == ''
+        env:
+          MTG_CARD_DB: data/test-ci.sqlite3
+          GENERATED_TEST_MODULES: ${{ inputs.generated_test_modules }}
+          GENERATED_SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          mkdir -p local/python-results
+          if [ -n "$GENERATED_SOURCE_SHA" ]; then
+            read -r -a modules <<< "$GENERATED_TEST_MODULES"
+            python scripts/test_shards.py run-modules "${modules[@]}" \
+              --suite-name generated-validation \
+              --backend unittest \
+              --platform ubuntu \
+              --result-json local/python-results/generated-validation.json
+          else
+            python scripts/test_shards.py run generated-validation \
+              --backend unittest \
+              --platform ubuntu \
+              --result-json local/python-results/generated-validation.json
+          fi
+      - name: Upload generated-validation shard result
+        if: always() && hashFiles('local/python-results/generated-validation.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-results-generated-validation-${{ github.run_id }}
+          path: local/python-results/generated-validation.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Stage immutable generated-reports bundle
         if: always()
         run: >-

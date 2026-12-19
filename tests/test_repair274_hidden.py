@@ -60,7 +60,7 @@ class HiddenTests(TestCase):
         card.zone = "stack"
         card.face_down = True
         card.annotations[MORPH_FACE_DOWN_ANNOTATION] = validated_face_down_mask(
-            NS(annotations=library_face_down_annotations(cloaked=False)))
+            NS(face_down=True, annotations=library_face_down_annotations(cloaked=False)))
         self.assertIsNone(physical_entry_plan(host, card, "Secret Land").face)
         card.annotations[MORPH_FACE_DOWN_ANNOTATION]["name"] = "Secret Land"
         with self.assertRaises(MorphError):
@@ -91,9 +91,13 @@ class HiddenTests(TestCase):
             cards = {key: CardInstance(key, key, layout, "Left // Right", "A", "A", "hand")
                      for key in ("one", "two")}
             player = NS(zones={"hand": list(cards)})
-            host = Mock(state=NS(cards=cards, players={"A": player}))
+            host = Mock(state=NS(cards=cards, players={"A": player}, game_over=False,
+                                 active_player="A", phase="ending", step="cleanup",
+                                 priority_player=None))
             host._resolve_object.side_effect = lambda seat, ref, **kwargs: cards[ref]
-            decision = NS(actors=["A"], responses={"A": {"cards": ["one", "one"]}})
+            decision = NS(actors=["A"],
+                          payload_by_actor={"A": {"count": 2, "hand": [{"id": key} for key in cards]}},
+                          responses={"A": {"cards": ["one", "one"]}})
             with patch("quorune.engine.effective_maximum_hand_size", return_value=0):
                 with self.assertRaises(GameRuleError):
                     CommanderEngine._complete_cleanup_discard(host, decision)

@@ -242,3 +242,77 @@ class EndingTurnEffectTests(InheritedNativeFixture, unittest.TestCase):
                                              capability_profile="commander_review")
                 self.assertNotEqual("exact", result.status)
                 self.assertTrue(result.material_residuals)
+
+    def test_apply_end_combat_privacy_expiry_and_mutation_guards(self):
+        from quorune.continuous_effect_model import (
+            ContinuousEffect, ContinuousEffectDuration, ContinuousEffectOrigin,
+            ContinuousObjectIdentity, ContinuousOperation, Layer,
+        )
+        from quorune.effect_runtime.damage_life_and_turns import _apply_end_combat
+        from quorune.errors import GameRuleError
+        from quorune.trigger_processing import schedule_delayed_trigger
+
+        game, stop, bear = self.combat_boundary_fixture(7252400)
+        private = self.add(game.engine, "Plains", zone="hand", ref="private-end-combat-hand")
+        effect = ContinuousEffect(
+            effect_id="eoc-buff", source_id=bear.object_id, layer=Layer.POWER_TOUGHNESS,
+            sublayer="7c", timestamp=1,
+            operations=(ContinuousOperation("modify_power_toughness", (2, 2)),),
+            duration=ContinuousEffectDuration.UNTIL_END_OF_COMBAT,
+            origin=ContinuousEffectOrigin.RESOLUTION,
+            locked_objects=(ContinuousObjectIdentity(bear.object_id, bear.logical_object_id),),
+        )
+        game.state.continuous_effects.append(effect)
+        delayed = schedule_delayed_trigger(
+            game.engine, event_kind="step.begin", controller="A",
+            source_object_id=bear.object_id,
+            source_logical_object_id=bear.logical_object_id,
+            label="at end of combat", condition={"step": "end_combat"},
+            stack_template={"kind": "triggered_ability", "label": "at end of combat",
+                            "visibility": list(game.engine.seats),
+                            "context": {"dynamic_effects": []}},
+            expires_turn_sequence=game.state.turn_sequence,
+        )
+        for bad_op, bad_eff in (("end_turn", {"op": "end_combat"}),
+                                ("end_combat", {"op": "end_combat", "extra": 1})):
+            before = authoritative_state_hash(game.state)
+            with self.subTest(bad_op=bad_op, bad_eff=bad_eff), self.assertRaises(GameRuleError):
+                _apply_end_combat(game.engine, bad_eff, actor="B", operation=bad_op, reason="bad")
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameState
+        from quorune.record import checkpoint_envelope
+
+        snapshot = checkpoint_envelope(game.state)
+        replayed = CommanderEngine(self.db, GameState.from_dict(snapshot["state"]), game.engine.semantics)
+        _apply_end_combat(game.engine, {"op": "end_combat"}, actor="B", operation="end_combat", reason="cr725.2")
+        _apply_end_combat(replayed, {"op": "end_combat"}, actor="B", operation="end_combat", reason="cr725.2")
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(replayed.state))
+        self.assertEqual(("postcombat_main", "main"), (game.state.phase, game.state.step))
+        self.assertFalse(game.state.stack)
+        self.assertEqual("exile", game.state.cards[stop.object_id].zone)
+        self.assertFalse(any(e.effect_id == "eoc-buff" for e in game.state.continuous_effects))
+        self.assertFalse(any(i.label == "at end of combat" for i in game.state.stack))
+        self.assertIn(delayed.trigger_id, {row.trigger_id for row in game.state.delayed_triggers})
+        event = next(e for e in reversed(game.state.events) if e.code == "combat.ended")
+        for seat in "BCD":
+            packet = game.packet(f"pilot:{seat}", full=True)
+            self.assertNotIn(private.ref, json.dumps(packet))
+            self.assertNotIn(private.ref, json.dumps(event.details))
+
+        # CR 725.2g: outside combat, _apply_end_combat is a no-op.
+        before = authoritative_state_hash(game.state)
+        _apply_end_combat(game.engine, {"op": "end_combat"}, actor="B", operation="end_combat", reason="noop")
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        # Mutation guard: skipping UNTIL_END_OF_COMBAT expiry must fail expiry assertion.
+        game2, _, bear2 = self.combat_boundary_fixture(7252401)
+        game2.state.continuous_effects.append(
+            replace(effect, source_id=bear2.object_id,
+                    locked_objects=(ContinuousObjectIdentity(bear2.object_id, bear2.logical_object_id),))
+        )
+        with patch.object(game2.engine.turn_steps, "_expire_boundary", lambda duration: None):
+            _apply_end_combat(game2.engine, {"op": "end_combat"}, actor="B", operation="end_combat", reason="mutant")
+            with self.assertRaises(AssertionError):
+                self.assertFalse(any(e.effect_id == "eoc-buff" for e in game2.state.continuous_effects))

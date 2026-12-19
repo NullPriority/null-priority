@@ -77,7 +77,7 @@ class GiftDeliveryTests(unittest.TestCase):
         from quorune.rules.gift_fish_spells import gift_fish_counter_return_effects
 
         effects = list(gift_fish_counter_return_effects())
-        item = SimpleNamespace(kind="spell_copy", semantic_key="copy", controller="C",
+        item = SimpleNamespace(kind="spell_copy", semantic_key="copy", controller="B",
                                context={"targets_revalidated": True, GIFT_CARD_PROMISE_FIELD: GiftCardPromise("C").to_dict()})
         self.program = self.fish_program(2, effects)
         resolve = self.resolve_copy

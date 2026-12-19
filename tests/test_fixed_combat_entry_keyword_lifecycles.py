@@ -1871,7 +1871,8 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertEqual(2, len(copies))
         self.assertEqual({"C", walker_ref}, {card.attacking for card in copies})
         self.assertEqual(1, len({card.zone_timestamp for card in copies}))
-        self.assertEqual(2, len(engine.state.delayed_triggers))
+        # CR 702.116a-b, 603.7e: one delayed trigger exiles the whole Myriad batch.
+        self.assertEqual(1, len(engine.state.delayed_triggers))
 
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
@@ -1993,7 +1994,8 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             and card.oracle_id == source.oracle_id
         ]
         self.assertEqual(4, len(copies))
-        self.assertEqual(4, len(engine.state.delayed_triggers))
+        # CR 702.116a-b, 603.7e: one delayed trigger exiles the whole Myriad batch.
+        self.assertEqual(1, len(engine.state.delayed_triggers))
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "myriad-multiplier-replay"
@@ -2798,6 +2800,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertEqual(expected, session.state.stack[-1].context["fixed_combat_return"])
         for seat in "BCD":
             self.assertEqual(zone == "hand", known(seat))
+        expected_context = {**expected, "battle_controller": recipient.controller} if kind == "battle" else expected
         if kind == "battle":
             with tempfile.TemporaryDirectory() as temporary:
                 saved = Path(temporary) / "paid-ninjutsu"
@@ -2808,11 +2811,11 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             self.assertEqual(ninja.object_id, pending.context["ninjutsu_reveal"]["source_object_id"])
             self.assertIn(attacker.object_id, resumed.state.players["B"].zones["hand"])
             self.resolve_stack_with_passes(resumed)
-            self.assertEqual(expected, resumed.state.combat.attack_target_context[ninja.object_id])
+            self.assertEqual(expected_context, resumed.state.combat.attack_target_context[ninja.object_id])
         self.resolve_stack_with_passes(session)
         entered = session.state.cards[ninja.object_id]
         self.assertEqual(("battlefield", True, recipient.ref), (entered.zone, entered.tapped, entered.attacking))
-        self.assertEqual(expected, session.state.combat.attack_target_context[ninja.object_id])
+        self.assertEqual(expected_context, session.state.combat.attack_target_context[ninja.object_id])
         self.assertNotIn(attacker.object_id, session.state.combat.attackers)
         self.assertNotIn(ninja.object_id, session.state.combat.blockers)
         if kind == "battle":

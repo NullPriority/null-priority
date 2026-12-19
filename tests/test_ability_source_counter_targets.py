@@ -138,7 +138,7 @@ class AbilitySourceCounterModelTests(unittest.TestCase):
         self.assertEqual('exile',adventure_resolution_destination(item,'graveyard'))
         complete_adventure_resolution(item,card)
         record=SimpleNamespace(layout='adventure',faces=({'name':'Normal'},{'name':'Alternative'}))
-        host=SimpleNamespace(card_record=lambda source:record)
+        host=SimpleNamespace(card_record=lambda source:record,state=SimpleNamespace(cards={card.object_id:card}))
         self.assertTrue(adventure_cast_permission(host,'B',card))
         self.assertFalse(adventure_cast_permission(host,'A',card))
         card.active_face='Alternative';self.assertFalse(adventure_cast_permission(host,'B',card))

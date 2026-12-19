@@ -542,7 +542,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         source = self.add(session.engine, 'Terrasymbiosis')
         bear = self.add(session.engine, 'Grizzly Bears')
         doubler = self.add(session.engine, 'Branching Evolution')
-        self.add(session.engine, 'Narset, Parter of Veils', seat='B')
+        self.add(session.engine, 'Narset, Parter of Veils', seat='B').counters['loyalty'] = 5
         destroy = self.add(session.engine, 'Disenchant', zone='hand')
         first = self.add(session.engine, 'Battlegrowth', zone='hand', ref='impossible-double')
         second = self.add(session.engine, 'Battlegrowth', zone='hand', ref='possible-single')

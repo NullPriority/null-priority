@@ -16,7 +16,8 @@ class PaidSourceTests(unittest.TestCase):
         def include_voidwalker(paths, db):
             data = json.loads((zack.ROOT / "tests/fixtures/bargain-cards.json").read_bytes())
             data["cards"] = [c for c in data["cards"] if c["name"] == "Dauthi Voidwalker"]
-            data["rulings"] = []
+            void_oracle = {c["oracle_id"] for c in data["cards"]}
+            data["rulings"] = [r for r in data["rulings"] if r.get("oracle_id") in void_oracle]
             extra = zack.Path(db).parent / "void.json"
             extra.write_text(json.dumps(data), encoding="utf8")
             return build([*paths, extra], db)

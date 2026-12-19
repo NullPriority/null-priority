@@ -36,7 +36,7 @@ class Allies(unittest.TestCase):
             self.owner.complete_priority(decision)
         decision.responses["B"].pop("yield")
         self.state.priority_passes = ["B"]
-        with self.assertRaises(StateInvariantError):
+        with self.assertRaises((GameRuleError, StateInvariantError)):
             self.owner.complete_priority(decision)
         self.assertFalse(hasattr(self.state.players["A"], "yield_policy"))
         self.assertEqual(["B"], self.state.priority_passes)

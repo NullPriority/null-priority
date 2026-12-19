@@ -58,9 +58,20 @@ class RoutedTests(unittest.TestCase):
         source = ResolutionEffectSource(item.ref, fort.object_id, fort.logical_object_id, fort.ref)
 
         def resolve(target, context=source):
+            from quorune.semantic_runtime.executor import execute_intent_plan
+            from quorune.semantic_runtime import default_semantic_interpreter
+            from quorune.semantic_runtime.context import SemanticSourceContext
             item.targets = [target.ref]
-            engine.apply_effect(dict(effect, source=fort.ref, target=target.ref,
-                                     _runtime_source=context.to_dict()), actor="A")
+            ctx_source = SemanticSourceContext(
+                context.stack_ref, context.object_id, context.logical_object_id, context.card_ref,
+            )
+            plan = default_semantic_interpreter().lower_for_seats(
+                dict(effect, source=fort.ref, target=target.ref),
+                actor="A", default_reason="effect", source=ctx_source,
+                seats=engine.seats, active_seats=engine.active_seats,
+                apnap_order=engine.apnap_order(),
+            )
+            execute_intent_plan(engine, plan)
 
         resolve(own, replace(source, logical_object_id="stale"))
         self.assertIsNone(fort.attached_to)

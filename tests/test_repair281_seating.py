@@ -29,8 +29,9 @@ class SeatingTests(unittest.TestCase):
         self.assertEqual(gone.markers[0].removals, 1)
         self.assertEqual(gone.defenders(1), ())
         refreshed = gone.end(2)
-        self.assertEqual(refreshed.defenders(1), (start.live[2],))
-        stale = replace(refreshed.markers[0], turn=start.markers[0].turn)
+        # No new turn started (CR 807.4h): marker 2 waits at distance 2 from marker 3.
+        self.assertEqual(refreshed.defenders(1), ())
+        stale = replace(refreshed.markers[0], turn=replace(refreshed.markers[0].turn, seats=refreshed.live))
         for bad in (replace(refreshed, markers=(stale, *refreshed.markers[1:])),
                     replace(start, ring=start.ring[::-1], live=start.live[::-1],
                             range_ring=start.range_ring[::-1], deferred=start.deferred[::-1]),

@@ -501,7 +501,13 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         if visible and card.object_kind == "emblem":
             obj.update(self._emblem_display(card))
         elif visible:
-            obj["cid"] = card.oracle_id[:8]
+            if (card.permanent_composition is not None and not card.face_down
+                    and not card.permanent_composition.melded_face
+                    and not card.permanent_composition.parts[0].card_state.get("face_down")
+                    and not card.permanent_composition.parts[0].card_state.get("hidden_after_owner_left")):
+                obj["cid"] = card.permanent_composition.parts[0].card_state["oracle_id"][:8]
+            else:
+                obj["cid"] = card.oracle_id[:8]
             self._add_activation_rows(obj, card, principal)
             if card.printing is not None:
                 obj["printing"] = card.printing.to_dict()

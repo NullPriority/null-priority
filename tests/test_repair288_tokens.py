@@ -98,7 +98,12 @@ class TokenWindowsTests(InheritedNativeFixture, unittest.TestCase):
                           if card.is_token and card.oracle_id == attacker.oracle_id]
                 count = 1 if decline else 2
                 self.assertEqual(sorted(["C", "D"] * count), sorted(card.attacking for card in copies))
-                self.assertEqual(2 * count, len(game.state.delayed_triggers))
+                # CR 702.116a-b: one delayed trigger per resolving Myriad instance exiles its batch.
+                self.assertEqual(count, len(game.state.delayed_triggers))
+                self.assertEqual(
+                    {card.object_id for card in copies},
+                    {oid for trigger in game.state.delayed_triggers for oid in trigger.referred_object_ids},
+                )
                 self.until(game, lambda session: session.state.phase == "postcombat_main")
                 self.assertTrue(all(game.state.cards[card.object_id].zone == "outside" for card in copies))
                 self.assertFalse(any(trigger.active for trigger in game.state.delayed_triggers))

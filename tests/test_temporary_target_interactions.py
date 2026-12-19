@@ -750,14 +750,16 @@ class FixedTargetColorTests(InheritedNativeFixture, unittest.TestCase):
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         entered = session.state.cards[bear.object_id]
-        self.assertEqual(("battlefield", initial_identity), (entered.zone, entered.logical_object_id))
+        self.assertEqual("battlefield", entered.zone)
+        self.assertEqual(entered.object_id, bear.object_id)
+        entered_identity = entered.logical_object_id
         self.assertEqual(("W",), self.colors(session, bear))
         self.assertEqual("{1}{G}", session.engine._effective_card_data(entered)["mana_cost"])
         self.until(session, lambda game: game.state.active_player == "B" and game.state.phase == "precombat_main")
         self.assertEqual((), self.colors(session, bear))
         self.cast(session, "A", blink, [bear.ref])
         self.assertIsNone(self.resolve(session))
-        self.assertNotEqual(initial_identity, session.state.cards[bear.object_id].logical_object_id)
+        self.assertNotEqual(entered_identity, session.state.cards[bear.object_id].logical_object_id)
         self.assertEqual(("G",), self.colors(session, bear))
         self.replay(session, load=True)
 

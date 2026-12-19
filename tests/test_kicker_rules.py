@@ -672,7 +672,8 @@ class PairedKickerPriceModelTests(unittest.TestCase):
             self.assertTrue(recheck(second, ["{R}"]))
             source.logical_object_id = "source@2"
             self.assertTrue(recheck(both, ["{U}", "{R}"]))
-            self.assertFalse(recheck({}, []))
+            with self.assertRaisesRegex(ValueError, "paired receipt"):
+                recheck({}, [])
             with self.assertRaisesRegex(ValueError, "retained payment"):
                 recheck(first, ["{R}"])
             foreign = paired_kicker_spec("Kicker {G} and/or {R}").cast_cost_options()[1]

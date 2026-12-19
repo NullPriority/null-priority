@@ -1062,11 +1062,11 @@ def _cast_program_and_cost(
     type_line = prospective_cross_zone_spell_type_line(
         host, card, request.actor, type_line, include_self_characteristics=method_spec is None,
     ) or type_line
-    mana_cost = (
-        "{3}"
-        if method_spec is not None
-        else str(face.get("mana_cost") or "") if face else record.mana_cost
-    )
+    if method_spec is not None:
+        mana_cost = "{3}"
+    else:
+        from .face_queries import current_printed_cast_mana_cost
+        mana_cost = current_printed_cast_mana_cost(host, card, record)
     face_name = str(face.get("name") or "") if face else None
     static_prohibition, timing_permissions = _static_cast_rule_state(
         host,

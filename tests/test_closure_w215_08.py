@@ -201,7 +201,7 @@ class HeartwoodPaymentTests(InheritedNativeFixture, unittest.TestCase):
                           if card.is_token and card.zone == "battlefield")
                 data = game.engine._effective_card_data(token)
                 self.assertEqual({"R", "G"}, set(data["colors"]))
-                self.assertEqual("Token Artifact — Heartwood", data["type_line"])
+                self.assertEqual("Artifact — Heartwood", data["type_line"])
                 action = next(row["id"] for row in game.packet("pilot:A", full=True)
                               ["decision"]["ctx"]["legal"]["actions"]
                               if row["id"].startswith("activate:" + token.ref + ":"))

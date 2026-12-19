@@ -14,7 +14,8 @@ class Traces(TestCase):
     def setUp(self):
         self.card = CardInstance("c", "C1", "oracle", "Test", "A", "B", "battlefield")
         self.host = NS(state=NS(cards={"c": self.card}, players={}, continuous_effects=[],
-                                phasing_lifecycle_version=PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION),
+                                phasing_lifecycle_version=PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION,
+                                permanent_entry_identity_version=None),
                        _remove_object_from_combat=Mock())
 
     def test_prior(self):

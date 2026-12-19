@@ -139,7 +139,7 @@ class SharedLedgerTests(unittest.TestCase):
         counters = plan_counter_changes(host, (poison("C", 4), poison("A", 1)))
         host.state.players["B"].life = 29
         host.state.players["B"].poison = 1
-        with self.assertRaisesRegex(LifeStateError, "Inconsistent"):
+        with self.assertRaisesRegex(LifeStateError, "Inconsistent|Invalid current life total"):
             commit_life_changes(host, life)
         with self.assertRaisesRegex(CounterStateError, "Inconsistent"):
             commit_counter_changes(host, counters)

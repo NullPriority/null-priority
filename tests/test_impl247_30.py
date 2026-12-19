@@ -201,7 +201,7 @@ class SuspendedDrawTests(unittest.TestCase):
 
         self.db, mishra, zimone = load_assets()
         self.addCleanup(self.db.close)
-        game = make_rules_fixture_session(self.db, mishra, zimone, seed=2473008)
+        game = make_rules_fixture_session(self.db, mishra, zimone, seed=2473008, players=4)
         loam = find_fixture_card(game.engine, "B", "Life from the Loam")
         game.engine.move_card(loam.object_id, "graveyard", log=False, semantic_events=False)
         game.engine.turn_steps.schedule_skip("B", TurnSkipSpec(TurnBoundary.UPKEEP))
@@ -216,7 +216,8 @@ class SuspendedDrawTests(unittest.TestCase):
         self.assertFalse(game.state.stack)
         batch, = game.state.pending_trigger_batches
         self.assertFalse(batch.placement_started)
-        self.assertEqual(1, len(batch.items))
+        self.assertEqual(2, len(batch.items))
+        self.assertEqual(["Held", "Draw"], [item.label for item in batch.items])
         for seat in "ACD":
             packet = game.packet("pilot:" + seat, full=True)
             self.assertIsNone(packet["decision"])

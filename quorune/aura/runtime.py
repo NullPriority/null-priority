@@ -534,11 +534,17 @@ def commit_aura_zone_move(
     plan: AuraEntryPlan | None,
     *,
     error_type: type[Exception],
+    prospective_type_line: str | None = None,
+    prospective_characteristics: Mapping[str, Any] | None = None,
 ) -> None:
     if plan is None or plan.outcome is not AuraEntryOutcome.ENTER_ATTACHED:
         return
     try:
-        commit_aura_entry_attachment(host, aura, plan)
+        commit_aura_entry_attachment(
+            host, aura, plan,
+            prospective_type_line=prospective_type_line,
+            prospective_characteristics=prospective_characteristics,
+        )
     except AuraRuleError as exc:
         raise error_type(str(exc)) from exc
 
@@ -569,7 +575,10 @@ def commit_aura_entry_attachment(
     host: AuraRuntimeHost,
     aura: CardInstance,
     plan: AuraEntryPlan,
-    *, source_timestamp: int | None = None,
+    *,
+    source_timestamp: int | None = None,
+    prospective_type_line: str | None = None,
+    prospective_characteristics: Mapping[str, Any] | None = None,
 ) -> None:
     if plan.outcome is not AuraEntryOutcome.ENTER_ATTACHED:
         raise AuraRuleError("Only an entering Aura plan can be committed")
@@ -598,10 +607,22 @@ def commit_aura_entry_attachment(
     # allocating timestamps or mutating either side of the relation.
     ref = plan.target_ref
     if (ref is None or ref not in plan.legal_target_refs
-            or plan.target_identity != aura_target_identities(host, (ref,))[ref]
-            or ref not in legal_aura_target_refs(
-                host, aura, plan.spec, controller=plan.controller, as_target=False
-            )):
+            or plan.target_identity != aura_target_identities(host, (ref,))[ref]):
+        raise AuraRuleError("Aura entry target changed or became illegal")
+    from contextlib import nullcontext
+    from ..protection_attachment_exceptions import committing_simultaneous_attachment
+    guard = (
+        committing_simultaneous_attachment(host.state, aura)
+        if plan.source_zone != "battlefield"
+        else nullcontext()
+    )
+    with guard:
+        live_refs = legal_aura_target_refs(
+            host, aura, plan.spec, controller=plan.controller, as_target=False,
+            prospective_type_line=prospective_type_line,
+            prospective_characteristics=prospective_characteristics,
+        )
+    if ref not in live_refs:
         raise AuraRuleError("Aura entry target changed or became illegal")
     target = next(
         (

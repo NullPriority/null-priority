@@ -138,7 +138,8 @@ def _apply_delayed_trigger(
                         'source_logical_object_id':binding.logical_object_id})
         template['context'] = context
     parent, origin = DelayedTriggerOrigin.resolve_parent(host, effect)
-    if parent is not None and origin is None and "_runtime_source" in effect:
+    if (parent is not None and origin is None and "_runtime_source" in effect
+            and not (parent.semantic_key == "builtin:daretti-emblem" and parent.source_object_id is None)):
         raise GameRuleError("Runtime delay lost its resolving source")
     return schedule_delayed_trigger(
         host,

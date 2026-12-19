@@ -48,7 +48,11 @@ class ConstructionBoundary(unittest.TestCase):
             validated_commander_counts(self, None, self.deck, brawl=BrawlConstruction())
 
     def test_unrecorded_choices(self):
-        self.land = replace(self.land, name="Cryptic Spires")
+        self.land = replace(
+            self.land,
+            name="Cryptic Spires",
+            oracle_text="As you create your deck, circle two of the colors below.",
+        )
         self.deck.entries[1] = DeckEntry("Cryptic Spires")
         with self.assertRaisesRegex(ValueError, "circled colors"):
             validated_commander_counts(self, None, self.deck)

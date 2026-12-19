@@ -153,6 +153,8 @@ def _ability_retains(host) -> bool:
             if facts is not None:
                 data = read_characteristic_fields(host, source, ("keywords",))
                 retains |= SCULPTOR_KEYWORD in normalized_characteristic_keywords(data)
+            elif SCULPTOR_LKI in item.context:
+                retains |= item.context[SCULPTOR_LKI][2]
         elif SCULPTOR_LKI in item.context:
             retains |= item.context[SCULPTOR_LKI][2]
         elif facts is not None:

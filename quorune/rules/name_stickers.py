@@ -243,8 +243,9 @@ def _check_printed_slots(card):
 
 def reject_game_insert(record):
     """Check the resolved physical record even for aliases and Limited decks."""
-    if (getattr(record, "type_line", None) == "Stickers"
-            or getattr(record, "oracle_id", None) in NAME_STICKER_SHEETS):
+    type_line = " ".join(str(getattr(record, "type_line", None) or "").casefold().split())
+    if (type_line == "stickers"
+            or NAME_STICKER_SHEETS.get(getattr(record, "oracle_id", None)) is not None):
         raise GameRuleError("Sticker sheets register separately from the starting cards")
 
 
@@ -426,8 +427,12 @@ def _slot_inventory(state, seat):
         if PLACEMENTS not in card.annotations:
             continue
         for row in placements(card):
-            if sequence is not None and (type(sequence) is not int or row.timestamp > sequence):
-                raise GameRuleError("Sticker placement requires a current timestamp sequence")
+            if sequence is not None:
+                if type(sequence) is not int or sequence < 0 or row.timestamp > sequence:
+                    raise GameRuleError("Sticker placement requires a current timestamp sequence")
+                card_ts = getattr(card, "zone_timestamp", None)
+                if card_ts is not None and (type(card_ts) is not int or sequence < card_ts):
+                    raise GameRuleError("Sticker placement requires a current timestamp sequence")
             if card.owner != seat:
                 continue
             if row.sticker in occupied or row.sticker not in available:

@@ -7,7 +7,7 @@ from quorune.rules.action_proposals import freeze_json
 from quorune.rules.casting.commit import _revalidate_cast_announcement
 from quorune.rules.casting.model import CastProposalError
 from quorune.rules.casting.proposal import (
-    PRINTED_MANA_COST_VERSION_FIELD, STRICT_ANNOUNCED_CAST_X_VERSION,
+    PRINTED_MANA_COST_VERSION_FIELD, STRICT_ANNOUNCED_CAST_X_VERSION, _submitted_choices,
 )
 
 
@@ -25,7 +25,8 @@ class PairedDeclaration(TestCase):
             host = SimpleNamespace(state=state)
             for announced, selected in ((first, second), (first, normal), (normal, first), (first, first)):
                 response = {"cost_option": announced["id"]}
-                details = {"selected_cost_option": selected}
+                details = {"selected_cost_option": selected,
+                           "submitted_cast_choices": _submitted_choices(response)}
                 if strict:
                     details["cast_declaration"] = dict(response, version=version, x=None)
                 proposal = SimpleNamespace(details=freeze_json(details), cost_option_id=announced["id"])

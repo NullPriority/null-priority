@@ -461,9 +461,9 @@ def select_affected_permanents(
         raise AffectedPermanentSetError("Invalid effect controller reach")
     candidates = tuple(rows)
     if reached_seats is not None:
-        if any(row.controller not in order_index for row in candidates):
+        if any(row.zone == "battlefield" and row.controller not in order_index for row in candidates):
             raise AffectedPermanentSetError("Unknown permanent controller")
-        candidates = tuple(row for row in candidates if in_scope(row, reached_seats))
+        candidates = tuple(row for row in candidates if row.zone != "battlefield" or in_scope(row, reached_seats))
     selected = query_objects(candidates, spec.query)
     if spec.missing_color_version is not None:
         from _quorune_rules_native import native_creature_missing_a_color

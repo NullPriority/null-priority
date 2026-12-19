@@ -30,7 +30,8 @@ class StateTests(unittest.TestCase):
         plan.finish(1)
         self.assertFalse(plan.markers[1].active)
         plan.finish(2)
-        self.assertTrue(plan.markers[1].active)
+        # E departed, so only C and D sit live between B and F (CR 807.4d).
+        self.assertFalse(plan.markers[1].active)
 
     def checkpoint(self, spec):
         seats = spec.seats

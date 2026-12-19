@@ -34,6 +34,22 @@ from .current_ability_components import battlefield_program_sources, program_is_
 from ..opening_reveal_model import OpeningRevealSpec,OPENING_REVEAL_CAPABILITY,OPENING_REVEAL_HANDLER
 
 
+def has_instant_speed_self_discard(record: Any) -> bool:
+    """Match CR 116.2 instant-speed hand self-discard printed rules text."""
+    text = getattr(record, "oracle_text", None)
+    if type(text) is not str:
+        return False
+    lines = text.splitlines()
+    if "You may discard this card any time you could cast an instant." in lines:
+        return True
+    name = getattr(record, "name", None)
+    return (
+        type(name) is str
+        and bool(name)
+        and f"You may discard {name} any time you could cast an instant." in lines
+    )
+
+
 class GrantedKind(StrEnum):
     STOP = "stop_delayed"
     IGNORE = "ignore_static"
@@ -96,9 +112,7 @@ class GrantedSpecial:
                 return False
             record = host.card_record(card)
             return bool(record and record.oracle_id == card.oracle_id
-                        and record.name == "Circling Vultures"
-                        and "You may discard Circling Vultures any time you could cast an instant."
-                        in record.oracle_text.splitlines())
+                        and has_instant_speed_self_discard(record))
         if card.zone != "battlefield" or card.phased_out:
             return False
         if self.kind is GrantedKind.STOP:

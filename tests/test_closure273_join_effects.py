@@ -48,7 +48,7 @@ class JoinedEffectsTests(unittest.TestCase):
             "freyalise garruk gideon greensleeves grist guff huatli jace jared jaya jeska kaito karn kasmina "
             "kaya kiora koth liliana lolth lukka minsc mordenkainen nahiri narset niko nissa nixilis oko "
             "quintorius ral rowan saheeli samut sarkhan serra sifa sivitri sorin szat tamiyo tasha teferi "
-            "teyo tezzeret thomil tibalt tyvar ugin urza venser vivien vraska vronos will windgrace wrenn "
+            "teyo tezzeret thomil tibalt tyvar ugin urza venser vivien vraska vronos will windgrace worzel wrenn "
             "xenagos yanggu yanling zariel"
         ).split())
         self.assertEqual(terms, CORRELATED_CARD_TYPE_SUBTYPES["planeswalker"])

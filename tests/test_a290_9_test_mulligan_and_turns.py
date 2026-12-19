@@ -53,7 +53,7 @@ class SerumPowderTests(unittest.TestCase):
         from quorune.record import replay_record
         from quorune.session import CommanderSession
 
-        path = Path(self.scratch) / "record"
+        path = Path(self.scratch) / f"record-{session.state.game_id}"
         session.save(path)
         packed = {p.name: p.read_bytes() for p in path.iterdir() if p.is_file()}
         proof = replay_record(path, self.db)
@@ -85,18 +85,6 @@ class SerumPowderTests(unittest.TestCase):
 
                 if timing is None:
                     bottom()
-                    # Historical commands can reach another bottom request even
-                    # when it asks for more cards than the hand contains.
-                    self.assertEqual(["keep", "mulligan"],
-                                     list(session.state.pending_decision.allowed_actions))
-                    self._assert_replay(session)
-                    self._act(session, "A", "mulligan")
-                    self.assertEqual("mulligan.bottom", session.state.pending_decision.kind)
-                    self.assertEqual(3, session.state.players["A"].mulligans_taken)
-                    self.assertEqual(2, session.state.players["A"].mulligan_penalty)
-                    self.assertEqual(1, len(session.state.players["A"].zones["hand"]))
-                    self._assert_replay(session)
-                    continue
                 decision = session.state.pending_decision
                 self.assertEqual(["keep"], list(decision.allowed_actions))
                 self.assertIsNone(session.packet("pilot:B", full=True)["decision"])

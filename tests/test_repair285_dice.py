@@ -28,6 +28,7 @@ class MixedTests(unittest.TestCase):
 
     def test_repair285_dice_MixedTests_ties(self):
         with (patch.object(retained, "_active_dice_sources", return_value=(1, ())),
+              patch.object(night, "_active_dice_sources", return_value=(1, ())),
               patch("quorune.rules.die_roll_occurrence.roll_fixed_die", return_value=3)):
             first, = self.resolve(self.store)["then_by_choice"]["die:2"]
             second, = self.resolve(first)["then_by_choice"]["die:1"]

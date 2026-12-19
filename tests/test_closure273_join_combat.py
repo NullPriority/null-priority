@@ -83,9 +83,11 @@ class JointCombat(unittest.TestCase):
         first, second = self.creature("A"), self.creature("B")
         left, right = self.creature("C"), self.creature("D")
         with patch.object(type(self.engine), "_grant_priority"):
-            self.engine._complete_attackers(SimpleNamespace(actors=["A", "B"], responses={
-                "B": {"attacks": {second.ref: "D"}}, "A": {"attacks": {first.ref: "C"}},
-            }))
+            self.engine._complete_attackers(SimpleNamespace(
+                actors=["A", "B"],
+                responses={"B": {"attacks": {second.ref: "D"}}, "A": {"attacks": {first.ref: "C"}}},
+                continuation={"combat_sides": TeamCombat.read(self.engine).snapshot()},
+            ))
             event = build_attack_transition(EngineAttackTransitionQuery(self.engine))
             self.assertEqual(event, AttackTransitionEvent.from_dict(event.to_dict()))
             groups = declared_attack_groups(event)

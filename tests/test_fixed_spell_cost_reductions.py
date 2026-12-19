@@ -1107,7 +1107,9 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
                 party = PartyRoles.for_player(engine, "B")
                 self.assertEqual(count, party.size)
                 self.assertIs(count == 4, party.full)
-                option = self.cost_option(engine, spell)
+                from quorune.turn_priority_owner import inspection_telemetry_scope
+                with inspection_telemetry_scope(engine.state):
+                    option = self.cost_option(engine, spell)
                 self.assertEqual(5 - count, option["requirements"]["GENERIC"])
                 self.assertEqual(1, option["requirements"]["U"])
                 self.assertEqual(before, authoritative_state_hash(engine.state))

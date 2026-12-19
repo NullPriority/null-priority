@@ -158,7 +158,7 @@ class OutcomeIntegrationTests(unittest.TestCase):
         roster = OutcomeRoster.current(engine)
         roster = replace(roster, ranges=tuple((s, frozenset()) for s in roster.active))
         before = authoritative_state_hash(engine.state)
-        with self.assertRaisesRegex(StateBasedExecutionError, "one reason"):
+        with self.assertRaisesRegex(StateBasedExecutionError, "Mixed draw and win/loss instruction"):
             commit_effect_outcomes(engine, roster, losses=("C",), draw_controllers=("B",), reason="mixed")
         self.assertEqual(before, authoritative_state_hash(engine.state))
 

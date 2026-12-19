@@ -334,6 +334,7 @@ class EntryAndRepair(unittest.TestCase):
         with self.assertRaisesRegex(GameRuleError, "is not attacking C"):
             block("C", outsider)
         self.assertEqual(before, authoritative_state_hash(engine.state))
+        engine.state.pending_decision = None
         block("B", guard)
         self.assertEqual([w.card(engine, guard).object_id],
                          engine.state.combat.blockers[w.card(engine, attack).object_id])

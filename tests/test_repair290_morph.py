@@ -47,8 +47,10 @@ class PublicMasks(unittest.TestCase):
                     row["fd_base"]["abilities"].append("forged")
                 if zone == "stack":
                     self.fixture.resolve_spell_with_passes(game, card)
-            offer = next(o for o in game.engine._priority_action_hints("B")["actions"]
-                         if o["id"].startswith("turn-face-up:" + card.ref))
+            from quorune.turn_priority_owner import inspection_telemetry_scope
+            with inspection_telemetry_scope(game.state):
+                offer = next(o for o in game.engine._priority_action_hints("B")["actions"]
+                             if o["id"].startswith("turn-face-up:" + card.ref))
             command = {"action_id": offer["id"], "pay": "auto"}
             before = fixtures.authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:B", dict(command, x=4)).ok)

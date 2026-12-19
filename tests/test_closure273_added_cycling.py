@@ -29,7 +29,8 @@ class CyclingBoundaryTests(unittest.TestCase):
             self.assertTrue(ability.discard_source)
             self.assertNotIn("Discard", price.text)
             self.assertEqual(ability.zones, ("hand",))
-            ability.mana.clear()
+            with self.assertRaises((AttributeError, TypeError)):
+                ability.mana.clear()
             self.assertEqual(price, activation.keyword_cost)
             self.assertTrue(activation.to_activated_ability().mana)
 

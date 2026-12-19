@@ -35,7 +35,8 @@ class DesignationTests(TestCase):
         card = SimpleNamespace(object_id="c", logical_object_id="v", zone="battlefield", owner="A",
                                controller="B", phased_out=False, permanent_composition=None, annotations={})
         host = Mock()
-        host.state = SimpleNamespace(players={"A": owner}, cards={"c": card})
+        host.state = SimpleNamespace(players={"A": owner, "B": SimpleNamespace(energy=0, poison=0, stats={}, counters={})},
+                                     cards={"c": card})
         from contextlib import nullcontext
         host.transaction.return_value = nullcontext()
         sticker = Marker(sheet, MarkerKind.ABILITY, 1)

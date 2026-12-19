@@ -27,7 +27,7 @@ class Lookback(TestCase):
             patch("quorune.rules.influence.trigger_observers", return_value=()) as observers
         ):
             zone._dispatch_before_move(host, prior, event.kind, event.context, [], occurrence=self.move)
-        observers.assert_called_once_with(host, prior.sources, "B")
+        observers.assert_called_once_with(host, prior.sources, "B", source_zones={})
         self.assertEqual(host._dispatch_semantic_event.call_args.kwargs["sources"], ())
 
     def test_hidden_collision(self):

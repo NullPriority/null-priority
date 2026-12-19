@@ -34,7 +34,7 @@ class BatchValidation(TestCase):
 
     def test_flip_invalidates_characteristics_once(self):
         card = SimpleNamespace(object_id="o", ref="r", zone="battlefield", phased_out=False,
-                               logical_object_id="i", annotations={}, active_face=None)
+                               logical_object_id="i", permanent_composition=None, annotations={}, active_face=None)
         host = SimpleNamespace(state=SimpleNamespace(cards={"o": card}), card_record=lambda c: None,
                                _log=lambda *args, **kwargs: None)
         intent = SimpleNamespace(object_id="o", card_ref="r", incarnation="i", actor="A", reason="flip")

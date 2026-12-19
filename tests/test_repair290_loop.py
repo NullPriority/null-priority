@@ -37,8 +37,9 @@ class ReplacementTests(TestCase):
 
     def keep(self, host, again=False):
         for seat in list(host.state.turn_order) + (["A"] if again else []):
-            cap = host.permissions.capability_for(seat)
-            host.submit(principal=seat, token=cap.token,
+            principal = host.permissions.pilot_principal(seat)
+            cap = host.permissions.capability_for(principal)
+            host.submit(principal=principal, token=cap.token,
                         action="mulligan" if again and seat == "A" else "keep")
             if seat == "A":
                 again = False

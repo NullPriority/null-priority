@@ -212,3 +212,47 @@ class TimeTravelTests(InheritedNativeFixture, unittest.TestCase):
                          [(item.semantic_key, item.source_object_id, item.controller)
                           for item in host.state.stack])
         self.assertEqual(["clock"], [row.ref for row in self.choice(host).subjects])
+
+    def test_apply_time_travel_dispatch_privacy_and_mutation_guards(self):
+        import json
+
+        from quorune.effect_runtime.damage_life_and_turns import _apply_time_travel
+        from quorune.errors import GameRuleError
+
+        host = self.scene()
+        base = {
+            "op": "time_travel",
+            "player": "A",
+            "revision": host.state.revision,
+            "event_sequence": host.state.event_sequence,
+            "decisions": {"clock": "add", "future": "remove"},
+        }
+        for bad in (
+            {**base, "revision": host.state.revision + 1},
+            {**base, "event_sequence": host.state.event_sequence + 1},
+            {**base, "player": "B"},
+            {**base, "extra": True},
+        ):
+            before = authoritative_state_hash(host.state)
+            with self.subTest(bad=bad), self.assertRaises(GameRuleError):
+                _apply_time_travel(host, bad, actor="A", operation="time_travel", reason="bad")
+            self.assertEqual(before, authoritative_state_hash(host.state))
+
+        checkpoint = host.state.transaction_snapshot()
+        replay = CommanderEngine(host.card_db, checkpoint, host.semantics)
+        for current in (host, replay):
+            _apply_time_travel(current, base, actor="A", operation="time_travel", reason="dispatch")
+            self.assertEqual((3, 1), self.counts(current))
+            event = current.state.events[-1]
+            self.assertEqual("keyword_action.time_travel.chosen", event.code)
+            serialized = json.dumps(event.details)
+            self.assertNotIn("fixture:", serialized)
+            self.assertNotIn("logical_object_id", serialized)
+        self.assertEqual(authoritative_state_hash(host.state), authoritative_state_hash(replay.state))
+
+        from quorune.semantic_choices import time_travel as tt_mod
+        host2 = self.scene()
+        with patch.object(tt_mod.suspend, "suspended_card_spec", return_value=object()):
+            refs = [row.ref for row in tt_mod._eligible(host2, "A")]
+            with self.assertRaises(AssertionError):
+                self.assertNotIn("ordinary", refs)

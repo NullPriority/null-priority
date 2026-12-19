@@ -227,6 +227,7 @@ class ZoneMovePlan:
     cloak_entry: bool = False
     effect_face_down: bool = False
     meld_entry: Any = None
+    prospective_aura_characteristics: Mapping[str, Any] | None = None
 
     @property
     def library_face_down_entry(self) -> bool:

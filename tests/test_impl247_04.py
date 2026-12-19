@@ -28,7 +28,10 @@ class AbsorbIntegrationTests(DamageReplacementPipelineBase):
             for locked, expected in ((False, 1), (True, 3)):
                 with self.subTest(combat=combat, locked=locked):
                     engine, hit, target = self.stage(2)
-                    packet = replace(hit, combat=combat, unpreventable=locked)
+                    packet = replace(
+                        hit, combat=combat, unpreventable=locked,
+                        effect_controller=None if combat else hit.effect_controller,
+                    )
                     prepared = prepare_damage_batch(engine, (packet,))
                     self.assertEqual(0, target.marked_damage)
                     commit_prepared_damage_batch(engine, prepared)

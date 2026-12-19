@@ -13,7 +13,7 @@ class BlockingEntryTests(InheritedNativeFixture, unittest.TestCase):
     setUp = bands.BandEffectTests.setUp
 
     def enter(self, seat, stale=False):
-        body = self.add(self.engine, "Generic Bound Body", seat=seat, zone="hand")
+        body = self.add(self.engine, "Generic Bound Body", seat=seat, zone="hand", ref=f"guard-{seat}-{stale}")
         target = self.engine.state.cards[self.ids[0]]
         identity = ContinuousObjectIdentity(target.object_id, "old" if stale else target.logical_object_id)
         with self.engine.transaction():

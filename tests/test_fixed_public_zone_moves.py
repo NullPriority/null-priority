@@ -3991,6 +3991,7 @@ class LegendarySpellExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         walker = self.add(engine, "Karn, Scion of Urza")
+        walker.counters["loyalty"] = 5
         self.prepare(session)
         self.assertEqual("payable", build_cast_offer(engine, "A", source).status)
         self.checkpoint(session)

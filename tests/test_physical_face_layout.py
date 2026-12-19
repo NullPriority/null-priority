@@ -65,18 +65,23 @@ class PhysicalFaceTests(unittest.TestCase):
                               [(card.controller, card.active_face) for card in results])
 
     def test_rejected_selection_and_reference_reads_leave_default_return_deterministic(self):
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameState
         from quorune.physical_face_layout import reference_faces
         from quorune.record import authoritative_state_hash
         from quorune.zone_transitions import ZoneTransitionOwner
 
+        base = self.session(7121104)
+        base_card = self.add(base.engine, "Bonded Herdbeast // Plated Kilnbeast", seat="D", ref="depart")
+        base_card.active_face = "Plated Kilnbeast"
+        base_snapshot = base.state.to_dict()
+
         def return_after_departure(with_probe):
-            game = self.session(7121104)
-            engine = game.engine
+            engine = CommanderEngine(self.db, GameState.from_dict(base_snapshot), base.engine.semantics)
             owner = ZoneTransitionOwner(engine)
-            card = self.add(engine, "Bonded Herdbeast // Plated Kilnbeast", seat="D", ref="depart")
-            card.active_face = "Plated Kilnbeast"
+            card = engine.state.cards[base_card.object_id]
             exiled = owner.move_card(card.object_id, "exile", reason="blink")
-            before = authoritative_state_hash(game.state)
+            before = authoritative_state_hash(engine.state)
             if with_probe:
                 views = reference_faces(engine.card_record(exiled))
                 views[0]["back_stats_reminder"]["power"] = "17"
@@ -85,13 +90,13 @@ class PhysicalFaceTests(unittest.TestCase):
                     enter_face="Unprinted", reason="blink",
                 )
                 self.assertEqual("exile", rejected.zone)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertEqual(before, authoritative_state_hash(engine.state))
             returned = owner.move_card(
                 exiled.object_id, "battlefield", controller="D", putting_player="B", reason="blink",
             )
             self.assertEqual(("battlefield", "D", "Bonded Herdbeast"),
                              (returned.zone, returned.controller, returned.active_face))
-            return before, authoritative_state_hash(game.state)
+            return before, authoritative_state_hash(engine.state)
 
         self.assertEqual(return_after_departure(False), return_after_departure(True))
 

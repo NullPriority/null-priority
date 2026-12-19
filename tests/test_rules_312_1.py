@@ -145,10 +145,10 @@ class PhenomenonSetupTests(unittest.TestCase):
         reused = replace(last, cards=last.cards[:-1] + (decks[0].cards[-1],))
         with patch("quorune.variant_setup.Random") as rng:
             for invalid, reason in (
-                (_last_copy(last, 10), "At most two phenomena"),
+                (_last_copy(last, 10), "Too many phenomena"),
                 (_last_copy(last, 17), "Duplicate English name"),
                 (reused, "reused physical card"),
-                (replace(last, cards=last.cards[:-1]), "at least ten"),
+                (replace(last, cards=last.cards[:-1]), "Insufficient or invalid planar cards"),
             ):
                 with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                     prepare_planar_decks(

@@ -223,6 +223,9 @@ def return_linked_exiled_objects(
             )
             return [moved.ref] if moved.zone == "hand" else []
     if spec.transformed:
+        item = _source_item(host, effect)
+        if item.controller != actor or actor not in host.active_seats:
+            raise GameRuleError("Transformed linked return requires its resolving controller")
         entry_faces = {card.object_id: face for card in cards
                        if (face := transformed_return_face(_physical_record(host, card))) is not None}
         cards = tuple(card for card in cards if card.object_id in entry_faces)

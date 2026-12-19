@@ -607,6 +607,9 @@ def _commit_outcome_batch(host, batch: OutcomeBatch, *, reason: str) -> None:
             host.state.priority_passes = []
     else:
         departure_reason = reason
+    if batch.draws and batch.game_draw:
+        _commit_terminal(host, (), reason=reason, departing=batch.draws)
+        return
     departures = batch.draws or batch.losses
     if departures:
         token = _DEPARTURE_RESULT.set((host, batch))
@@ -624,7 +627,13 @@ def _commit_outcome_batch(host, batch: OutcomeBatch, *, reason: str) -> None:
         _commit_terminal(host, batch.winners, reason="")
 
 
-def _commit_terminal(host, winners: tuple[str, ...], *, reason: str) -> None:
+def _commit_terminal(
+    host,
+    winners: tuple[str, ...],
+    *,
+    reason: str,
+    departing: tuple[str, ...] | None = None,
+) -> None:
     if host.state.game_over:
         return
     active = set(host.active_seats)
@@ -639,11 +648,22 @@ def _commit_terminal(host, winners: tuple[str, ...], *, reason: str) -> None:
     # Invalidation needs the pending decision ID to consume its capabilities.
     host.permissions.invalidate_current()
     host.state.pending_decision = None
+    if not winners:
+        eliminated = getattr(host.state, "eliminated_players", None)
+        players = getattr(host.state, "players", None)
+        for seat in tuple(host.active_seats):
+            if players is not None and seat in players and hasattr(players[seat], "in_game"):
+                players[seat].in_game = False
+            if isinstance(eliminated, list) and seat not in eliminated:
+                eliminated.append(seat)
+        watch = getattr(host.state, "mandatory_linked_loop", None)
+        if watch is not None:
+            host.state.mandatory_linked_loop = watch.cleared()
     from .rules.staged_cast_lifecycles import reveal_foretold_cards
 
     from .face_down_characteristics_model import reveal_face_down_results
 
-    reveal_face_down_results(host, departing=None)
+    reveal_face_down_results(host, departing=departing)
     reveal_foretold_cards(host, departing=None)
     if not winners:
         host._log(None, "game.draw", reason, importance=3)

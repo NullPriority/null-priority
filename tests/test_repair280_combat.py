@@ -15,7 +15,7 @@ from quorune.rules.team_combat import TeamCombat
 class Routing(unittest.TestCase):
     def setUp(self):
         self.sides = TeamCombat(("A", "C"), ("B", "D"), True)
-        cards = {s: NS(controller=s, ref=s+"1", zone="battlefield", phased_out=False,
+        cards = {s: NS(object_id=s, controller=s, ref=s+"1", zone="battlefield", phased_out=False,
                        logical_object_id=s+"@1", attacking=None) for s in "ABCD"}
         players = {s: NS(zones={"battlefield": [s]}) for s in cards}
         self.state = NS(players=players, cards=cards, combat=CombatState())

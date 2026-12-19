@@ -1240,7 +1240,7 @@ class CharacteristicEvaluationHostMixin:
                         base,
                         static_component_key_map.get(card.object_id, ()),
                     )
-                    if static_component_key_map is not None
+                    if static_component_key_map is not None and card.object_id in self.state.cards
                     else ()
                 ),
                 *self._battlefield_program_characteristic_effects(

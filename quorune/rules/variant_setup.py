@@ -124,7 +124,7 @@ def prepare_draft(
     for program in programs:
         if (
             type(program) is not DraftProgram or type(program.oracle_id) is not str
-            or not program.oracle_id or program.oracle_id in bindings
+            or not program.oracle_id or bindings.get(program.oracle_id) is not None
             or type(program.text) is not str or not isinstance(program.instruction, Instruction)
         ):
             raise ValueError("Invalid draft program")

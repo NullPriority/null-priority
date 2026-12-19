@@ -68,7 +68,7 @@ class LossBatchTests(InheritedNativeFixture, unittest.TestCase):
 
         game = self.session(2511603)
         engine = game.engine
-        for seat, count in zip("ABCD", (1, 0, 1, 9)):
+        for seat, count in zip("ABCD", (3, 0, 3, 9)):
             game.state.players[seat].poison = count
             self.add(engine, "Amoeboid Changeling", seat=seat, zone="library", ref="private-" + seat)
         self.assertEqual({"C", "D"}, {

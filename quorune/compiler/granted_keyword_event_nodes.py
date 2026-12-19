@@ -196,13 +196,19 @@ def compile_granted_keyword_event_nodes(*, record, face_id, node_id, line, mater
     # Split only a bare grant. Repeating an anthem, cost or conditional
     # modifier alongside every trigger would duplicate unrelated effects.
     grant = re.fullmatch(
-        r"(Creatures you control have |Equipped creature has |Enchanted creature has )([^.]+)\.?",
+        r"((?:Other )?(?:(?:Artifact|Black|Blue|Colorless|Green|Land|Legendary|Nontoken|Red|Token|White) )?creatures you control have "
+        r"|(?:Other )?creature tokens you control have "
+        r"|Equipped creature has "
+        r"|Enchanted creature has "
+        r"|(?:All )?creatures have )([^.]+)\.?",
         material_line, re.I,
     )
     if grant and re.search(r"[,;]| and ", grant[2], re.I):
         from .repeated_keyword_event_nodes import numeric_keyword_clause_parts
 
-        clauses = numeric_keyword_clause_parts(re.sub(r" and ", ", ", grant[2], flags=re.I))
+        clauses = numeric_keyword_clause_parts(
+            re.sub(r",\s+and\s+|\s+and\s+", ", ", grant[2], flags=re.I),
+        )
         if not clauses or len({spec.keyword for _, _, _, spec in clauses}) != 1:
             return None
         nodes = []

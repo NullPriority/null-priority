@@ -63,14 +63,17 @@ class ReferenceTests(meld.InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)
         game.state.cards[leader.object_id].counters["+1/+1"] = 2
+        from quorune.object_query import exact_numeric_characteristic
         data, = owned_commander_characteristics(game.engine, "A")
-        self.assertEqual(4, int(data["power"]))
+        self.assertEqual(4, exact_numeric_characteristic(game.state.cards[leader.object_id], data, "power"))
         for zone in ("hand", "library"):
             game = self.session(9033052)
             leader, = current_commander_objects(game.state, "A")
             zones = game.state.players["A"].zones
             zones["command"].remove(leader.object_id)
             leader.zone = zone
+            leader.known_to = [] if zone == "library" else ["A"]
+            leader.revealed_to = []
             zones[zone].append(leader.object_id)
             data, = owned_commander_characteristics(game.engine, "A")
             self.assertEqual(2, int(data["power"]))

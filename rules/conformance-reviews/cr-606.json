@@ -159,15 +159,16 @@
       "rule_id": "606.5",
       "rule_text_sha256": "0bc7488128fa410adcbe9169b2bd1f666d5605458f245b2ac787c6486bb38661",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "abilities.parse_activated_abilities",
-        "abilities.ActivatedAbility.uncompiled_costs"
+        "quorune.rules.activation.cost_modifiers.loyalty_quote"
       ],
       "executable_test_ids": [
-        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_multiple_loyalty_costs_fail_closed_until_combined"
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_multiple_loyalty_costs_combine_before_payment",
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_combined_loyalty_costs_runtime_availability_and_carth_interaction"
       ],
       "required_scenarios": [
         "positive",
@@ -175,14 +176,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "multiple loyalty-symbol cost components are not retained as typed components and combined into one net loyalty cost",
-        "the parser now marks such a cost unresolved instead of silently keeping only the final component"
-      ],
+      "blockers": [],
       "notes": [
-        "Fail-closed parsing prevents an illegal advertised action but is not implementation of combined-cost semantics."
+        "Parser combines multiple loyalty-symbol cost components into a single net delta (+1, −2 -> -1; +1, −1 -> 0). Runtime test verifies net availability, counter debit, SBA cessation at 0 loyalty, Carth-style +1 modifier interaction, non-planeswalker/opponent negative controls, invalid modifier rejection, and modifier ordering invariance."
       ]
     },
     {

@@ -170,9 +170,11 @@ class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
                                                      LifeGainPermissionSnapshot(("B",))))
 
     def test_half_exchange_mutation_is_detected_on_the_printed_conduit(self):
-        def ignore_gain_permission(first, second, lives, permission):
-            return plan_player_life_exchange(first, second, lives, LifeGainPermissionSnapshot())
+        original = runtime.plan_life_redistribution
 
-        with patch.object(runtime, "plan_player_life_exchange", side_effect=ignore_gain_permission):
+        def ignore_gain_permission(assignments, lives, permission, *, ledger=None):
+            return original(assignments, lives, LifeGainPermissionSnapshot(), ledger=ledger)
+
+        with patch.object(runtime, "plan_life_redistribution", side_effect=ignore_gain_permission):
             with self.assertRaisesRegex(AssertionError, "the entire exchange must be canceled"):
                 self.test_actual_conduit_cancels_both_requests_for_an_unavailable_gain()

@@ -56,7 +56,8 @@ class Layers(unittest.TestCase):
             return self.base if card is self.card else donor
 
         host = SimpleNamespace(state=SimpleNamespace(cards={"a": self.card, "b": other}),
-                               _effective_card_evaluation=read)
+                               _effective_card_evaluation=read,
+                               _attachment_public_state=lambda *a, **kw: (False, False, False))
 
         def project(card, mode):
             op = change("transfer_text", dict(mode=mode, recipient=Identity("a", "a@0").to_dict(),

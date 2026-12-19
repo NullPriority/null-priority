@@ -164,9 +164,12 @@ def _matches_decision(control, decision):
         return _matches_instruction(control, decision.kind, decision.continuation,
                                     decision.created_revision, decision.decision_id)
     election = decision.continuation.get(FIND_FIELD)
+    allowed = {"kind", "decision_id", "revision", "search", "response", "find_refs", "choices", "payload_by_actor"}
     if (not isinstance(election, dict)
-            or set(election) != {"kind", "decision_id", "revision", "search", "response", "find_refs", "choices"}
-            or not isinstance(election["response"], dict)):
+            or set(election) != allowed
+            or not isinstance(election["response"], dict)
+            or not isinstance(election["payload_by_actor"], dict)
+            or set(election["payload_by_actor"]) != {control.searcher}):
         return False
     # Resumption bypasses authorize(). Never revive a different actor or
     # payer through the stored command when a find election is replayed.

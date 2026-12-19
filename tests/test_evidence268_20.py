@@ -202,8 +202,8 @@ class BandGrantTests(unittest.TestCase):
                     attacker.acquired_control_turn_count = -1
                 self.prepare(game)
                 self.checkpoint(game)
-                self.advance(game, lambda state: state.pending_decision is not None
-                             and state.pending_decision.kind == "combat.attackers")
+                self.advance(game, lambda current: current.state.pending_decision is not None
+                             and current.state.pending_decision.kind == "combat.attackers")
                 context = game.packet("pilot:A", full=True)["decision"]["ctx"]
                 offered = context["banding"]["banding_attackers"]
                 self.assertEqual(1, list(offered).count(hero.ref))

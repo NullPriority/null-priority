@@ -393,6 +393,8 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
                             "target": target.ref,
                             "kind": kind,
                             "defending_player": "B",
+                            "logical_object_id": target.logical_object_id,
+                            **({"battle_controller": target.controller} if kind == "battle" else {}),
                         }
                     },
                 )

@@ -510,7 +510,7 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
                 'capability.zone.move.fixed_public_set'),
             'Ob Nixilis, the Adversary': (
                 'capability.zone.draw.library_to_hand',
-                'residual.copy_or_face.multiple-granted-instances-permanent-variable-copy-exceptions-and-mixed-consuming-costs'),
+                'residual.copy_or_face.granted-instances-permanent-variable-copy-exceptions-and-mixed-consuming-costs'),
             'land-untap-replacement-boundary': (
                 'capability.permanent.untap.fixed_land_choice',
                 'residual.replacement.replacement-applicability',

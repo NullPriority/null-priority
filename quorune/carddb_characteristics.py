@@ -358,6 +358,21 @@ def _emblem_name(card: CardInstance) -> str:
     return "The Ring"
 
 
+def _double_faced_keywords(face: Mapping[str, Any], record: CardRecord, text: str) -> list[str]:
+    """Derive a DFC face's own printed keywords when Scryfall stores keywords only on the card."""
+    explicit = face.get("keywords")
+    if explicit is not None:
+        return list(explicit)
+    from .compiler.oracle_source_text import without_parenthetical_reminder
+
+    clauses = set()
+    for line in without_parenthetical_reminder(text).splitlines():
+        parts = [part.strip().casefold() for part in line.split(",") if part.strip()]
+        if parts:
+            clauses.update(parts)
+    return [kw for kw in record.keywords if kw.casefold() in clauses]
+
+
 def _optional_parts(values: Mapping[str, Any]) -> dict[str, Any]:
     """CR 109.3. Preserve represented modifiers and indicators without copying decoration."""
     return {key: copy.deepcopy(values[key])
@@ -502,7 +517,11 @@ def base_card_characteristics(
         "toughness": face.get("toughness") if face else record.toughness,
         "loyalty": face.get("loyalty") if face else record.loyalty,
         "defense": face.get("defense") if face else record.defense,
-        "keywords": list(indexes.get("keywords") or ()) if indexes is not None else list(record.keywords),
+        "keywords": (
+            _double_faced_keywords(indexes, record, text)
+            if indexes is not None and PhysicalLayout.read(record.layout).double_faced
+            else list(indexes.get("keywords") or ()) if indexes is not None else list(record.keywords)
+        ),
         "colors": (list(record.colors) if record.layout == "flip" else
                    printed_face_colors(cost_face) if selected else list(record.colors)),
         "produced_mana": list(indexes.get("produced_mana") or ()) if indexes is not None else list(record.produced_mana),

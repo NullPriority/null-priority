@@ -187,9 +187,11 @@ class KeywordBoundaryTests(unittest.TestCase):
         })[0]
         attacker.attacking = walker
         blocker.blocking = attacker.object_id
+        walker_card = next(card for card in engine.state.cards.values() if card.ref == walker)
         witness.combat(engine, {attacker.object_id: walker}, {attacker.object_id: [blocker.object_id]},
                        target_context={attacker.object_id: {
-                           "target": walker, "kind": "planeswalker", "defending_player": "B"}})
+                           "target": walker, "kind": "planeswalker", "defending_player": "B",
+                           "logical_object_id": walker_card.logical_object_id}})
         engine._begin_combat_damage()
         sources = witness.damage_sources(game.packet("pilot:A", full=True))
         self.assertEqual({blocker.ref, walker}, set(sources[attacker.ref]["targets"]))

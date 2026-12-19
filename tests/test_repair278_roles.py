@@ -98,7 +98,7 @@ class EquipRules(unittest.TestCase):
         runtime = fixture()
         previous = []
         def before(s, source, body):
-            previous.append(runtime.add(s.engine, "Grizzly Bears", seat="B"))
+            previous.append(runtime.add(s.engine, "Grizzly Bears", seat="B", ref="previous-bears"))
             s.engine.apply_effect({"op": "attach", "source": source.ref,
                                    "target": previous[0].ref}, actor="A")
         s, source, body, _ = runtime.scene("Transmogrant's Crown", before=before)

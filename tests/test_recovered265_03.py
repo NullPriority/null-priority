@@ -121,7 +121,9 @@ class KeywordPaymentBoundaryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     with patch.object(program, "event_condition", paired_kicker_trigger_condition("{R}")):
                         applies(event)
-                self.assertFalse(applies({**event, PAIRED_KICKER_PAID_FIELD: None}))
+                # KickerSource.from_cast rejects a null receipt when v9/projections are present.
+                with self.assertRaises(ValueError):
+                    applies({**event, PAIRED_KICKER_PAID_FIELD: None})
                 for mutation in (
                     {"object_id": "A:3"}, {"source_logical_object_id": "A:2@4"}, {"controller": "C"}, {"stack": ""},
                     {"paid_paired_kicker_prices": ["{R}"]}, {"kicked": False},
@@ -1028,7 +1030,8 @@ class KeywordTransactionBoundaryTests(unittest.TestCase):
             altered = replace(proposal, details=details)
             with self.assertRaises(CastProposalError) as failure:
                 commit_cast(game.engine, altered, response)
-            self.assertEqual(failure.exception.reason, "stale_kicker_contract")
+            expected_reason = "stale_cast_declaration" if change_option else "stale_kicker_contract"
+            self.assertEqual(failure.exception.reason, expected_reason)
             self.assertEqual(initial, authoritative_state_hash(game.state))
             self.assertEqual(game.state.cards[source.object_id].zone, "hand")
             self.assertFalse(game.state.stack)

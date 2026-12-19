@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace as NS
 
 from quorune.deck import _construction_issue
-from quorune.dungeon_catalog import VentureMode
+from quorune.dungeon_catalog import DUNGEON_CATALOG, VentureMode
 from quorune.dungeon_progress import (
     DungeonJourney, VentureProgressIntent, accept_venture, prepare_venture,
 )
@@ -36,8 +36,11 @@ class DungeonEntryTests(unittest.TestCase):
             player.dungeon_journey = accept_venture(seat, offer.journey, offer, room)
             oid = seat + ":1"
             player.zones["command"].append(oid)
-            self.host.state.cards[oid] = NS(object_id=oid, owner=seat, controller=seat,
-                                            object_kind="dungeon", zone="command")
+            self.host.state.cards[oid] = NS(
+                object_id=oid, owner=seat, controller=seat,
+                object_kind="dungeon", zone="command",
+                printed_name=DUNGEON_CATALOG[room.dungeon].source_name.split(" // ", 1)[0],
+            )
             validate_dungeon_membership(self.host)
         self.host.state.cards["A:1"].zone = "stack"
         with self.assertRaises(StateInvariantError):

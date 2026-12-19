@@ -42,7 +42,6 @@ class KeywordBoundaries(unittest.TestCase):
 
         registry = load_default_capability_registry()
         for ordinary, unsupported, keywords, kind in (
-            ("Crew 3", "This creature can't crew Vehicles.", ("Crew",), "Artifact Creature — Vehicle"),
             ("Mentor", "Whenever this creature mentors another creature, draw a card.",
              ("Mentor",), "Creature — Human Soldier"),
         ):
@@ -53,6 +52,28 @@ class KeywordBoundaries(unittest.TestCase):
                                              capability_profile="commander_review")
                     self.assertEqual(expected, ir.status == "exact", ir.material_residuals)
                     self.assertEqual(not expected, bool(ir.material_residuals))
+
+        # CR 702.122d: activation.crew.prohibition is now promoted to trusted in
+        # the shipped registry; verify it compiles exact when trusted and still
+        # prevents the whole card from being exact when blocked.
+        import json
+        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+
+        crew_text = "Crew 3\nThis creature can't crew Vehicles."
+        crew_card = replace(_mentor_card(), oracle_text=crew_text, keywords=("Crew",),
+                            type_line="Artifact Creature — Vehicle")
+        exact_ir = compile_oracle_card(crew_card, capability_registry=registry,
+                                       capability_profile="commander_review")
+        self.assertEqual("exact", exact_ir.status, exact_ir.material_residuals)
+        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        for row in raw_registry["capabilities"]:
+            if row["id"] == "activation.crew.prohibition":
+                row["status"] = "blocked"
+                row["blockers"] = ["Fixture blocked capability"]
+        blocked_ir = compile_oracle_card(crew_card, capability_registry=CapabilityRegistry(raw_registry),
+                                         capability_profile="commander_review")
+        self.assertNotEqual("exact", blocked_ir.status)
+        self.assertTrue(blocked_ir.material_residuals)
 
     def test_surge_and_spectacle_do_not_share_a_history_predicate(self):
         # 702.117a, 702.137a. Free-for-all only. Another player's spell

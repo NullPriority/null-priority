@@ -516,7 +516,8 @@ def valid_craft_route(ability, source=None):
     # A registered program binds the compiled route to its physical source.
     # Parsing the printed line alone cannot supply this registration key.
     if ability.builtin_semantic_key is not None:
-        if source is None or ability.builtin_semantic_key != f"{source.oracle_id}:ability:{ability.ability_id}":
+        if (source is None or type(source.oracle_id) is not str or not source.oracle_id
+                or ability.builtin_semantic_key != f"{source.oracle_id}:ability:{ability.ability_id}"):
             return False
         ability = replace(ability, builtin_semantic_key=None)
 
@@ -556,7 +557,7 @@ def craft_materials(host, actor, source, ability, response):
             raise ActivationProposalError("Ineligible craft material", reason="invalid_craft_materials")
         card = host._resolve_object(actor, ref, zones={choice.zone},
                                     controlled_only=choice.zone == "battlefield", owned_only=choice.zone == "graveyard")
-        if card.object_id in used or not card.logical_object_id:
+        if card.object_id in used or type(card.logical_object_id) is not str or not card.logical_object_id:
             raise ActivationProposalError("Invalid craft identity", reason="invalid_craft_materials")
         used.add(card.object_id)
         materials.append((card.object_id, card.logical_object_id))

@@ -31,7 +31,7 @@ class ProwlRecipientTests(unittest.TestCase):
                 host.state.players["D"].in_game = False
                 for kind, expected in (
                     (FixedPublicAlternativeConditionKind.PROWL, eligible),
-                    (FixedPublicAlternativeConditionKind.FREERUNNING, recipient == "B"),
+                    (FixedPublicAlternativeConditionKind.FREERUNNING, eligible),
                 ):
                     condition = FixedPublicAlternativeCondition(kind=kind)
                     self.assertEqual(

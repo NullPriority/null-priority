@@ -53,7 +53,7 @@ class RepairTests(unittest.TestCase):
         self.assertIsNone(case.offer(spell))
         grave.pop()
         state.stack.append(replace(spell, stack_id="other", ref="other-ref",
-                                   card_object_id=case.two.object_id))
+                                   card_object_id=case.two.object_id, mana_spent_counts=None))
         with self.assertRaises(GameRuleError):
             offer.submit(case.engine, "A", refs, can_exile=case.allowed)
         state.stack.pop()

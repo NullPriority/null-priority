@@ -48,7 +48,9 @@ def reveal_face_down_results(host, *, departing):
         return
     if departing is None and state.game_over is not True:
         raise ValueError("Global disclosure requires a terminal outcome")
-    if isinstance(departing, (str, bytes)):
+    from collections.abc import Mapping
+
+    if isinstance(departing, (str, bytes, bytearray, Mapping)):
         raise ValueError("Departure must identify a collection of seats")
     seats = None if departing is None else tuple(departing)
     if seats is not None and any(type(seat) is not str or not seat.strip() for seat in seats):

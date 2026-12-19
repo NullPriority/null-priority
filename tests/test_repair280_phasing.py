@@ -58,7 +58,8 @@ class Repair(unittest.TestCase):
         source = NS(ref="C1", zone="battlefield", phased_out=False, logical_object_id="c@1",
                     transform_count=2)
         effect = resolved_source_convert_effect(reference="C1", logical_object_id="c@1", transform_count=2)
-        context = dict(dynamic_effects=[effect], delayed_trigger_ref="delay", source_logical_object_id="c@1")
+        context = dict(event="step.begin", dynamic_effects=[effect], delayed_trigger_ref="delay",
+                       source_logical_object_id="c@1")
         item = NS(source_object_id="c", kind="triggered_ability", semantic_key=None, controller="A",
                   context=context, default_destination=None, notes="")
         trigger = NS(ref="delay", source_object_id="c", source_logical_object_id="c@1",

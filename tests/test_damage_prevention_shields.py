@@ -123,6 +123,7 @@ class DamagePreventionShieldTests(DamageReplacementPipelineBase):
         with self.assertRaisesRegex(DamageError, "shield counters changed"):
             commit_prepared_damage_batch(engine, prepared)
         self.assertEqual(before, authoritative_state_hash(engine.state))
+        target = engine.state.cards[target.object_id]
         target.counters["shield"] = 2
         commit_prepared_damage_batch(engine, prepared)
         self.assertEqual(1, target.counters["shield"])

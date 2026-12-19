@@ -16,5 +16,6 @@ class EntryEnchantmentReturnIntent(ZoneMoveIntent):
             or self.expected_zones != ("graveyard",) or self.destination != "battlefield"
             or self.expected_zone_change_counter is None or not self.optional_if_missing
             or self.new_controller is None or self.effect_entry_counters or self.library_face_down_entry
+            or self.transformed_entry or self.tapped_policy != "untapped"
         ):
             raise ValueError("Enchantment return requires its fixed original graveyard and source binding")

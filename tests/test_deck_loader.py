@@ -522,7 +522,9 @@ class CardAliasResolutionTests(unittest.TestCase):
         oracle_ids = [f"00000000-0000-4891-8060-{index:012d}" for index in range(len(rows))]
         cards = [
             {"oracle_id": oracle_id, "name": name, "layout": layout,
-             "released_at": released_at, "legalities": legalities}
+             "released_at": released_at, "legalities": legalities,
+             **({"card_faces": [{"name": part} for part in name.split(" // ")]}
+                if layout == "split" else {})}
             for oracle_id, (name, layout, released_at, legalities) in zip(oracle_ids, rows, strict=True)
         ]
         cards[1]["image_uris"] = {"normal": art_uri}
@@ -552,7 +554,7 @@ class CardAliasResolutionTests(unittest.TestCase):
                 issue, = loader.commander_legality_issues(deck)
                 self.assertEqual(("commander_illegal", "banned"), (issue["code"], issue["legality"]))
                 self.assertEqual(oracle_ids[1], db.lookup(name, prefer_deck_cards=False).oracle_id)
-                self.assertEqual(oracle_ids[2], db.lookup(name, nameable_only=True).oracle_id)
+                self.assertEqual(oracle_ids[3], db.lookup(name, nameable_only=True).oracle_id)
                 self.assertEqual("token", db.by_oracle_id(oracle_ids[1]).layout)
                 self.assertEqual(oracle_ids[1], db.default_token_image(name, "normal")["oracle_id"])
                 self.assertEqual(art_uri, db.image_uris(oracle_ids[1])[0]["normal"])

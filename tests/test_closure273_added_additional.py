@@ -66,6 +66,7 @@ class AdditionalTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.model import StackItem
 
         source = self.add(self.engine, "Generic Bound Body", zone="hand")
+        self.engine.state.players["A"].zones["hand"].remove(source.object_id)
         source.zone = "stack"
         item = StackItem("s1", "S1", "spell", "A", "Paid", card_object_id=source.object_id)
         self.engine.state.stack.append(item)

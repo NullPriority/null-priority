@@ -333,7 +333,7 @@ def _register_commander_deck(
             continue
         for _ in range(entry.quantity):
             serial += 1
-            record = card_db.lookup(entry.name)
+            record = entry.printed_record(card_db) if entry.circled else card_db.lookup(entry.name)
             reject_game_insert(record)
             if "attraction" in type_parts(record.type_line)[1]:
                 raise ValueError("Attractions require a separate deck")
@@ -458,6 +458,8 @@ def validate_commander_configuration(
             raise ValueError("Every seat requires a deck")
         if issue := deck.commander_format_issue():
             raise ValueError(issue)
+        if any(entry.board == "sideboard" for entry in deck.entries):
+            raise ValueError("Commander decks cannot use a sideboard")
     return profile
 
 

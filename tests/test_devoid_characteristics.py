@@ -354,9 +354,25 @@ class DevoidRuntimeTests(unittest.TestCase):
                 self.assertIn("Devoid", current["keywords"])
                 self.assertIn(DEVOID_FRAGMENT, current["ability_fragments"])
 
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.designated_construction import IdentitySnapshot
+
         self.assertEqual(("U",), self.record.color_identity)
+        registered = replace(
+            card,
+            is_commander=True,
+            initial_identity=IdentitySnapshot.capture(self.record),
+        )
+        cards = {
+            oid: existing
+            for oid, existing in engine.state.cards.items()
+            if not (existing.owner == "A" and existing.is_commander)
+        }
+        cards[registered.object_id] = registered
         engine.state.commander_oracle_ids["A"] = [self.record.oracle_id]
-        self.assertEqual({"U"}, engine._commander_identity("A"))
+        with patch.dict(engine.state.cards, cards, clear=True):
+            self.assertEqual({"U"}, engine._commander_identity("A"))
 
     def test_devoid_orders_before_layer_five_color_addition_and_after_copy_values(self):
         card = devoid_card()

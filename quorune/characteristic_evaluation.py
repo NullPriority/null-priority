@@ -228,6 +228,10 @@ def _layer_keywords(data):
     ]
 
 
+def _is_unresolved_stat(value: Any, parsed: int | None) -> bool:
+    return parsed is None and isinstance(value, str) and bool(value.strip())
+
+
 def _base_characteristic_state(
     card: CardInstance, result: Mapping[str, Any], *, resolve_undefined_stats: bool = True,
 ) -> CharacteristicState:
@@ -235,8 +239,12 @@ def _base_characteristic_state(
         str(result.get("type_line") or "")
     )
     text = result.get("oracle_text") or ""
-    return CharacteristicState(
-        name=str(result.get("name", "") if card.shared_type_doors is not None else result.get("name") or card.printed_name),
+    raw_power = result.get("power")
+    raw_toughness = result.get("toughness")
+    power = (_printed_stat if resolve_undefined_stats else _numeric)(raw_power)
+    toughness = (_printed_stat if resolve_undefined_stats else _numeric)(raw_toughness)
+    state = CharacteristicState(
+        name=str(result.get("name", "") if card.shared_type_doors is not None else result["name"] if isinstance(result.get("name"), str) else card.printed_name),
         controller=card.controller,
         mana_cost=str(result.get("mana_cost") or ""),
         mana_value=float(result.get("mana_value") or 0),
@@ -256,11 +264,14 @@ def _base_characteristic_state(
             )
         ),
         activated_abilities=list(_activation_models(result.get("activated_abilities", ()))),
-        power=(_printed_stat if resolve_undefined_stats else _numeric)(result.get("power")),
-        toughness=(_printed_stat if resolve_undefined_stats else _numeric)(result.get("toughness")),
+        power=power,
+        toughness=toughness,
         loyalty=_numeric(result.get("loyalty")),
         defense=_numeric(result.get("defense")),
     )
+    state._unresolved_power = _is_unresolved_stat(raw_power, power)
+    state._unresolved_toughness = _is_unresolved_stat(raw_toughness, toughness)
+    return state
 
 
 def _copy_effect(card: CardInstance, overrides: Mapping[str, Any]) -> ContinuousEffect | None:

@@ -91,4 +91,4 @@ class TokenConnections(unittest.TestCase):
             self.assertEqual([], apply_copy_recipe(self.host, effect, actor="C", reason="copy"))
         with self.assertRaises(TokenCreationError):
             apply_copy_recipe(self.host, effect, actor="C", reason="copy",
-                              bound_reference={"snapshot": {}})
+                              bound_reference={"snapshot": {}, "zone": "battlefield"})

@@ -296,7 +296,7 @@ def _land_ability_colors(host, seat, land, ability):
 
 def _independent_land_mana_types(host, seat, land, ability, *, legacy, production=None):
     from .rules.storage_mana import colors as storage_colors
-    if pair := storage_colors(ability):
+    if ability is not None and (pair := storage_colors(ability)):
         # Potential production ignores whether activation costs can be paid.
         return set(pair)
     if legacy:

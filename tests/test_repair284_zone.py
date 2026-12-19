@@ -15,7 +15,9 @@ from quorune.zone_transitions import ZoneTransitionOwner
 class ZoneRepairTests(unittest.TestCase):
     def test_single_preflight(self):
         card = CardInstance("body", "BODY", "fixture", "Body", "A", "A", "battlefield")
-        owner = ZoneTransitionOwner(Row(state=Row(cards={"body": card}, players={}), active_seats=("A", "B")))
+        owner = ZoneTransitionOwner(Row(state=Row(cards={"body": card}, players={}, stack=[],
+                                                  battlefield_entry_player_version=None),
+                                        active_seats=("A", "B")))
         card.attachments.append("missing")
         with patch.object(owner, "_prepare_move", return_value=card) as prepare:
             with self.assertRaises(AttachmentRelationError):

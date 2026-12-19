@@ -194,11 +194,16 @@ class StackLifecycleTests(unittest.TestCase):
         self.assertTrue(receipt.escaped)
         self.assertEqual(card.logical_object_id, receipt.stack_logical_object_id)
         self.assertEqual(3, counters)
+        from quorune.cast_lifecycles import FIXED_CAST_LIFECYCLE_STACK_ANNOTATION
         with patch.dict(item.context):
             del item.context[FIXED_CAST_LIFECYCLE_CONTEXT_FIELD]
-            other, counters = read()
-            self.assertFalse(other.escaped)
-            self.assertEqual(0, counters)
+            with self.assertRaisesRegex(ValueError, "original cast designation"):
+                read()
+            with patch.dict(card.annotations):
+                card.annotations.pop(FIXED_CAST_LIFECYCLE_STACK_ANNOTATION, None)
+                other, counters = read()
+                self.assertFalse(other.escaped)
+                self.assertEqual(0, counters)
         with patch.dict(item.context, {"cast_origin": "hand"}):
             with self.assertRaises(ValueError):
                 read()
@@ -212,7 +217,7 @@ class StackLifecycleTests(unittest.TestCase):
                 escape.dynamic_entry_counter_amount(
                     engine, card=card, destination_controller="A", amount_spec=amount,
                 )
-        with patch.object(item, "kind", "spell_copy"):
+        with patch.object(item, "kind", "spell_copy"), patch.object(item, "mana_spent_counts", None):
             self.assertEqual((None, 0), read())
         self.assertEqual(before, authoritative_state_hash(engine.state))
         fixture.resolve(session)

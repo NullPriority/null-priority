@@ -175,7 +175,7 @@ class RequiredCreatureMillAdventureTests(InheritedNativeFixture, unittest.TestCa
         self.assertTrue(adventure_cast_permission(game.engine, "A", stale))
         for seat in "BCD":
             self.assertFalse(adventure_cast_permission(game.engine, seat, stale))
-        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        rows = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
         recast, = [row for row in rows if row.get("card") == physical.ref and row.get("action") == "cast"]
         self.assertEqual((BOOK, "exile", "adventure"), (recast["face"], recast["from"], recast["offer_area"]))
         self.send(game, "A", {"action_id": actions[STUDY], "face": STUDY, "pay": "auto"}, valid=False)

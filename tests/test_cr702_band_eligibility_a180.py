@@ -128,8 +128,9 @@ class BandFactsTests(unittest.TestCase):
             opponents = {"source": ("leader", "partner")}
 
             def actor():
+                recipient = SimpleNamespace(controller="C", defending_player="C", defending_choice_player="C")
                 return combat_assignment_actor(
-                    state, source, self.cards, {"source": "C"} if attacking else {},
+                    state, source, self.cards, {"source": SimpleNamespace(recipient=recipient)} if attacking else {},
                     opponents if attacking else {}, {} if attacking else opponents,
                 )
 

@@ -113,8 +113,18 @@ class FaceTests(unittest.TestCase):
             self.assertEqual(obj, {"printed_side_indices": [0, 1]} if viewer == "D" else {})
 
     def test_repair283_transforms_FaceTests_departure(self):
+        import copy
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameState
+        from quorune.session import CommanderSession, _state_projector
+
+        base = self.session(28375)
+        snapshot = copy.deepcopy(base.state.to_dict())
+        semantics = base.engine.semantics
+
         def run():
-            game = self.session(28375)
+            engine = CommanderEngine(self.db, GameState.from_dict(copy.deepcopy(snapshot)), semantics)
+            game = CommanderSession(self.db, engine, _state_projector(self.db, engine))
             owner = ZoneTransitionOwner(game.engine)
             card = self.add(game.engine, self.layouts[0], seat="B", ref="leave")
             record = game.engine.card_record(card)

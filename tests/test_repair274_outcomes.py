@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from tests.test_impl255_05 import Table
 from quorune.rules.influence_snapshot import InfluenceSnapshot
@@ -47,7 +48,7 @@ class OutcomeRepairTests(unittest.TestCase):
             table = self.table()
             state = table.state
             state.priority_passes = ["A"]
-            state.pending_decision = object()
+            state.pending_decision = SimpleNamespace(kind="other")
             state.priority_player = "B"
             commit_effect_outcomes(table, OutcomeRoster.current(table), reason="effect", **{key: ("D",)})
             self.assertTrue(state.game_over)

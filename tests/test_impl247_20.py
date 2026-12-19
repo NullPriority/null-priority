@@ -71,7 +71,7 @@ class CastCommitTests(unittest.TestCase):
                     "pay": "manual", "payment": {"C": 3, "G": 1}, "targets": [body.ref]}
         proposal = self.quote(game, response)
         game.engine.move_card(danitha.object_id, "graveyard", log=False)
-        fixture.add(game.engine, "Danitha, New Benalia's Light")
+        fixture.add(game.engine, "Danitha, New Benalia's Light", ref="second-danitha")
         self.reject(game, proposal, response, "stale_bestow_grant")
 
     def test_bestow_loses_independent_graveyard_permission_before_payment(self):
@@ -90,6 +90,7 @@ class CastCommitTests(unittest.TestCase):
         del dryad.annotations["cast_from"]
         self.reject(game, proposal, response, "stale_bestow_grant")
         dryad.annotations["cast_from"] = ["graveyard"]
+        fixture.checkpoint(game)
         fixture.use(game, dryad, option, response["payment"], response["targets"])
         self.assertIsNone(fixture.resolve(game))
         self.assertEqual(body.object_id, game.state.cards[dryad.object_id].attached_to)

@@ -31,7 +31,7 @@ class CastingConnections(TestCase):
               patch("quorune.rules.casting.offering_costs.compiled_offering_spec"),
               patch.object(p, "_combined_cast_timing_permissions", return_value=()) as permissions,
               patch("quorune.cast_timing.cast_timing_is_legal", return_value=False) as timing):
-            args = (NS(state=None), "A", object(), None, "Creature", options)
+            args = (NS(state=NS(active_player="B", phase="main", step="main", combat=None)), "A", object(), None, "Creature", options)
             self.assertEqual(p._timed_prices(*args, skip=False), options[1:])
             self.assertFalse(permissions.call_args.kwargs["include_surcharge"])
             self.assertFalse(permissions.call_args.kwargs["include_offering"])

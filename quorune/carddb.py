@@ -150,8 +150,8 @@ def dungeon_card(card: CardRecord) -> bool:
     from .characteristic_evaluation import type_parts
 
     return (getattr(card, "layout", None) == "dungeon"
-            or any("dungeon" in type_parts(line)[0] for line in card.type_line.split("//"))
-            or any("dungeon" in type_parts(face.get("type_line") or "")[0] for face in card.faces))
+            or any("dungeon" in type_parts(line.partition("—")[0])[0] for line in card.type_line.split("//"))
+            or any("dungeon" in type_parts((face.get("type_line") or "").partition("—")[0])[0] for face in card.faces))
 
 
 def supplementary_card(card: CardRecord, *, allow_dungeon: bool = False) -> bool:
@@ -166,9 +166,10 @@ def supplementary_card(card: CardRecord, *, allow_dungeon: bool = False) -> bool
     lines = card.type_line.split("//")
     lines.extend(face.get("type_line") or "" for face in card.faces)
     for line in lines:
-        types, subtypes, _ = type_parts(line)
-        if (types.intersection({"plane", "phenomenon", "scheme", "vanguard"})
-                or subtypes.intersection({"attraction", "contraption"})):
+        if type_parts(line.partition("—")[0])[0].intersection({"plane", "phenomenon", "scheme", "vanguard"}):
+            return True
+        _, subtypes, _ = type_parts(line)
+        if subtypes.intersection({"attraction", "contraption"}):
             return True
     return False
 
@@ -352,6 +353,8 @@ class ExpansionSymbolReview:
                            for k in ("set", "lang", "rarity", "type_line"))):
             raise ValueError("Incomplete expansion symbol review")
         edition = raw["set"].casefold()
+        lang = raw["lang"].casefold()
+        rarity = raw["rarity"].casefold()
         if "released_at" in raw:
             from datetime import date
 
@@ -374,7 +377,7 @@ class ExpansionSymbolReview:
         if self.core_before_sixth:
             if not self.before_exodus:
                 raise ValueError("Invalid historical core edition")
-            allowed = ("black",) if edition == "5ed" and raw["lang"] == "zhs" else ("absent",)
+            allowed = ("black",) if edition == "5ed" and lang == "zhs" else ("absent",)
         elif self.before_exodus:
             allowed = ("black",)
         elif edition == "tsb":
@@ -383,7 +386,7 @@ class ExpansionSymbolReview:
             allowed = ("black", "white")
         else:
             allowed = {"mythic": ("red-orange",), "rare": ("gold",),
-                       "uncommon": ("silver",), "common": ("black", "white")}.get(raw["rarity"], ())
+                       "uncommon": ("silver",), "common": ("black", "white")}.get(rarity, ())
         if self.color not in allowed:
             raise ValueError("Expansion symbol disagrees with reviewed printing")
 
@@ -903,7 +906,7 @@ def _combined_faces(card: dict[str, Any]) -> tuple[str, str, list[dict[str, Any]
                     face["colors_explicit"] and face.get("colors") != []):
                 raise ValueError("Invalid explicit face colors")
         if face.get("colors") == [] and (
-                card.get("layout") not in {"split", "prepare"} or face.get("colors_explicit") is True):
+                card.get("layout") not in {"split", "prepare", "adventure"} or face.get("colors_explicit") is True):
             face_compact["colors_explicit"] = True
         compact_faces.append(face_compact)
         mana_costs.append(str(face_compact["mana_cost"]))
@@ -956,6 +959,24 @@ def _oracle_projection_sha256(connection: sqlite3.Connection) -> str:
     return digest.hexdigest()
 
 
+def _verify_frame_review(database, record, row, review):
+    source = stable_json(row).encode("utf8")
+    prototype = None
+    if review.kind == "Prototype":
+        from .oracle_ir import compile_oracle_card
+        from .prototype_model import PROTOTYPE_HANDLER
+        from .rules.capabilities import load_default_capability_registry
+
+        ir = compile_oracle_card(record, capability_registry=load_default_capability_registry())
+        specs = [PrototypeSpec.from_dict(handler["prototype"])
+                 for face in ir.faces for node in face.nodes for handler in node.handlers
+                 if handler.get("handler_id") == PROTOTYPE_HANDLER]
+        if len(specs) != 1:
+            raise ValueError("Expected one compiled Prototype inset")
+        prototype = specs[0]
+    review.verify(record, source, compiled_prototype=prototype)
+
+
 def _verify_frame_batch(database, cards, reviews):
     """Bind external geometry to the canonical JSON bytes of one exact printing."""
     from dataclasses import replace
@@ -965,7 +986,7 @@ def _verify_frame_batch(database, cards, reviews):
         if type(review) is not FrameDescription or type(review.reference) is not PrintingReference:
             raise ValueError("Expected a reviewed printing")
         key = review.reference.oracle_id
-        if key in pending:
+        if pending.get(key) is not None:
             raise ValueError("Duplicate frame review")
         pending[key] = review
     if not pending:
@@ -973,28 +994,14 @@ def _verify_frame_batch(database, cards, reviews):
     seen = set()
     for row in iter_jsonl(cards):
         key = row.get("oracle_id")
-        if key not in pending:
+        review = pending.get(key)
+        if review is None:
             continue
         if key in seen:
             raise ValueError("Ambiguous reviewed printing")
         seen.add(key)
-        review = pending[key]
         record = replace(database.by_oracle_id(key), raw=row)
-        source = stable_json(row).encode("utf8")
-        prototype = None
-        if review.kind == "Prototype":
-            from .oracle_ir import compile_oracle_card
-            from .prototype_model import PROTOTYPE_HANDLER
-            from .rules.capabilities import load_default_capability_registry
-
-            ir = compile_oracle_card(record, capability_registry=load_default_capability_registry())
-            specs = [PrototypeSpec.from_dict(handler["prototype"])
-                     for face in ir.faces for node in face.nodes for handler in node.handlers
-                     if handler.get("handler_id") == PROTOTYPE_HANDLER]
-            if len(specs) != 1:
-                raise ValueError("Expected one compiled Prototype inset")
-            prototype = specs[0]
-        review.verify(record, source, compiled_prototype=prototype)
+        _verify_frame_review(database, record, row, review)
     if pending.keys() != seen:
         raise ValueError("Missing reviewed printing")
 

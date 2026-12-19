@@ -256,9 +256,19 @@ def activation_x_minimum(ability):
     return max(1, minimum) if has_announced_artifact_sacrifice(ability) else minimum
 
 
+_UNBOUND_Y_KEYS = frozenset({"y", "y_value", "y_val", "declared_y", "variable_y"})
+
+
 def has_unbound_cost_variable(response):
     """Both proposals currently price X alone, including delegated choices."""
-    return "y" in response or "y_value" in response
+    from collections.abc import Mapping
+
+    if not isinstance(response, Mapping):
+        return False
+    return any(
+        isinstance(key, str) and key.casefold().replace("-", "_") in _UNBOUND_Y_KEYS
+        for key in response
+    )
 
 
 def activation_x_binding(ability, response):

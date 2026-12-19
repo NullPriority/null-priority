@@ -42396,30 +42396,30 @@
       "status": "blocked"
     },
     {
-      "assertion_kind": "unsupported_fail_closed",
-      "blockers": [
-        "multiple loyalty-symbol cost components are not retained as typed components and combined into one net loyalty cost",
-        "the parser now marks such a cost unresolved instead of silently keeping only the final component"
-      ],
+      "assertion_kind": "executable_engine",
+      "blockers": [],
       "case_id": "cr-606.5",
       "case_version": 1,
       "classification": "behavioral",
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
       "dependency_rule_ids": [
         "606"
       ],
       "effective_date": "2026-11-06",
       "executable_test_ids": [
-        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_multiple_loyalty_costs_fail_closed_until_combined"
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_multiple_loyalty_costs_combine_before_payment",
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_combined_loyalty_costs_runtime_availability_and_carth_interaction"
       ],
       "implementation_components": [
         "abilities.parse_activated_abilities",
-        "abilities.ActivatedAbility.uncompiled_costs"
+        "quorune.rules.activation.cost_modifiers.loyalty_quote"
       ],
       "notes": [
-        "Fail-closed parsing prevents an illegal advertised action but is not implementation of combined-cost semantics."
+        "Parser combines multiple loyalty-symbol cost components into a single net delta (+1, −2 -> -1; +1, −1 -> 0). Runtime test verifies net availability, counter debit, SBA cessation at 0 loyalty, Carth-style +1 modifier interaction, non-planeswalker/opponent negative controls, invalid modifier rejection, and modifier ordering invariance."
       ],
       "required_scenarios": [
         "positive",
@@ -42435,7 +42435,7 @@
         "end_line": 2731,
         "start_line": 2729
       },
-      "status": "blocked"
+      "status": "passing"
     },
     {
       "assertion_kind": "unsupported_fail_closed",

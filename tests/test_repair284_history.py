@@ -41,6 +41,7 @@ class HistoryTests(unittest.TestCase):
         f = self.f
         f.source.is_spell_copy = False
         f.source.zone_change_counter = 1
+        f.state.permanent_entry_identity_version = None
         proposal = SimpleNamespace(details=freeze_json({}), seat="A", face=None)
         self.assertIsNone(flash.commit_classic_flash_permission(f.host, proposal, f.source))
         f.host._next_ref.assert_not_called()
@@ -109,6 +110,7 @@ class HistoryTests(unittest.TestCase):
         host, original = ParadigmRecurringOwnerTests().host()
         card = host.state.cards["physical"]
         card.object_id, card.logical_object_id = "physical", "physical@2"
+        card.ref = "physical-ref"
         card.controller, card.is_spell_copy = "A", False
         host.state.stack = [StackItem("one", original.ref, "spell", "A", "Lesson", card_object_id="physical",
                                      semantic_key=original.semantic_key, context={"currently_resolving": True})]

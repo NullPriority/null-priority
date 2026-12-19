@@ -374,12 +374,12 @@ def _room_unlock_offers(host: ActionCatalogHost, seat: str) -> list[dict[str, An
 
 def discover_granted_specials(host, seat):
     """Only nominate the actor's hand. GrantedSpecial.current verifies Oracle text."""
-    from ..semantic_runtime.action_permissions import GrantedKind, GrantedSpecial
+    from ..semantic_runtime.action_permissions import GrantedKind, GrantedSpecial, has_instant_speed_self_discard
 
     for object_id in host.state.players[seat].zones["hand"]:
         card = host.state.cards[object_id]
-        if (card.printed_name == "Circling Vultures"
-                and card.annotations.get("copy_overrides") is None):
+        if (card.annotations.get("copy_overrides") is None
+                and has_instant_speed_self_discard(host.card_record(card))):
             yield GrantedSpecial(
                 GrantedKind.DISCARD, seat, object_id, card.logical_object_id,
                 card.oracle_id, host.state.turn_sequence,

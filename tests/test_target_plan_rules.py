@@ -44,10 +44,11 @@ class ModeTargetTests(unittest.TestCase):
             self.assertEqual([expected], [card.ref for card in affected])
 
     def test_grouped_copy_cannot_override_its_enclosing_slot(self):
+        from types import SimpleNamespace
         schema = {"groups": [{"id": name, "selector": "opponent"} for name in ("first", "second")]}
         def prepare(submitted):
             return prepare_copy_targets(
-                object(), actor="A", schema=schema, modes=(), source_ref=None,
+                SimpleNamespace(state=SimpleNamespace(players=tuple("ABCD"))), actor="A", schema=schema, modes=(), source_ref=None,
                 original_targets=("B", "C"), original_groups={"first": ["B"], "second": ["C"]},
                 original_snapshots={}, submitted=submitted,
             )

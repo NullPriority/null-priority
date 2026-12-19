@@ -378,7 +378,9 @@ class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
                 self.assertIsNotNone(parsed)
                 self.assertEqual(("creature",), parsed[1].types_all)
         outlaw = fixed_characteristic_battlefield_query_subject("Outlaws you control")
-        self.assertEqual(("creature",), outlaw[1].types_all)
+        self.assertEqual((), outlaw[1].types_all)
+        outlaw_creatures = fixed_characteristic_battlefield_query_subject("Outlaw creatures you control")
+        self.assertEqual(("creature",), outlaw_creatures[1].types_all)
 
     def test_source_counter_group_anthems_preserve_live_public_query_and_named_counter(self):
         from quorune.compiler.continuous_templates import fixed_power_toughness_anthem_handler
@@ -952,6 +954,7 @@ class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
                 "source_controller",
                 False,
                 {
+                    "types_all": [],
                     "subtypes_any": [
                         "assassin",
                         "mercenary",

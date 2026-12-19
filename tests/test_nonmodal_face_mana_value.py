@@ -981,7 +981,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
                 self.test_actual_kessig_transform_keeps_one_mana_value()
 
     def test_copying_original_derived_value_is_detected_by_actual_clone(self):
-        def old_snapshot(card, record, base):
+        def old_snapshot(card, record, base, **_kwargs):
             values = dict(base)
             values.update(deepcopy(dict(card.annotations.get('copy_overrides') or {})))
             return values

@@ -931,6 +931,10 @@ class LinkedExileReturnActionTests(unittest.TestCase):
         # This direct boundary witness is distinct from the command witness
         # above: the existing turn coordinator holds triggers through no-priority
         # untap and places them only when upkeep supplies priority.
+        session.engine.permissions.invalidate_current()
+        session.state.pending_decision = None
+        session.state.priority_player = None
+        session.state.priority_passes = []
         session.state.phase_index = TURN_STEPS.index(("beginning", "untap"))
         session.engine._enter_step()
         self.assertFalse(source.tapped)

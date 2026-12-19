@@ -63,4 +63,4 @@ class Close218CostTests(unittest.TestCase):
             batch = []
             dispatch_saga_chapters(engine, saga, previous_lore=old, trigger_batch=batch)
             self.assertCountEqual([f"saga.chapter.{i}" for i in events],
-                                  [item.normalized_event_id for item in batch])
+                                  [item.context["event"] for item in batch])

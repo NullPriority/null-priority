@@ -81,7 +81,7 @@ class DisclosureTests(unittest.TestCase):
         self.assertFalse(view._card_visible(card, "pilot:A"))
         self.assertFalse(view._card_visible(card, "spectator"))
         card.zone = "stack"
-        game.state.stack[:] = [SimpleNamespace(card_object_id=card.object_id, controller="C")]
+        game.state.stack[:] = [SimpleNamespace(card_object_id=card.object_id, controller="C", kind="spell")]
         self.assertTrue(view._card_visible(card, "pilot:C"))
         self.assertFalse(view._card_visible(card, "pilot:B"))
         game.state.stack.clear()

@@ -9,9 +9,10 @@ class MixedTests(consent.LocalConsentTests):
     async def send(self, seat, op, **kwargs):
         return await self.actor.loop_shortcut("pilot:" + seat, {"pass_review": op, **kwargs})
 
-    async def offer(self):
+    async def _propose(self):
         game = self.game
-        card = self.fixture.add(game.engine, "Elvish Mystic", seat="B")
+        card = self.fixture.add(game.engine, "Llanowar Elves", seat="B")
+        card.acquired_control_turn_count = -1
         self.fixture.prepare(game)
         self.fixture.checkpoint(game)
         mode = next(a for a in game.engine._activated_abilities(card) if a.mana_ability)
@@ -29,7 +30,7 @@ class MixedTests(consent.LocalConsentTests):
         return prompt["review"], parts, card.object_id
 
     async def test_final_vote(self):
-        key, parts, oid = await self.offer()
+        key, parts, oid = await self._propose()
         for seat in "BCD":
             self.assertFalse(self.game.state.cards[oid].tapped)
             await self.send(seat, "vote", review=key, prefix=parts)
@@ -37,7 +38,7 @@ class MixedTests(consent.LocalConsentTests):
         self.writer.save.assert_called_once()
 
     async def test_replace(self):
-        key, parts, oid = await self.offer()
+        key, parts, oid = await self._propose()
         await self.send("B", "vote", review=key, prefix=parts, stop=1)
         for seat in "CD":
             await self.send(seat, "vote", review=key, prefix=["A"])

@@ -55,7 +55,7 @@ class DamageSequenceTests(DamageReplacementPipelineBase):
     def test_departed(self):
         engine, source, target, peer = self.stage()
         hit = self.proposal(engine, source=source, target="D")
-        engine.move_card(source, "exile")
+        engine.move_card(source.object_id, "exile")
         result = damage.resolve_damage_batch(engine, (hit,))
         self.assertEqual(3, result.dealt_amount)
         self.assertEqual(hit.source.logical_object_id, result.events[0].source_logical_object_id)

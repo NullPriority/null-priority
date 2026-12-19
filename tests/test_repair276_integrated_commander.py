@@ -69,5 +69,5 @@ class PhysicalDraft(unittest.TestCase):
         deck.entries[1].name = name
         deck.commanders[1] = name
         self.builds = (replace(self.builds[0], additions=(name,)), *self.builds[1:])
-        with self.assertRaisesRegex(ValueError, "pregame"):
+        with self.assertRaisesRegex(ValueError, "sealed manifest"):
             self.open_table()

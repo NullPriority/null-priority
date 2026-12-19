@@ -211,7 +211,10 @@ def permanent_activated_this_turn(source: Any, *, turn_sequence: int) -> bool:
         raise ActivationUsageError("Activation history requires a nonnegative turn")
     if getattr(source, "zone", None) != "battlefield":
         return False
-    return activation_marker(source) == (source.logical_object_id, turn_sequence)
+    marker = activation_marker(source)
+    if marker is not None and marker[1] > turn_sequence:
+        raise ActivationUsageError("Activation history is from a future turn")
+    return marker == (source.logical_object_id, turn_sequence)
 
 
 def exhaust_begun_this_turn(player, turn_sequence: int) -> bool:

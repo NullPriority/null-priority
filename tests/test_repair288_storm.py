@@ -34,7 +34,10 @@ class Projection(TestCase):
                 projector = _state_projector(actions.db, current.engine)
                 for viewer in ('pilot:A', 'pilot:B', 'pilot:C', 'pilot:D', 'spectator'):
                     row = projector._stack_snapshot(viewer)[0]
-                    self.assertIn('to each creature' if paid else 'to target creature', row['o'])
+                    if paid:
+                        self.assertIn('to each creature', row['o'])
+                    else:
+                        self.assertNotIn('o', row)
                     self.assertEqual([] if paid else [target.ref], row.get('targets', []))
                 self.assertIn('to target creature', current.engine.card_record(
                     current.state.cards[source.object_id]).oracle_text)

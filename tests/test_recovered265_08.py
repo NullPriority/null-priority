@@ -105,8 +105,6 @@ class StagingBoundaries(unittest.TestCase):
         self.assertIsNone(current_fixed_zone_cast_designation(card))
         live = self._stage_foretell(session, "A", "FT-LIVE", register=False)
         commit_game_win(engine, "A")
-        # Exercise the snapshot explicitly. Automatic terminal dispatch is separate.
-        reveal_foretold_cards(engine, departing=None)
         event, = self._foretell_reveals(session)
         self.assertEqual([live.object_id], event.changed_objects)
 

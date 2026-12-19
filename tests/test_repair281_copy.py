@@ -6,7 +6,9 @@ from quorune.copy_value_types import CopySnapshot, COPIABLE_ORACLE_FIELD, valida
 from quorune.entry_copy import finalized_copy_event
 from quorune.errors import GameRuleError
 from quorune.effect_runtime.persistent_public_copy import original_copy_permanent
-from quorune.replacement.face_status_copy import ENTRY_COPY_HISTORY_FIELD
+from quorune.replacement.face_status_copy import (
+    CopyExpiry, CopyValueState, ENTRY_COPY_HISTORY_FIELD, ScopedCopyValues,
+)
 from quorune.replacement.immutable import FrozenMap
 from quorune.replacement.operations import SetField
 
@@ -52,7 +54,10 @@ class CopyBoundaryTests(TestCase):
 
     def test_final_form(self):
         payload = {"entry_copy": {"name": "B"}, "entry_copy_form": "second",
-                   ENTRY_COPY_HISTORY_FIELD: {"baseline": "B"}}
+                   ENTRY_COPY_HISTORY_FIELD: ScopedCopyValues(
+                       CopyValueState({"name": "A"}),
+                       ((CopyExpiry.END_OF_TURN, CopyValueState({"name": "B"})),),
+                   ).to_dict()}
         event = NS(event_id="e", payload=FrozenMap(payload))
         choice = NS(effect_id="b", occurrence_id="o",
                     operations=tuple(SetField(k, v) for k, v in payload.items()))

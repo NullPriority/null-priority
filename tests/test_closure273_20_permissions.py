@@ -16,7 +16,8 @@ class Permissions(unittest.TestCase):
         self.players["A"].zones["library"] = self.library
         self.host = NS(active_seats=list("ABC"), state=NS(
             players=self.players, turn_sequence=2, active_player="A",
-            cards={k: NS(object_id=k, logical_object_id=k+"1") for k in self.library},
+            cards={k: NS(object_id=k, logical_object_id=k+"1", zone="library", known_to=[], revealed_to=[])
+                   for k in self.library},
         ))
 
     def test_hold(self):
@@ -37,11 +38,13 @@ class Permissions(unittest.TestCase):
     def test_interval(self):
         owner = ZoneTransitionOwner(self.host)
         old = self.host.state.cards["y"]
-        with patch.object(owner, "reset_zone_change") as reset:
-            owner._end_top_reveal(old, self.library)
+        exposure = (("A", old, old.logical_object_id),)
+        with patch.object(owner, "reset_zone_change") as reset, patch.object(
+            owner, "_interrupted_top", side_effect=[old, self.host.state.cards["x"]]
+        ):
+            owner._finish_departure_exposure(exposure)
             reset.assert_not_called()
-            self.library.reverse()
-            owner._end_top_reveal(old, self.library)
+            owner._finish_departure_exposure(exposure)
             reset.assert_called_once_with(old, "library", revealed_library_reorder=True)
 
     def test_quota(self):

@@ -143,7 +143,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         engine._begin_resolve_item(item, program.effects, program.destination, note="masked choice")
         decision = session.packet("pilot:A", full=True)["decision"]
         offered = {row["id"]: row for row in decision["ctx"]["objects"]}
-        self.assertEqual("?", offered[chosen.ref]["name"])
+        self.assertEqual("Face-down permanent", offered[chosen.ref]["name"])
         self.assertNotIn(chosen.printed_name, str(decision))
         self.assertNotIn(chosen.oracle_id, str(decision))
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
@@ -183,6 +183,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         rows = engine._semantic_choice_object_rows("A", {"op": "choose_damage_source"})
         self.assertNotIn(card.ref, candidates("A", rows))
         item.referred_object_ids.append(card.object_id)
+        rows = engine._semantic_choice_object_rows("A", {"op": "choose_damage_source"})
         self.assertIn(card.ref, candidates("A", rows))
         item.referred_object_ids.clear()
         self.assertNotIn(card.ref, candidates("A", rows))

@@ -492,6 +492,7 @@ class ZoneTransitionOwner:
         tapped: bool | None = None,
         entry_pay_life: bool = False,
         enter_face: str | None = None,
+        entry_instruction: str | None = None,
         battle_protector: str | None = None,
         aura_target_ref: str | None = None,
         resolving_as_aura_spell: bool = False,
@@ -527,6 +528,8 @@ class ZoneTransitionOwner:
     ) -> CardInstance:
         if type(defer_control_sync) is not bool:
             raise GameRuleError("Zone-move control synchronization policy must be boolean")
+        if entry_instruction is not None and entry_instruction not in ("transformed", "converted"):
+            raise GameRuleError("Entry face instruction must be transformed or converted")
         card = validate_zone_transition_request(self.state.cards, object_id, destination, transition_kind)
         if self._command_bound(card, destination):
             return card
@@ -560,6 +563,7 @@ class ZoneTransitionOwner:
         if type(effect_face_down) is not bool or effect_face_down and (
             card.zone != "graveyard" or destination != "battlefield" or card.owner != controller
             or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
+            or entry_instruction is not None
         ):
             raise ValueError("Effect-only face-down entry requires its owner's graveyard card")
         validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
@@ -574,6 +578,7 @@ class ZoneTransitionOwner:
             tapped=tapped,
             entry_pay_life=entry_pay_life,
             enter_face=enter_face,
+            entry_instruction=entry_instruction,
             battle_protector=battle_protector,
             aura_target_ref=aura_target_ref,
             resolving_as_aura_spell=resolving_as_aura_spell,
@@ -681,6 +686,7 @@ class ZoneTransitionOwner:
         tapped: bool | None,
         entry_pay_life: bool,
         enter_face: str | None,
+        entry_instruction: str | None = None,
         battle_protector: str | None,
         aura_target_ref: str | None,
         resolving_as_aura_spell: bool,
@@ -703,7 +709,9 @@ class ZoneTransitionOwner:
         origin = card.zone
         library_face_down_entry = manifest_entry or cloak_entry or effect_face_down
         if destination == "battlefield" and not library_face_down_entry and meld_entry is None:
-            arrival = physical_entry_plan(self.host, card, enter_face)
+            arrival = physical_entry_plan(
+                self.host, card, enter_face, entry_instruction=entry_instruction,
+            )
             if arrival.destination is None:
                 if controller is not None and controller not in self.host.active_seats:
                     raise GameRuleError("Inactive entry controller")
@@ -839,6 +847,9 @@ class ZoneTransitionOwner:
             effect_face_down=effect_face_down,
             reveal_face_down_departure=reveals_face_down_departure(self.state, card, aura_move.destination),
             meld_entry=meld_entry,
+            prospective_aura_characteristics=(
+                entry_characteristics if aura_move.entry_plan is not None else None
+            ),
         )
 
     def _capture_departure(
@@ -1039,6 +1050,12 @@ class ZoneTransitionOwner:
             card,
             plan.aura_entry_plan,
             error_type=GameRuleError,
+            prospective_type_line=(
+                plan.destination_type_line
+                if plan.prospective_aura_characteristics is not None or plan.enter_face is not None
+                else None
+            ),
+            prospective_characteristics=plan.prospective_aura_characteristics,
         )
         pending_attachment = take_pending_attachment(card)
         if pending_attachment is not None:
@@ -1423,6 +1440,7 @@ class ZoneTransitionOwner:
         transition_kinds: Mapping[str, ZoneTransitionKind] | None = None,
         prepared_replacements: Mapping[str,PreparedZoneChange] | None = None,
         entry_faces: Mapping[str,str] | None = None,
+        entry_instructions: Mapping[str, str] | None = None,
         publish_events: bool = True,
         damage_clears: Sequence[tuple[str, str]] = (),
         attacking_entries: Mapping[str, Any] | None = None,
@@ -1497,7 +1515,13 @@ class ZoneTransitionOwner:
         controllers = dict(destination_controllers or {})
         aura_targets = dict(aura_target_refs or {})
         faces=dict(entry_faces or {})
-        if type(publish_events) is not bool or set(faces)-{oid for oid,_ in changes}:raise GameRuleError('Simultaneous entry options changed')
+        instructions = dict(entry_instructions or {})
+        requested_by_id = dict(changes)
+        if (type(publish_events) is not bool or set(faces)-{oid for oid,_ in changes}
+                or set(instructions) - {oid for oid, _ in changes}
+                or any(requested_by_id[oid] != "battlefield" for oid in instructions)
+                or any(value not in ("transformed", "converted") for value in instructions.values())):
+            raise GameRuleError('Simultaneous entry options changed')
         validate_simultaneous_controllers(changes, controllers, aura_targets, self.host.active_seats)
         for oid, destination in changes:
             if destination != "battlefield" or oid not in self.state.cards:
@@ -1526,7 +1550,9 @@ class ZoneTransitionOwner:
             if destination == "battlefield":
                 if card is None:
                     raise GameRuleError("An entrant is missing from the current state")
-                arrival = physical_entry_plan(self.host, card, faces.get(oid))
+                arrival = physical_entry_plan(
+                    self.host, card, faces.get(oid), entry_instruction=instructions.get(oid),
+                )
                 if arrival.destination != "battlefield":
                     failed.add(oid)
                     if arrival.destination is None:

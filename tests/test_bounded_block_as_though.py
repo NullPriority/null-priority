@@ -78,7 +78,7 @@ class BlockAsThoughRuleTests(unittest.TestCase):
         from types import SimpleNamespace as Row
         from quorune.rules.block_as_though import current_block_as_though_assumptions
         source=Row(object_id='aura',logical_object_id='aura@1',ref='aura',controller='C',zone='battlefield',phased_out=False,
-                   attached_to='body',fragments=(Permission('attached_blocker','attacker_without_shadow'),))
+                   attached_to='body',attachments=(),fragments=(Permission('attached_blocker','attacker_without_shadow'),))
         blocker=Row(object_id='body',logical_object_id='body@1',ref='body',controller='A',zone='battlefield',phased_out=False,tapped=False,attachments=['aura'],fragments=())
         host=Row(state=Row(cards={'aura':source,'body':blocker}),_effective_ability_fragments=lambda card:card.fragments)
         self.assertTrue(current_block_as_though_assumptions(host,blocker).attacker_without_shadow)

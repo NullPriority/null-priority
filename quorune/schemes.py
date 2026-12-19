@@ -70,9 +70,11 @@ class SchemeText:
             return None
         card = OwnerControlledCommandCard(face.source, face.source, self.oracle_id, name,
                             face.controller, face.controller, "command")
+        characteristics = {"type_line": "Scheme"}
         if self.life_activation is not None:
             ability = replace(_LIFE, ability_id=self.life_activation)
-            card.annotations["object_characteristics"] = {"activated_abilities": [ability.to_dict()]}
+            characteristics["activated_abilities"] = [ability.to_dict()]
+        card.annotations["object_characteristics"] = characteristics
         return card
 
 
@@ -352,6 +354,12 @@ class SchemeEngine(CommanderEngine):
                 return None
             return self._face(source).source
         return super()._stack_source_ref(item)
+
+    def card_record(self, value):
+        card = value if isinstance(value, CardInstance) else self.state.cards[value]
+        if card.object_id in self.schemes.sources and card.zone == "command":
+            return None
+        return super().card_record(value)
 
     def _activated_abilities(self, card):
         self._scheme_command_bound(card, Ability.ACTIVATED)

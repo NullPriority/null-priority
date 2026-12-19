@@ -235,8 +235,11 @@ class DieAdjustmentChoiceRequired(Exception):
 
 
 def _adjustment_offer(selection, sources, original_effect):
+    from .retained_die_roll import SELECTION_FIELD
+
+    base_effect = {key: value for key, value in original_effect.items() if key != SELECTION_FIELD}
     options = [{"id": "decline", "label": "Keep the results"}]
-    branches = {"decline": [{**original_effect, ADJUSTMENT_FIELD: selection.to_dict()}]}
+    branches = {"decline": [{**base_effect, ADJUSTMENT_FIELD: selection.to_dict()}]}
     for source in sources:
         for index, value in enumerate(selection.occurrence.results):
             for delta in (-1, 1):
@@ -250,7 +253,7 @@ def _adjustment_offer(selection, sources, original_effect):
                     "label": f"{source.printed_name} ({source.ref}): Pay 1 life to change die {index + 1} from {value} to {preview.results[index]}",
                 })
                 chosen = replace(selection, source=source.logical_object_id, index=index, delta=delta)
-                branches[choice] = [{**original_effect, ADJUSTMENT_FIELD: chosen.to_dict()}]
+                branches[choice] = [{**base_effect, ADJUSTMENT_FIELD: chosen.to_dict()}]
     values = ", ".join(str(value) for value in selection.occurrence.results)
     return {
         "op": "choose_option", "player": selection.occurrence.seat,

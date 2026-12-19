@@ -1,8 +1,10 @@
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from common import change_permanent_counter
 import test_intrinsic_entry_counters as fixtures
@@ -23,6 +25,38 @@ class PrintedEntryTests(unittest.TestCase):
         cls.addClassCleanup(fixture.tearDownClass)
         cls.cards = fixture()
 
+    @contextmanager
+    def _printed_records(self, engine):
+        # Back synthetic Planeswalker/Battle cards with their own printed records
+        # so CR 400.7 resetting copy_overrides does not revert them to Island.
+        records = {}
+        orig_record = engine.card_record
+        orig_lookup = engine.card_db.by_oracle_id
+
+        def register(card, record):
+            records[record.oracle_id] = record
+            card.oracle_id = record.oracle_id
+            card.annotations.pop("copy_overrides", None)
+
+        def card_record(value):
+            oid = value.oracle_id if hasattr(value, "oracle_id") else engine.state.cards[value].oracle_id
+            return records[oid] if oid in records else orig_record(value)
+
+        def by_oracle_id(oracle_id):
+            return records[oracle_id] if oracle_id in records else orig_lookup(oracle_id)
+
+        with (
+            patch.object(engine, "card_record", side_effect=card_record),
+            patch.object(engine.card_db, "by_oracle_id", side_effect=by_oracle_id),
+        ):
+            yield register
+
+    @contextmanager
+    def _printed_record(self, engine, card, record):
+        with self._printed_records(engine) as register:
+            register(card, record)
+            yield
+
     def _check_form(self, zone, type_line, field, number, rule):
         engine = self.cards.session(209100 + number, players=4).engine
         face = {"type_line": type_line, field: str(number)}
@@ -34,25 +68,26 @@ class PrintedEntryTests(unittest.TestCase):
         self.assertEqual((field, number, rule), (counter.counter_name, counter.amount, counter.rule_id))
 
         card = self.cards.add_entry_card(engine, seat="A", ref=f"printed-{field}", zone=zone, **face)
-        self.assertEqual(zone, card.zone)
-        self.assertEqual(str(number), engine._effective_card_data(card)[field])
-        self.assertNotIn(field, card.counters)
-        options = {"controller": "A", "semantic_events": False}
-        if field == "defense":
-            before = authoritative_state_hash(engine.state)
-            with self.assertRaises(GameRuleError):
-                engine.move_card(card.object_id, "battlefield", battle_protector="A", **options)
-            self.assertEqual(before, authoritative_state_hash(engine.state))
-            options["battle_protector"] = "C"
-        engine.move_card(card.object_id, "battlefield", **options)
-        self.assertEqual("battlefield", card.zone)
-        self.assertEqual({field: number}, card.counters)
-        if field == "defense":
-            self.assertEqual("C", card.battle_protector)
-        change_permanent_counter(engine, card, field, -2)
-        self.assertEqual(number - 2, card.counters[field])
-        if field == "defense":
-            self.assertEqual(str(number - 2), engine._effective_card_data(card)[field])
+        with self._printed_record(engine, card, record):
+            self.assertEqual(zone, card.zone)
+            self.assertEqual(str(number), engine._effective_card_data(card)[field])
+            self.assertNotIn(field, card.counters)
+            options = {"controller": "A", "semantic_events": False}
+            if field == "defense":
+                before = authoritative_state_hash(engine.state)
+                with self.assertRaises(GameRuleError):
+                    engine.move_card(card.object_id, "battlefield", battle_protector="A", **options)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+                options["battle_protector"] = "C"
+            engine.move_card(card.object_id, "battlefield", **options)
+            self.assertEqual("battlefield", card.zone)
+            self.assertEqual({field: number}, card.counters)
+            if field == "defense":
+                self.assertEqual("C", card.battle_protector)
+            change_permanent_counter(engine, card, field, -2)
+            self.assertEqual(number - 2, card.counters[field])
+            if field == "defense":
+                self.assertEqual(str(number - 2), engine._effective_card_data(card)[field])
 
     def test_hand_loyalty_to_entry(self):
         self._check_form("hand", "Planeswalker — Test", "loyalty", 4, "306.5b")
@@ -190,19 +225,22 @@ class PrintedEntryTests(unittest.TestCase):
     def test_doubling_applies_once_without_altering_printed_values(self):
         engine = self.cards.session(210149, players=4).engine
         self.cards.add_permanent(engine, seat="A", name="Doubling Season", ref="double-entry")
-        for kind, field, number, zone in (
-            ("Planeswalker — Test", "loyalty", 4, "hand"),
-            ("Battle — Siege", "defense", 6, "exile"),
-        ):
-            with self.subTest(field=field):
-                card = self.cards.add_entry_card(
-                    engine, seat="A", ref=f"doubled-{field}", zone=zone,
-                    type_line=kind, **{field: str(number)},
-                )
-                self.assertEqual(str(number), engine._effective_card_data(card)[field])
-                options = {"battle_protector": "D"} if field == "defense" else {}
-                engine.move_card(
-                    card.object_id, "battlefield", controller="A", semantic_events=False, **options,
-                )
-                self.assertEqual({field: number * 2}, card.counters)
-                self.assertEqual(str(number), engine._copyable_characteristics(card)[field])
+        with self._printed_records(engine) as register:
+            for kind, field, number, zone in (
+                ("Planeswalker — Test", "loyalty", 4, "hand"),
+                ("Battle — Siege", "defense", 6, "exile"),
+            ):
+                with self.subTest(field=field):
+                    record = self.cards.card_form_record(type_line=kind, **{field: str(number)})
+                    card = self.cards.add_entry_card(
+                        engine, seat="A", ref=f"doubled-{field}", zone=zone,
+                        type_line=kind, **{field: str(number)},
+                    )
+                    register(card, record)
+                    self.assertEqual(str(number), engine._effective_card_data(card)[field])
+                    options = {"battle_protector": "D"} if field == "defense" else {}
+                    engine.move_card(
+                        card.object_id, "battlefield", controller="A", semantic_events=False, **options,
+                    )
+                    self.assertEqual({field: number * 2}, card.counters)
+                    self.assertEqual(str(number), engine._copyable_characteristics(card)[field])

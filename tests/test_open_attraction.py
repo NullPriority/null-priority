@@ -174,7 +174,7 @@ class AttractionStackTests(unittest.TestCase):
         self.assertEqual(len(self.host.logs), 1)
         actor, kind, data = self.host.logs[0]
         self.assertEqual((actor, kind, data["sides"]), ("A", "die.roll", 6))
-        self.assertEqual(self.host.events, [])
+        self.assertEqual(self.host.events, [("random.dice.rolled", {"player": "A"}, ())])
 
     def test_discovery_failure_rolls_back_stack_and_private_top(self):
         from quorune.engine import CommanderEngine

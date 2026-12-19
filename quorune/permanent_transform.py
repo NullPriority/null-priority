@@ -3,7 +3,7 @@ from __future__ import annotations
 """Canonical logical-object-aware CR 701.27 transform mutation."""
 
 from dataclasses import dataclass,replace
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Literal, Mapping, Protocol, Sequence
 
 from .card_program_faces import program_matches_face
 from .day_night_model import (
@@ -118,16 +118,26 @@ def _physical_record(host, card):
     return host.card_record(card)
 
 
-def physical_entry_plan(host, card: CardInstance, face: str | None):
+def physical_entry_plan(
+    host,
+    card: CardInstance,
+    face: str | None,
+    *,
+    entry_instruction: Literal["transformed", "converted"] | None = None,
+):
     """Plan one face-up arrival before any replacement or departure capture."""
     from .entry_results import EntryFacePlan, plan_entry_face
 
+    if entry_instruction is not None and entry_instruction not in ("transformed", "converted"):
+        raise PermanentTransformError("Entry face instruction must be transformed or converted")
     if card.zone == "stack" and card.face_down:
         from .morph import validated_face_down_mask
 
         # No physical side can override a hidden spell during entry.
         validated_face_down_mask(card)
         return EntryFacePlan("battlefield")
+    if entry_instruction is not None and card.zone == "stack" and face is not None:
+        return EntryFacePlan(None)
     card_copy = getattr(card, "is_card_copy", False)
     if card.zone == "stack" and (card.is_token or card.is_spell_copy or card_copy):
         # A provisional token may still be a stack copy. Its two copiable
@@ -155,19 +165,32 @@ def physical_entry_plan(host, card: CardInstance, face: str | None):
                 {"name": side.name, "type_line": side.type_line}
                 for side in (definition.front, definition.back)
             ))
+            if entry_instruction is not None:
+                # CR 701.27j / 701.28h: only a front-face-up double-faced spell
+                # enters transformed/converted; an instant/sorcery back face goes
+                # to its owner's graveyard as an exception to CR 712.10.
+                if face != definition.front.name:
+                    return EntryFacePlan(None)
+                return plan_entry_face(record, origin="stack", instruction=entry_instruction)
             return plan_entry_face(record, origin="stack", face=face)
     if card_copy:
         # Only a catalog-backed card copy carries a physical modal choice.
         # Never follow copied_from to an object that may have changed zones.
         if card.oracle_id.startswith("custom-copy:"):
-            return EntryFacePlan("battlefield", face)
+            return EntryFacePlan(None) if entry_instruction is not None else EntryFacePlan("battlefield", face)
         record = _physical_record(host, card)
     elif not card.is_card_object or card.is_token:
-        return EntryFacePlan("battlefield", face)
+        return EntryFacePlan(None) if entry_instruction is not None else EntryFacePlan("battlefield", face)
     else:
         record = _physical_record(host, card)
     if getattr(record, "layout", None) not in {"transform", "modal_dfc"}:
-        return EntryFacePlan("battlefield", face)
+        return EntryFacePlan(None) if entry_instruction is not None else EntryFacePlan("battlefield", face)
+    if entry_instruction is not None:
+        if card.zone == "stack":
+            faces = tuple(getattr(record, "faces", ()))
+            if len(faces) != 2 or card.active_face != faces[0].get("name"):
+                return EntryFacePlan(None)
+        return plan_entry_face(record, origin=card.zone, instruction=entry_instruction)
     if card.zone == "stack" and card_copy:
         # Catalog copies have a cast selection, unlike a newly constructed
         # token. An arrival instruction cannot re-announce the other side.

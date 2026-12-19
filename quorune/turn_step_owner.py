@@ -1407,7 +1407,7 @@ class TurnStepOwner:
         self._end_now(actor, reason, combat_only=False, check_state_actions=check_state_actions)
 
     def end_combat_now(self, *, actor: str, reason: str) -> None:
-        if self.state.phase == "combat":
+        if self.state.phase == "combat" and not self.state.game_over:
             self._end_now(actor, reason, combat_only=True, check_state_actions=True)
 
     def _end_now(self, actor: str, reason: str, *, combat_only: bool, check_state_actions: bool) -> None:

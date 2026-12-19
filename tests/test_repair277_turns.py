@@ -46,8 +46,13 @@ class AttachedTurns(unittest.TestCase):
         self.assertIs(staged.state.stack[-1], trigger)
         trigger.controller = self.a
         table.commit_departure(staged, (self.b,))
-        self.assertFalse(staged.state.stack)
+        # CR 901.10a: self.b owns only face-down deck cards, so C-9's planeswalk stays.
+        self.assertEqual([trigger], staged.state.stack)
         self.assertFalse(staged.state.planar_table.walks)
+        # When the owner of the face-up plane (self.a) departs, planeswalk is removed.
+        staged.state.planar_table.commit_departure(staged, (self.a,))
+        self.assertFalse(staged.state.stack)
+        self.assertEqual(staged.state.planar_table.walks[-1].cause, "departure")
 
     def test_encounter(self):
         zone = self.table.deck_for(self.a)

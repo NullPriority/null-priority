@@ -75,7 +75,7 @@ def current_printed_face_keywords(host,card,record,base):
                 result.append(canonical[keyword])
                 present.add(keyword)
     if qualified.intersection(QUALIFIED_HEXPROOF_KEYWORDS) and 'hexproof' not in current:
-        result=[value for value in result if str(value).casefold()!='hexproof']
+        result=[value for value in result if str(value).casefold() not in {'hexproof', 'hexproof from'}]
     if 'flash' in present:
         from ..compiled_cast_timing import conditional_flash_authorship
         conditional,printed=conditional_flash_authorship(host,card)

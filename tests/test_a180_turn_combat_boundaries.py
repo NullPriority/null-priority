@@ -587,7 +587,7 @@ class BoundaryTests(unittest.TestCase):
                     for name in ("West", "East")]
         foreign = create(engine, "B", "Other side", keywords=["Phasing"])
         before = authoritative_state_hash(session.state)
-        with patch("quorune.phasing.current_printed_phasing_object_ids") as discover:
+        with patch("quorune.semantic_runtime.untap_steps.current_printed_phasing_object_ids") as discover:
             discover.return_value = frozenset({outgoing[0].object_id})
             denied = plan_untap_phasing(engine, "A")
             self.assertEqual(outgoing[1].object_id, denied.unsupported)
@@ -597,14 +597,14 @@ class BoundaryTests(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(session.state))
             discover.return_value = frozenset(c.object_id for c in outgoing)
             accepted = plan_untap_phasing(engine, "A")
-        self.assertIsNone(accepted.unsupported)
-        self.assertEqual(
-            sorted([(incoming.ref, False)] + [(c.ref, True) for c in outgoing]),
-            [(session.state.cards[t.object.object_id].ref, t.out) for t in accepted.transitions],
-        )
-        self.assertEqual(before, authoritative_state_hash(session.state))
-        start = session.state.event_sequence
-        returned, = commit_untap_phasing(engine, accepted)
+            self.assertIsNone(accepted.unsupported)
+            self.assertEqual(
+                sorted([(incoming.ref, False)] + [(c.ref, True) for c in outgoing]),
+                [(session.state.cards[t.object.object_id].ref, t.out) for t in accepted.transitions],
+            )
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            start = session.state.event_sequence
+            returned, = commit_untap_phasing(engine, accepted)
         self.assertEqual(incoming.logical_object_id, returned.logical_object_id)
         self.assertFalse(incoming.phased_out or foreign.phased_out)
         self.assertTrue(all(c.phased_out and c.phasing_record == PhasingRecord("A")

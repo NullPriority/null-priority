@@ -40,5 +40,8 @@ class ZoneRestrictions(unittest.TestCase):
                 engine.move_card(card.object_id, "hand", log=False)
                 engine._move_cards_simultaneously([(card.object_id, "exile")], reason="exile")
                 self.assertEqual(("command", before), (card.zone, card.logical_object_id))
-        engine.move_card(card.object_id, "hand", log=False)
-        self.assertEqual("hand", card.zone)
+        from quorune.replacement.ordering import ReplacementChoiceRequired
+        with self.assertRaises(ReplacementChoiceRequired):
+            engine.move_card(card.object_id, "hand", log=False)
+        engine.move_card(card.object_id, "exile", log=False)
+        self.assertEqual("exile", card.zone)

@@ -910,8 +910,10 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         copied_bird.annotations["copy_overrides"] = {
             "type_line": "Instant", "mana_cost": "{R}", "_copiable_oracle_id": spell.oracle_id,
         }
-        self.assertIsNone(manifest_turn_up_spec(engine, "A", copied_spell))
-        self.assertEqual("{G/U}", manifest_turn_up_spec(engine, "A", copied_bird).cost_text)
+        from unittest.mock import patch
+        with patch.dict(engine.state.cards, {spell.object_id: copied_spell, bird.object_id: copied_bird}):
+            self.assertIsNone(manifest_turn_up_spec(engine, "A", copied_spell))
+            self.assertEqual("{G/U}", manifest_turn_up_spec(engine, "A", copied_bird).cost_text)
         self.assertIsNone(manifest_turn_up_spec(engine, "B", bird))
         self.assertFalse(build_turn_face_up_offers(engine, "A", bird))
         pool = game.state.players["A"].mana_pool

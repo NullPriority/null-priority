@@ -170,7 +170,7 @@ class KeywordPaymentTests(unittest.TestCase):
         witness.resolve_stack_with_passes(game)
         entrant = game.state.cards[spell.object_id]
         self.assertEqual(("battlefield", True, battle), (entrant.zone, entrant.tapped, entrant.attacking))
-        self.assertEqual(paid, game.state.combat.attack_target_context[spell.object_id])
+        self.assertEqual({**paid, "battle_controller": "D"}, game.state.combat.attack_target_context[spell.object_id])
         self.assertNotIn(attacker.object_id, game.state.combat.attackers)
 
     def test_mobilize_warriors_have_red_creature_characteristics_on_entry(self):

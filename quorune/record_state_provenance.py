@@ -152,6 +152,13 @@ def validate_configuration(manifest: Mapping[str, Any], config: Any, player_coun
     declared = manifest.get("format")
     if not isinstance(declared, Mapping):
         raise ValueError("Record format provenance is malformed")
+    if not isinstance(config.format_name, str) or config.format_name.strip().casefold() not in {"commander", "two_headed_giant"}:
+        raise ValueError("Unsupported Commander format name")
+    if config.review_profile not in {"traditional", "commander_duel", "commander_review"}:
+        raise ValueError(f"Unsupported review profile {config.review_profile!r}")
+    profile = config.effective_profile(player_count)
+    if profile not in {"commander_duel", "commander_multiplayer"}:
+        raise ValueError(f"Unsupported Commander format profile {profile!r}")
     if config.opening_draw_step_version is None and "opening_draw_step_version" in declared:
         raise ValueError("Record format.opening_draw_step_version does not match checkpoint configuration")
     if "multiplayer" in declared:

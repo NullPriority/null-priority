@@ -68,9 +68,17 @@ class Integrated(unittest.TestCase):
         fixture.setUp()
         fixture.db.cards["Lead"] = replace(fixture.db.cards["Lead"], mana_cost="{1}", mana_value=1)
 
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameState
+        from quorune.session import _state_projector
+
+        base = fixture.open_table()
+        snapshot = json.loads(json.dumps(base.state.to_dict()))
+        semantics = base.engine.semantics
+
         def run(commands=None):
-            session = fixture.open_table()
-            engine = session.engine
+            engine = CommanderEngine(fixture.db, GameState.from_dict(json.loads(json.dumps(snapshot))), semantics)
+            session = CommanderSession(fixture.db, engine, _state_projector(fixture.db, engine))
             first, second = session.state.players["A"].zones["command"]
             for index, (key, amount) in enumerate(((first, 1), (first, 3), (second, 1))):
                 engine.permissions.invalidate_current()

@@ -78,7 +78,7 @@ class ExileTests(unittest.TestCase):
         runtime = native.CreatedEntryAuraAttachmentTests()
         game, old, target = runtime.begin(277652)
         engine = game.engine
-        new = runtime.add(engine, "Pacifism", zone="hand")
+        new = runtime.add(engine, "Pacifism", zone="hand", ref="swap-pacifism")
         plan = ZoneExchangePlan.aura_swap(engine.state, "A", identity(old), identity(new))
         self.assertIsNone(ZoneExchangePlan.aura_swap(engine.state, "A", identity(old), None))
         # A second reverse link must not be erased by departure cleanup.

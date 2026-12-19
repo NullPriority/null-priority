@@ -667,13 +667,15 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         raise AssertionError("Replacement sequence did not converge")
 
     def cast_face_down(self, session, card, *, method: str) -> None:
-        action = next(
-            value
-            for value in session.engine._priority_action_hints(
-                card.controller
-            )["actions"]
-            if value["id"] == f"cast-{method}:{card.ref}"
-        )
+        from quorune.turn_priority_owner import inspection_telemetry_scope
+        with inspection_telemetry_scope(session.state):
+            action = next(
+                value
+                for value in session.engine._priority_action_hints(
+                    card.controller
+                )["actions"]
+                if value["id"] == f"cast-{method}:{card.ref}"
+            )
         result = session.act(
             f"pilot:{card.controller}",
             {"action_id": action["id"]},

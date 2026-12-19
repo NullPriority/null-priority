@@ -838,6 +838,21 @@ def public_activity_cards(
                         "card.suspend", "state.commander_zone", "cost.sacrifice", "cascade.resolve",
                         "suspend.cast.resolve"}:
         refs = [details.get(key) for key in ("object", "source", "commander", "card", "spell", "candidate")]
+        if event.code == "stack.cast":
+            from .morph import FACE_DOWN_CAST_METHODS
+            cost_option = details.get("cost_option")
+            base_option = cost_option.split("+", 1)[0] if isinstance(cost_option, str) else None
+            if (details.get("face_down") is True
+                    or base_option in FACE_DOWN_CAST_METHODS
+                    or event.summary.endswith("Face-down spell.")):
+                target_refs = {
+                    details.get(key) for key in ("object", "card", "spell", "candidate")
+                    if isinstance(details.get(key), str)
+                }
+                if target_refs:
+                    refs = [None if ref in target_refs else ref for ref in refs]
+                else:
+                    refs = [None] * len(refs)
         refs += list((details.get("targets") or ())[:4])
     else:
         return []

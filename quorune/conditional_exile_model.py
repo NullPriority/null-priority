@@ -130,12 +130,17 @@ def conditional_departure_return_objects(
 
 def conditional_departure_destinations(bindings, departed_sources):
     """Index by exile stay. The same physical card can leave and be exiled again."""
+    binding_list = tuple(bindings)
+    departed_list = tuple(departed_sources)
+    if (any(not isinstance(value, ConditionalExileBinding) for value in binding_list)
+            or any(not isinstance(value, ContinuousObjectIdentity) for value in departed_list)):
+        raise ValueError("Conditional return collection requires typed bindings and departures")
     destinations = {}
-    departed = set(departed_sources)
-    if len(departed) != len(departed_sources):
+    departed = set(departed_list)
+    if len(departed) != len(departed_list):
         raise ValueError("Conditional return repeated a departure")
     instructions = set()
-    for binding in bindings:
+    for binding in binding_list:
         if binding.source not in departed:
             continue
         instruction = (binding.source, binding.binding_id)
