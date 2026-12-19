@@ -1513,6 +1513,21 @@ def capability_covered_mechanics(
     ):
         if cap in supplied:
             covered.add(mech)
+    from .liliana_heretical_healer import (
+        LILIANA_EMBLEM_CAPABILITY,
+        LILIANA_EMBLEM_MECHANIC,
+        LILIANA_FRONT_CAPABILITY,
+        LILIANA_FRONT_MECHANIC,
+        LILIANA_MINUS_X_CAPABILITY,
+        LILIANA_MINUS_X_MECHANIC,
+    )
+    for cap, mech in (
+        (LILIANA_FRONT_CAPABILITY, LILIANA_FRONT_MECHANIC),
+        (LILIANA_MINUS_X_CAPABILITY, LILIANA_MINUS_X_MECHANIC),
+        (LILIANA_EMBLEM_CAPABILITY, LILIANA_EMBLEM_MECHANIC),
+    ):
+        if cap in supplied:
+            covered.add(mech)
     if "continuous.characteristics.changeling" in supplied:
         covered.add("changeling")
     if 'permanent.transform.face_change' in supplied:

@@ -128,6 +128,9 @@ def fixed_announced_loyalty_result_capabilities(*, effects, target_schema, activ
     if (len(effects) != 1 or not isinstance(effects[0], Mapping) or active_zone != "battlefield"
             or not _linked_loyalty_cost_is_closed(cost_schema, "choose")):
         return ()
+    from .liliana_heretical_healer import LILIANA_MINUS_X_SCHEMA_FIELD, liliana_minus_x_dependencies
+    if isinstance(target_schema, Mapping) and LILIANA_MINUS_X_SCHEMA_FIELD in target_schema:
+        return liliana_minus_x_dependencies(effects, target_schema)
     effect, = effects
     amount = CastXAmountSpec()
     if effect.get("op") == "damage_fixed_set" and target_schema is None:
@@ -169,10 +172,11 @@ def fixed_announced_loyalty_result_capabilities(*, effects, target_schema, activ
 
 
 def linked_loyalty_exile_runtime_dependencies(program):
+    from .liliana_heretical_healer import liliana_minus_x_program_dependencies
     from .loyalty_damage import LOYALTY_X_DAMAGE_FIELD, loyalty_damage_runtime_dependencies
     from .loyalty_stun import announced_stun_runtime_dependencies
 
-    if announced_stun_runtime_dependencies(program):
+    if announced_stun_runtime_dependencies(program) or liliana_minus_x_program_dependencies(program):
         return ()
     if (len(program.effects) == 1 and LOYALTY_X_DAMAGE_FIELD in program.effects[0]
             and loyalty_damage_runtime_dependencies(program)):

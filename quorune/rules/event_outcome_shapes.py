@@ -453,6 +453,17 @@ def event_outcome_runtime_dependencies(program):
     from .summon_brynhildr import summon_brynhildr_program_dependencies
     if dependencies := summon_brynhildr_program_dependencies(program):
         return dependencies
+    from .liliana_heretical_healer import (
+        liliana_emblem_program_dependencies,
+        liliana_front_program_dependencies,
+        liliana_minus_x_program_dependencies,
+    )
+    if dependencies := (
+        liliana_front_program_dependencies(program)
+        or liliana_minus_x_program_dependencies(program)
+        or liliana_emblem_program_dependencies(program)
+    ):
+        return dependencies
     from .attack_trigger_copy import program_dependencies as attack_copy_dependencies
 
     if dependencies := attack_copy_dependencies(program):

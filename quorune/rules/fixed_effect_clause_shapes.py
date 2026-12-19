@@ -442,6 +442,16 @@ def fixed_optional_mana_payment_node_capabilities(
         return brynhildr_ch1_dependencies(effects, target_schema)
     if any(BRYNHILDR_HASTE_FIELD in effect for effect in effects):
         return brynhildr_ch23_dependencies(effects, target_schema)
+    from .liliana_heretical_healer import (
+        LILIANA_FRONT_BINDING,
+        LILIANA_MINUS_X_SCHEMA_FIELD,
+        liliana_front_dependencies,
+        liliana_minus_x_dependencies,
+    )
+    if any(effect.get("binding_id") == LILIANA_FRONT_BINDING for effect in effects):
+        return liliana_front_dependencies(effects, target_schema)
+    if isinstance(target_schema, Mapping) and LILIANA_MINUS_X_SCHEMA_FIELD in target_schema:
+        return liliana_minus_x_dependencies(effects, target_schema)
     if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .commander_learn_shapes import commander_learn_node_capabilities
         return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
