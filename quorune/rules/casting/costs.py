@@ -279,6 +279,9 @@ def _with_evoke_cost(
     *,
     suppress_source_costs: bool,
     normalize_reviewed: bool = False,
+    seat: str | None = None,
+    card: Any = None,
+    cast_type_line: str | None = None,
 ) -> dict[str, Any] | None:
     """Add one trusted typed Evoke branch or reviewed override."""
 
@@ -323,6 +326,31 @@ def _with_evoke_cost(
         and len(reviewed) != 1
     ):
         return None
+    if not suppress_source_costs and seat is not None and card is not None:
+        from ..ashling_the_limitless import ashling_evoke_offer_options
+
+        origin = str(getattr(card, "zone", "") or "")
+        effective = (
+            host._effective_card_data(card)
+            if hasattr(host, "_effective_card_data")
+            else {}
+        )
+        type_line = str(
+            cast_type_line
+            or (effective.get("type_line") if isinstance(effective, Mapping) else "")
+            or getattr(card, "type_line", "")
+            or ""
+        )
+        existing_ids = {str(value.get("id") or "") for value in alternate_costs}
+        for granted in ashling_evoke_offer_options(
+            host,
+            seat,
+            origin=origin,
+            type_line=type_line,
+        ):
+            if str(granted.get("id") or "") not in existing_ids:
+                alternate_costs.append(granted)
+                existing_ids.add(str(granted.get("id") or ""))
     result["alternate_costs"] = alternate_costs
     return result
 
@@ -349,6 +377,7 @@ def _cast_schema_and_mechanics(
     program: Any,
     *,
     suppress_source_costs: bool,
+    cast_type_line: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
     """Resolve the trusted cost schema and typed payment-mechanic set."""
 
@@ -393,6 +422,9 @@ def _cast_schema_and_mechanics(
         schema,
         normalize_reviewed=True,
         suppress_source_costs=suppress_source_costs,
+        seat=seat,
+        card=card,
+        cast_type_line=cast_type_line,
     )
     if schema is None:
         return None
@@ -519,6 +551,7 @@ def _initial_options(
         card,
         program,
         suppress_source_costs=suppress_source_costs,
+        cast_type_line=cast_type_line,
     )
     if resolved is None:
         return None

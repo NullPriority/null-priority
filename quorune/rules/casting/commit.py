@@ -1352,6 +1352,53 @@ def _dispatch_cast_events(
     trigger_batch.extend(sacrifice_cast_copy_trigger_items(host, spell=item, card=card, program=program, committed_costs=costs))
     from ...commander_cast_copies import commander_cast_copy_trigger_items
     trigger_batch.extend(commander_cast_copy_trigger_items(host, spell=item, card=card, program=program))
+    from ..unbound_flourishing import (
+        COPY_MARKER_FIELD,
+        COPY_X_OPERATION,
+        DOUBLE_MARKER_FIELD,
+        DOUBLE_X_OPERATION,
+        MECHANIC as UNBOUND_MECHANIC,
+        UNBOUND_NAME,
+        unbound_flourishing_cast_trigger_descriptors,
+    )
+    uf_descriptors = unbound_flourishing_cast_trigger_descriptors(host, spell=item, card=card)
+    if uf_descriptors:
+        cards_by_ref = {
+            str(getattr(src, "ref", "")): src
+            for src in getattr(getattr(host, "state", None), "cards", {}).values()
+        }
+        for desc in uf_descriptors:
+            src_card = cards_by_ref.get(desc.get("source_ref", ""))
+            ref = host._next_ref("S")
+            is_double = desc.get("op") == DOUBLE_X_OPERATION
+            trigger_batch.append(
+                StackItem(
+                    stack_id=host._stable_runtime_id("stack", ref),
+                    ref=ref,
+                    kind="triggered_ability",
+                    controller=desc["controller"],
+                    label=(
+                        f"{UNBOUND_NAME} — double X"
+                        if is_double
+                        else f"{UNBOUND_NAME} — copy {item.label}"
+                    ),
+                    source_object_id=(
+                        src_card.object_id if src_card is not None else card.object_id
+                    ),
+                    semantic_key=(
+                        f"{UNBOUND_MECHANIC}:double_x"
+                        if is_double
+                        else f"{UNBOUND_MECHANIC}:copy_spell"
+                    ),
+                    visibility=list(host.seats),
+                    context={
+                        "op": DOUBLE_X_OPERATION if is_double else COPY_X_OPERATION,
+                        (DOUBLE_MARKER_FIELD if is_double else COPY_MARKER_FIELD): 1,
+                        "unbound_flourishing_descriptor": copy.deepcopy(desc),
+                        "stack": item.ref,
+                    },
+                )
+            )
     trigger_batch.extend(
         storm_trigger_items(
             host,
@@ -1843,21 +1890,51 @@ def _revalidate_cast_contracts(
         raise CastProposalError(str(exc), reason="stale_granted_blitz_contract") from exc
     evoke_payment = selected_option.get(EVOKE_PAYMENT_FIELD)
     if EVOKE_PAYMENT_FIELD in selected_option or "evoke_fingerprint" in selected_option:
-        if not validate_evoke_payment_marker(evoke_payment):
-            raise CastProposalError(
-                "The Evoke payment marker is malformed",
-                reason="stale_evoke_contract",
-            )
-        evoke_fingerprint = selected_option.get("evoke_fingerprint")
-        current = compiled_evoke_specs(host, record.oracle_id, spell_program=program)
-        if (current or "evoke_fingerprint" in selected_option) and (
-            len(current) != 1 or current[0].fingerprint != evoke_fingerprint
-            or not any(price[EVOKE_PAYMENT_FIELD] == evoke_payment for price in current[0].cast_cost_options())
-        ):
-            raise CastProposalError(
-                "The Evoke contract changed before commit",
-                reason="stale_evoke_contract",
-            )
+        from ..ashling_the_limitless import (
+            is_ashling_granted_evoke_option,
+            validate_ashling_granted_evoke_option,
+        )
+
+        if is_ashling_granted_evoke_option(selected_option):
+            from ...errors import GameRuleError
+
+            raw_reqs = selected_option.get("requirements")
+            normalized_option = selected_option
+            if isinstance(raw_reqs, Mapping):
+                stripped = {
+                    k: v for k, v in raw_reqs.items()
+                    if not (type(v) is int and v == 0)
+                }
+                normalized_option = {**selected_option, "requirements": stripped}
+            try:
+                validate_ashling_granted_evoke_option(
+                    host,
+                    proposal.seat,
+                    normalized_option,
+                    origin=proposal.origin,
+                    type_line=proposal.type_line,
+                )
+            except GameRuleError as exc:
+                raise CastProposalError(
+                    str(exc),
+                    reason="stale_evoke_contract",
+                ) from exc
+        else:
+            if not validate_evoke_payment_marker(evoke_payment):
+                raise CastProposalError(
+                    "The Evoke payment marker is malformed",
+                    reason="stale_evoke_contract",
+                )
+            evoke_fingerprint = selected_option.get("evoke_fingerprint")
+            current = compiled_evoke_specs(host, record.oracle_id, spell_program=program)
+            if (current or "evoke_fingerprint" in selected_option) and (
+                len(current) != 1 or current[0].fingerprint != evoke_fingerprint
+                or not any(price[EVOKE_PAYMENT_FIELD] == evoke_payment for price in current[0].cast_cost_options())
+            ):
+                raise CastProposalError(
+                    "The Evoke contract changed before commit",
+                    reason="stale_evoke_contract",
+                )
     try:
         convoke_plan = revalidate_convoke_payment(
             host,
