@@ -68,6 +68,7 @@ from ..random_discard import RandomDiscardIntent
 from .random_discard import execute_random_discard
 from ..rules.random_graveyard_returns import RandomGraveyardReturnIntent
 from .graveyard_recycling import GraveyardRecyclingIntent
+from .random_hand_look import LookRandomHandCardIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from .random_graveyard_returns import execute_random_graveyard_return
@@ -891,7 +892,7 @@ def _execute_counter_placement_intent(
 PlayerIntent = (
     BecomeMonarchIntent | MillCardsIntent | ImpulseAccessIntent | DiscardWholeHandsIntent
     | DiscardWholeHandsResultIntent | HandLibraryRedrawIntent | RandomDiscardIntent | RandomGraveyardReturnIntent
-    | GraveyardRecyclingIntent | FixedSourceSacrificeIntent
+    | GraveyardRecyclingIntent | LookRandomHandCardIntent | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | ProhibitLibrarySearchIntent | ScheduleTurnSkipIntent | ScheduleExtraCombatIntent
     | ScheduleAdditionalBeginningIntent | ScheduleAdditionalEndStepIntent | NoMaximumForGameIntent
     | TemporaryProtectedAttackPaymentIntent
@@ -902,7 +903,7 @@ PlayerIntent = (
 PLAYER_INTENT_TYPES = (
     BecomeMonarchIntent, MillCardsIntent, ImpulseAccessIntent, DiscardWholeHandsIntent,
     DiscardWholeHandsResultIntent, HandLibraryRedrawIntent, RandomDiscardIntent, RandomGraveyardReturnIntent,
-    GraveyardRecyclingIntent, TargetLandTypeSettingIntent, FixedSourceSacrificeIntent,
+    GraveyardRecyclingIntent, LookRandomHandCardIntent, TargetLandTypeSettingIntent, FixedSourceSacrificeIntent,
     TemporaryCastRestrictionIntent, TemporaryDrawRedirectIntent, TargetCombatDamageMultiplierIntent, ScheduleNextDrawResultIntent, ProhibitLibrarySearchIntent, ScheduleTurnSkipIntent, ScheduleExtraCombatIntent, ScheduleAdditionalBeginningIntent, ScheduleAdditionalEndStepIntent, NoMaximumForGameIntent,
     TemporaryProtectedAttackPaymentIntent,
     NextTurnAttackRestrictionIntent, CounterBoundAttackRestrictionIntent,
@@ -942,6 +943,9 @@ def _execute_player_intent(
     if isinstance(intent, GraveyardRecyclingIntent):
         from ..rules.graveyard_recycling import execute_graveyard_recycling
         return intent.actor, execute_graveyard_recycling(sink, intent)
+    if isinstance(intent, LookRandomHandCardIntent):
+        from .random_hand_look import execute_look_random_hand_card
+        return intent.actor, execute_look_random_hand_card(sink, intent)
     if isinstance(intent, TakeInitiativeIntent):
         from ..initiative_runtime import commit_take_initiative
 

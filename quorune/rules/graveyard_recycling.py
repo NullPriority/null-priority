@@ -6,6 +6,7 @@ from ..graveyard_recycling_model import (
     GraveyardRecyclingSpec, GRAVEYARD_RECYCLING_OPERATION, GRAVEYARD_RECYCLING_CAPABILITY,
     HAND_GRAVEYARD_RECYCLING_CAPABILITY, RANDOM_GRAVEYARD_BOTTOM_CAPABILITY,
     ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY, NONLAND_GRAVEYARD_RECYCLING_LIFE_CAPABILITY,
+    COMMANDERS_TO_HAND_GRAVEYARD_RECYCLING_CAPABILITY,
     random_graveyard_bottom_target_schema, uses_source_graveyard_recycling,
 )
 
@@ -38,6 +39,9 @@ def _compiled_recycling_dependencies(value):
     if spec.gain_life_for_nonlands:
         return spec, (GRAVEYARD_RECYCLING_CAPABILITY, NONLAND_GRAVEYARD_RECYCLING_LIFE_CAPABILITY,
                       'zone.change.destination_replacement', 'life.change.effect')
+    if spec.return_owned_commanders:
+        return spec, (GRAVEYARD_RECYCLING_CAPABILITY, COMMANDERS_TO_HAND_GRAVEYARD_RECYCLING_CAPABILITY,
+                      'zone.change.destination_replacement')
     return spec, (GRAVEYARD_RECYCLING_CAPABILITY, 'zone.change.destination_replacement',
         *(('target.revalidate_resolution',) if spec.scope == 'target_player' else ()),
         *((HAND_GRAVEYARD_RECYCLING_CAPABILITY,) if spec.include_hand else ()),
@@ -218,6 +222,26 @@ def resolve_graveyard_recycling(host, effect, *, actor, reason, source_context=N
         if selections:
             raise ValueError('Omitted targets have no per-object replacement selections')
         return ()
+    commanders_moved = ()
+    if spec.return_owned_commanders:
+        commander_refs = []
+        seen_cmd = set()
+        for origin in ('command', 'graveyard'):
+            for object_id in tuple(host.state.players[actor].zones[origin]):
+                card = host.state.cards.get(object_id)
+                if (card is None or card.zone != origin or card.owner != actor or object_id in seen_cmd):
+                    continue
+                if card.is_card_object and card.is_commander:
+                    seen_cmd.add(object_id)
+                    commander_refs.append(card.ref)
+        if commander_refs:
+            from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
+
+            commanders_moved = host.move_objects_simultaneously_intent(MoveObjectsSimultaneouslyIntent(
+                actor=actor, object_refs=tuple(commander_refs), expected_zones=('command', 'graveyard'),
+                destination='hand', reason=reason, replacement_selections=selections,
+            ))
+            selections = ()
     references = []
     nonland_incarnations = {}
     seen = set()
@@ -276,7 +300,7 @@ def resolve_graveyard_recycling(host, effect, *, actor, reason, source_context=N
     else:
         for player in players:
             host.shuffle_library(player, reason=reason)
-    return moved
+    return (*commanders_moved, *moved) if commanders_moved else moved
 
 
 def execute_graveyard_recycling(host, intent):

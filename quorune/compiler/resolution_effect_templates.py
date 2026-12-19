@@ -568,6 +568,9 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
     from .graveyard_recycling_templates import graveyard_recycling_template
     recycling = graveyard_recycling_template(text)
     if recycling is not None:return recycling.compiled()
+    from ..semantic_runtime.random_hand_look import random_hand_look_delayed_draw_template
+    random_hand = random_hand_look_delayed_draw_template(text)
+    if random_hand is not None:return random_hand
     from .search_allocation_templates import search_allocation_template
     allocation = search_allocation_template(text)
     if allocation is not None:return allocation

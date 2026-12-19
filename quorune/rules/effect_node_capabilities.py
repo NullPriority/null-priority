@@ -388,6 +388,8 @@ def effect_node_capabilities(
     dependencies.update(name_sticker_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from ..resolving_cast_budget_model import node_capabilities as budgeted_cast_node_capabilities
     dependencies.update(budgeted_cast_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from ..semantic_runtime.random_hand_look import random_hand_look_node_capabilities
+    dependencies.update(random_hand_look_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     if dependencies:
         from .finality_counters import finality_counter_dependencies
         dependencies.update(finality_counter_dependencies(effects))

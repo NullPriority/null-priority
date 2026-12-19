@@ -421,6 +421,7 @@ _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
     'prohibit_casting_until_end_of_turn',
     'return_random_graveyard_cards',
     'recycle_graveyards_into_libraries',
+    'look_random_hand_card',
     "copy_stack_item",
     'create_role_token',
     "gain_control",
@@ -1226,6 +1227,7 @@ def _activated_search_and_sequence_effect(
     from .fixed_damage_life_sequences import fixed_damage_life_sequence_template
     from .finite_damage_redirection_nodes import finite_damage_redirection_template
     from ..rules.chosen_damage_redirection import (
+        CONTROLLER_REDIRECTION_TEMPLATE, CONTROLLER_REDIRECTION_VERSION,
         MECHANIC as CHOSEN_REDIRECTION_MECHANIC, TEMPLATE as CHOSEN_REDIRECTION_TEMPLATE,
         chosen_damage_redirection_instruction, chosen_damage_redirection_target,
     )
@@ -1272,6 +1274,16 @@ def _activated_search_and_sequence_effect(
         return (
             CHOSEN_REDIRECTION_TEMPLATE, (chosen_damage_redirection_instruction(),),
             chosen_damage_redirection_target(), (CHOSEN_REDIRECTION_MECHANIC,),
+        )
+    if text.strip().removesuffix(".").casefold() == (
+        "the next time a source of your choice would deal damage to you this turn, "
+        "that damage is dealt to target creature you control instead"
+    ):
+        return (
+            CONTROLLER_REDIRECTION_TEMPLATE,
+            (chosen_damage_redirection_instruction(version=CONTROLLER_REDIRECTION_VERSION),),
+            chosen_damage_redirection_target(version=CONTROLLER_REDIRECTION_VERSION),
+            (CHOSEN_REDIRECTION_MECHANIC,),
         )
     if copy := temporary_self_copy_template(text, source_name=card_name):
         return copy

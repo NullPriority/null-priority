@@ -275,7 +275,10 @@ def collect_damage_modifier_effects(
 
             if DESTINATION_TYPES[scope].isdisjoint(destination.types):
                 continue
-        if redirection.creature_destination_only and "creature" not in destination.types:
+        if (
+            (redirection.creature_destination_only or redirection.chosen_source_scope_version == 2)
+            and "creature" not in destination.types
+        ):
             continue
         effects.append(_redirection_replacement_effect(redirection, destination))
     effects.extend(_absorb_effects(host, proposals, (*ambient, *effects)))

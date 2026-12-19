@@ -766,6 +766,18 @@ def _remaining_paid_activation_dependency_gate(scope):
         return explicit_capabilities_gate(
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
+    from ..semantic_runtime.random_hand_look import (
+        LOOK_RANDOM_HAND_CARD_CAPABILITY, LOOK_RANDOM_HAND_CARD_MECHANIC, random_hand_look_node_capabilities,
+    )
+    if LOOK_RANDOM_HAND_CARD_MECHANIC in scope["mechanics"]:
+        required = random_hand_look_node_capabilities(
+            effects=scope["effects"], target_schema=scope["target_schema"], mechanic_ids=scope["mechanics"],
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{LOOK_RANDOM_HAND_CARD_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+        )
 
     return _remaining_activation_dependency_gate(scope, explicit_capabilities_gate)
 

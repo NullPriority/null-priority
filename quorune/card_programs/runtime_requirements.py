@@ -1254,6 +1254,7 @@ def _battlefield_runtime_requirements(program, required, blockers):
     from ..rules.controller_damage_redirection import redirection_program_dependencies
     from ..rules.grantor_damage_redirection import grantor_redirect_activation_dependencies
     from ..rules.chosen_damage_redirection import chosen_damage_redirection_runtime_dependencies
+    from ..semantic_runtime.random_hand_look import random_hand_look_runtime_dependencies
     from ..rules.qualified_destruction import combat_damaged_controller_destruction_runtime_dependencies
     from ..rules.live_modifier_quantities import controller_turn_life_loss_modifier_runtime_dependencies
     from ..rules.temporary_ability_grant import (
@@ -1310,6 +1311,7 @@ def _battlefield_runtime_requirements(program, required, blockers):
         (redirection_program_dependencies, "controller_damage_redirection"),
         (grantor_redirect_activation_dependencies, "grantor_redirection"),
         (chosen_damage_redirection_runtime_dependencies, "chosen_damage_redirection"),
+        (random_hand_look_runtime_dependencies, "random_hand_look"),
         (combat_damaged_controller_destruction_runtime_dependencies, "combat_damaged_controller_destruction"),
         (die_draw_hand_size_runtime_dependencies, "single_d20_draw_hand_size"),
         (die_token_count_runtime_dependencies, "die_token_count"),
