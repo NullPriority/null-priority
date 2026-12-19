@@ -455,19 +455,29 @@ class CapabilityRegistryTests(unittest.TestCase):
         closure = registry.aggregate_closure(
             "cr-120-damage", profile="commander_duel"
         )
-        self.assertFalse(closure.trusted)
-        self.assertTrue(
-            any(
-                "damage.replacement.order" in blocker
-                for blocker in closure.blockers
-            )
-        )
-        self.assertTrue(
-            any(
-                "damage.trigger.noncombat" in blocker
-                for blocker in closure.blockers
-            )
-        )
+        self.assertTrue(closure.trusted)
+        self.assertEqual((), closure.blockers)
+
+        for blocked_id in ("damage.replacement.order", "damage.trigger.noncombat"):
+            with self.subTest(blocked_id=blocked_id):
+                value = _registry_value()
+                entry = next(
+                    row
+                    for row in value["capabilities"]
+                    if row["id"] == blocked_id
+                )
+                entry["status"] = "blocked"
+                entry["blockers"] = [f"mutation check: {blocked_id}"]
+                demoted = CapabilityRegistry(value).aggregate_closure(
+                    "cr-120-damage", profile="commander_duel"
+                )
+                self.assertFalse(demoted.trusted)
+                self.assertTrue(
+                    any(
+                        blocked_id in blocker
+                        for blocker in demoted.blockers
+                    )
+                )
 
     def test_bounded_combat_capabilities_are_not_broad_mechanic_aggregates(self):
         registry = load_default_capability_registry()
