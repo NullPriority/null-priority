@@ -311,7 +311,7 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
     if re.search(r'"|\b(?:chosen|named|equal|each equal|every|land types|until|as long|if|during|goaded)\b', text, re.I):
         return None
     text = re.sub(r'\s+\([^()]*\)\.?$', '', text.strip()).removesuffix(".")
-    match = re.fullmatch(r"(?P<subject>.+?) (?P<body>is .+|are .+|has base .+|have base .+|loses .+|lose .+|gets .+|get .+)", text, re.I)
+    match = re.fullmatch(r"(?P<subject>.+?) (?P<body>is .+|are .+|has base .+|have base .+|has .+? and is .+|loses .+|lose .+|gets .+|get .+)", text, re.I)
     if match is None:
         return None
     subject, body = match["subject"], match["body"]

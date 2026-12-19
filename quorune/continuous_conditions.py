@@ -104,6 +104,7 @@ class FixedPublicStateConditionKind(StrEnum):
     SOURCE_ENTERED_BEFORE_THIS_TURN = "source_entered_before_this_turn"
     SOURCE_COUNTER_AT_LEAST = "source_counter_at_least"
     SOURCE_COUNTER_AT_MOST = "source_counter_at_most"
+    SOURCE_TOTAL_COUNTERS_AT_LEAST = "source_total_counters_at_least"
     SOURCE_MATCHES_QUERY = "source_matches_query"
     ATTACHED_MATCHES_QUERY = "attached_matches_query"
     QUERY_COUNT_AT_LEAST = "query_count_at_least"
@@ -640,6 +641,7 @@ class FixedPublicStateConditionSpec:
             FixedPublicStateConditionKind.OPPONENT_POISON_COUNTER_AT_LEAST,
             FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
             FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
+            FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST,
             FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
             FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST,
             FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
@@ -673,6 +675,10 @@ class FixedPublicStateConditionSpec:
         elif self.counter_name is not None:
             raise FixedPublicStateConditionError(
                 "Only source-counter conditions may carry a counter name"
+            )
+        if self.kind is FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST and self.amount == 0:
+            raise FixedPublicStateConditionError(
+                "A source-counter condition requires a positive amount"
             )
         object_query_kinds = {
             FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
@@ -964,6 +970,8 @@ class FixedPublicStateConditionSpec:
             )
         if self.kind is FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN:
             return 0 <= snapshot.source_entered_battlefield_turn_sequence < snapshot.turn_sequence
+        if self.kind is FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST:
+            return sum(amount for _, amount in snapshot.source_counters) >= int(self.amount)
         if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST:
             counters = dict(snapshot.source_counters)
             return counters.get(str(self.counter_name), 0) >= int(self.amount)

@@ -1391,7 +1391,21 @@ def _source_history_public_state_condition(
     )
     counter = direct_counter or inverse_counter
     if counter is None:
-        return None
+        total_counter = re.fullmatch(
+            rf"{subject} has (?P<count>a|an|one|two|three|four|five|six|"
+            r"seven|eight|nine|ten|[0-9]+)(?: or more)? counters? on it",
+            normalized,
+            re.IGNORECASE,
+        )
+        if total_counter is None:
+            return None
+        amount = _fixed_condition_amount(total_counter.group("count"))
+        if amount is None or amount <= 0:
+            return None
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST,
+            amount=amount,
+        )
     amount = _fixed_condition_amount(counter.group("count"))
     if amount is None or amount <= 0:
         return None
