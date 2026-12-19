@@ -12,6 +12,14 @@ from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 CONTROLLED_FLYING_CREATURES_QUERY = ObjectQuerySpec(
     zones=("battlefield",), controller="$controller", types_all=("creature",), keywords_all=("flying",),
 )
+OTHER_ATTACKING_CONTROLLED_FLYING_CREATURES_QUERY = ObjectQuerySpec(
+    zones=("battlefield",),
+    controller="$controller",
+    types_all=("creature",),
+    keywords_all=("flying",),
+    exclude_ref="$source.zone_object",
+    state_predicate=PermanentStatePredicateSpec(attacking=True),
+)
 CONTROLLED_TREEFOLK_AND_FORESTS_QUERY = ObjectQuerySpec(
     zones=("battlefield",), controller="$controller",
     any_of=(
@@ -63,7 +71,7 @@ def fixed_resolution_characteristic_query_is_closed(
 ) -> bool:
     """Validate one shared controlled or public resolution-time set."""
 
-    if query == CONTROLLED_TREEFOLK_AND_FORESTS_QUERY:
+    if query in (CONTROLLED_TREEFOLK_AND_FORESTS_QUERY, OTHER_ATTACKING_CONTROLLED_FLYING_CREATURES_QUERY):
         return target_schema is None
     if query.any_of:
         # Preserve the existing homogeneous creature-subtype disjunction when

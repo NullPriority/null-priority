@@ -499,6 +499,22 @@ def _uncounterable_rule(
     normalized: str,
 ) -> StaticCastRuleTemplate | None:
 
+    if re.fullmatch(
+        r"Creature spells you control with power 5 or greater can['’]t be countered\.?",
+        normalized,
+        re.IGNORECASE,
+    ) is not None:
+        return (
+            "static-controlled-creature-power-five-uncounterable-v1",
+            _descriptor(
+                handler_id=STATIC_UNCOUNTERABLE_HANDLER_ID,
+                kind=StaticCastRuleKind.UNCOUNTERABLE,
+                scope=StaticCastPlayerScope.SOURCE_CONTROLLER,
+                queries=(_query(types_all=("creature",)),),
+                condition=StaticCastCondition.CONTROLLED_CREATURE_POWER_AT_LEAST_FIVE,
+            ),
+            "stack.counter.prohibition.fixed_query_static",
+        )
     if _SPELLS_AND_ABILITIES_UNCOUNTERABLE.fullmatch(normalized) is not None:
         return (
             "static-spells-abilities-uncounterable-v1",
