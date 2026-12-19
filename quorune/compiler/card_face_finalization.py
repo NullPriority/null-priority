@@ -8,6 +8,9 @@ from .entry_designation_templates import scope_entry_designation_faces
 
 
 def finalize_card_faces(record,faces,*,material_line_for,capability_registry,capability_profile):
+    from .sticker_nodes import compile_sticker_sheet_faces
+    if record.type_line and " ".join(record.type_line.casefold().split()) == "stickers":
+        return compile_sticker_sheet_faces(record, faces)
     faces=compile_backup_faces(record,faces,material_line_for=material_line_for,capability_registry=capability_registry,capability_profile=capability_profile)
     from .fuse_faces import compile_fuse_faces
     faces=compile_fuse_faces(record,faces,material_line_for=material_line_for,capability_registry=capability_registry,capability_profile=capability_profile)
