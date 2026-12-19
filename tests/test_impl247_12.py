@@ -162,8 +162,8 @@ class IndependentKickerTests(unittest.TestCase):
     @staticmethod
     def stack_context(option):
         proposal = SimpleNamespace(cost_option_id=option["id"], target_groups=[], target_snapshots=[])
-        costs = SimpleNamespace(paid_contexts=[], paid_creature_stats=None, paid_sacrifice_mana_value=None,
-                                paid_sacrifice_characteristics=None)
+        costs = SimpleNamespace(paid_contexts=[], paid_creature_stats=None, paid_exile_creature_stats=None,
+                                paid_sacrifice_mana_value=None, paid_sacrifice_characteristics=None)
         return declared_spell_context(
             proposal, {}, option, costs, provenance={}, lifecycle_context={}, method_spec=None,
             used_uncounterable=False, intrinsic_uncounterable=False, used_improvise=False,
@@ -257,7 +257,7 @@ class IndependentKickerTests(unittest.TestCase):
     def test_fixed_trigger_requires_the_original_printed_source_on_recheck(self):
         fixed = compile_fixed_mana_kicker(material_line="Kicker {G}", oracle_line="Kicker {G}", line_index=0)
         program = SimpleNamespace(
-            oracle_id="printed", capability_dependencies=(SOURCE_KICKED_CAST_CAPABILITY,),
+            oracle_id="printed", capability_dependencies=(SOURCE_KICKED_CAST_CAPABILITY,), effects=(),
             event_condition={"all": [
                 {"field": "controller", "op": "eq", "value": "$source.controller"},
                 {"field": "card", "op": "eq", "value": "$source.ref"},

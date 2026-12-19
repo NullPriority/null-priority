@@ -50,7 +50,8 @@ class ConcealTests(TestCase):
                       _pay_for_cost=debit, _log=lambda actor, code, summary, details: seen.append((code, details)))
             spec = NS(method=method, cost_text="{2}", printed_cost="{2}")
             offer = NS(to_dict=lambda: {"requirements": {}}, matches_submission=lambda *a, **kw: True)
-            with patch.object(actions, "_offer_and_spec", return_value=(offer, spec)), patch(
+            with patch.object(actions, "_eligible_spec", return_value=spec), patch.object(
+                    actions, "_build_turn_face_up_offer", return_value=offer), patch(
                     "quorune.replacement.face_status_copy.split_face_up_copy_payment",
                     return_value=({}, {})), patch.object(actions, "clear_mana_undo_stack"):
                 with self.assertRaisesRegex(GameRuleError, "changed during mana payment"):
