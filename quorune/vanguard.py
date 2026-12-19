@@ -71,9 +71,13 @@ class VanguardTable:
             raise ValueError("Missing, conflicting or reused avatar")
         state = initial
         with host.transaction():
+            if type(state.timestamp_sequence) is not int or state.timestamp_sequence < 0:
+                raise ValueError("Invalid timestamp sequence")
             state.config.vanguard_modifiers = modifiers
             state.config.mulligan_bottom_on_keep_version = 1
             refs = {card.ref for card in state.cards.values()}
+            # CR 613.7i / 613.7m: allocate start-of-game timestamps in APNAP turn order.
+            timestamps = {seat: host._next_zone_timestamp() for seat in plan.turn_order}
             for zone in plan.command:
                 seat = zone.owner
                 card, = zone.placed
@@ -88,6 +92,7 @@ class VanguardTable:
                 player.max_hand_size = hand + by_uid[card.uid].extra_maximum
                 state.cards[card.uid] = OwnerControlledCommandCard(
                     card.uid, ref, by_uid[card.uid].oracle_id, card.english_name, seat, seat, "command",
+                    zone_timestamp=timestamps[seat],
                 )
                 if by_uid[card.uid].mana_for_life:
                     state.cards[card.uid].annotations["object_characteristics"] = {
@@ -163,6 +168,28 @@ class VanguardTable:
                            "controller": seat, "beside_library": seat, "face_up": True,
                            "zone": source.zone})
         return tuple(result)
+
+    def avatar_timestamp(self, seat: str) -> int:
+        """Return the CR 613.7i start-of-game timestamp for a seat's vanguard card."""
+        source, _ = self._avatar(seat)
+        if type(source.zone_timestamp) is not int or source.zone_timestamp < 1:
+            raise GameRuleError("Missing vanguard start-of-game timestamp")
+        return source.zone_timestamp
+
+    def avatars_in_timestamp_order(self) -> tuple[OwnerControlledCommandCard, ...]:
+        """Return active vanguard cards ordered ascending by CR 613.7i timestamp."""
+        seen: set[int] = set()
+        cards: list[OwnerControlledCommandCard] = []
+        for seat in self.plan.turn_order:
+            source, _ = self._avatar(seat)
+            if type(source.zone_timestamp) is not int or source.zone_timestamp < 1:
+                raise GameRuleError("Missing vanguard start-of-game timestamp")
+            if source.zone_timestamp in seen:
+                raise GameRuleError("Duplicate vanguard timestamp")
+            seen.add(source.zone_timestamp)
+            cards.append(source)
+        cards.sort(key=lambda card: (card.zone_timestamp, card.owner))
+        return tuple(cards)
 
     def activate(self, seat, ref, *, payment=None):
         """Called by a trusted priority owner after the decision has closed."""
