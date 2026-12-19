@@ -3,7 +3,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList};
 
-use crate::python_scalar_bridge::{attr, call, dict_copy, get, map, string, truth, tuple, Value};
+use crate::python_scalar_bridge::{Value, attr, call, dict_copy, get, map, string, truth, tuple};
 
 const OWNER: &str = "quorune.compiler.event_player_choice_templates";
 const MOVEMENT: &str = "quorune.compiler.affected_player_sacrifice_templates";
@@ -338,6 +338,11 @@ impl EventPlayerChoiceCompiler {
     #[staticmethod]
     fn attacking_sacrifice_qualifier(text: &str) -> bool {
         text == "attacking creature of their choice"
+    }
+
+    #[staticmethod]
+    fn attacking_or_blocking_sacrifice_qualifier(text: &str) -> bool {
+        text == "attacking or blocking creature of their choice"
     }
 
     #[staticmethod]

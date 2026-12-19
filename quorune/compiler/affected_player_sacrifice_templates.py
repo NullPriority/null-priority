@@ -100,6 +100,10 @@ _SUBJECTS = {
 _ATTACKING_CREATURE = ObjectQuerySpec(
     zones=("battlefield",), types_all=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True),
 )
+_ATTACKING_OR_BLOCKING_CREATURE = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",),
+    state_predicate=PermanentStatePredicateSpec(attacking_or_blocking=True),
+)
 
 
 def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
@@ -136,6 +140,8 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
                                subtypes_all=("powerstone",))
     if normalized == "permanent that's one or more colors":
         return ObjectQuerySpec(zones=("battlefield",), colors_any=tuple('WUBRG'))
+    if normalized == "green or white permanent":
+        return ObjectQuerySpec(zones=("battlefield",), colors_any=("W", "G"))
     if normalized == "permanent":
         return ObjectQuerySpec(zones=("battlefield",))
     if normalized == "nonland permanent":
@@ -170,6 +176,9 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
     if (count == 1 and normalized == "attacking creature"
             and EventPlayerChoiceCompiler.attacking_sacrifice_qualifier(" ".join(phrase.casefold().split()))):
         return _ATTACKING_CREATURE
+    if (count == 1 and normalized == "attacking or blocking creature"
+            and EventPlayerChoiceCompiler.attacking_or_blocking_sacrifice_qualifier(" ".join(phrase.casefold().split()))):
+        return _ATTACKING_OR_BLOCKING_CREATURE
     if count == 1 and "mana value" in normalized:
         limit = EventPlayerChoiceCompiler.fixed_creature_sacrifice_limit(normalized)
         if limit is not None:
@@ -237,6 +246,7 @@ _CLOSED_PREDICATES = frozenset(
         *BASIC_LAND_MANA,
         "powerstone",
         "permanent that's one or more colors",
+        "green or white permanent",
     )
     for value in (_predicate(phrase, count=1),)
     if value is not None
@@ -252,7 +262,7 @@ def fixed_affected_player_sacrifice_predicate_is_closed(
         return False
     if predicate == _FOOD_TOKEN_PREDICATE or stable_json(predicate.to_dict()) in _CLOSED_PREDICATES:
         return True
-    if predicate == _ATTACKING_CREATURE:
+    if predicate in {_ATTACKING_CREATURE, _ATTACKING_OR_BLOCKING_CREATURE}:
         return True
     if predicate.permanent_mana_value_max is not None:
         from _quorune_rules_native import EventPlayerChoiceCompiler
@@ -736,7 +746,8 @@ def fixed_affected_player_sacrifice_effect_template(
     predicate = _predicate(phrase, count=count)
     if predicate is None:
         return None
-    if (predicate.permanent_mana_value_max is not None or predicate == _ATTACKING_CREATURE) and (
+    if (predicate.permanent_mana_value_max is not None
+            or predicate in {_ATTACKING_CREATURE, _ATTACKING_OR_BLOCKING_CREATURE}) and (
         subject != "target player" or exclude_source
     ):
         return None
