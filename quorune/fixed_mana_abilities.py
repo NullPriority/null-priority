@@ -213,6 +213,53 @@ def supports_hybrid_filter_price(ability, options, modes) -> bool:
             and _fixed_hybrid_filter_modes(options, modes))
 
 
+def supports_fixed_mana_price(ability) -> bool:
+    """Admit ordinary fixed-mana-cost tap mana abilities (e.g., Signets, Odyssey filters)."""
+    return bool(
+        ability.mana_ability
+        and ability.tap_source
+        and ability.zones == ("battlefield",)
+        and sum(ability.mana.values()) > 0
+        and ability.fixed_mana_outputs
+        and not any((
+            ability.complex_symbols,
+            ability.uncompiled_costs,
+            ability.ticket_payment,
+            ability.energy_payment,
+            ability.sorcery_speed,
+            ability.activation_limit is not None,
+            ability.source_counter_removal_cost is not None,
+            ability.source_counter_placement_cost is not None,
+            ability.loyalty_delta is not None,
+            ability.choices,
+            ability.target_schema,
+            ability.sacrifice_source,
+            ability.exile_source,
+            ability.discard_source,
+            ability.random_discard_payment,
+            ability.untap_source,
+            ability.exert_source,
+            ability.mana_cost_options,
+            ability.announced_x_symbols,
+            ability.generic_reduction_per_legendary_creature,
+            ability.linked_exile_mana_value,
+            ability.variable_colored_reveal_price,
+            ability.waterbend,
+            ability.forecast,
+            ability.source_hand_return,
+            ability.source_library_bottom,
+            ability.announced_energy_reanimation,
+            ability.granting_attachment_payment,
+            ability.exile_library_top,
+            ability.mill_library_cost,
+            ability.discard_hand,
+            ability.activation_conditions,
+            ability.mana_spend_restriction,
+            ability.fixed_mana_result,
+        ))
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class FixedActivatedManaAbilitySpec:
     ability_id: str
