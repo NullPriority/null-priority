@@ -747,6 +747,9 @@ def record_training_placed_counters(host, results) -> None:
         or item.controller != occurrence.controller
     ):
         return
+    card = host.state.cards.get(occurrence.source.object_id)
+    if card is not None and card.logical_object_id != occurrence.source.logical_object_id:
+        return
     placed = sum(
         result.placed
         for result in results
@@ -756,6 +759,11 @@ def record_training_placed_counters(host, results) -> None:
             and getattr(result, "counter_name", None) == "+1/+1"
             and type(getattr(result, "placed", None)) is int
             and result.placed > 0
+            and (
+                getattr(result, "committed_transition", None) is None
+                or getattr(result.committed_transition, "incarnation", None)
+                == occurrence.source.logical_object_id
+            )
         )
     )
     if placed:
@@ -942,6 +950,20 @@ class TrainingResolvedOccurrence:
         )
 
 
+def training_self_listener_condition() -> dict[str, Any]:
+    """Match only the resolving Training source's exact battlefield incarnation."""
+    return {
+        "all": [
+            {"field": "card", "op": "eq", "value": "$source.ref"},
+            {
+                "field": "card_object_identity",
+                "op": "eq",
+                "value": "$source.logical_object_id",
+            },
+        ]
+    }
+
+
 def dispatch_resolved_training(
     host,
     item: StackItem,
@@ -959,7 +981,10 @@ def dispatch_resolved_training(
             )
         if placed_plus_one_counters == 0:
             return None
-    if host.semantics.programs_for_event(TRAINING_RESOLVED_EVENT):
+    if (
+        host.semantics.programs_for_event(TRAINING_RESOLVED_EVENT)
+        or host.semantics.programs_for_event(f"{TRAINING_RESOLVED_EVENT}.self")
+    ):
         host._dispatch_semantic_event(
             TRAINING_RESOLVED_EVENT,
             resolved.to_event_payload(),
@@ -985,4 +1010,5 @@ __all__ = [
     "derive_attack_counter_trigger_occurrences",
     "dispatch_resolved_training",
     "record_training_placed_counters",
+    "training_self_listener_condition",
 ]
