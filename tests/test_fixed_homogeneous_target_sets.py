@@ -845,6 +845,164 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         self.assertEqual("graveyard", source.zone)
         self.assert_replays(session, "multi-target-destruction")
 
+    def test_b9w6_your_opponents_control_target_sets_and_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        records = [
+            {
+                "oracle_id": "8ab71a49-ce81-44f7-b940-50e7aba64df9",
+                "name": "Sea God's Revenge",
+                "mana_cost": "{5}{U}",
+                "cmc": 6.0,
+                "type_line": "Sorcery",
+                "oracle_text": "Return up to three target creatures your opponents control to their owners' hands. Scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Scry"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2013-09-27",
+            },
+            {
+                "oracle_id": "3ecc4b57-3e0c-48b8-9952-e4b63b6bc45d",
+                "name": "Appeal // Authority",
+                "mana_cost": "{G} // {1}{W}",
+                "cmc": 3.0,
+                "type_line": "Sorcery // Sorcery",
+                "oracle_text": (
+                    "Appeal: Until end of turn, target creature gains trample and gets +X/+X, where X is the number of creatures you control.\n"
+                    "//\n"
+                    "Authority: Aftermath (Cast this spell only from your graveyard. Then exile it.)\n"
+                    "Tap up to two target creatures your opponents control. Creatures you control gain vigilance until end of turn."
+                ),
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["G", "W"], "color_identity": ["G", "W"], "keywords": ["Aftermath"], "produced_mana": [],
+                "layout": "split", "legalities": {"commander": "legal"}, "released_at": "2017-07-14",
+                "card_faces": [
+                    {
+                        "name": "Appeal", "mana_cost": "{G}", "type_line": "Sorcery", "colors": ["G"],
+                        "oracle_text": "Until end of turn, target creature gains trample and gets +X/+X, where X is the number of creatures you control.",
+                        "power": None, "toughness": None, "loyalty": None, "defense": None,
+                    },
+                    {
+                        "name": "Authority", "mana_cost": "{1}{W}", "type_line": "Sorcery", "colors": ["W"],
+                        "oracle_text": "Aftermath (Cast this spell only from your graveyard. Then exile it.)\nTap up to two target creatures your opponents control. Creatures you control gain vigilance until end of turn.",
+                        "power": None, "toughness": None, "loyalty": None, "defense": None,
+                    },
+                ],
+            },
+            {
+                "oracle_id": "671209d5-8b56-4ce7-94a0-d770d698c0df",
+                "name": "Donatello, Rad Scientist",
+                "mana_cost": "{5}{U}",
+                "cmc": 6.0,
+                "type_line": "Legendary Creature \u2014 Mutant Ninja Turtle",
+                "oracle_text": "Vigilance (Attacking doesn't cause this creature to tap.)\nWhen Donatello enters, tap up to three target creatures your opponents control. Put a stun counter on each of them. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+                "power": "5", "toughness": "6", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Vigilance"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-03-06",
+            },
+            {
+                "oracle_id": "85a59833-b661-4599-a5d1-042dee033617",
+                "name": "Intrusive Packbeast",
+                "mana_cost": "{4}{W}",
+                "cmc": 5.0,
+                "type_line": "Creature \u2014 Beast",
+                "oracle_text": "Vigilance\nWhen this creature enters, tap up to two target creatures your opponents control.",
+                "power": "3", "toughness": "3", "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": ["Vigilance"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2018-10-05",
+            },
+        ]
+        registry = load_default_capability_registry()
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "opponents-control-target-sets.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": records,
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "opponents-control-target-sets.sqlite3"
+            build_fixture_database([
+                ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
+                ROOT / "tests" / "fixtures" / "fixed-homogeneous-target-set-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for card_name in ("Sea God's Revenge", "Appeal // Authority", "Donatello, Rad Scientist", "Intrusive Packbeast"):
+                    rec = local_db.lookup(card_name)
+                    ir = compile_oracle_card(rec, capability_registry=registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (card_name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (card_name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], card_name)
+                    self.assertEqual([], binding["blockers"], card_name)
+
+                # Negative / fail-closed compiler checks.
+                for bad_text in (
+                    "Return up to three target creatures your allies control to their owners' hands.",
+                    "Tap up to two target creatures your opponents control or own.",
+                ):
+                    self.assertIsNone(fixed_homogeneous_target_set_effect_template(bad_text), bad_text)
+                sea = local_db.lookup("Sea God's Revenge")
+                parsed = fixed_homogeneous_target_set_effect_template(
+                    "Return up to three target creatures your opponents control to their owners' hands."
+                )
+                self.assertIsNotNone(parsed)
+                self.assertEqual("opponent", parsed.compiled()[2]["controller_relation"])
+                self.assertEqual(3, parsed.compiled()[2]["up_to"])
+
+                with patch.object(self, "db", local_db):
+                    session = self.session(122906, spell="Sea God's Revenge")
+                    engine = session.engine
+                    own_creature = self.creature(engine, "A")
+                    opp_b = self.creature(engine, "B")
+                    opp_c = self.creature(engine, "C")
+                    for card in (own_creature, opp_b, opp_c):
+                        engine.move_card(card.object_id, "battlefield", controller=card.owner, log=False)
+                    source, action = self.ready_spell(session, "Sea God's Revenge", {"C": 5, "U": 1})
+                    legal_refs = set(action["target_schema"]["groups"][0]["legal_refs"])
+                    self.assertNotIn(own_creature.ref, legal_refs)
+                    self.assertTrue({opp_b.ref, opp_c.ref}.issubset(legal_refs))
+                    program = engine.semantics.get(f"{source.oracle_id}:spell:front")
+                    with self.assertRaises(GameRuleError):
+                        engine._validate_semantic_targets("A", program, [own_creature.ref], source_ref=source.ref)
+                    session.initial_checkpoint = checkpoint_envelope(engine.state)
+                    session.commands.clear()
+                    session.decisions.clear()
+                    cast_result = session.act("pilot:A", {
+                        "action_id": action["id"],
+                        "targets": [opp_b.ref, opp_c.ref],
+                        "pay": "manual",
+                        "payment": {"C": 5, "U": 1},
+                    })
+                    self.assertTrue(cast_result.ok, cast_result.summary)
+                    # Pass priority until Sea God's Revenge resolves into scry 1.
+                    for _ in range(20):
+                        if session.state.pending_decision and session.state.pending_decision.kind != "priority":
+                            break
+                        principal = session.pending_principals()[0]
+                        step = session.act(principal, {"action_id": "pass"})
+                        self.assertTrue(step.ok, step.summary)
+                    self.assertEqual("battlefield", own_creature.zone)
+                    self.assertEqual("hand", opp_b.zone)
+                    self.assertEqual("hand", opp_c.zone)
+                    decision = session.state.pending_decision
+                    self.assertIsNotNone(decision)
+                    scry_ref = StateProjector(local_db, session.state)._decision("pilot:A")["ctx"]["objects"][0]["id"]
+                    scry = session.act("pilot:A", {"action_id": "choose", "cards": {"top": [], "bottom": [scry_ref]}})
+                    self.assertTrue(scry.ok, scry.summary)
+                    self.resolve_all(session)
+                    self.assertEqual("graveyard", source.zone)
+                    self.assert_replays(session, "b9w6-sea-gods-revenge")
+            finally:
+                local_db.close()
+
 
 class AnnouncedTargetCardinalityModelTests(unittest.TestCase):
     def test_clipping_announced_x_to_six_is_killed_by_fresh_count_contract(self):
