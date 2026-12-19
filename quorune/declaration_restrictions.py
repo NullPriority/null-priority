@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import re
+from typing import Any
 
 from .declaration_costs import (
     normalized_oracle_line,
@@ -1774,3 +1776,131 @@ def parse_declaration_restriction_line(
     from .declaration_restriction_block_rules import parse_block_tail_declaration_restriction
 
     return parse_block_tail_declaration_restriction(line, parser)
+
+
+@dataclass(frozen=True, slots=True)
+class AttackerDefendingPlayerBinding:
+    """One attacker's individually resolved defending player (CR 508.5 / 508.5a)."""
+
+    attacker_id: str
+    target: str
+    defending_player: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "attacker_id": self.attacker_id,
+            "target": self.target,
+            "defending_player": self.defending_player,
+        }
+
+
+def resolve_attacker_defending_players(
+    host: Any,
+    attacker_ids: Sequence[str] | None = None,
+) -> tuple[AttackerDefendingPlayerBinding, ...]:
+    """Bind each attacking creature to its own defending player (CR 508.5a).
+
+    Delegates every target lookup to ``host._defending_player_for_attacker`` so
+    split-target player, planeswalker-controller, battle-protector, and sealed
+    removed-from-combat defender semantics stay exact.
+    """
+    combat = getattr(host.state, "combat", None)
+    if combat is None:
+        return ()
+    if attacker_ids is None:
+        ordered_ids = tuple(sorted(combat.attackers))
+    else:
+        if isinstance(attacker_ids, (str, bytes)) or not isinstance(attacker_ids, Sequence):
+            raise ValueError("attacker_ids must be a sequence of object ids")
+        seen: set[str] = set()
+        deduped: list[str] = []
+        for raw_id in attacker_ids:
+            if type(raw_id) is not str or not raw_id:
+                raise ValueError("Each attacker id must be a non-empty string")
+            if raw_id not in seen:
+                seen.add(raw_id)
+                deduped.append(raw_id)
+        ordered_ids = tuple(deduped)
+
+    bindings: list[AttackerDefendingPlayerBinding] = []
+    for attacker_id in ordered_ids:
+        target = combat.attackers.get(attacker_id)
+        if target is None:
+            context = combat.attack_target_context.get(attacker_id)
+            if isinstance(context, Mapping):
+                target = context.get("target")
+        if not target:
+            continue
+        defender = host._defending_player_for_attacker(attacker_id, target)
+        if defender is None:
+            continue
+        bindings.append(
+            AttackerDefendingPlayerBinding(
+                attacker_id=attacker_id,
+                target=str(target),
+                defending_player=defender,
+            )
+        )
+    return tuple(bindings)
+
+
+def attacker_defending_player_map(
+    host: Any,
+    attacker_ids: Sequence[str] | None = None,
+) -> dict[str, str]:
+    """Return a mapping from each attacker object id to its defending player."""
+    return {
+        binding.attacker_id: binding.defending_player
+        for binding in resolve_attacker_defending_players(host, attacker_ids=attacker_ids)
+    }
+
+
+def choose_defending_player_for_effect(
+    host: Any,
+    *,
+    controller: str,
+    attacker_ids: Sequence[str] | None = None,
+    chosen_defender: str | None = None,
+) -> str:
+    """Resolve one specific defending player for a spell or ability (CR 508.5a).
+
+    When multiple defending players are legal candidates, ``controller`` must
+    explicitly choose one of them; missing or illegal choices fail closed.
+    """
+    from .errors import GameRuleError
+
+    if type(controller) is not str or not controller:
+        raise GameRuleError("Effect controller must be a valid player seat")
+    players = getattr(host.state, "players", None)
+    if players is not None and controller not in players:
+        raise GameRuleError(f"Unknown effect controller {controller!r}")
+
+    bindings = resolve_attacker_defending_players(host, attacker_ids=attacker_ids)
+    candidate_set = {binding.defending_player for binding in bindings}
+    if not candidate_set and attacker_ids is None:
+        combat = getattr(host.state, "combat", None)
+        if combat is not None:
+            for seat in getattr(combat, "defending_players", ()):
+                if players is None or seat in players:
+                    candidate_set.add(seat)
+
+    seat_order = getattr(host, "seats", None)
+    if seat_order:
+        candidates = tuple(seat for seat in seat_order if seat in candidate_set)
+        for seat in sorted(candidate_set):
+            if seat not in candidates:
+                candidates = (*candidates, seat)
+    else:
+        candidates = tuple(sorted(candidate_set))
+
+    if not candidates:
+        raise GameRuleError("No defending player is available for this effect")
+    if chosen_defender is None:
+        if len(candidates) == 1:
+            return candidates[0]
+        raise GameRuleError(
+            "Choose one defending player among the legal candidates"
+        )
+    if type(chosen_defender) is not str or chosen_defender not in candidates:
+        raise GameRuleError(f"Invalid defending player choice {chosen_defender!r}")
+    return chosen_defender
