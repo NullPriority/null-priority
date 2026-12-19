@@ -1741,6 +1741,9 @@ def _parse_activated_line(
     effect_text = effect_text.strip()
     if not effect_text:
         return ()
+    from .rules.sticker_ability_grants import UNGLUED_DINOSAUR_SLOT0_TEXT, normalize_sticker_mana_ability_text
+    if effect_text == UNGLUED_DINOSAUR_SLOT0_TEXT.split(": ", 1)[1]:
+        effect_text = normalize_sticker_mana_ability_text(UNGLUED_DINOSAUR_SLOT0_TEXT).split(": ", 1)[1]
     actual_cost, keyword_prefix = _strip_keyword_prefix(left.strip())
     prefix = (keyword_override or keyword_prefix or "").casefold()
     parsed_cost, forecast = forecast_cost_without_source_reveal(prefix, actual_cost)

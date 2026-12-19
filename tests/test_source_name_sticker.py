@@ -551,7 +551,7 @@ class SourceNameStickerTests(InheritedNativeFixture, unittest.TestCase):
         command = StickerInstruction("A", card.object_id, card.logical_object_id, art)
         original = resolve_sticker(game.engine, command)
         for tampering in ({"tickets": 0}, {"timestamp": True}, {"sticker": sheet + ":art:99"},
-                          {"sticker": sheet + ":ability:0"}, {"position": 0}):
+                          {"sticker": sheet + ":ability:99"}, {"position": 0}):
             card.annotations[PLACEMENTS] = [{**original.to_dict(), **tampering}]
             with self.assertRaises(ValueError):
                 unused_slots(game.state, "A")

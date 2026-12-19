@@ -186,7 +186,7 @@ class StickerSheetPinnedCatalogTests(unittest.TestCase):
                         (spec.stats_slots[idx].power, spec.stats_slots[idx].toughness),
                     )
 
-                # Ability slots match exact _GRANTS support vs fail-closed unimplemented.
+                # All 20 printed ability slots are runtime-supported via _GRANTS or sticker_ability_grants.
                 for entry in sheet_slot_coverage(record.oracle_id):
                     if entry.kind is not MarkerKind.ABILITY:
                         continue
@@ -196,11 +196,14 @@ class StickerSheetPinnedCatalogTests(unittest.TestCase):
                             record.oracle_id, MarkerKind.ABILITY, entry.slot
                         )
                         self.assertEqual(marker.key, entry.marker_key)
-                        expected_slot, expected_cost, expected_text = EXPECTED_GRANT_SHEETS[name]
-                        self.assertEqual(
-                            (entry.slot, entry.tickets, entry.text),
-                            (expected_slot, expected_cost, expected_text),
-                        )
+                        self.assertEqual(marker.tickets, entry.tickets)
+                        self.assertEqual(marker.keyword, entry.text)
+                        if name in EXPECTED_GRANT_SHEETS and entry.slot == EXPECTED_GRANT_SHEETS[name][0]:
+                            expected_slot, expected_cost, expected_text = EXPECTED_GRANT_SHEETS[name]
+                            self.assertEqual(
+                                (entry.slot, entry.tickets, entry.text),
+                                (expected_slot, expected_cost, expected_text),
+                            )
                     else:
                         total_unimplemented += 1
                         self.assertIsNone(entry.marker_key)
@@ -209,8 +212,8 @@ class StickerSheetPinnedCatalogTests(unittest.TestCase):
                                 record.oracle_id, MarkerKind.ABILITY, entry.slot
                             )
 
-        self.assertEqual(total_supported, 5)
-        self.assertEqual(total_unimplemented, 15)
+        self.assertEqual(total_supported, 20)
+        self.assertEqual(total_unimplemented, 0)
 
     def test_drifted_printed_sheet_fails_closed(self) -> None:
         record = self.db.lookup("Playable Delusionary Hydra", fuzzy=False)
@@ -258,23 +261,16 @@ class StickerSheetPinnedCatalogTests(unittest.TestCase):
                     self.assertIn("cr-123-sticker-sheet-outside-game", node["mechanics"])
                     self.assertEqual(len(node["residual_ids"]), 1)
 
-                expected_grant_count = 1 if name in EXPECTED_GRANT_SHEETS else 0
                 counts: dict[str, int] = {}
                 for residual in face["residuals"]:
                     counts[residual["kind"]] = counts.get(residual["kind"], 0) + 1
-                self.assertEqual(
-                    counts.get("sticker_slot_outside_game", 0),
-                    2 + expected_grant_count,
-                )
-                self.assertEqual(
-                    counts.get("sticker_ability_unimplemented", 0),
-                    2 - expected_grant_count,
-                )
+                self.assertEqual(counts.get("sticker_slot_outside_game", 0), 4)
+                self.assertEqual(counts.get("sticker_ability_unimplemented", 0), 0)
                 represented_residuals += counts.get("sticker_slot_outside_game", 0)
                 unimplemented_residuals += counts.get("sticker_ability_unimplemented", 0)
 
-        self.assertEqual(represented_residuals, 25)
-        self.assertEqual(unimplemented_residuals, 15)
+        self.assertEqual(represented_residuals, 40)
+        self.assertEqual(unimplemented_residuals, 0)
 
     def test_unreviewed_sticker_sheet_fails_closed(self) -> None:
         record = self.db.lookup("Carnival Elephant Meteor", fuzzy=False)
