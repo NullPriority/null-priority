@@ -123,6 +123,11 @@ def activation_availability(
     life_payment = current_commander_identity_life(host, seat, ability)
     if life_payment is None:
         return "unavailable", "commander_identity_life_unavailable"
+    if life_payment and not ability.mana_ability:
+        from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+        if cast_activate_life_payment_prohibited(host, seat):
+            return "unpayable", "life_payment_prohibited"
     if life_payment and available_life_for_payment(host, seat) < life_payment:
         return "unpayable", "insufficient_life"
     if ability.ticket_payment:

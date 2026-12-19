@@ -1245,6 +1245,10 @@ def _apply_additional_costs(
             ):
                 return False
             from ...life_state import available_life_for_payment
+            from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+            if cast_activate_life_payment_prohibited(host, seat):
+                return False
 
             if available_life_for_payment(host, seat) < life_cost.amount:
                 return False
@@ -1254,6 +1258,10 @@ def _apply_additional_costs(
             selected_x = announced_cost_x(response.get("x"))
             minimum = int(additional.get("minimum", 0))
             from ...life_state import available_life_for_payment
+            from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+            if selected_x and cast_activate_life_payment_prohibited(host, seat):
+                return False
 
             maximum = available_life_for_payment(host, seat)
             if maximum < minimum or not minimum <= selected_x <= maximum:
