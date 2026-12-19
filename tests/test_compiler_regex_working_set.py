@@ -234,3 +234,71 @@ class CompilerRegexWorkingSetTests(unittest.TestCase):
                         cached.fullmatch(pat, text, re.I)
                 else:
                     self.assertEqual(expected, self.result(cached.fullmatch(pat, text, re.I)))
+
+    def test_prw2_raw_ref_never_corrupts_group_headers_or_metadata(self):
+        from quorune.rules.source_references import SourceReferenceSpec
+
+        with cached.source_reference_cache_scope(("source",)):
+            SourceReferenceSpec("source")
+            for pat, text in (
+                (r"During your turn, (?P<source>.+?) and (?:other )?enchantment creatures you control have (?P<keywords>.+)",
+                 "During your turn, this creature and other enchantment creatures you control have flying"),
+                (r"(?:a|b) (?P<my_source>\w+) (?P=my_source)", "a x x"),
+                (r"(?:a|b) (?P<source>x) (?(source)y|z)", "a x y"),
+                (r"(?:a|b) (?#source) end", "a  end"),
+                (r"(?:a|b) (?P<source>x) source", "a x source"),
+                (r"(?:a|b) (?P<source>x) source", "a x other"),
+            ):
+                with self.subTest(pat=pat, text=text):
+                    self.assertEqual(
+                        self.result(re.fullmatch(pat, text, re.I)),
+                        self.result(cached.fullmatch(pat, text, re.I)),
+                    )
+
+        # Self-contained regression test for all 6 previously crashing P2 cards.
+        from quorune.carddb import CardRecord
+        from quorune.oracle_ir import compile_oracle_card
+
+        cards = (
+            ("Hancock, Ghoulish Mayor", "{2}{B}", "Legendary Creature — Zombie Mutant Advisor", "2", "1", ("Undying",),
+             "Each other creature you control that's a Zombie or Mutant gets +X/+X, where X is the number of counters on Hancock.\n"
+             "Undying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)"),
+            ("Knowledge Is Power", "{3}{W}{U}", "Enchantment", None, None, (),
+             "Creatures you control get +X/+X, where X is the number of cards you've drawn this turn."),
+            ("Bruenor Battlehammer", "{2}{R}{W}", "Legendary Creature — Dwarf Warrior", "5", "3", (),
+             "Each creature you control gets +2/+0 for each Equipment attached to it.\n"
+             "You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn."),
+            ("Intrepid Adversary", "{1}{W}", "Creature — Human Scout", "3", "1", ("Lifelink",),
+             "Lifelink\nWhen this creature enters, you may pay {1}{W} any number of times. When you pay this cost one or more times, put that many valor counters on this creature.\n"
+             "Creatures you control get +1/+1 for each valor counter on this creature."),
+            ("Nantuko Blightcutter", "{2}{G}", "Creature — Insect Druid", "2", "2", ("Protection", "Threshold"),
+             "Protection from black\nThreshold — This creature gets +1/+1 for each black permanent your opponents control as long as there are seven or more cards in your graveyard."),
+            ("Takeno, Samurai General", "{5}{W}", "Legendary Creature — Human Samurai", "3", "3", ("Bushido",),
+             "Bushido 2 (Whenever this creature blocks or becomes blocked, it gets +2/+2 until end of turn.)\n"
+             "Each other Samurai creature you control gets +1/+1 for each point of bushido it has."),
+        )
+        for name, mana_cost, type_line, power, toughness, keywords, oracle_text in cards:
+            with self.subTest(card=name):
+                record = CardRecord(
+                    oracle_id=f"test-{name}",
+                    name=name,
+                    mana_cost=mana_cost,
+                    mana_value=0.0,
+                    type_line=type_line,
+                    oracle_text=oracle_text,
+                    power=power,
+                    toughness=toughness,
+                    loyalty=None,
+                    defense=None,
+                    colors=(),
+                    color_identity=(),
+                    keywords=keywords,
+                    produced_mana=(),
+                    layout="normal",
+                    released_at="2020-01-01",
+                    legalities={},
+                    faces=(),
+                    raw={},
+                )
+                ir = compile_oracle_card(record)
+                self.assertEqual(name, ir.card_name)
