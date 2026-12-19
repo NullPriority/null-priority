@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE, StaticComponentSpec
-from ..all_player_turn_rule_model import AllPlayerTurnRule, has_all_player_turn_rule
+from ..all_player_turn_rule_model import AllPlayerTurnRule
 from ..characteristic_read_frames import characteristic_read_method
+from ..semantic_runtime.player_target_protection import evaluate_player_continuous_effects
 from ..team import TeamLedger
-from ..turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 
 
 MATCH_OUTCOME_RESTRICTION_CAPABILITY = "rule.player.static_match_outcome_restriction"
@@ -128,15 +128,22 @@ def match_outcome_restriction_runtime_dependencies(program) -> tuple[str, ...]:
 def current_match_outcome_restrictions(host) -> MatchOutcomeRestrictions:
     """Combine live battlefield abilities and already resolved turn effects."""
     active = frozenset(host.active_seats)
-    if has_all_player_turn_rule(host.state.continuous_effects, AllPlayerTurnRule.NO_GAME_OUTCOME):
+    seats = tuple(dict.fromkeys((*getattr(host.state, "players", ()), *host.active_seats)))
+    snapshots = [
+        (seat, evaluate_player_continuous_effects(
+            host, seat, include_keywords=False, include_protection=False,
+        ))
+        for seat in seats
+    ]
+    if any(AllPlayerTurnRule.NO_GAME_OUTCOME in snapshot.turn_rules for _, snapshot in snapshots):
         return MatchOutcomeRestrictions(active, active)
     ledger = TeamLedger.read(host.state)
     losing: set[str] = set()
     winning: set[str] = set()
-    for rule in host.state.continuous_effects or ():
-        if isinstance(rule, ResolvedTurnMatchOutcomeProtection):
+    for seat, snapshot in snapshots:
+        if snapshot.has_match_outcome_protection:
             # A resolved turn effect still restricts opponents after departure.
-            own, opponents = _outcome_sides(rule.controller, active, ledger)
+            own, opponents = _outcome_sides(seat, active, ledger)
             losing.update(own)
             winning.update(opponents)
     for source in host._semantic_event_sources(zones={"battlefield"}):
