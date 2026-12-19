@@ -111,10 +111,10 @@ class ActivationPaidThrullCountersTests(InheritedNativeFixture, unittest.TestCas
 
     def upkeep(self, game, active):
         next_turn = game.state.turn_sequence + 1
-        game.engine._begin_turn(TurnEntry(turn_id=f"praetor-{active}-{next_turn}", player=active,
-                                          created_sequence=game.state.turn_sequence))
         game.engine.permissions.invalidate_current()
         game.state.pending_decision = None
+        game.engine._begin_turn(TurnEntry(turn_id=f"praetor-{active}-{next_turn}", player=active,
+                                          created_sequence=game.state.turn_sequence))
         game.engine.pump()
         self.assertEqual("upkeep", game.state.step)
         self.checkpoint(game)

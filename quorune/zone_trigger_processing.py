@@ -531,9 +531,12 @@ def _validate_arrival(card, occurrence, *, host=None, committed_reveals=()):
     # CR 701.20d revealed self-graveyard shuffles advance once more on reorder.
     step = 2 if (
         occurrence.destination == "library"
-        and any(row.object_id == card.object_id
-                and row.logical_object_id == occurrence.previous_logical_object_id
-                for row in committed_reveals)
+        and (
+            occurrence.discard_was_revealed
+            or any(row.object_id == card.object_id
+                   and row.logical_object_id == occurrence.previous_logical_object_id
+                   for row in committed_reveals)
+        )
     ) else 1
     if (isinstance(card, CardInstance) and isinstance(occurrence, ZoneChangeOccurrence)
             and occurrence.composition is None and occurrence.origin != occurrence.destination
