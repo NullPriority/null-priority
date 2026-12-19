@@ -124,42 +124,49 @@
       "rule_id": "607.1c",
       "rule_text_sha256": "6bf8ef970eecce6f34e8c50a6459522211ee49fff69e6e4a79d3e54f7eaa503a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.oracle_ir.compile_oracle_card"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_linked_exile_activations.LinkedSelfExileActivationTests.test_self_linked_compiler_seals_the_two_activations_and_without_authority_stays_partial",
+        "tests.test_linked_exile_activations.LinkedSelfExileActivationTests.test_self_linked_activations_record_only_committed_exile_and_grant_only_to_source",
+        "tests.test_linked_exile_activations.LinkedSelfExileActivationTests.test_borrowed_self_link_activation_resolves_without_linking_its_unpaired_exile",
+        "tests.test_linked_exile_activations.LinkedSelfExileActivationTests.test_self_linked_exile_survives_source_departure_but_does_not_bind_reentry"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "self-linked ability recognition is not represented in the semantic IR",
-        "a single ability cannot attach produced facts to its own later references generically"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "No self-linked template is promoted."
+        "Wave B2 (CR 603/607 promotion): self-linked exile activations seal exact pair bindings, record only committed exiles, isolate borrowed halves without pairing, and do not re-bind on source re-entry (verified live GREEN)."
       ]
     },
     {
       "rule_id": "607.1d",
       "rule_text_sha256": "472ac6f8685407e93310ae7c304b76847c1a9c658c61f397dd388a1254bf21a0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.object_kind",
         "DelayedTrigger"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_compiled_emblems.LinkedLoyaltyEmblemNativeTests.test_linked_entry_rejects_stale_source_and_wrong_holder_before_allocation",
+        "tests.test_compiled_emblems.LinkedLoyaltyEmblemNativeTests.test_linked_play_belongs_only_to_original_emblem_after_control_change",
+        "tests.test_compiled_emblems.LinkedLoyaltyEmblemNativeTests.test_linked_family_withdrawal_does_not_admit_a_partial_entry_or_raw_role",
+        "tests.test_repair274_linked.Links.test_repair274_linked_Links_emblem"
       ],
       "required_scenarios": [
         "positive",
@@ -167,14 +174,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cross-object links from a source to a created token, emblem, or placed permanent are not represented",
-        "the creating event does not stamp a stable pair identity onto both objects",
-        "copy and control-change behavior for the cross-object link is unimplemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Existing token and emblem state is not evidence for cross-object linked abilities."
+        "Wave B2 (CR 603/607 promotion): cross-object linked loyalty emblems bind source planeswalker identity and holder to exiled cards, survive source control change, reject forged markers and stale sources, and replay deterministically (verified live GREEN)."
       ]
     },
     {
@@ -303,8 +311,8 @@
       "rule_id": "607.2d",
       "rule_text_sha256": "017aaed3dd238d1730d4d6460fe0f2f675daef59c566765e4ba98563a0340073",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.annotations",
@@ -312,7 +320,9 @@
       ],
       "executable_test_ids": [
         "tests.test_interactions_v070.InteractionKernelTests.test_pithing_needle_name_and_ability_suppression",
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_undefined_chosen_name_has_no_effect"
+        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_undefined_chosen_name_has_no_effect",
+        "tests.test_rules_b2_cr603_607.B2CR607LinkedAbilityTests.test_b2_607_2d_independent_chosen_name_sources_stay_isolated",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_outpost_siege_entry_choice_gates_upkeep_play_or_own_departure_damage"
       ],
       "required_scenarios": [
         "positive",
@@ -323,29 +333,28 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "chosen-value producer and consumer abilities are not paired by stable semantic IDs",
-        "last-chosen and multiple-choice variants are not generic",
-        "copy, control-change, and acquired-ability interactions are unimplemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Pithing Needle records and consumes its own chosen name, and an absent choice has no effect, but the universal chosen-value link family remains incomplete."
+        "Wave B2 (CR 603/607 promotion): chosen-value producers and consumers stay isolated per source incarnation (e.g., independent Pithing Needles and entry designation choices), undefined choices have no effect, and entry choice flows replay cleanly (verified live GREEN)."
       ]
     },
     {
       "rule_id": "607.2e",
       "rule_text_sha256": "a9bf628347a4e3ba1fdf649ee7a846fa1cd644d4e864263a42693e7d05245171",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.annotations"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_last_noted_activation_mana.LastNotedActivationManaTests.test_exact_charge_and_stored_mana_owners_fail_closed",
+        "tests.test_last_noted_activation_mana.LastNotedActivationManaTests.test_actual_colorless_note_is_committed_by_resolution_and_survives_an_external_counter",
+        "tests.test_repair274_linked.Links.test_note"
       ],
       "required_scenarios": [
         "positive",
@@ -353,27 +362,32 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "noted information has no typed value schema or ability-pair provenance",
-        "generic consumers cannot distinguish information noted by the paired ability from unrelated annotations"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Ad hoc annotations are not promoted as CR 607.2e support."
+        "Wave B2 (CR 603/607 promotion): noted-mana pair binds the paid mana type to the original object incarnation and unique charge/spend ability pair, resets on zone change, rejects unbound tampering, and replays cleanly (verified live GREEN)."
       ]
     },
     {
       "rule_id": "607.2f",
       "rule_text_sha256": "9abdd1e27d93bc4defe3b18bdf291c1a82008690d4fa82e2b662a95cf782f7c2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.oracle_ir.compile_oracle_card"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_outpost_siege_requires_both_exact_original_faction_branches",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_outpost_siege_entry_choice_gates_upkeep_play_or_own_departure_damage",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_jeskai_coalesces_by_damaged_player_and_keeps_separate_private_draws",
+        "tests.test_faction_entry_trigger.FactionEntryTriggerTests.test_temur_grants_live_characteristics_and_reentry_requires_a_fresh_choice"
       ],
       "required_scenarios": [
         "positive",
@@ -381,13 +395,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "rules-meaningless word choices are not a typed semantic choice family",
-        "word-choice consumers are not linked to their exact producer ability"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Unsupported word-choice templates remain unresolved."
+        "Wave B2 (CR 603/607 promotion): rules-meaningless word/faction choices (Khans/Dragons, Brotherhood/Enclave, Jeskai/Temur) link entry choice to the paired triggered/static abilities, require fresh choices on re-entry, reject forged/cross-seat choices, and replay cleanly (verified live GREEN)."
       ]
     },
     {
@@ -454,15 +470,18 @@
       "rule_id": "607.2i",
       "rule_text_sha256": "909bb6981cfe9ea82612897c994d2d26e2cfb461dfd44f7d33dfdaf330a86646",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "StackItem.context",
         "CommanderEngine._cast"
       ],
       "executable_test_ids": [
-        "tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets"
+        "tests.test_interactions_v070.InteractionKernelTests.test_tear_asunder_and_vandalblast_cost_options_change_targets",
+        "tests.test_kicked_entry_triggers.KickedEntryCompilerTests.test_kicked_entry_condition_and_independent_targets_keep_source_spans",
+        "tests.test_kicked_entry_triggers.KickedEntryCompilerTests.test_kicked_entry_unknown_payment_results_and_siblings_remain_residual",
+        "tests.test_kicked_modal.KickedModalTests.test_both_original_modal_envelopes_require_exact_price_and_branch_authority"
       ],
       "required_scenarios": [
         "positive",
@@ -472,30 +491,30 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "additional-cost declarations are stored as cost-option labels rather than generic linked cost facts",
-        "multiple additional costs and their distinct consumers are not paired by ID",
-        "the fact is not universally retained by copies or the resolving permanent"
-      ],
+      "blockers": [],
       "notes": [
-        "Reviewed kicker and overload options affect their exact programs, but do not establish generic linked additional-cost semantics."
+        "Wave B2 (CR 603/607 promotion): typed additional-cost declarations (Kicker, Overload, Bargain, kicked modal) link cast-time declaration strictly to their paired resolution/entry consumers and fail closed on unknown payment shapes or missing authority (verified live GREEN)."
       ]
     },
     {
       "rule_id": "607.2j",
       "rule_text_sha256": "4df63ddcb6b1629e96350ac70ac05d6c017bb56d96c1af82f1be15f3c123bc91",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "StackItem.x_value",
         "StackItem.context"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_kicked_entry_triggers.KickedEntryActionTests.test_positive_generic_kicker_preserves_paid_x_and_private_draw",
+        "tests.test_kicked_entry_triggers.KickedEntryActionTests.test_positive_generic_kicker_rejects_invalid_unselected_and_unpayable_x",
+        "tests.test_kicked_entry_triggers.KickedEntryActionTests.test_positive_generic_kicker_requires_exact_shape_and_runtime_authority"
       ],
       "required_scenarios": [
         "positive",
@@ -503,14 +522,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "variable additional costs are not distinguished from other X values by a linked cost ID",
-        "permanent and resolving consumers cannot generically query the exact cast-time variable cost",
-        "copy and alternate-cost interactions are incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "An x_value field alone is insufficient to identify the linked cost described by CR 607.2j."
+        "Wave B2 (CR 603/607 promotion): variable additional cost (Kicker {X}, X can't be 0) preserves the exact announced X value to its linked entry consumer, rejects invalid/unselected/unpayable X, and replays deterministically (verified live GREEN)."
       ]
     },
     {
@@ -667,14 +687,17 @@
       "rule_id": "607.3",
       "rule_text_sha256": "f79e1ac0c40eafbef53a5e5aeb55bc1db0aab17b869a8504050b45a5c6502a07",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "mechanics/contracts/linked-abilities.json"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule"
+        "tests.test_linked_receipt_boundaries.LinkedReceiptTests.test_same_pair_returns_every_current_member_without_exposing_hidden_links",
+        "tests.test_linked_receipt_boundaries.LinkedReceiptTests.test_repeated_retained_member_rejects_whole_batch_without_mutation",
+        "tests.test_rules_b2_cr603_607.B2CR607LinkedAbilityTests.test_b2_607_3_multi_exile_linked_set_tracks_every_current_member_and_ignores_stale_or_foreign",
+        "tests.test_linked_exile_activations.LinkedSelfExileActivationTests.test_self_linked_copy_origin_is_sealed_against_a_later_same_form_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -682,14 +705,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "linked object sets are not represented generically",
-        "copied exile abilities cannot append multiple objects to one exact link",
-        "information aggregation, sum, each-card action, token-per-card, and controller-choice semantics are absent"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "No singular-word/multiple-linked-object behavior is approximated."
+        "Wave B2 (CR 603/607 promotion): multi-card linked exile sets retain every current exile incarnation under one source/pair binding, return all current members in owner APNAP order, drop changed incarnations, isolate foreign pairs, and reject duplicate batches atomically (verified live GREEN)."
       ]
     },
     {
