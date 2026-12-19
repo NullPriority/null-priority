@@ -4470,3 +4470,171 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
         with patch.object(owner,'_SCHEDULED_TRIGGER',re.compile(r'(?!)')):
             with self.assertRaises(AssertionError):
                 self.test_original_hulking_raptor_first_main_mana_is_triggered_and_excludes_second_phase()
+
+    def test_fam_trigger_w2_vogar_and_long_feng_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        vogar_record = {
+            "oracle_id": "1d704c2f-cd24-4a04-a51a-da7984dcd358",
+            "name": "Vogar, Necropolis Tyrant",
+            "mana_cost": "{3}{B}{B}",
+            "cmc": 5.0,
+            "type_line": "Legendary Creature \u2014 Zombie Giant",
+            "oracle_text": (
+                "Menace\n"
+                "Whenever another creature dies during your turn, put a +1/+1 counter on Vogar.\n"
+                "When Vogar dies, draw a card for each +1/+1 counter on it."
+            ),
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": ["Menace"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-10-14",
+        }
+        long_feng_record = {
+            "oracle_id": "9bf9fe83-b0df-4ef8-ac54-c0d223d4e410",
+            "name": "Long Feng, Grand Secretariat",
+            "mana_cost": "{1}{B/G}{B/G}",
+            "cmc": 3.0,
+            "type_line": "Legendary Creature \u2014 Human Advisor",
+            "oracle_text": (
+                "Whenever another creature you control or a land you control is put into a graveyard "
+                "from the battlefield, put a +1/+1 counter on target creature you control."
+            ),
+            "power": "2", "toughness": "3", "loyalty": None, "defense": None,
+            "colors": ["B", "G"], "color_identity": ["B", "G"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2025-11-21",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "vogar-long-feng.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [vogar_record, long_feng_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "vogar-long-feng.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Vogar, Necropolis Tyrant", "Long Feng, Grand Secretariat"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                # Fail-closed negative checks for unsupported during-your-turn modifiers.
+                vogar_orig = local_db.lookup("Vogar, Necropolis Tyrant")
+                for bad in (
+                    "Whenever a creature you control dies during your turn",
+                    "Whenever a nontoken creature dies during your turn",
+                ):
+                    malformed = replace(
+                        vogar_orig,
+                        oracle_text=vogar_orig.oracle_text.replace("Whenever another creature dies during your turn", bad),
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(malformed, capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def move_to_gy(session, *oids):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        for oid in oids:
+                            eng.move_card(oid, "graveyard", semantic_events=True)
+                        eng.pump()
+
+                    # --- Vogar live behavioral test ---
+                    vs = self.session(362901)
+                    ve = vs.engine
+                    register_generated_programs(
+                        local_db, ve.semantics, (vogar_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    vogar = self.add(ve, "Vogar, Necropolis Tyrant")
+                    victim_b = self.add(ve, "Generic Bound Body", seat="B", ref="victim-b")
+                    victim_a = self.add(ve, "Generic Bound Body", seat="A", ref="victim-a")
+                    # Opponent B's turn: creature dying must NOT trigger Vogar.
+                    self.boundary(vs, "B", main_step)
+                    move_to_gy(vs, victim_b.object_id)
+                    self.assertEqual([], ve.state.stack)
+                    self.assertEqual({}, vogar.counters)
+                    # Controller A's turn: another creature dying DOES trigger Vogar.
+                    self.boundary(vs, "A", main_step)
+                    move_to_gy(vs, victim_a.object_id)
+                    self.assertEqual(1, len(ve.state.stack))
+                    self.checkpoint(vs)
+                    self.assertIsNone(self.resolve(vs))
+                    self.assertEqual({"+1/+1": 1}, vogar.counters)
+                    self.replay(vs, load=True)
+                    # Vogar itself dying does NOT trigger its +1/+1 ability; it triggers its draw-1 ability.
+                    hand_before = len(ve.state.players["A"].zones["hand"])
+                    move_to_gy(vs, vogar.object_id)
+                    self.assertEqual(1, len(ve.state.stack))
+                    self.checkpoint(vs)
+                    self.assertIsNone(self.resolve(vs))
+                    self.assertEqual(hand_before + 1, len(ve.state.players["A"].zones["hand"]))
+                    self.replay(vs, load=True)
+
+                    # --- Long Feng live behavioral test ---
+                    ls = self.session(362902)
+                    le = ls.engine
+                    long_orig = local_db.lookup("Long Feng, Grand Secretariat")
+                    register_generated_programs(
+                        local_db, le.semantics, (long_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    lf = self.add(le, "Long Feng, Grand Secretariat")
+                    opp_body = self.add(le, "Generic Bound Body", seat="B", ref="opp-body")
+                    opp_land = self.add(le, "Generic Bound Plains", seat="B", ref="opp-land")
+                    own_body = self.add(le, "Generic Bound Body", seat="A", ref="own-body")
+                    own_land = self.add(le, "Generic Bound Plains", seat="A", ref="own-land")
+                    # Opponent's creature and land dying must NOT trigger Long Feng.
+                    self.boundary(ls, "A", main_step)
+                    move_to_gy(ls, opp_body.object_id, opp_land.object_id)
+                    self.assertEqual([], le.state.stack)
+                    # Own non-source creature dying triggers Long Feng -> target lf -> +1/+1 counter.
+                    move_to_gy(ls, own_body.object_id)
+                    self.assertEqual(1, len(le.state.stack))
+                    self.checkpoint(ls)
+                    if le.state.pending_decision and le.state.pending_decision.kind == "semantic.target":
+                        res = ls.act("pilot:A", {"action_id": "choose", "targets": [lf.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertIsNone(self.resolve(ls))
+                    self.assertEqual({"+1/+1": 1}, lf.counters)
+                    self.replay(ls, load=True)
+                    # Own land put into graveyard triggers Long Feng -> target lf -> 2nd +1/+1 counter.
+                    move_to_gy(ls, own_land.object_id)
+                    self.assertEqual(1, len(le.state.stack))
+                    self.checkpoint(ls)
+                    if le.state.pending_decision and le.state.pending_decision.kind == "semantic.target":
+                        res = ls.act("pilot:A", {"action_id": "choose", "targets": [lf.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertIsNone(self.resolve(ls))
+                    self.assertEqual({"+1/+1": 2}, lf.counters)
+                    self.replay(ls, load=True)
+                    # Long Feng itself dying does NOT trigger itself.
+                    move_to_gy(ls, lf.object_id)
+                    self.assertEqual([], le.state.stack)
+            finally:
+                local_db.close()

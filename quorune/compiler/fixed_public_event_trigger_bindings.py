@@ -904,6 +904,34 @@ def _controlled_zone_departure_spec(
                 },
             ),
         )
+    other_creature_or_land = re.fullmatch(
+        r"Whenever another creature you control or a land you control "
+        r"is put into a graveyard from the battlefield, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if other_creature_or_land is not None:
+        return _spec(
+            "permanent.graveyard",
+            "controlled_other_creature_or_land_graveyard",
+            other_creature_or_land.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                {
+                    "any": [
+                        {
+                            "all": [
+                                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                                {"field": "card", "op": "ne", "value": "$source.ref"},
+                            ]
+                        },
+                        {"field": "types", "op": "contains_any", "value": ["land"]},
+                    ]
+                },
+            ),
+        )
     source_or_other = _SOURCE_OR_CONTROLLED_DEATH_TRIGGER.fullmatch(material_line)
     if source_or_other is None:
         return None
