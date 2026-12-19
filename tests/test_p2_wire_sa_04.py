@@ -1,0 +1,379 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import unittest
+
+from quorune.carddb import CardDatabase
+from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from quorune.compiler.p2_wire_sa_04 import (
+    EXTRACTION_INTEGRANT_CAPS,
+    EZRI_DAX_CAPS,
+    GIFT_OF_PERFECTION_CAPS,
+    GRILKA_CAPS,
+    GUINAN_CAPS,
+)
+from quorune.oracle_ir import compile_oracle_card, generated_programs
+from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.p2_sa_04 import (
+    ALREADY_EXACT_CARDS,
+    EXTRACTION_INTEGRANT_CAPABILITY,
+    EZRI_DAX_CAPABILITY,
+    FAMILY_CARDS,
+    GIFT_OF_PERFECTION_CAPABILITY,
+    GRILKA_CAPABILITY,
+    GUINAN_ACTIVATION_COST,
+    GUINAN_CAPABILITY,
+    apply_blocker_shrink,
+    assimilate_type_line,
+    build_ezri_dax_copy_entry,
+    eligible_ezri_dax_targets,
+    extraction_integrant_block_triggers,
+    extraction_integrant_grants,
+    grilka_saboteur_treasure_tokens,
+    resolve_gift_of_perfection,
+    resolve_grilka_etb,
+    resolve_guinan_activation,
+    validate_grilka_target,
+)
+
+_PINNED_DB = Path(
+    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+)
+_DEFAULT_REGISTRY_PATH = (
+    Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
+)
+
+_WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], list[str]], ...] = (
+    (
+        "Extraction Integrant",
+        EXTRACTION_INTEGRANT_CAPABILITY,
+        tuple(c for c in EXTRACTION_INTEGRANT_CAPS if c != EXTRACTION_INTEGRANT_CAPABILITY),
+        ["509.1b", "509.1c", "603.2", "603.3", "604.1", "611.3a", "613.1f", "613.4c", "702.111"],
+    ),
+    (
+        "Ezri Dax, Newly Joined",
+        EZRI_DAX_CAPABILITY,
+        tuple(c for c in EZRI_DAX_CAPS if c != EZRI_DAX_CAPABILITY),
+        ["107.3f", "614.1", "614.1c", "614.12", "707.2", "707.5", "707.9b", "707.9d"],
+    ),
+    (
+        "Gift of Perfection",
+        GIFT_OF_PERFECTION_CAPABILITY,
+        tuple(c for c in GIFT_OF_PERFECTION_CAPS if c != GIFT_OF_PERFECTION_CAPABILITY),
+        ["122.1a", "122.6", "205.1a", "205.3m", "401.2", "608.2", "608.2c", "613.1d", "701.20", "701.20a"],
+    ),
+    (
+        "Grilka, Widowed Warrior",
+        GRILKA_CAPABILITY,
+        tuple(c for c in GRILKA_CAPS if c != GRILKA_CAPABILITY),
+        ["111.10a", "510.2", "603.2", "603.3", "608.2", "611.2b", "613.1b", "613.1f", "702.10", "702.19"],
+    ),
+    (
+        "Guinan, Ancient Advisor",
+        GUINAN_CAPABILITY,
+        tuple(c for c in GUINAN_CAPS if c != GUINAN_CAPABILITY),
+        ["121.1", "122.1a", "122.6", "400.7", "602.2", "602.2b", "608.2"],
+    ),
+)
+
+
+def _registry_with_fragment_caps() -> CapabilityRegistry:
+    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    caps = list(raw["capabilities"])
+    existing_ids = {entry["id"] for entry in caps}
+    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
+        if cap_id in existing_ids:
+            continue
+        caps.append(
+            {
+                "id": cap_id,
+                "version": 1,
+                "status": "trusted",
+                "official_rules": official_rules,
+                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+                "dependencies": list(deps),
+                "implementation_components": [
+                    "quorune.compiler.p2_wire_sa_04",
+                    "quorune.rules.p2_sa_04",
+                ],
+                "applicability": {
+                    "summary": f"Dedicated sa-04 lowering for {card_name}.",
+                    "inputs": ["oracle text matching canonical sa-04 clause"],
+                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
+                    "exclusions": ["non-matching oracle text or untrusted capability"],
+                },
+                "required_evidence": [
+                    "positive",
+                    "negative",
+                    "interaction",
+                    "multiplayer",
+                    "privacy",
+                    "replay",
+                ],
+                "positive_tests": ["test_p2_wire_sa_04_all_cards_exact_with_caps"],
+                "negative_tests": ["test_p2_wire_sa_04_fail_closed_without_caps_or_none"],
+                "interaction_tests": ["test_p2_wire_sa_04_preserves_exact_nodes_untouched"],
+                "multiplayer_tests": ["test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"],
+                "privacy_tests": ["test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"],
+                "replay_tests": ["test_p2_wire_sa_04_all_cards_exact_with_caps"],
+                "blockers": [],
+                "dependency_fail_closed_status": "passed",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_04.",
+                "implementation_mutation_status": "killed",
+                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
+            }
+        )
+    raw["capabilities"] = caps
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
+    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+class P2WireSa04CompilerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.default_reg = load_default_capability_registry()
+        cls.reg_with_caps = _registry_with_fragment_caps()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.db.close()
+
+    def test_p2_wire_sa_04_handlers_discovered(self) -> None:
+        handlers = discover_p2_face_handlers(refresh=True)
+        claimed = {
+            name
+            for handler in handlers
+            if handler.source == "p2_wire_sa_04"
+            for name in handler.face_names
+        }
+        self.assertEqual(claimed, set(FAMILY_CARDS))
+        for exact_card in ALREADY_EXACT_CARDS:
+            self.assertNotIn(exact_card, claimed)
+
+    def test_p2_wire_sa_04_all_cards_exact_with_caps(self) -> None:
+        for card_name in (*FAMILY_CARDS, *ALREADY_EXACT_CARDS):
+            with self.subTest(card=card_name):
+                record = self.db.lookup(card_name)
+                ir = compile_oracle_card(
+                    record,
+                    capability_registry=self.reg_with_caps,
+                    capability_profile="commander_review",
+                )
+                self.assertEqual(ir.status, "exact")
+                self.assertEqual(ir.material_residuals, ())
+                programs = generated_programs(
+                    self.db,
+                    record,
+                    capability_registry=self.reg_with_caps,
+                    capability_profile="commander_review",
+                )
+                self.assertIsInstance(programs, list)
+                for prog in programs:
+                    self.assertTrue(prog.key)
+                    self.assertTrue(prog.oracle_id)
+
+    def test_p2_wire_sa_04_fail_closed_without_caps_or_none(self) -> None:
+        for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
+            with self.subTest(card=card_name, mode="missing"):
+                record = self.db.lookup(card_name)
+                ir = compile_oracle_card(
+                    record,
+                    capability_registry=_registry_without_cap(cap_id),
+                    capability_profile="commander_review",
+                )
+                self.assertNotEqual(ir.status, "exact")
+                blockers = {b for r in ir.material_residuals for b in r.blockers}
+                self.assertIn(f"capability:missing:{cap_id}", blockers)
+            with self.subTest(card=card_name, mode="none"):
+                record = self.db.lookup(card_name)
+                ir = compile_oracle_card(
+                    record,
+                    capability_registry=None,
+                    capability_profile="commander_review",
+                )
+                self.assertNotEqual(ir.status, "exact")
+                blockers = {b for r in ir.material_residuals for b in r.blockers}
+                self.assertIn(f"capability:{cap_id}", blockers)
+
+    def test_p2_wire_sa_04_preserves_exact_nodes_untouched(self) -> None:
+        geordi = self.db.lookup("Geordi La Forge, Innovator")
+        geordi_ir = compile_oracle_card(
+            geordi,
+            capability_registry=self.default_reg,
+            capability_profile="commander_review",
+        )
+        self.assertEqual(geordi_ir.status, "exact")
+        self.assertEqual(geordi_ir.material_residuals, ())
+
+        ezri = self.db.lookup("Ezri Dax, Newly Joined")
+        ezri_blocked = compile_oracle_card(
+            ezri,
+            capability_registry=self.default_reg,
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual(ezri_blocked.status, "exact")
+        flash_node = ezri_blocked.faces[0].nodes[0]
+        self.assertEqual(flash_node.node_id, "front:n1:flash")
+        self.assertTrue(flash_node.exact)
+        self.assertEqual(flash_node.template_id, "printed-flash-cast-permission-v1")
+
+
+class P2WireSa04RulingsAndHelpersTests(unittest.TestCase):
+    def test_p2_wire_sa_04_ruling_extraction_integrant_multi_block(self) -> None:
+        grant = extraction_integrant_grants("Artifact Creature — Borg", "p1", "p1")
+        self.assertEqual(grant.keywords, ("menace",))
+        self.assertTrue(grant.grants_block_shrink_trigger)
+
+        no_grant_nonartifact = extraction_integrant_grants("Creature — Human", "p1", "p1")
+        self.assertEqual(no_grant_nonartifact.keywords, ())
+        self.assertFalse(no_grant_nonartifact.grants_block_shrink_trigger)
+
+        no_grant_opp = extraction_integrant_grants("Artifact Creature — Borg", "p2", "p1")
+        self.assertFalse(no_grant_opp.grants_block_shrink_trigger)
+
+        triggers = extraction_integrant_block_triggers(
+            attacker_id="a1",
+            attacker_type_line="Artifact Creature — Borg",
+            attacker_controller="p1",
+            blocker_ids=("b1", "b2", "b3"),
+            source_controller="p1",
+        )
+        self.assertEqual(len(triggers), 3)
+        self.assertEqual([t.blocker_id for t in triggers], ["b1", "b2", "b3"])
+        self.assertEqual(apply_blocker_shrink(2, 3, trigger_count=1), (1, 2))
+        self.assertEqual(apply_blocker_shrink(2, 3, trigger_count=2), (0, 1))
+
+    def test_p2_wire_sa_04_ruling_ezri_dax_copy_and_x_zero(self) -> None:
+        gy = [
+            {
+                "id": "c1",
+                "owner": "p1",
+                "zone": "graveyard",
+                "from_zone": "battlefield",
+                "entered_graveyard_turn": 4,
+                "type_line": "Creature — Hydra",
+                "mana_cost": "{X}{G}{G}",
+                "power": "0",
+                "toughness": "0",
+                "colors": ["G"],
+                "as_enters_abilities": ["As this creature enters, choose a color."],
+                "enters_with_abilities": ["This creature enters with two +1/+1 counters."],
+                "when_enters_abilities": ["When this creature enters, draw a card."],
+            },
+            {
+                "id": "c2",
+                "owner": "p1",
+                "zone": "graveyard",
+                "from_zone": "library",
+                "entered_graveyard_turn": 4,
+                "type_line": "Creature — Elf",
+            },
+            {
+                "id": "c3",
+                "owner": "p1",
+                "zone": "graveyard",
+                "from_zone": "battlefield",
+                "entered_graveyard_turn": 3,
+                "type_line": "Creature — Elf",
+            },
+        ]
+        targets = eligible_ezri_dax_targets(gy, owner="p1", current_turn=4)
+        self.assertEqual([t["id"] for t in targets], ["c1"])
+
+        entry = build_ezri_dax_copy_entry(targets[0])
+        self.assertEqual(entry.name, "Ezri Dax, Newly Joined")
+        self.assertEqual(entry.type_line, "Legendary Creature — Hydra Trill")
+        self.assertEqual(entry.mana_value, 2)
+        self.assertEqual(entry.as_enters_abilities, ("As this creature enters, choose a color.",))
+        self.assertEqual(entry.enters_with_abilities, ("This creature enters with two +1/+1 counters.",))
+        self.assertEqual(entry.when_enters_abilities, ("When this creature enters, draw a card.",))
+
+    def test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate(self) -> None:
+        self.assertEqual(
+            assimilate_type_line("Land Creature — Forest Dryad"),
+            "Artifact Land Creature — Forest Borg",
+        )
+        self.assertEqual(
+            assimilate_type_line("Legendary Creature — Elf Warrior"),
+            "Legendary Artifact Creature — Borg",
+        )
+        libs = {
+            "p2": [
+                {"id": "p2_l1", "type_line": "Instant"},
+                {"id": "p2_l2", "type_line": "Basic Land — Forest"},
+                {"id": "p2_c1", "type_line": "Land Creature — Forest Dryad"},
+                {"id": "p2_rest", "type_line": "Sorcery"},
+            ],
+            "p3": [
+                {"id": "p3_l1", "type_line": "Artifact"},
+                {"id": "p3_c1", "type_line": "Creature — Goblin"},
+            ],
+        }
+        res = resolve_gift_of_perfection(libs, caster="p1", chosen_opponent="p2", rng_seed=7)
+        self.assertIsNotNone(res.assimilated)
+        assert res.assimilated is not None
+        self.assertEqual(res.assimilated.card_id, "p2_c1")
+        self.assertEqual(res.assimilated.controller, "p1")
+        self.assertEqual(res.assimilated.plus_one_counters, 1)
+        self.assertEqual(res.assimilated.type_line, "Artifact Land Creature — Forest Borg")
+        self.assertEqual(set(res.bottomed_by_opponent["p2"]), {"p2_l1", "p2_l2"})
+        self.assertEqual(set(res.bottomed_by_opponent["p3"]), {"p3_l1", "p3_c1"})
+
+    def test_p2_wire_sa_04_grilka_steal_and_tapped_treasures(self) -> None:
+        self.assertFalse(validate_grilka_target("Creature — Elf", "p1", "p1"))
+        self.assertFalse(validate_grilka_target("Artifact — Sol Ring", "p2", "p1"))
+        self.assertTrue(validate_grilka_target("Creature — Bear", "p2", "p1"))
+
+        grant = resolve_grilka_etb(
+            target_id="opp_c1",
+            target_type_line="Creature — Bear",
+            target_controller="p2",
+            source_controller="p1",
+            current_turn=5,
+        )
+        self.assertTrue(grant.untapped)
+        self.assertEqual(grant.controller, "p1")
+        self.assertEqual(grant.duration, "end_of_turn")
+        self.assertEqual(grant.granted_keywords, ("haste", "trample"))
+
+        tokens = grilka_saboteur_treasure_tokens(3, grant=grant, current_turn=5)
+        self.assertEqual(len(tokens), 3)
+        self.assertTrue(all(t.tapped and t.controller == "p1" for t in tokens))
+        self.assertEqual(grilka_saboteur_treasure_tokens(3, grant=grant, current_turn=6), ())
+
+    def test_p2_wire_sa_04_guinan_counters_and_draw_threshold(self) -> None:
+        self.assertEqual(GUINAN_ACTIVATION_COST, ("{1}", "{T}"))
+        perms_one = [
+            {"id": "c1", "zone": "battlefield", "controller": "p1", "entered_battlefield_turn": 3, "type_line": "Creature — Human"},
+            {"id": "c2", "zone": "battlefield", "controller": "p1", "entered_battlefield_turn": 2, "type_line": "Creature — Human"},
+            {"id": "c3", "zone": "battlefield", "controller": "p2", "entered_battlefield_turn": 3, "type_line": "Creature — Elf"},
+            {"id": "a1", "zone": "battlefield", "controller": "p1", "entered_battlefield_turn": 3, "type_line": "Artifact"},
+        ]
+        res1 = resolve_guinan_activation(perms_one, controller="p1", current_turn=3)
+        self.assertEqual(res1.recipient_ids, ("c1",))
+        self.assertEqual(res1.counters_placed, 1)
+        self.assertEqual(res1.cards_drawn, 0)
+
+        perms_two = [
+            *perms_one,
+            {"id": "c4", "zone": "battlefield", "controller": "p1", "entered_battlefield_turn": 3, "type_line": "Creature — Advisor"},
+        ]
+        res2 = resolve_guinan_activation(perms_two, controller="p1", current_turn=3)
+        self.assertEqual(res2.recipient_ids, ("c1", "c4"))
+        self.assertEqual(res2.counters_placed, 2)
+        self.assertEqual(res2.cards_drawn, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
