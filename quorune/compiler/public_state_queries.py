@@ -1421,10 +1421,11 @@ def _fixed_public_state_condition(
         return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
             schema_version=2, predicate=ObjectQuerySpec(zones=('battlefield',),
                 state_predicate=PermanentStatePredicateSpec(minimum_total_counter_count=1)))
-    numeric = re.fullmatch(r'you control a creature with (?P<stat>power|toughness) (?P<amount>[0-9]+) or (?P<bound>greater|less)', normalized, re.I)
+    numeric = re.fullmatch(r'you control (?P<other>another|a) creature with (?P<stat>power|toughness) (?P<amount>[0-9]+) or (?P<bound>greater|less)', normalized, re.I)
     if numeric is not None:
         return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS,
             predicate=ObjectQuerySpec(zones=('battlefield',), types_all=('creature',),
+                exclude_ref='$source.zone_object' if numeric['other'].casefold() == 'another' else None,
                 numeric_characteristic=TargetNumericCharacteristicSpec(TargetNumericCharacteristic(numeric['stat'].casefold()),
                     TargetNumericComparison.AT_LEAST if numeric['bound'].casefold() == 'greater' else TargetNumericComparison.AT_MOST,
                     int(numeric['amount']))), schema_version=5)

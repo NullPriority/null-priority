@@ -233,7 +233,9 @@ class _FixedPublicStateSnapshotResolver:
                     and (row.effective_power if numeric.characteristic is TargetNumericCharacteristic.POWER
                         else row.effective_toughness) is None for row in rows):
                 return None
-            return sum(object_matches_query(row, condition.predicate) for row in rows if row is not None)
+            predicate = (replace(condition.predicate, exclude_ref=source.ref)
+                if condition.predicate.exclude_ref == '$source.zone_object' else condition.predicate)
+            return sum(object_matches_query(row, predicate) for row in rows if row is not None)
         if condition.kind is FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST:
             return self._public_fact_quantity(source, condition)
         if self.quantity_resolver is None or condition.quantity is None:

@@ -704,7 +704,9 @@ class FixedPublicStateConditionSpec:
             query = self.predicate
             if (self.schema_version != 5 or query is None or query.numeric_characteristic is None
                     or query.numeric_characteristic.characteristic.value not in {'power', 'toughness'}
+                    or query.exclude_ref not in (None, '$source.zone_object')
                     or query != ObjectQuerySpec(zones=('battlefield',), types_all=('creature',),
+                        exclude_ref=query.exclude_ref,
                         numeric_characteristic=query.numeric_characteristic)):
                 raise FixedPublicStateConditionError('Numeric existence requires one fixed battlefield creature predicate')
         _validate_public_fact_fields(
