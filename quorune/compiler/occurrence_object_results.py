@@ -289,7 +289,10 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
                 {'op': 'prohibit_next_untap', 'card': BLOCK_COUNTERPART_OBJECT},
             ), None, ('tap-and-untap',)), False
     if binding.variant == 'source_block_pair_counterpart':
-        if body.casefold().removesuffix('.') == 'destroy both creatures':
+        if body.casefold().removesuffix('.') in {
+            'destroy both creatures',
+            'destroy that creature and this creature',
+        }:
             return (
                 'fixed-block-counterpart-destroy-both-v1',
                 ({'op': 'destroy', 'card': '$source.zone_object'},
