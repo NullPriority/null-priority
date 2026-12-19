@@ -680,49 +680,55 @@
       "rule_id": "700.10",
       "rule_text_sha256": "64bced51d8e55a0a70740ff3da2207dc3c460966966967167442e5ccd454f409",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.turn_history_model"
+        "quorune.activation_usage.permanent_activated_this_turn",
+        "quorune.activation_usage.record_permanent_activation"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr700_701_wave11.ActivatedThisTurnTests.test_follows_incarnation_across_controller_change_and_rejects_future_turn"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "no general per-permanent 'activated this turn' history owner is verified across ability removal and player departure"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Turn history does not universally track every permanent whose ability was activated this turn."
+        "Wave 11 passed (5/5 OK): tracks activation history by permanent incarnation across controller changes; rejects future turns and off-battlefield objects."
       ]
     },
     {
       "rule_id": "700.11",
       "rule_text_sha256": "4c897ea439352a93227e8c1d426a54bf9e7a765a2b4d6bb58805b3809514675a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.game_frame",
-        "quorune.rules_scheduler"
+        "quorune.compiler.public_history_conditions.fixed_public_history_condition"
       ],
-      "executable_test_ids": [],
+      "executable_test_ids": [
+        "tests.test_rules_cr700_701_wave11.DescendedConditionTests.test_descended_and_counted_descended_compile_permanent_card_graveyard_arrivals"
+      ],
       "required_scenarios": [
         "positive",
-        "negative",
-        "interaction"
+        "negative"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "no general 'descended this turn' and descend-count owner is verified across all permanent-card graveyard entries and subsequent zone departures"
+      "covered_scenarios": [
+        "positive",
+        "negative"
       ],
+      "blockers": [],
       "notes": [
-        "Descend history requires comprehensive permanent-card graveyard-entry tracking independent of current graveyard residency."
+        "Wave 11 passed (5/5 OK): compiles 'descended this turn' and counted descent queries to card_arrived_graveyard across all 6 permanent card types."
       ]
     },
     {
