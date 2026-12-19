@@ -170,7 +170,61 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
             return resolve_impulse(host, intent)
         except (TypeError, ValueError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
-    from ..impulse_access_model import GRAVEYARD_PRICE_VERSION, GRAVEYARD_PRICE_CAPABILITY, graveyard_price_effect
+    from ..impulse_access_model import (
+        GRAVEYARD_PRICE_VERSION, GRAVEYARD_PRICE_CAPABILITY, graveyard_price_effect,
+        IMPULSE_EXILE_SOURCE_POWER_VERSION,
+    )
+
+    if intent.schema_version == IMPULSE_EXILE_SOURCE_POWER_VERSION:
+        item = host.state.stack[-1] if host.state.stack else None
+        result = resolve_fixed_impulse_access(
+            host,
+            ImpulseAccessRequest(
+                actor=intent.actor,
+                player=intent.player,
+                count=intent.count,
+                duration=intent.duration,
+                reason=intent.reason,
+                schema_version=intent.schema_version,
+            ),
+            replacement_selections=intent.replacement_selections,
+        )
+        if item is not None and result.exiled_refs:
+            source_id = getattr(item, "source_object_id", None)
+            source_logical = item.context.get("source_logical_object_id")
+            source_card = host.state.cards.get(source_id) if source_id is not None else None
+            if (
+                source_card is not None
+                and source_card.zone == "battlefield"
+                and (not source_logical or source_card.logical_object_id == source_logical)
+            ):
+                bonus = 0
+                for ref in result.exiled_refs:
+                    exiled_card = next(
+                        (c for c in host.state.cards.values() if c.ref == ref and c.zone == "exile"),
+                        None,
+                    )
+                    if exiled_card is not None and exiled_card.is_card_object and not exiled_card.face_down:
+                        bonus += int(host.card_record(exiled_card).mana_value)
+                if bonus > 0:
+                    from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
+                    from ..continuous_effect_state import ResolutionEffectSource, create_resolution_continuous_effect
+
+                    create_resolution_continuous_effect(
+                        host,
+                        source=ResolutionEffectSource(
+                            stack_ref=item.ref,
+                            object_id=source_card.object_id,
+                            logical_object_id=source_card.logical_object_id,
+                            card_ref=source_card.ref,
+                        ),
+                        targets=(source_card,),
+                        layer=Layer.POWER_TOUGHNESS,
+                        sublayer="7c",
+                        operations=(ContinuousOperation("modify_power_toughness", (bonus, 0)),),
+                        duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+                    )
+        return intent.player, result.exiled_refs
 
     optional_free = False
     if intent.schema_version == GRAVEYARD_PRICE_VERSION:

@@ -38,6 +38,21 @@ class GraveyardPriceImpulseTemplate(FixedImpulseAccessTemplate):
         return ("graveyard-price-impulse-v1", (graveyard_price_effect(),), None, (IMPULSE_ACCESS_MECHANIC_ID,))
 
 
+class SourcePowerImpulseTemplate:
+    count = 1
+    duration = "until_end_of_turn"
+
+    def compiled(self):
+        from ..impulse_access_model import impulse_exile_source_power_effect
+
+        return (
+            "impulse-exile-source-power-v1",
+            (impulse_exile_source_power_effect(),),
+            None,
+            (IMPULSE_ACCESS_MECHANIC_ID,),
+        )
+
+
 
 class ShuffledSpellImpulseTemplate:
     count = 1
@@ -51,8 +66,13 @@ class ShuffledSpellImpulseTemplate:
                 None, (SHUFFLE_MECHANIC, IMPULSE_ACCESS_MECHANIC_ID))
 
 
-def fixed_impulse_access_effect_template(text: str) -> FixedImpulseAccessTemplate | ShuffledSpellImpulseTemplate | None:
+def fixed_impulse_access_effect_template(text: str) -> FixedImpulseAccessTemplate | ShuffledSpellImpulseTemplate | SourcePowerImpulseTemplate | None:
     normalized = " ".join(text.casefold().split())
+    if normalized == (
+        "exile the top card of your library. this creature gets +x/+0 until end of turn, "
+        "where x is that card's mana value. you may play that card this turn."
+    ):
+        return SourcePowerImpulseTemplate()
     if normalized.startswith("shuffle your library. then exile the top card"):
         if native.OutcomeTemplates.shuffled_top_free_spell_text(normalized):
             return ShuffledSpellImpulseTemplate()
