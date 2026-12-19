@@ -65,7 +65,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
-            prepared_rules_by_players=self._prepared_rules_by_players,
+            prepared_rules_by_players=getattr(self, "_prepared_rules_by_players", None),
         )
         keep_all(session)
         engine = session.engine
