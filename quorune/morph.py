@@ -238,7 +238,7 @@ FixedManaMorphSpec = FixedManaFaceDownMethodSpec
 
 @dataclass(frozen=True, slots=True)
 class VariableXFaceDownMethodSpec:
-    """Closed schema-4 contract for Morph/Megamorph/Disguise costs containing {X} (CR 702.37f)."""
+    """Closed schema-4 contract for Morph/Megamorph/Disguise costs containing {X} (CR 702.37f, 702.168e)."""
 
     requirements: tuple[int, int, int, int, int, int, int]
     x_symbols: int
@@ -402,6 +402,14 @@ def compile_variable_x_morph(
     return spec if spec is not None and spec.method == MORPH_CAST_METHOD else None
 
 
+def compile_variable_x_disguise(
+    material_line: str,
+) -> VariableXFaceDownMethodSpec | None:
+    """Compile a variable-{X} Disguise cost line into a schema-4 spec (CR 702.168e)."""
+    spec = compile_variable_x_face_down_method(material_line)
+    return spec if spec is not None and spec.method == DISGUISE_CAST_METHOD else None
+
+
 def parse_morph_turn_up_x(response: Mapping[str, Any]) -> int:
     """Require one explicit, unambiguous nonnegative integer X choice (CR 107.3a)."""
     if not isinstance(response, Mapping):
@@ -430,7 +438,7 @@ def morph_turn_up_x_annotation(
     method: str,
     announced_x: int,
 ) -> dict[str, Any]:
-    """Bind the X chosen while turning a permanent face up to its incarnation (CR 702.37f)."""
+    """Bind the X chosen while turning a permanent face up to its incarnation (CR 702.37f, 702.168e)."""
     if method not in FACE_DOWN_CAST_METHODS:
         raise MorphError("Unsupported face-down method for turn-up X")
     if type(announced_x) is not int or announced_x < 0:
@@ -451,7 +459,7 @@ def morph_turn_up_x_annotation(
 
 
 def current_morph_turn_up_x(card: Any) -> int | None:
-    """Return the bound CR 702.37f X value while this permanent remains face up."""
+    """Return the bound CR 702.37f / 702.168e X value while this permanent remains face up."""
     if (
         getattr(card, "zone", None) != "battlefield"
         or getattr(card, "face_down", None) is not False
@@ -483,6 +491,17 @@ def current_morph_turn_up_x(card: Any) -> int | None:
     ):
         return None
     return record[TURN_UP_ANNOUNCED_X_FIELD]
+
+
+def current_disguise_turn_up_x(card: Any) -> int | None:
+    """Return the bound CR 702.168e X value only when turned face up via Disguise."""
+    value = current_morph_turn_up_x(card)
+    if value is None:
+        return None
+    record = card.annotations.get(MORPH_TURN_UP_X_ANNOTATION)
+    if not isinstance(record, Mapping) or record.get("method") != DISGUISE_CAST_METHOD:
+        return None
+    return value
 
 
 def compile_fixed_mana_face_down_method(
@@ -738,8 +757,10 @@ def current_face_up_has_morph(
 __all__ = [
     "compile_fixed_mana_morph",
     "compile_fixed_mana_face_down_method",
+    "compile_variable_x_disguise",
     "compile_variable_x_face_down_method",
     "compile_variable_x_morph",
+    "current_disguise_turn_up_x",
     "current_face_up_has_face_down_method",
     "current_face_up_has_morph",
     "current_morph_turn_up_x",
