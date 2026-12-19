@@ -522,7 +522,19 @@ def _apply_create_damage_redirection(
     if type(consume) is not bool:
         raise GameRuleError("Damage redirection consumption must be boolean")
     try:
-        if REDIRECTION_FIELD in effect:
+        from ..rules.ascent_of_the_worthy import (
+            CONTROLLED_CREATURES_REDIRECTION_SCOPE,
+            REDIRECTION_CREATE_FIELD,
+            ascent_redirection_subjects,
+        )
+
+        if REDIRECTION_CREATE_FIELD in effect:
+            subjects = ascent_redirection_subjects(host, effect, actor=actor)
+            if subjects is None:
+                return None
+            subject, destination, source = subjects
+            scope = CONTROLLED_CREATURES_REDIRECTION_SCOPE
+        elif REDIRECTION_FIELD in effect:
             from .controller_damage_redirection import controller_damage_redirection_subjects
 
             subjects = controller_damage_redirection_subjects(host, effect, actor=actor)

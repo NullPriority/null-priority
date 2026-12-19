@@ -457,6 +457,16 @@ def _zone_move_runtime_requirements(program, required, blockers):
             required.update(resolver(program))
         except (ValueError, TypeError) as exc:
             blockers.add(f'runtime_{label}:invalid:{exc}')
+    from ..rules.currency_converter_linked import linked_discard_exile_runtime_dependencies
+    try:
+        required.update(linked_discard_exile_runtime_dependencies(program))
+    except (ValueError, TypeError) as exc:
+        blockers.add(f'runtime_linked_discard_exile_token:invalid:{exc}')
+    from ..rules.ascent_of_the_worthy import ascent_runtime_dependencies
+    try:
+        required.update(ascent_runtime_dependencies(program))
+    except (ValueError, TypeError) as exc:
+        blockers.add(f'runtime_ascent_of_the_worthy:invalid:{exc}')
 
 
 def is_closed_target_death_return_program(program) -> bool:

@@ -59,6 +59,33 @@ def direct_effect_program_is_closed(program):
 
     if is_closed_life_gain_loss(program):
         return True
+    from ..rules.currency_converter_linked import (
+        linked_discard_exile_runtime_dependencies,
+        uses_linked_discard_exile,
+        uses_spend_linked_exile,
+    )
+
+    if any(uses_linked_discard_exile(e) or uses_spend_linked_exile(e) for e in program.effects):
+        try:
+            required = linked_discard_exile_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
+    from ..rules.ascent_of_the_worthy import (
+        ascent_runtime_dependencies,
+        uses_creature_redirection_next_turn,
+        uses_flying_angel_warrior_reanimation,
+    )
+
+    if any(
+        uses_creature_redirection_next_turn(e) or uses_flying_angel_warrior_reanimation(e)
+        for e in program.effects
+    ):
+        try:
+            required = ascent_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     from ..extra_combat_model import is_closed_main_combat_spell
     from ..rules.event_damage_sources import is_closed_combat_damage_other_opponents_program
     from ..rules.commander_entry_counter_riders import FIELD as COMMANDER_COUNTER_RIDERS, program_dependencies

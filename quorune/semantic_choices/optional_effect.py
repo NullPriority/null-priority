@@ -29,6 +29,9 @@ from ..replacement.immutable import FrozenMap, freeze_value
 from ..rules.discarded_card_exile import (
     discarded_card_play_available, discarded_card_play_choice, uses_discarded_card_play,
 )
+from ..rules.currency_converter_linked import (
+    linked_discard_exile_available, linked_discard_exile_choice, uses_linked_discard_exile,
+)
 from ..linked_exile_return_model import validate_linked_instruction
 from ..library_search_model import (
     FixedCountedLibrarySearchTemplate,
@@ -422,6 +425,11 @@ def _validated_effects(
             return player, (FrozenMap(discarded_card_play_choice(effect, actor=player)),)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
+    if uses_linked_discard_exile(effect):
+        try:
+            return player, (FrozenMap(linked_discard_exile_choice(effect, actor=player)),)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
     if uses_cast_reveal_counter(effect):
         try:
             validate_cast_reveal_counter(effect, actor=player)
@@ -691,6 +699,14 @@ class OptionalEffectHandler:
                     request=None, continuation_effect=FrozenMap(effect),
                     auto_continue=AutoContinue("The original discarded card is unavailable in its graveyard"),
                 )
+        if uses_linked_discard_exile(effect):
+            if player != context.stack_controller:
+                raise SemanticChoiceError("The resolving controller owns the linked discard-exile choice")
+            if not linked_discard_exile_available(effects[0], actor=player, query=context.query):
+                return SemanticChoicePreparation(
+                    request=None, continuation_effect=FrozenMap(effect),
+                    auto_continue=AutoContinue("The original discarded card is unavailable in its graveyard"),
+                )
         if (uses_optional_loss_source_counters(effect)
                 and not context.query.life_gain_permissions.allows_loss(effects[0]["player"])):
             return SemanticChoicePreparation(
@@ -799,6 +815,8 @@ class OptionalEffectHandler:
             raise SemanticChoiceError("The original resolving controller owns this optional choice")
         if uses_discarded_card_play(continuation.effect) and actor != continuation.semantic_frame.controller:
             raise SemanticChoiceError("The original resolving controller owns the discard-exile choice")
+        if uses_linked_discard_exile(continuation.effect) and actor != continuation.semantic_frame.controller:
+            raise SemanticChoiceError("The original resolving controller owns the linked discard-exile choice")
         shared_entrant_mana = is_optional_entry_shared_type_mana(continuation.effect)
         if shared_entrant_mana and actor != continuation.semantic_frame.controller:
             raise SemanticChoiceError("The original resolving controller owns the optional mana choice")

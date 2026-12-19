@@ -265,7 +265,12 @@ def discarded_card_exile_runtime_dependencies(program):
 
 
 def discarded_card_exile_trigger_context(program, event):
-    if event == DISCARD_EVENT and any(uses_discarded_card_exile(effect) for effect in program.effects):
+    from .currency_converter_linked import uses_linked_discard_exile
+
+    if event == DISCARD_EVENT and any(
+        uses_discarded_card_exile(effect) or uses_linked_discard_exile(effect)
+        for effect in program.effects
+    ):
         return {MADNESS_ARRIVAL: None}
     return {}
 

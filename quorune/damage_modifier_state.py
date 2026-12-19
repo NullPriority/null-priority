@@ -38,6 +38,7 @@ class PreventionMode(str, Enum):
 
 class DamageModifierDuration(str, Enum):
     UNTIL_END_OF_TURN = "until_end_of_turn"
+    UNTIL_CONTROLLER_NEXT_TURN = "until_controller_next_turn"
     UNTIL_USED = "until_used"
 
 
@@ -1315,10 +1316,12 @@ class DamagePreventionShield:
 CHOSEN_REDIRECTION_DESTINATION = "chosen_creature_or_planeswalker"
 ENCHANTED_REDIRECTION_DESTINATION = "enchanted_creature"
 TARGETED_CREATURE_REDIRECTION_DESTINATION = "targeted_creature"
+CONTROLLED_CREATURES_REDIRECTION_SCOPE = "controlled_creatures"
 CONTROLLER_REDIRECTION_DESTINATION_TYPES = {
     CHOSEN_REDIRECTION_DESTINATION: frozenset({"creature", "planeswalker"}),
     ENCHANTED_REDIRECTION_DESTINATION: frozenset({"creature"}),
     TARGETED_CREATURE_REDIRECTION_DESTINATION: frozenset({"battle", "creature", "planeswalker"}),
+    CONTROLLED_CREATURES_REDIRECTION_SCOPE: frozenset({"creature"}),
 }
 
 
@@ -1380,7 +1383,12 @@ class DamageRedirectionEffect:
                 or self.controller_scope not in CONTROLLER_REDIRECTION_DESTINATION_TYPES
                 or self.subject != DamageSubject(self.controller, "any", self.controller)
                 or self.destination.kind != "permanent" or self.maximum_damage is not None
-                or self.consume_on_application or self.duration is not DamageModifierDuration.UNTIL_END_OF_TURN
+                or self.consume_on_application
+                or (
+                    self.duration is not DamageModifierDuration.UNTIL_CONTROLLER_NEXT_TURN
+                    if self.controller_scope == CONTROLLED_CREATURES_REDIRECTION_SCOPE
+                    else self.duration is not DamageModifierDuration.UNTIL_END_OF_TURN
+                )
                 or self.chosen_source is not None
             ):
                 raise DamageModifierError("Controller-scope redirection requires one permanent and cleanup expiry")

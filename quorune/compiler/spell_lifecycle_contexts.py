@@ -70,6 +70,7 @@ def lower_complete_face(
 def finish_contextual_face(context, leveler, oracle_id, face_id, face_name, oracle_text, material_rows,
                            keywords, nodes, residuals, capability_registry, capability_profile):
     from .discarded_card_exile_templates import restrict_linked_discard_exile
+    from .linked_discard_exile_token import paired_linked_discard_exile_token
     from .ir_model import append_residual
     from .enchanted_departure_return_templates import require_enchanted_departure_restriction
     from .leveler_context_nodes import leveler_face_ir
@@ -83,6 +84,10 @@ def finish_contextual_face(context, leveler, oracle_id, face_id, face_name, orac
     from .linked_graveyard_play_templates import paired_linked_graveyard_play
     from .linked_exile_play_templates import paired_linked_exile_play
 
+    nodes = paired_linked_discard_exile_token(
+        nodes, residuals, oracle_id=oracle_id, face_id=face_id,
+        registry=capability_registry, profile=capability_profile,
+    )
     nodes = restrict_linked_discard_exile(
         nodes, oracle_text=oracle_text, source_name=face_name or oracle_id,
         residuals=residuals, append_residual=append_residual,

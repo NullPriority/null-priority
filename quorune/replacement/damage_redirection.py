@@ -216,11 +216,16 @@ def prevention_in_range(event, effect):
     return (source and not target) or _reaches(cause, controller, victim, causing_effect=True)
 
 
-def controller_redirection_conditions(controller, creatures_only):
-    conditions = {"amount": {"gt": 0}, "target_controller": {"eq": controller},
-                  "target_kind": {"in": ["permanent", "player"]}}
+def controller_redirection_conditions(controller, creatures_only, *, include_player: bool = True):
+    conditions = {
+        "amount": {"gt": 0},
+        "target_controller": {"eq": controller},
+        "target_kind": {"in": ["permanent", "player"] if include_player else ["permanent"]},
+    }
     if creatures_only:
-        conditions[DAMAGE_RECIPIENT_TYPES_FIELD] = {"contains_any": ["creature", "player"]}
+        conditions[DAMAGE_RECIPIENT_TYPES_FIELD] = (
+            {"contains_any": ["creature", "player"]} if include_player else {"contains_any": ["creature"]}
+        )
     return conditions
 
 
@@ -249,7 +254,9 @@ def validate_exclusive_damage_scope(effect, operations, declines):
         or len(operations) != 1 or not isinstance(operations[0], RedirectDamage)
         or operations[0].maximum_damage is not None or operations[0].target_kind != "permanent"
         or thaw_value(effect.conditions) not in (
-            controller_redirection_conditions(scope, False), controller_redirection_conditions(scope, True),
+            controller_redirection_conditions(scope, False),
+            controller_redirection_conditions(scope, True),
+            controller_redirection_conditions(scope, True, include_player=False),
         )
     ):
         raise ReplacementEffectError("An exclusive damage scope requires one mandatory controller-wide redirection")
@@ -258,7 +265,11 @@ def validate_exclusive_damage_scope(effect, operations, declines):
 def exclusive_damage_scope_effects(journal, effects):
     """Reuse the selected destination across the remaining rows of this occurrence."""
     scopes = {
-        effect.effect_id: (effect.exclusive_damage_scope, DAMAGE_RECIPIENT_TYPES_FIELD in effect.conditions)
+        effect.effect_id: (
+            effect.exclusive_damage_scope,
+            DAMAGE_RECIPIENT_TYPES_FIELD in effect.conditions,
+            "player" in effect.conditions.get("target_kind", {}).get("in", ()),
+        )
         for effect in effects if effect.exclusive_damage_scope is not None
     }
     if not scopes:

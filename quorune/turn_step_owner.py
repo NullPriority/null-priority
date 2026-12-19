@@ -26,7 +26,7 @@ from .continuous_effect_state import (
     next_turn_expiry_players,
 )
 from .control_effects import synchronize_control_effects
-from .damage_prevention import expire_end_of_turn_damage_modifiers
+from .damage_prevention import expire_end_of_turn_damage_modifiers, expire_next_turn_damage_modifiers
 from .impulse_access import expire_next_end_step_play_permissions, expire_temporary_play_permissions
 from .opponent_library_exile import expire_opponent_library_exile_play_permissions
 from .turn_skip_model import ScheduledTurnSkip, TurnBoundary, TurnSkipScope, TurnSkipSpec
@@ -679,6 +679,7 @@ class TurnStepOwner:
             self.consume_skip(skip)
         else:
             expire_next_turn_continuous_effects(self.state, seat, departed_turn=True)
+            expire_next_turn_damage_modifiers(self.state, seat)
             if self.state.departed_turn_boundary_version == 1:
                 from .turn_history import expire_last_turn
                 self._host._expire_goad_designations(seat, departed_turn=True)
@@ -851,6 +852,7 @@ class TurnStepOwner:
         for member in TeamCombat.turn_members(self.state, entry.player):
             player = self.state.players[member]
             player.turns_begun += 1
+            expire_next_turn_damage_modifiers(self.state, member)
             self._host._expire_goad_designations(member)
             player.land_plays_remaining = 1
             reset_additional_land_play_permissions(self._host, player.seat)

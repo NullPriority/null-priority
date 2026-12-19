@@ -115,6 +115,51 @@
       "legalities": {"commander": "legal"}
     },
     {
+      "oracle_id": "2c191a2a-7c43-4f86-9881-233e63c9e9a9",
+      "name": "Currency Converter",
+      "mana_cost": "{1}",
+      "cmc": 1.0,
+      "type_line": "Artifact",
+      "oracle_text": "Whenever you discard a card, you may exile that card from your graveyard.\n{2}, {T}: Draw a card, then discard a card.\n{T}: Put a card exiled with this artifact into its owner's graveyard. If it's a land card, create a Treasure token. If it's a nonland card, create a 2/2 black Rogue creature token.",
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "color_identity": [],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2022-04-29",
+      "legalities": {
+        "commander": "legal",
+        "duel": "legal",
+        "legacy": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "a7f78087-1d4b-4b6b-95e2-177ef140d0c2",
+      "name": "Ascent of the Worthy",
+      "mana_cost": "{1}{W}{B}",
+      "cmc": 3.0,
+      "type_line": "Enchantment — Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI, II — Choose a creature you control. Until your next turn, all damage that would be dealt to creatures you control is dealt to that creature instead.\nIII — Return target creature card from your graveyard to the battlefield with a flying counter on it. That creature is an Angel Warrior in addition to its other types.",
+      "power": null,
+      "toughness": null,
+      "colors": ["B", "W"],
+      "color_identity": ["B", "W"],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2021-02-05",
+      "legalities": {
+        "commander": "legal",
+        "duel": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "oracle_id": "fixture:p1-res2a-non-elemental-giant",
       "name": "Hill Giant Fixture",
       "mana_cost": "{3}{R}",
