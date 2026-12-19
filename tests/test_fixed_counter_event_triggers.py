@@ -5942,3 +5942,209 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
                     self.replay(s, load=True)
             finally:
                 local_db.close()
+
+    def test_p1_w13_primo_the_unbounded_replay(self):
+        from types import SimpleNamespace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.damage import DamageEvent
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.controlled_subtype_damage_batch import dispatch_controlled_subtype_damage_batches
+        from quorune.semantics import SemanticRegistry
+
+        primo_record = {
+            "oracle_id": "6f7d22a1-9b1c-4f25-8f57-c4d49100a001",
+            "name": "Primo, the Unbounded",
+            "mana_cost": "{X}{G}{G}{U}", "cmc": 3.0,
+            "type_line": "Legendary Creature \u2014 Fractal Wolf",
+            "oracle_text": (
+                "Trample\n"
+                "Primo enters with twice X +1/+1 counters on it.\n"
+                "Whenever one or more creatures you control with base power 0 deal combat damage to a player, "
+                "create a 0/0 green and blue Fractal creature token. "
+                "Put a number of +1/+1 counters on it equal to the damage dealt."
+            ),
+            "power": "0", "toughness": "0", "loyalty": None, "defense": None,
+            "colors": ["G", "U"], "color_identity": ["G", "U"], "keywords": ["Trample"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-04-01",
+        }
+        one_power_record = {
+            **primo_record,
+            "oracle_id": "6f7d22a1-9b1c-4f25-8f57-c4d49100a002",
+            "name": "One Power Cub",
+            "mana_cost": "{G}", "cmc": 1.0,
+            "type_line": "Creature \u2014 Bear",
+            "oracle_text": "",
+            "power": "1", "toughness": "1", "colors": ["G"], "color_identity": ["G"], "keywords": [],
+        }
+        zero_power_record = {
+            **one_power_record,
+            "oracle_id": "6f7d22a1-9b1c-4f25-8f57-c4d49100a003",
+            "name": "Zero Power Ooze",
+            "type_line": "Creature \u2014 Ooze",
+            "power": "0", "toughness": "0",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w13.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [primo_record, one_power_record, zero_power_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w13.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                primo_orig = local_db.lookup("Primo, the Unbounded")
+                ir = compile_oracle_card(primo_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, primo_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(
+                        replace(primo_orig, oracle_text=primo_orig.oracle_text.replace("base power 0", "base power 1")),
+                        capability_registry=self.registry,
+                    ).status,
+                )
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def hit_ev(card, target_seat, dealt, *, combat=True, target_kind="player",
+                               target_object_id=None, target_logical_object_id=None):
+                        return DamageEvent(
+                            source=card.ref, source_object_id=card.object_id,
+                            source_logical_object_id=card.logical_object_id,
+                            source_oracle_id=card.oracle_id,
+                            source_commander_designation_id=None, source_controller=card.controller,
+                            source_owner=card.owner, source_types=("creature",),
+                            source_subtypes=(), source_colors=("G",),
+                            source_keywords=(), source_is_commander=False,
+                            target=target_seat, target_kind=target_kind, target_object_id=target_object_id,
+                            target_logical_object_id=target_logical_object_id,
+                            target_controller=target_seat if target_kind == "player" else card.controller,
+                            target_types=(), target_subtypes=(),
+                            assigned_amount=dealt, dealt_amount=dealt, prevented_amount=0,
+                            combat=combat, source_zone="battlefield",
+                        )
+
+                    def run_batch(session, batch_id, events):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        batch = []
+                        sources = eng._semantic_event_sources(zones={"battlefield"})
+                        source_zones = {card.object_id: card.zone for card in sources}
+                        dispatch_controlled_subtype_damage_batches(
+                            eng,
+                            SimpleNamespace(event_batch_id=batch_id, events=tuple(events)),
+                            sources=sources, source_zones=source_zones, trigger_batch=batch,
+                        )
+                        eng.state.stack.extend(batch)
+                        eng.pump()
+                        return batch
+
+                    def fractals(eng, seat):
+                        return [
+                            c for c in eng.state.cards.values()
+                            if c.zone == "battlefield" and c.controller == seat and c.is_token
+                            and "Fractal" in (c.printed_name or "")
+                        ]
+
+                    s = self.session(373001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (primo_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    primo = self.add(eng, "Primo, the Unbounded", seat="A", ref="primo")
+                    primo.counters["+1/+1"] = 3
+                    ooze = self.add(eng, "Zero Power Ooze", seat="A", ref="ooze")
+                    ooze.counters["+1/+1"] = 2
+                    cub = self.add(eng, "One Power Cub", seat="A", ref="cub")
+
+                    # 1. Base power 1 -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "p1", [hit_ev(cub, "B", 1)]))
+                    # 2. Base power 0 noncombat -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "p2", [hit_ev(primo, "B", 3, combat=False)]))
+                    # 3. Base power 0 permanent damage -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "p3", [hit_ev(
+                        primo, "cub", 3, target_kind="permanent",
+                        target_object_id=cub.object_id, target_logical_object_id=cub.logical_object_id,
+                    )]))
+
+                    # 4. Single base-power-0 creature deals 3 combat damage -> 1 Fractal with 3 +1/+1 counters.
+                    b4 = run_batch(s, "p4", [hit_ev(primo, "B", 3)])
+                    self.assertEqual(1, len(b4))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    toks = fractals(eng, "A")
+                    self.assertEqual(1, len(toks))
+                    self.assertEqual(3, toks[0].counters.get("+1/+1", 0))
+                    self.replay(s, load=True)
+
+                    # 5. Two base-power-0 creatures deal 3 + 2 = 5 to B -> 1 trigger, Fractal with 5 +1/+1 counters!
+                    b5 = run_batch(s, "p5", [hit_ev(primo, "B", 3), hit_ev(ooze, "B", 2)])
+                    self.assertEqual(1, len(b5))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    toks = sorted(fractals(eng, "A"), key=lambda c: c.counters.get("+1/+1", 0))
+                    self.assertEqual([3, 5], [t.counters.get("+1/+1", 0) for t in toks])
+                    self.replay(s, load=True)
+
+                    # 6. Layer 7b sets ooze base power to 4 -> does NOT trigger!
+                    commit_continuous_effect(
+                        eng.state,
+                        ContinuousEffect(
+                            effect_id="set-ooze-4",
+                            source_id=primo.object_id,
+                            layer=Layer.POWER_TOUGHNESS,
+                            sublayer="7b",
+                            timestamp=eng._next_zone_timestamp(),
+                            origin=ContinuousEffectOrigin.RESOLUTION,
+                            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+                            operations=(ContinuousOperation("set_power_toughness", [4, 4]),),
+                            locked_objects=(ContinuousObjectIdentity(ooze.object_id, ooze.logical_object_id),),
+                        ),
+                    )
+                    self.assertEqual([], run_batch(s, "p6", [hit_ev(ooze, "B", 4)]))
+
+                    # 7. Layer 7b sets cub (printed 1/1) base power to 0 -> DOES trigger for 2!
+                    commit_continuous_effect(
+                        eng.state,
+                        ContinuousEffect(
+                            effect_id="set-cub-0",
+                            source_id=primo.object_id,
+                            layer=Layer.POWER_TOUGHNESS,
+                            sublayer="7b",
+                            timestamp=eng._next_zone_timestamp(),
+                            origin=ContinuousEffectOrigin.RESOLUTION,
+                            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+                            operations=(ContinuousOperation("set_power_toughness", [0, 2]),),
+                            locked_objects=(ContinuousObjectIdentity(cub.object_id, cub.logical_object_id),),
+                        ),
+                    )
+                    b7 = run_batch(s, "p7", [hit_ev(cub, "B", 2)])
+                    self.assertEqual(1, len(b7))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    toks = sorted(fractals(eng, "A"), key=lambda c: c.counters.get("+1/+1", 0))
+                    self.assertEqual([2, 3, 5], [t.counters.get("+1/+1", 0) for t in toks])
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()

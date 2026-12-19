@@ -690,12 +690,17 @@ def _resolve_effect_mapping(host, value, item):
         from ..created_token_counter_model import validate_created_token_counter
         try:validate_created_token_counter(value)
         except (TypeError,ValueError,KeyError) as exc:raise SemanticNodeError(str(exc)) from exc
+        raw_amount = value['amount']
+        amount = (
+            resolve_semantic_value(host, raw_amount, item)
+            if isinstance(raw_amount, Mapping)
+            and raw_amount.get('kind') == SCALAR_AMOUNT_KIND
+            else raw_amount
+        )
         return {**value,'controller':resolve_semantic_value(host,value['controller'],item),
             'source':resolve_semantic_value(host,value['source'],item),
             'token':resolve_semantic_value(host,value['token'],item),
-            'amount':(resolve_semantic_value(host,value['amount'],item)
-                      if isinstance(value['amount'],Mapping) and value['amount'].get('kind')==SCALAR_AMOUNT_KIND
-                      else value['amount'])}
+            'amount':amount}
     if value.get("op") == "apply_if_public_condition" and value.get("schema_version") in {10, 11, 73, *CAST_REPLACEMENT_VERSIONS}:
         value = _bind_condition_cast_fact(host, value, item)
         if value["schema_version"] in {10, 11}:

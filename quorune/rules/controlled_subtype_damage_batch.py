@@ -347,9 +347,13 @@ def dispatch_controlled_subtype_damage_batches(host, result, *, sources, source_
     _dispatch_opponent_combat_subtype_batches(
         host, result, registry, sources=sources, source_zones=source_zones, trigger_batch=trigger_batch,
     )
+    _dispatch_base_power_zero_combat_batches(
+        host, result, registry, sources=sources, source_zones=source_zones, trigger_batch=trigger_batch,
+    )
 
 
 OPPONENT_COMBAT_SUBTYPE_EVENT = "damage.dealt.opponent_combat_by_subtype"
+BASE_POWER_ZERO_COMBAT_EVENT = "damage.dealt.controlled_base_power_zero_combat_player"
 
 
 def _dispatch_opponent_combat_subtype_batches(host, result, registry, *, sources, source_zones, trigger_batch):
@@ -407,6 +411,43 @@ def _dispatch_opponent_combat_subtype_batches(host, result, registry, *, sources
                     source_zones=source_zones,
                     trigger_batch=trigger_batch,
                 )
+
+
+def _dispatch_base_power_zero_combat_batches(host, result, registry, *, sources, source_zones, trigger_batch):
+    programs = tuple(
+        program for program in registry.programs_for_event(BASE_POWER_ZERO_COMBAT_EVENT)
+        if host.semantic_program_is_current_trusted(program)
+    )
+    if not programs:
+        return
+    active_seats = frozenset(host.active_seats)
+    groups = {}
+    for ev in _committed_combat_damage_to_players(result.events, active_seats):
+        if "creature" not in ev.source_types:
+            continue
+        card = host.state.cards.get(ev.source_object_id)
+        if card is None or card.logical_object_id != ev.source_logical_object_id or card.zone != "battlefield":
+            continue
+        base_power = host._effective_card_data(card, include_base_power=True).get("base_power")
+        if type(base_power) is not int or base_power != 0:
+            continue
+        groups.setdefault((ev.source_controller, ev.target), []).append(ev)
+    for (controller, player), hits in sorted(groups.items()):
+        host._dispatch_semantic_event(
+            BASE_POWER_ZERO_COMBAT_EVENT,
+            {
+                "event_id": f"{result.event_batch_id}:base-power-0-combat:{controller}:{player}",
+                "source_controller": controller,
+                "combat": True,
+                "target_kind": "player",
+                "target": player,
+                "player": player,
+                "amount": _specified_damage(hits),
+            },
+            sources=sources,
+            source_zones=source_zones,
+            trigger_batch=trigger_batch,
+        )
 
 
 def _current_grouped_damage_contexts(host, result, registry, event):
