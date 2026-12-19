@@ -1415,8 +1415,8 @@
       "rule_id": "701.27f",
       "rule_text_sha256": "0c8f1033ef731d2dc3d8ac3810b1f43651b427f0a64ee5eb245a240cefde461f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "supported",
+      "assertion_kind": "behavioral_witness",
       "reviewed": true,
       "implementation_components": [
         "quorune.permanent_transform.commit_transform_batch",
@@ -1426,20 +1426,29 @@
         "tests.test_closure273_join_transform.FlipTests.test_buried_flip",
         "tests.test_closure273_join_transform.FlipTests.test_projection_failure",
         "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_phasing_departure_copy_and_reload",
-        "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_trigger_rejects_departed_controller_and_bad_identity"
+        "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_trigger_rejects_departed_controller_and_bad_identity",
+        "tests.test_rules_b12w6_copy_xfrm.TransformsInto70127fRuntimeTests.test_transforms_into_fires_for_both_transform_and_convert_and_skips_nonmatch",
+        "tests.test_rules_b12w6_copy_xfrm.TransformsInto70127fRuntimeTests.test_prohibited_and_stale_transforms_do_not_trigger_and_batch_filters_per_object",
+        "tests.test_rules_b12w6_copy_xfrm.TransformsInto70127fRuntimeTests.test_post_transform_continuous_subtype_override_governs_trigger_and_legacy_omits",
+        "tests.test_rules_b12w6_copy_xfrm.TransformsInto70127fRuntimeTests.test_conversion_replay_preserves_state_and_trigger"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [
         "general transform-into triggers, transformed-permanent designations across meld/merge, 'as transforms' replacements, and instant/sorcery back-face graveyard redirects are not globally closed"
       ],
       "notes": [
-        "Bounded transform fixtures exist; full CR 701.27f/h-j closure remains blocked."
-      ]
+        "Live-engine witness confirms CR 701.27f 'transforms into' triggers match both transform (conversion=False) and convert (conversion=True) against post-transform effective characteristics (including Layer 4 subtype overrides), skip non-matches/prohibited/stale transforms, filter simultaneous batches per object, omit characteristic fields on legacy version=None, and replay cleanly. Meld/merge/as-transforms/instant-sorcery-back-face remain under CR 701.27h-j."
+      ],
+      "review_file": "rules/conformance-reviews/cr-701-keyword-actions-closure.json"
     },
     {
       "rule_id": "701.27h",

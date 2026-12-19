@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 707 — Copying Objects",
+  "family": "CR 707 \u2014 Copying Objects",
   "cases": [
     {
       "rule_id": "707.1",
@@ -538,29 +538,41 @@
       "rule_id": "707.9g",
       "rule_text_sha256": "7e3d30b587ead13e2f8987d6034b716601aca40148f38cf7dbcd2e2ac3f2e282",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "static_traceability",
+      "status": "supported",
+      "assertion_kind": "behavioral_witness",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_copy",
+        "quorune.entry_copy.superseded_copy_occurrences",
+        "quorune.entry_copy.copy_linked_trigger_is_active",
+        "quorune.entry_copy.finalized_copy_event",
         "quorune.copy_value_types",
         "quorune.effect_runtime.persistent_public_copy"
       ],
       "executable_test_ids": [
-        "tests.test_closure273_copying.CopyJoinTests.test_links"
+        "tests.test_closure273_copying.CopyJoinTests.test_links",
+        "tests.test_rules_b12w6_copy_xfrm.NestedCopyLinkedTrigger7079gTests.test_nested_copy_suppresses_earlier_linked_trigger_and_counter",
+        "tests.test_rules_b12w6_copy_xfrm.NestedCopyLinkedTrigger7079gTests.test_single_copy_and_declined_second_copy_keep_linked_trigger",
+        "tests.test_rules_b12w6_copy_xfrm.NestedCopyLinkedTrigger7079gTests.test_empty_journal_and_invalid_occurrence_fail_closed",
+        "tests.test_rules_b12w6_copy_xfrm.NestedCopyLinkedTrigger7079gTests.test_restore_prepared_copy_entry_rejects_superseded_linked_trigger"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [
         "No dedicated nested-copy linked-trigger suppression witness verified in this review."
       ],
       "notes": [
-        "Pending dedicated test verifying that a second copy effect suppresses a triggered ability linked to the first replacement copy effect."
-      ]
+        "Verified nested-copy linked-trigger suppression helper and finalized_copy_event stripping of superseded trigger.linked children while preserving winning copy triggers, ambient triggers, single/declined copy triggers, and fail-closed replay validation."
+      ],
+      "review_file": "rules/conformance-reviews/cr-707-copying.json"
     },
     {
       "rule_id": "707.10",

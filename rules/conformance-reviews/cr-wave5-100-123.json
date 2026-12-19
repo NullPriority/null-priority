@@ -2332,27 +2332,30 @@
       "rule_id": "107.3n",
       "rule_text_sha256": "06f42c1284a6f11f32b76af98741a0728251bae218c7cc1b7d69015ed468de16",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.rules.symbol_mana_value.mana_value_of_cost",
-        "quorune.scalar_effect_amounts"
+        "quorune.trigger_processing.DelayedTriggerOrigin",
+        "quorune.effect_runtime.delayed_trigger_results"
       ],
       "executable_test_ids": [
-        "tests.test_fractional_player_results.FractionalPlayerResultCompilerTests.test_fraction_result_unknown_domains_and_shape_mutations_remain_residual"
+        "tests.test_repair279_delayed.ReceiptTests.test_repair279_delayed_ReceiptTests_cost",
+        "tests.test_repair280_delayed.DelayedTests.test_draws"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_107_3n_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 107.3n (number, X-variable, and symbol rules) remains unverified; representative section witness linked."
+        "Delayed triggers created by a resolving spell or activated ability capture and freeze the creator cost X via DelayedTriggerOrigin.bind_draws (tested for closed delayed draw templates); invalid X values fail closed, later parent X mutation and source departure do not change the frozen X, and serialized round-trip preserves literal constants alongside $x."
       ]
     },
     {
@@ -6411,54 +6414,61 @@
       "rule_id": "116.2a",
       "rule_text_sha256": "53aca04fca4f499e5e96a957ae96615f8d78ae5bbbab601193c05634894bdf6f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.special_actions",
-        "quorune.engine.CommanderEngine"
+        "quorune.engine.CommanderEngine",
+        "quorune.rules.action_catalog"
       ],
       "executable_test_ids": [
-        "tests.test_granted_special_actions.GrantedEngineTests.test_catalog_spend_and_checkpoint"
+        "tests.test_rules_b11w5_session_wave5.RulesB11w5SessionWave5Tests.test_b11w5_cr116_2a_play_land_special_action"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_116_2a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.2a (special action authorization and timing rules) remains unverified; representative section witness linked."
+        "Playing a land is executed as a no-stack special action during the active player main phase with an empty stack, decrements land_plays_remaining, retains priority, rejects off-turn/non-empty-stack/combat/second-land attempts without mutating session state, and replays deterministically."
       ]
     },
     {
       "rule_id": "116.2b",
       "rule_text_sha256": "406802420cb7dd9062cfeb283d2ba44de7d7e02f3f84f748c054077b5ceb2d2f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.special_actions",
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.morph_actions",
+        "quorune.semantic_runtime.morph"
       ],
       "executable_test_ids": [
-        "tests.test_granted_special_actions.GrantedEngineTests.test_catalog_spend_and_checkpoint"
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_turn_up_checks_stack_controller_and_stale_payment_before_committing",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_stale_or_ability_removed_turn_up_rolls_back",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_layer_six_removal_uses_shared_face_down_method_query"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_116_2b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.2b (special action authorization and timing rules) remains unverified; representative section witness linked."
+        "Turning a face-down creature face up is offered and committed as a no-stack special action with priority, validates controller/stack/stale/ability-loss preconditions with rollback, respects Layer 6 removal, preserves hidden-info privacy, and replays exactly."
       ]
     },
     {
@@ -6548,81 +6558,92 @@
       "rule_id": "116.2f",
       "rule_text_sha256": "2fd091c72544305232d40b36633b84756285fe7496689d819a73b973f30eaaf2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.special_actions",
-        "quorune.engine.CommanderEngine"
+        "quorune.suspend",
+        "quorune.rules.action_catalog"
       ],
       "executable_test_ids": [
-        "tests.test_granted_special_actions.GrantedEngineTests.test_catalog_spend_and_checkpoint"
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_offer_commit_uses_timing_not_targets_or_printed_cost",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_sorcery_timing_flash_partial_stale_and_unpayable_fail_closed",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_private_offer_rejects_other_seat_before_reading_card"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_116_2f_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.2f (special action authorization and timing rules) remains unverified; representative section witness linked."
+        "Exiling a card with suspend from hand is a private no-stack special action gated by cast-initiation timing (not targets or printed mana cost), enforces sorcery timing/flash/stale/unpayable checks fail closed, and rejects other seats before disclosing the card."
       ]
     },
     {
       "rule_id": "116.2g",
       "rule_text_sha256": "220c50e846ad3129bcbb3047639bda6a9e6b40dbc0a38cf53dfaa2b6e3a68a99",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.special_actions",
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.activated_companion",
+        "quorune.rules.action_catalog"
       ],
       "executable_test_ids": [
-        "tests.test_granted_special_actions.GrantedEngineTests.test_catalog_spend_and_checkpoint"
+        "tests.test_activated_companion.ActivatedCompanionTests.test_public_outside_identity_sorcery_payment_once_and_replay",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_no_off_turn_or_nonempty_stack_offer",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_explicit_removal_ends_import_and_spent_role_cannot_reimport"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_116_2g_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.2g (special action authorization and timing rules) remains unverified; representative section witness linked."
+        "Putting a chosen companion from outside the game into hand for {3} is offered only once per game during the owner main phase with priority and empty stack, rejects off-turn/non-empty-stack/re-import attempts, and replays exactly."
       ]
     },
     {
       "rule_id": "116.2h",
       "rule_text_sha256": "ee6bea0d6b9843bbc5e34d9571cdaaf8d28487dacad86902569e337704adf9ff",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.special_actions",
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.staged_cast_lifecycles",
+        "quorune.cast_lifecycles"
       ],
       "executable_test_ids": [
-        "tests.test_granted_special_actions.GrantedEngineTests.test_catalog_spend_and_checkpoint"
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_foretell_private_staging_persists_without_current_ability_and_replays",
+        "tests.test_fixed_zone_cast_lifecycles.FixedZoneCastLifecycleRuntimeTests.test_staging_timing_stale_offer_and_payment_fail_without_mutation"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_116_2h_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.2h (special action authorization and timing rules) remains unverified; representative section witness linked."
+        "Exiling a card with foretell face down from hand for {2} is a private no-stack special action usable only on the owner turn with priority, rejects off-turn/stale/unpayable submissions without mutation, keeps hidden identity private, and replays exactly."
       ]
     },
     {
@@ -6657,27 +6678,31 @@
       "rule_id": "116.2m",
       "rule_text_sha256": "7bf0cdd6938db15eccdf14827bc48844348093ce650c6e0b255f48bc10042460",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.special_actions",
-        "quorune.engine.CommanderEngine"
+        "quorune.rules.room_unlock",
+        "quorune.rules.action_catalog"
       ],
       "executable_test_ids": [
-        "tests.test_granted_special_actions.GrantedEngineTests.test_catalog_spend_and_checkpoint"
+        "tests.test_rules_b11w5_session_wave5.RulesB11w5SessionWave5Tests.test_b11w5_cr116_2m_room_unlock_timing_and_stack_empty",
+        "tests.test_room_door_count_token.RoomDoorCountTokenTests.test_paid_second_door_sets_one_token_size_and_replays",
+        "tests.test_room_restricted_mana.RoomRestrictedManaTests.test_first_main_mana_pays_for_room_cast_and_unlock_and_replays"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_116_2m_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 116.2m (special action authorization and timing rules) remains unverified; representative section witness linked."
+        "Unlocking a locked Room half by paying its unlock cost is a no-stack special action offered only to the controller during their main phase with priority and empty stack, rejects stale/wrong-seat/non-empty-stack/off-turn/combat attempts, interacts with restricted Room mana and door-count triggers, and replays cleanly."
       ]
     },
     {
@@ -6741,81 +6766,90 @@
       "rule_id": "117.1d",
       "rule_text_sha256": "0e1b5d34d5a4adbf3d0d5660160cabc44d41bc6fd0891b8805e2a5cc426d060d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.turn_priority_owner",
-        "quorune.engine.CommanderEngine"
+        "quorune.mana_activation",
+        "quorune.cost_payments"
       ],
       "executable_test_ids": [
-        "tests.test_cr117_priority_access.PriorityAccessTests.test_activation"
+        "tests.test_stack_rules.StackRuleTests.test_activated_mana_ability_is_immediate_and_preserves_priority",
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_mana_ability_can_activate_during_spell_payment",
+        "tests.test_opponent_event_fixed_mana_payment.OpponentEventFixedManaPaymentTests.test_actual_rhystic_payer_precedes_controller_draw_and_pays_with_a_mana_ability"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_117_1d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 117.1d (timing and priority window rules) remains unverified; representative section witness linked."
+        "Mana abilities can be activated with priority (preserving priority without using the stack), during spell cost payment, and while a resolving triggered effect asks for a mana payment (Rhystic Study)."
       ]
     },
     {
       "rule_id": "117.2a",
       "rule_text_sha256": "9430e6fa16efd65dbdf80df0e6f8acb392282465b91c979303ac2709e9e7dbbd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.turn_priority_owner",
-        "quorune.engine.CommanderEngine"
+        "quorune.trigger_batches",
+        "quorune.trigger_processing"
       ],
       "executable_test_ids": [
-        "tests.test_cr117_priority_access.PriorityAccessTests.test_activation"
+        "tests.test_rules_b11w5_session_wave5.RulesB11w5SessionWave5Tests.test_b11w5_cr117_2a_triggers_wait_for_priority_window"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_117_2a_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 117.2a (timing and priority window rules) remains unverified; representative section witness linked."
+        "Pending triggered abilities remain queued in trigger batches rather than jumping onto the stack mid-action, are placed onto the stack in APNAP order during stabilization before priority is granted, and malformed controller entries fail closed without mutating state."
       ]
     },
     {
       "rule_id": "117.2e",
       "rule_text_sha256": "251aa6e789040bcc50735c2c6c8c8d6b365c27c423441e3750dafeb187823a94",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.turn_priority_owner",
-        "quorune.engine.CommanderEngine"
+        "quorune.cost_payments",
+        "quorune.turn_priority_owner"
       ],
       "executable_test_ids": [
-        "tests.test_cr117_priority_access.PriorityAccessTests.test_activation"
+        "tests.test_rules_b11w5_session_wave5.RulesB11w5SessionWave5Tests.test_b11w5_cr117_2e_no_priority_during_resolution_choice",
+        "tests.test_opponent_event_fixed_mana_payment.OpponentEventFixedManaPaymentTests.test_actual_rhystic_payer_precedes_controller_draw_and_pays_with_a_mana_ability"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_117_2e_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 117.2e (timing and priority window rules) remains unverified; representative section witness linked."
+        "No player has priority while a spell or ability is resolving; priority checks, passes, and unrequested mana plans fail closed during resolution without mutating state, while effect-requested mana payments proceed without granting priority."
       ]
     },
     {
@@ -6912,27 +6946,29 @@
       "rule_id": "118.10",
       "rule_text_sha256": "33785d4af41e29cfe4b5ecca39584716b732f49b1753d4cce0419b412f67e720",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.cost_payments",
+        "quorune.rules.activation.proposal"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_rules_b11w5_session_wave5.RulesB11w5SessionWave5Tests.test_b11w5_cr118_10_single_payment_cannot_pay_two_costs"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_10_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.10 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "A single mana source payment or single sacrificed permanent pays only one spell or ability cost; attempting to reuse the already-tapped land or sacrificed permanent for a second cost fails closed with unchanged state, while a second independent source succeeds."
       ]
     },
     {
@@ -7038,27 +7074,30 @@
       "rule_id": "118.12b",
       "rule_text_sha256": "6f1943880ad408c2983be3c0a3dcef369bb54084b507c4df4f174ac85559a00c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.conditional_search_placement",
+        "quorune.selection.searching"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_conditional_search_placement.ConditionalSearchNativeTests.test_optional_decline_and_failure_to_find_have_different_shuffle_results",
+        "tests.test_optional_literal_name_any_number_search.OptionalLiteralNameAnyNumberSearchTests.test_optional_decline_and_accepted_zero_have_distinct_shuffle_and_search_results"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_12b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.12b (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Optional library searches distinguish declining to search (no shuffle / follow-up skipped) from choosing to search and failing to find or choosing zero cards (shuffle / if-you-do search follow-up still executes)."
       ]
     },
     {
@@ -7093,54 +7132,63 @@
       "rule_id": "118.13b",
       "rule_text_sha256": "132c464770a208db4e88eed222896da93902eb009fbe5036412867ff8e946406",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.hybrid_resolution_payment",
+        "quorune.fixed_effect_payment"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_hybrid_resolution_payment.HybridResolutionPaymentCompilerTests.test_hybrid_payment_compiles_to_closed_mixed_and_two_brid_alternatives",
+        "tests.test_hybrid_resolution_payment.HybridResolutionPaymentNativeTests.test_alesha_pays_the_only_mixed_option_then_chooses_a_fresh_defender",
+        "tests.test_hybrid_resolution_payment.HybridResolutionPaymentNativeTests.test_kels_declines_then_draws_from_its_own_sacrifice_for_one_blue",
+        "tests.test_hybrid_resolution_payment.HybridResolutionPaymentNativeTests.test_shu_yun_pays_for_a_legal_target_and_skips_payment_for_an_illegal_one"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_13b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.13b (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Costs paid during spell or ability resolution with hybrid or twobrid mana symbols enumerate all valid payment modes and let the payer choose immediately before paying (or decline), with exact replay."
       ]
     },
     {
       "rule_id": "118.13c",
       "rule_text_sha256": "43a4bf52933978b728336175f9cd0c97d287554e1e835b09e362680cb6c3ca59",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.morph_actions",
+        "quorune.semantic_runtime.morph"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_actual_hybrid_dog_walker_all_payments_trigger_after_turn_up_and_load",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_actual_hybrid_disguise_cast_and_green_turn_up_preserve_privacy_and_replay",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_hybrid_payment_omission_mutant_is_killed_after_complete_original_admission"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_13c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.13c (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Turn-face-up special actions with hybrid mana symbols (Dog Walker, Riftburst Hellion) offer all legal payment combinations, reject forged or missing option identifiers without mutation, bypass the stack, preserve privacy, and replay cleanly."
       ]
     },
     {
@@ -7176,27 +7224,31 @@
       "rule_id": "118.2",
       "rule_text_sha256": "89253260e2dbbf45c188344bcfc2a6460b7ca1af781b78a28634fb3d2f91514b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.cost_payments",
+        "quorune.mana_activation"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_mana_ability_can_activate_during_spell_payment",
+        "tests.test_hand_exile_mana_source.HandExileManaNativeTests.test_automatic_mana_uses_current_hand_without_using_the_cast_spell_and_replays",
+        "tests.test_opponent_event_fixed_mana_payment.OpponentEventFixedManaPaymentTests.test_actual_rhystic_payer_precedes_controller_draw_and_pays_with_a_mana_ability"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_2_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.2 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Whenever a cost includes a mana payment (spell casting including hand-exile mana sources, or mid-resolution effect payment), the payer has the opportunity to activate mana abilities to satisfy the cost and replays cleanly."
       ]
     },
     {
@@ -7299,27 +7351,30 @@
       "rule_id": "118.3c",
       "rule_text_sha256": "b0aaab500bd0dd830110d64c1c594fb775ea0e93fa91ab6807ac7e4c5ff3ae98",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.cost_payments",
+        "quorune.fixed_mana_abilities"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_rules_b11w5_session_wave5.RulesB11w5SessionWave5Tests.test_b11w5_cr118_3c_mana_ability_activation_is_optional",
+        "tests.test_opponent_event_fixed_mana_payment.OpponentEventFixedManaPaymentTests.test_actual_rhystic_payer_precedes_controller_draw_and_pays_with_a_mana_ability"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_3c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.3c (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Activating mana abilities is not mandatory: manual empty spell payment does not force-tap available lands (fails closed with unchanged session state), explicit auto-payment activates when chosen, and payers may decline optional payment effects even with untapped mana sources."
       ]
     },
     {
@@ -7933,27 +7988,32 @@
       "rule_id": "118.9b",
       "rule_text_sha256": "87d14679c08450fbee120f8fc9641c190bf0a1559443705f8c8a1bb672bfc03a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.semantic_runtime.global_alternative_costs",
+        "quorune.rules.casting.proposal"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_global_alternative_costs.GlobalAlternativeCostTests.test_actual_fist_offers_optional_wubrg_and_keeps_printed_payment",
+        "tests.test_global_alternative_costs.GlobalAlternativeCostTests.test_actual_jodah_keeps_flying_and_supplies_the_same_optional_price",
+        "tests.test_global_alternative_costs.GlobalAlternativeCostTests.test_actual_flashback_only_permission_excludes_other_alternatives",
+        "tests.test_suspend_rules.SuspendRuntimeTests.test_suspend_mandatory_tax_and_no_second_alternative"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_9b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.9b (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Global alternative costs (Fist of Suns, Jodah) remain optional alongside printed mana costs, while restricted casting permissions (flashback-only, suspend final cast) require their designated alternative cost and exclude competing alternatives."
       ]
     },
     {
