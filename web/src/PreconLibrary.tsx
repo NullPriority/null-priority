@@ -324,7 +324,6 @@ export function PreconDetail({
           <span>{detail.code || "MTG"}</span>
           {detail.release_date && <span>Released {detail.release_date}</span>}
           <span>{detail.total_cards} cards</span>
-          {detail.token_count > 0 && <span>{detail.token_count} token{detail.token_count === 1 ? "" : "s"}</span>}
           <ColorPips colors={detail.color_identity} />
           <span>Source: MTGJSON</span>
         </p>

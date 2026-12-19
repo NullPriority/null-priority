@@ -745,6 +745,161 @@ class PreconApiAndPlayTests(unittest.TestCase):
                 saved_list = client.get("/api/v1/me/decks", headers=headers).json()["decks"]
                 self.assertEqual([], saved_list)
 
+    def test_commander_art_emitted_from_catalog_for_single_and_partner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "scryfall.sqlite3"
+            db = _create_mini_scryfall_db(db_path)
+            precon_cache = Path(tmp) / "precons"
+            partner = parse_mtgjson_deck_payload(
+                _sample_partner_deck_payload(),
+                file_name="SimicPartners_CMM",
+                source_url="https://mtgjson.com/api/v5/decks/SimicPartners_CMM.json",
+            )
+            colorless = parse_mtgjson_deck_payload(
+                _sample_colorless_deck_payload(),
+                file_name="ConstructLegion_BRO",
+                source_url="https://mtgjson.com/api/v5/decks/ConstructLegion_BRO.json",
+            )
+            assert partner is not None and colorless is not None
+            save_precon_cache(precon_cache, [partner, colorless], meta_version="5.2.2")
+            try:
+                catalog = PreconCatalog(precon_cache, db)
+                listed = catalog.list_precons()["precons"]
+                by_id = {row["id"]: row for row in listed}
+
+                partner_art = by_id["simicpartners_cmm"]["commander_art"]
+                self.assertEqual(2, len(partner_art))
+                self.assertEqual("Partner One", partner_art[0]["name"])
+                self.assertEqual("11111111", partner_art[0]["cid"])
+                self.assertEqual("Background One", partner_art[1]["name"])
+                self.assertEqual("22222222", partner_art[1]["cid"])
+
+                single_art = by_id["constructlegion_bro"]["commander_art"]
+                self.assertEqual(1, len(single_art))
+                self.assertEqual("Colorless Construct", single_art[0]["name"])
+                self.assertEqual("66666666", single_art[0]["cid"])
+
+                detail_art = catalog.precon_detail("simicpartners_cmm")["commander_art"]
+                self.assertEqual(partner_art, detail_art)
+            finally:
+                db.close()
+
+    def test_exact_token_printings_preserved_and_count_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client, precon_cache = self._build_client(Path(tmp))
+            payload = _sample_partner_deck_payload()
+            payload["data"]["tokens"] = [
+                {
+                    "name": "Goblin",
+                    "count": 0,  # Boxed count of 0 must not fail parsing or validity.
+                    "colorIdentity": ["R"],
+                    "setCode": "TCMM",
+                    "number": "1",
+                    "isFoil": True,
+                    "identifiers": {
+                        "scryfallId": "aaaa1111-2222-3333-4444-555555555555",
+                        "scryfallOracleId": "77777777-7777-7777-7777-777777777777",
+                    },
+                },
+                {
+                    # Duplicate reference to the same exact token printing should deduplicate.
+                    "name": "Goblin",
+                    "count": 99,
+                    "colorIdentity": ["R"],
+                    "setCode": "TCMM",
+                    "number": "1",
+                    "isFoil": True,
+                    "identifiers": {
+                        "scryfallId": "aaaa1111-2222-3333-4444-555555555555",
+                        "scryfallOracleId": "77777777-7777-7777-7777-777777777777",
+                    },
+                },
+                {
+                    # Different printing of a token missing from compact SQLite must still keep
+                    # exact printing coordinates and MTGJSON scryfallOracleId without blocking play.
+                    "name": "Missing Box Token",
+                    "colorIdentity": ["C"],
+                    "setCode": "TCMM",
+                    "number": "99",
+                    "identifiers": {
+                        "scryfallId": "bbbb1111-2222-3333-4444-555555555555",
+                        "scryfallOracleId": "99999999-9999-9999-9999-999999999999",
+                    },
+                },
+            ]
+            updated = parse_mtgjson_deck_payload(
+                payload,
+                file_name="SimicPartners_CMM",
+                source_url="https://mtgjson.com/api/v5/decks/SimicPartners_CMM.json",
+            )
+            assert updated is not None
+            save_precon_cache(precon_cache, [updated], meta_version="5.2.2")
+
+            with client:
+                detail = client.get("/api/v1/precons/simicpartners_cmm")
+                self.assertEqual(200, detail.status_code, detail.text)
+                body = detail.json()
+                self.assertEqual(2, body["token_count"])
+                self.assertEqual(0, body["readiness"]["catalog_unresolved_count"])
+                self.assertTrue(body["readiness"]["format_valid"])
+
+                token_rows = [e for e in body["entries"] if e["board"] == "tokens"]
+                self.assertEqual(2, len(token_rows))
+                self.assertTrue(all(e["quantity"] == 1 for e in token_rows))
+
+                goblin = next(e for e in token_rows if e["name"] == "Goblin")
+                self.assertEqual("aaaa1111-2222-3333-4444-555555555555", goblin["printing"]["scryfall_id"])
+                self.assertEqual("tcmm", goblin["printing"]["set_code"])
+                self.assertEqual("1", goblin["printing"]["collector_number"])
+                self.assertEqual("foil", goblin["printing"]["finish"])
+                self.assertEqual("77777777-7777-7777-7777-777777777777", goblin["token_oracle_id"])
+
+                missing = next(e for e in token_rows if e["name"] == "Missing Box Token")
+                self.assertEqual("bbbb1111-2222-3333-4444-555555555555", missing["printing"]["scryfall_id"])
+                self.assertEqual("99999999-9999-9999-9999-999999999999", missing["token_oracle_id"])
+
+                # Direct-play copy retains exact token printing metadata.
+                direct_deck = client.app.state.runtime.precons.deck_for_play("simicpartners_cmm")
+                direct_tokens = {e.name: e for e in direct_deck.entries if e.board == "tokens"}
+                self.assertEqual("aaaa1111-2222-3333-4444-555555555555", direct_tokens["Goblin"].printing.scryfall_id)
+                self.assertEqual("77777777-7777-7777-7777-777777777777", direct_tokens["Goblin"].token_oracle_id)
+                self.assertEqual(1, direct_tokens["Goblin"].quantity)
+
+                # Save-as-My-Deck fork preserves exact token printing metadata AND provenance name.
+                headers = self._sign_in(client, "Alice")
+                copy_resp = client.post(
+                    "/api/v1/precons/simicpartners_cmm/copy",
+                    json={"name": "Forked Token Test"},
+                    headers=headers,
+                )
+                self.assertEqual(201, copy_resp.status_code, copy_resp.text)
+                copied = copy_resp.json()["deck"]
+                self.assertEqual("Simic Partners Precon", copied["precon_source"]["name"])
+                self.assertEqual("CMM", copied["precon_source"]["code"])
+
+                saved_detail = client.get(
+                    f"/api/v1/me/decks/{copied['id']}",
+                    params={"workspace": "true"},
+                    headers=headers,
+                )
+                self.assertEqual(200, saved_detail.status_code, saved_detail.text)
+                saved_body = saved_detail.json()
+                self.assertEqual("Simic Partners Precon", saved_body["summary"]["precon_source"]["name"])
+                saved_tokens = {e["name"]: e for e in saved_body["deck"]["entries"] if e["board"] == "tokens"}
+                self.assertEqual(
+                    "aaaa1111-2222-3333-4444-555555555555",
+                    saved_tokens["Goblin"]["printing"]["scryfall_id"],
+                )
+                self.assertEqual("77777777-7777-7777-7777-777777777777", saved_tokens["Goblin"]["token_oracle_id"])
+                self.assertEqual(
+                    "bbbb1111-2222-3333-4444-555555555555",
+                    saved_tokens["Missing Box Token"]["printing"]["scryfall_id"],
+                )
+                self.assertEqual(
+                    "99999999-9999-9999-9999-999999999999",
+                    saved_tokens["Missing Box Token"]["token_oracle_id"],
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
