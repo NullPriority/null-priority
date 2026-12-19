@@ -667,6 +667,9 @@ def _execute_permanent_object_intent(
     from ..rules.exile_distributed_copy import ExileDistributedCopyIntent, commit_exile_distributed_copy
     if isinstance(intent, ExileDistributedCopyIntent):
         return intent.object_ref, commit_exile_distributed_copy(sink, intent)
+    from ..rules.exile_unless_subtype_life import ExileUnlessSubtypeLifeIntent, commit_exile_unless_subtype_life
+    if isinstance(intent, ExileUnlessSubtypeLifeIntent):
+        return intent.object_ref, commit_exile_unless_subtype_life(sink, intent)
     if isinstance(intent, ExilePermanentIntent):
         from .linked_exile_activations import SelfLinkedPermanentExileIntent
 

@@ -45,7 +45,7 @@ _TARGET_CONTROLLER_SEARCH = re.compile(
     re.IGNORECASE,
 )
 _TARGET_CONTROLLER_FIXED_RESULT = re.compile(
-    r"(?:Then )?(?:Its controller|That "
+    r"(?:Then )?(?:Its controller|(?P<opponent>That player)|That "
     r"(?P<kind>permanent|artifact|battle|creature|enchantment|land|planeswalker)['’]s controller) "
     r"(?P<verb>draws|gains|loses) (?P<amount>(?:[1-9][0-9]*|[a-z]+) (?:cards?|life))"
     r"(?: and (?P<gain>you gain (?:[1-9][0-9]*|[a-z]+) life))?\.",
@@ -282,6 +282,7 @@ def _target_controller_fixed_result_program(
         first[0] is None or not _public_single_target(schema)
         or schema["categories"] != ["permanent"] or schema.get("up_to")
         or len(first[1]) != 1 or not target_controller_zone_result_prefix_matches(first[1][0])
+        or (match["opponent"] is not None and schema.get("controller_relation") != "opponent")
         or (match["kind"] and not _target_type_is_guaranteed(schema, match["kind"].casefold()))
     ):
         return None
@@ -529,7 +530,7 @@ def bound_effect_program_template(
         affected_search = _target_controller_search_program(sentences, compile_component)
         if affected_search is not None:
             return affected_search
-        if " controller " in normalized.casefold():
+        if " controller " in normalized.casefold() or "that player " in normalized.casefold():
             for clauses in (sentences, _partition(normalized, ", then ")):
                 fixed_result = _target_controller_fixed_result_program(clauses, compile_component)
                 if fixed_result is not None:

@@ -561,6 +561,9 @@ def targeted_exile_node_capabilities(
     from .exile_distributed_copy import MARKER, node_capabilities
     if any(MARKER in effect for effect in effects):
         return node_capabilities(effects, target_schema, mechanics)
+    from .exile_unless_subtype_life import FIELD as SUBTYPE_LIFE_FIELD, exile_unless_subtype_life_node_capabilities
+    if any(SUBTYPE_LIFE_FIELD in effect for effect in effects):
+        return exile_unless_subtype_life_node_capabilities(effects, target_schema, mechanics)
     from ..relative_power_target import GREATEST_CREATURE_POWER_PREDICATE
     from .damage_permanent_recipients import damaged_creature_exile_node_capabilities
 

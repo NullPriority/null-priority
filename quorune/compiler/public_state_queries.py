@@ -995,19 +995,32 @@ def _opponent_query_existence_condition(
     )
 
 
+_SINGULAR_ABSENCE_SUBJECTS = frozenset({
+    "artifact", "blood", "clue", "creature", "enchantment", "food", "land", "planeswalker", "treasure",
+})
+
+
 def _absence_query_count_condition(
     normalized: str,
 ) -> FixedPublicStateConditionSpec | None:
     controlled = re.fullmatch(r"you control no (?P<subject>.+)", normalized)
+    singular_controlled = (
+        re.fullmatch(r"you don['’]t control (?:a|an) (?P<subject>[A-Za-z]+)", normalized, re.IGNORECASE)
+        if controlled is None else None
+    )
+    if singular_controlled is not None and singular_controlled.group("subject").casefold() not in _SINGULAR_ABSENCE_SUBJECTS:
+        singular_controlled = None
     opponents = re.fullmatch(
         r"(?:your opponents control no|no opponent controls (?:a|an)?) "
         r"(?P<subject>.+)",
         normalized,
     )
-    match = controlled or opponents
+    match = controlled or singular_controlled or opponents
     if match is None:
         return None
     subject = match.group("subject")
+    if singular_controlled is not None:
+        subject = f"{subject.casefold()}s"
     parsed = fixed_characteristic_battlefield_query_subject(
         f"{subject} you control"
     )
@@ -1021,7 +1034,7 @@ def _absence_query_count_condition(
         amount=0,
         scope=(
             CharacteristicQuantityScope.CONTROLLER_ZONE
-            if controlled is not None
+            if (controlled is not None or singular_controlled is not None)
             else CharacteristicQuantityScope.OPPONENT_ZONES
         ),
         query=query,
