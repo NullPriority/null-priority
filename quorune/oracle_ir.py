@@ -262,6 +262,11 @@ def _effect_template(
     query_keyword = query_temporary_keyword_template(normalized)
     if query_keyword is not None:
         return query_keyword
+    from .rules.query_counter_placement import query_counter_placement_template
+
+    query_counter = query_counter_placement_template(normalized)
+    if query_counter is not None:
+        return query_counter
     self_return = fixed_self_return_effect_template(normalized)
     if self_return is not None:
         return self_return.compiled()

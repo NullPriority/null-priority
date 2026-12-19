@@ -159,6 +159,21 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         return reanimation, True
     if refill := _controller_end_step_hand_refill_result(binding, body):
         return refill, True
+    if (binding.active_zone == "battlefield" and body == binding.body
+            and " ".join(body.replace("’", "'").split()).casefold() ==
+            "you may destroy target creature if it's tapped."):
+        from ..rules.conditional_destroy import (
+            CONDITIONAL_DESTROY_TEMPLATE,
+            conditional_destroy_target_schema,
+            optional_destroy_tapped_creature_effect,
+        )
+
+        return (
+            CONDITIONAL_DESTROY_TEMPLATE,
+            (optional_destroy_tapped_creature_effect(),),
+            conditional_destroy_target_schema(),
+            ("fixed-optional-effect-choice", "destroy", "cr-115-targets"),
+        ), False
     if damage := artifact_arrival_damage_result(binding, body):
         return damage, True
     from .token_creation_reflexive_templates import optional_upkeep_treasure_reflexive_template

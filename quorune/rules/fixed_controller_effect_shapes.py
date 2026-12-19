@@ -403,6 +403,13 @@ def fixed_counter_controller_effect_sequence_node_capabilities(
                 or draw.get("op") != "draw" or draw.get("count") != 1):
             return ()
         normalized_counter = counter_effect
+    elif counter_effect.get("card") == "$event.counter_object":
+        token = effects[1]
+        if (target_schema is not None or effects[0] is not counter_effect
+                or counter_effect.get("counter") != "+1/+1" or counter_effect.get("amount") != 1
+                or token.get("op") != "create_token"):
+            return ()
+        normalized_counter = counter_effect
     else:
         return ()
     counter_dependencies = fixed_counter_placement_node_capabilities(
@@ -432,6 +439,16 @@ def fixed_counter_controller_effect_sequence_node_capabilities(
             target_schema=None,
             mechanic_ids=("scry",),
         )
+    elif operation == "create_token":
+        from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+        controller_dependencies = fixed_token_creation_node_capabilities(
+            effects=(controller_effect,),
+            target_schema=None,
+            mechanic_ids=("cr-111-tokens",),
+        )
+        if controller_dependencies != ("token.creation.fixed_definition", "token.ability.fixed_blood"):
+            return ()
     else:
         return ()
     if not controller_dependencies:
@@ -471,6 +488,16 @@ def entry_counter_draw_runtime_dependencies(program):
         and effects[0].get("op") == "place_counters" and effects[0].get("card") == EVENT_ENTRY_OBJECT
     ):
         return ()
+    if (len(effects) == 2 and effects[0].get("op") == "place_counters"
+            and effects[0].get("card") == "$event.counter_object"
+            and effects[1].get("op") == "create_token"):
+        required = fixed_counter_controller_effect_sequence_node_capabilities(
+            effects=effects, target_schema=program.target_schema, mechanic_ids=coverage,
+        )
+        if (not required or (program.event, program.active_zone) != ("damage.dealt", "battlefield")
+                or program.cost_schema is not None or program.handlers):
+            raise ValueError("A combat counter and Blood token require the original battlefield combat damage trigger")
+        return (*required, "trigger.placement.apnap")
     required = fixed_counter_controller_effect_sequence_node_capabilities(
         effects=effects, target_schema=program.target_schema, mechanic_ids=coverage,
     )

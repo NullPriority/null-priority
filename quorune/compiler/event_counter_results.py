@@ -279,10 +279,13 @@ def entry_event_counter_result(binding,body,*,effect_template,card_name):
         operation += r'|Double the number of .+? counters on'
     match = re.fullmatch(
         rf'(?P<head>{operation}) (?P<recipient>it|that creature|that artifact|that permanent)'
-        r'(?P<draw> and draw a card)?\.', body, re.I,
+        r'(?P<extra> and (?:draw a card|create a Blood token))?\.', body, re.I,
     )
     if match is None:return None
-    if match["draw"]:
+    extra = (match["extra"] or "").casefold()
+    wants_draw = extra == " and draw a card"
+    wants_blood = extra == " and create a blood token"
+    if wants_draw:
         from ..rules.fixed_controller_effect_shapes import is_controlled_nontoken_creature_entry
 
         if (
@@ -292,6 +295,14 @@ def entry_event_counter_result(binding,body,*,effect_template,card_name):
             or not is_controlled_nontoken_creature_entry(binding.event.value, binding.active_zone, binding.event_condition)
         ):
             return None
+    if wants_blood and (
+        body != binding.body
+        or not action
+        or binding.event.value != "damage.dealt"
+        or binding.variant != "public_deals_combat_damage_to_a_player"
+        or match["recipient"].casefold() not in {"it", "that creature"}
+    ):
+        return None
     normalized=match['head']+' this creature.'
     from .scalar_effect_amounts import scalar_effect_amount_template
     scalar=scalar_effect_amount_template(normalized,source_name=card_name,event=binding.event.value,
@@ -302,12 +313,18 @@ def entry_event_counter_result(binding,body,*,effect_template,card_name):
     if effect.get('op')!='place_counters' or effect.get('card') not in ('$source','$source.zone_object'):return None
     counter = {**effect, 'card': EVENT_ENTRY_OBJECT if entry else '$event.counter_object'}
     counter_mechanics = (*compiled[3], EVENT_COUNTER_MECHANIC)
-    if match["draw"]:
+    if wants_draw:
         from .draw_templates import fixed_draw_effect_template
 
         _, draws, _, draw_mechanics = fixed_draw_effect_template("Draw a card.")
         return ("fixed-entry-event-object-counter-draw-v1", (counter, *draws), None,
                 (FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC, *counter_mechanics, *draw_mechanics)), True
+    if wants_blood:
+        from .token_templates import fixed_token_creation_effect_template
+
+        _, tokens, _, token_mechanics = fixed_token_creation_effect_template("Create a Blood token.").compiled()
+        return ("fixed-event-object-counter-blood-v1", (counter, *tokens), None,
+                (FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC, *counter_mechanics, *token_mechanics)), True
     return ("fixed-entry-event-object-counter-v1", (counter,), None, counter_mechanics), True
 
 

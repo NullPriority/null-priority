@@ -1315,6 +1315,12 @@ def _apply_counter_all_subtype(
     reason: str,
 ) -> Any:
     op = operation
+    from ..rules import query_counter_placement
+
+    if query_counter_placement.QUERY_COUNTER_FIELD in effect:
+        return query_counter_placement.apply_query_counter_placement(
+            host, effect, actor=actor, operation=operation, reason=reason,
+        )
     seat = str(effect.get("player") or actor)
     subtype = str(effect.get("subtype") or "").casefold()
     counter_name = str(effect.get("counter") or "+1/+1")

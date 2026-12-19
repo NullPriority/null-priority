@@ -149,6 +149,11 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     else:
         card = host._resolve_object(actor,str(effect["card"]),zones=implicit_zones.get(op))
     if op == "destroy":
+        if "target_condition" in effect:
+            from .temporary_target_interactions import temporary_target_condition_matches
+
+            if not temporary_target_condition_matches(host, effect, card):
+                return None
         result = destroy_permanent_refs(
             host,
             (card.ref,),

@@ -386,6 +386,10 @@ def effect_node_capabilities(
     dependencies.update(departure_x_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from .query_temporary_keywords import query_temporary_keyword_node_capabilities
     dependencies.update(query_temporary_keyword_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from .query_counter_placement import query_counter_placement_node_capabilities
+    dependencies.update(query_counter_placement_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from .conditional_destroy import conditional_destroy_node_capabilities
+    dependencies.update(conditional_destroy_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from .name_stickers import node_capabilities as name_sticker_node_capabilities
     dependencies.update(name_sticker_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from ..resolving_cast_budget_model import node_capabilities as budgeted_cast_node_capabilities
