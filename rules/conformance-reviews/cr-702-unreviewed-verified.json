@@ -1824,6 +1824,95 @@
       ]
     },
     {
+      "rule_id": "702.63a",
+      "rule_text_sha256": "109296378993806d038a48f8ed6ef7451f17777f2c346415e019a3c6f04d57fd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_vanishing_rules.VanishingCompilerTests.test_fixed_bare_zero_and_repeated_vanishing_programs_are_closed",
+        "tests.test_vanishing_rules.VanishingRuntimeTests.test_upkeep_last_counter_and_separate_sacrifice_replay",
+        "tests.test_vanishing_rules.VanishingRuntimeTests.test_separate_last_time_counter_trigger_publishes_sacrifice_and_observer_draw",
+        "tests.test_vanishing_rules.VanishingRuntimeTests.test_upkeep_intervening_condition_and_current_ability_loss"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: Vanishing N enters with N time counters, removes one per upkeep, sacrifices on last removal, and replays (15/15 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.63b",
+      "rule_text_sha256": "7ffbdff61d1e973443655a87c65845208190783a548b7e808b579533d3e20e1e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_vanishing_rules.VanishingCompilerTests.test_fixed_bare_zero_and_repeated_vanishing_programs_are_closed",
+        "tests.test_vanishing_rules.VanishingRuntimeTests.test_zero_other_kind_and_stale_identity_do_not_queue_last_counter_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: bare vanishing without a number compiles and enforces upkeep removal + last-counter sacrifice (15/15 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.63c",
+      "rule_text_sha256": "bdb412e829fbc18a85336fa3677c61fd5dd1c48c2d722501ee1c877675706bc3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_vanishing_rules.VanishingCompilerTests.test_fixed_bare_zero_and_repeated_vanishing_programs_are_closed",
+        "tests.test_vanishing_rules.VanishingRuntimeTests.test_repeated_vanishing_instances_queue_distinct_last_removal_triggers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: repeated Vanishing instances operate and queue separate last-removal triggers (15/15 OK)."
+      ]
+    },
+    {
       "rule_id": "702.64a",
       "rule_text_sha256": "032233e2e007139a9524f360af610f291a74cbee16099c5fe0cfe2598a2534fb",
       "classification": "behavioral",
@@ -1978,6 +2067,144 @@
       "blockers": [],
       "notes": [
         "Wave 2 executed GREEN: multiple Gravestorm instances remain distinct cast-trigger nodes that trigger and resolve separately."
+      ]
+    },
+    {
+      "rule_id": "702.82a",
+      "rule_text_sha256": "a13b43ecc45625df307cf05878c2602f22b7961cb9defdeb05da4288513bd7c4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.devour",
+        "quorune.zone_devour"
+      ],
+      "executable_test_ids": [
+        "tests.test_devour.DevourCompilerTests.test_fixed_quality_and_selected_count_devour_have_source_pinned_components",
+        "tests.test_devour.DevourModelTests.test_fixed_zero_and_variable_devour_counter_results_follow_the_selected_count",
+        "tests.test_devour.DevourReplacementModelTests.test_multiple_devour_instances_share_one_counter_occurrence_with_one_additional_counter",
+        "tests.test_devour.DevourRuntimeTests.test_actual_slime_chooses_public_sacrifices_before_one_entry_with_private_loaded_replay",
+        "tests.test_devour.DevourRuntimeTests.test_copied_token_entry_offers_devour_before_allocating_any_token_or_sacrifice",
+        "tests.test_devour.DevourRuntimeTests.test_token_devour_keeps_before_event_death_sources_and_consumed_quantity_sources",
+        "tests.test_devour.DevourRuntimeTests.test_hobbit_blocking_uses_current_power_after_devour_and_later_counter_changes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN on 21c8e9661: all 36 tests in tests.test_devour passed (including the 3 previously failing cases)."
+      ]
+    },
+    {
+      "rule_id": "702.82c",
+      "rule_text_sha256": "b8d4f62bc5bf3438a48c426dd187f8a8621805716d3be68f7cf22ad32421118f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.devour",
+        "quorune.zone_devour"
+      ],
+      "executable_test_ids": [
+        "tests.test_devour.DevourCompilerTests.test_fixed_quality_and_selected_count_devour_have_source_pinned_components",
+        "tests.test_devour.DevourRuntimeTests.test_artifact_and_food_variants_select_only_controlled_quality_permanents",
+        "tests.test_devour.DevourRuntimeTests.test_all_original_devour_cards_have_complete_capability_bindings"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN on 21c8e9661: devour [quality] N variants select only controlled matching permanents (36/36 test_devour OK)."
+      ]
+    },
+    {
+      "rule_id": "702.89a",
+      "rule_text_sha256": "c820db368804d7c45a264854260245fca297c02b1d2b1405978a4eafead85e14",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.umbra_armor",
+        "quorune.umbra_armor_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_umbra_armor.UmbraArmorRepresentationReplayTests.test_actual_hyena_cast_attaches_and_protects_without_manual_rule_grant",
+        "tests.test_umbra_armor.UmbraArmorRepresentationReplayTests.test_canonical_owner_replaces_destruction_and_clears_damage_without_tapping",
+        "tests.test_umbra_armor.UmbraArmorRepresentationReplayTests.test_canonical_owner_simultaneous_aura_and_recipient_destroy_only_aura_once",
+        "tests.test_umbra_armor.UmbraArmorRepresentationReplayTests.test_source_fragment_checkpoint_and_relationship_replay_are_exact",
+        "tests.test_umbra_armor.UmbraArmorRepresentationTests.test_recursive_aura_cycle_cannot_reapply_the_same_replacement"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN on 21c8e9661: all 25 tests in tests.test_umbra_armor passed (including checkpoint and relationship replay)."
+      ]
+    },
+    {
+      "rule_id": "702.95c",
+      "rule_text_sha256": "ab67032ebd9248a138d6e2f82c7a4876ad4d37917e67bddda5ce59f928a1d23a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.soulbond_model",
+        "quorune.soulbond_state"
+      ],
+      "executable_test_ids": [
+        "tests.test_soulbond.SoulbondRuntimeTests.test_controller_change_before_resolution_invalidates_the_original_pairing_controller",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_creature_type_loss_ends_pair_and_restoring_type_does_not_repair",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_zone_departure_immediately_unpairs_both_and_removes_flying_from_survivor",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_token_copy_does_not_copy_pair_relation_and_can_form_its_own_pair",
+        "tests.test_soulbond.SoulbondStateOwnerTests.test_choice_rejects_stale_source_or_entered_identity_without_initializing_history"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN on 21c8e9661: all 34 tests in tests.test_soulbond passed (including token copy pairing test)."
       ]
     },
     {
@@ -2165,6 +2392,281 @@
       ]
     },
     {
+      "rule_id": "702.119a",
+      "rule_text_sha256": "8830a8ee9b3950f2e18c8938f79c448f63b6e0c70ee3eed5ae72e5ca83bf370a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.emerge_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_emerge.FixedEmergeCompilerTests.test_emerge_cost_node_has_original_span_closed_handler_and_complete_card_boundary",
+        "tests.test_fixed_emerge.FixedEmergeModelTests.test_closed_emerge_cost_reduces_the_total_generic_amount_and_preserves_other_obligations",
+        "tests.test_fixed_emerge.FixedEmergeRuntimeTests.test_actual_emerge_uses_sacrificed_mana_value_after_cost_increases_and_casts_normally",
+        "tests.test_fixed_emerge.FixedEmergeRuntimeTests.test_emerge_four_generic_credit_and_excess_never_replaces_blue",
+        "tests.test_fixed_emerge.FixedEmergeRuntimeTests.test_locked_cantor_cannot_pay_twice_and_legal_retry_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: Emerge reduces total generic mana by sacrificed creature's mana value after increases without touching colored pips (20/20 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.119b",
+      "rule_text_sha256": "910b4cddca3117eaa263784d7ac89f7a715962652fd7e359279d8749930a4a3c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.emerge_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_emerge.FixedEmergeCompilerTests.test_artifact_query_has_closed_version_and_requires_independent_admission",
+        "tests.test_fixed_emerge.FixedEmergeRuntimeTests.test_artifact_component_preserves_quality_without_granting_a_cast",
+        "tests.test_fixed_emerge.FixedEmergeRuntimeTests.test_artifact_quality_filters_candidates_and_rechecks_the_locked_incarnation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: Emerge from [quality] filters matching permanent candidates and rechecks incarnation (20/20 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.119c",
+      "rule_text_sha256": "1d86aeb6852b4b1ce66356ba35d6758fb9f6c42af0fbd6691072ef839744472f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.emerge_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_emerge.FixedEmergeRuntimeTests.test_actual_chosen_creature_can_tap_for_mana_then_be_sacrificed_to_its_owner",
+        "tests.test_fixed_emerge.FixedEmergeRuntimeTests.test_actual_copied_creature_uses_current_mana_value_and_binds_the_chosen_incarnation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: emerge sacrifice target is chosen at declaration and sacrificed during cost payment (after mana abilities)."
+      ]
+    },
+    {
+      "rule_id": "702.131a",
+      "rule_text_sha256": "900a4f1cb2cdc9ad9abdaf49b69ec70bc8368016d7868f23d3f3e62f15f83d46",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_ascend_city_blessing.AscendCompilerTests.test_original_simple_ascend_condition_cards_and_spell_keyword_are_exact",
+        "tests.test_ascend_city_blessing.AscendRuntimeTests.test_spell_ascend_waits_for_resolution_and_countered_spell_does_not_award"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: spell Ascend awards the city's blessing on resolution only if 10+ permanents are controlled (23/23 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.131b",
+      "rule_text_sha256": "f062e822843804f4d7ff58e3711486dbb32fc84042e72b8782c1215e780da8a8",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_ascend_city_blessing.AscendRuntimeTests.test_actual_ability_loss_prevents_award_until_real_source_restoration",
+        "tests.test_ascend_city_blessing.AscendRuntimeTests.test_actual_relic_sacrifice_drops_below_ten_but_keeps_blessing_and_pending_result",
+        "tests.test_ascend_city_blessing.AscendRuntimeTests.test_phased_out_source_cannot_award_despite_ten_other_permanents",
+        "tests.test_ascend_city_blessing.AscendRuntimeTests.test_real_control_change_awards_current_controller_and_allows_multiple_persistent_holders"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: permanent Ascend continuously awards the city's blessing at 10+ permanents, persists after dropping below 10, and supports multiple holders."
+      ]
+    },
+    {
+      "rule_id": "702.131d",
+      "rule_text_sha256": "9836f88670a968c1788f9faa259f3dd993747a8ef3252e4b69cd1fa084009f77",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_ascend_city_blessing.AscendRuntimeTests.test_actual_aspirant_tenth_entry_seals_flying_before_zone_trigger_discovery",
+        "tests.test_ascend_city_blessing.AscendRuntimeTests.test_tenth_zero_toughness_token_awards_before_sba_and_source_departure_does_not_revoke",
+        "tests.test_ascend_city_blessing.OcelotPrideCopyTests.test_ocelot_first_cat_awards_blessing_before_copy_after_earlier_life_gain"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: continuous effects reapply with the city's blessing before trigger discovery and SBAs."
+      ]
+    },
+    {
+      "rule_id": "702.139c",
+      "rule_text_sha256": "64f45f4e46cc92fca6ee6849ce93721f78a70c3ce8a82cfd53b573c24de1d67d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_activated_companion.ActivatedCompanionTests.test_import_survives_until_terminal_result",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_public_outside_identity_sorcery_payment_once_and_replay",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_explicit_removal_ends_import_and_spent_role_cannot_reimport"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: once imported via companion special action, the card remains in the game until terminal result and cannot be re-imported."
+      ]
+    },
+    {
+      "rule_id": "702.139d",
+      "rule_text_sha256": "ac2a5e3cee1dce06b4d7f4141053a684860ed271e1fc61f75e2bc87e39cd98c7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_companion_role.CommanderCompanionRoleTests.test_commander_role_authority_allows_mainboard_and_commander_and_rejects_companion_setup",
+        "tests.test_commander_companion_role.CommanderCompanionRoleTests.test_companion_clause_requires_exact_commander_authority_and_has_no_executable_action",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_unpaid_outside_entry_rejected_before_single_or_batch_movement"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: Commander outside-the-game entry is strictly gated to the companion special action."
+      ]
+    },
+    {
+      "rule_id": "702.156a",
+      "rule_text_sha256": "2a2a5d28100821d25a0c6e97c36175d4643a6d8fda686d1e30a44b9772a29b0e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.ravenous_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_ravenous_rules.RavenousCompilerTests.test_keyword_lowers_both_generic_components_with_source_span",
+        "tests.test_ravenous_rules.RavenousModelTests.test_entry_x_codec_threshold_and_runtime_envelope_are_closed",
+        "tests.test_ravenous_rules.RavenousNativeTests.test_actual_blink_uses_zero_x_but_old_draw_survives_source_departure",
+        "tests.test_ravenous_rules.RavenousNativeTests.test_actual_permanent_spell_copy_retains_x_without_being_cast",
+        "tests.test_ravenous_rules.RavenousNativeTests.test_actual_x_threshold_is_not_doubled_entry_counter_count_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: Ravenous enters with X +1/+1 counters and draws when cast/copied X is 5+ (independent of counter doublers), replaying cleanly (10/10 OK)."
+      ]
+    },
+    {
       "rule_id": "702.158b",
       "rule_text_sha256": "91c8daf9b7b1909e9756770c53009128bf728b13935cb81aaa02933e0edce45d",
       "classification": "behavioral",
@@ -2250,6 +2752,394 @@
       "blockers": [],
       "notes": [
         "Directly verified: creatures_in_sector filters current creatures by sector designation and rejects unknown sectors."
+      ]
+    },
+    {
+      "rule_id": "702.165a",
+      "rule_text_sha256": "2dfffb3f14df3617449f2d9a399d57e1d3f5db138f5442bd5b9891f8356ca8d3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_backup_rules.BackupCompilerTests.test_source_order_keeps_only_complete_following_printed_keyword_bundle",
+        "tests.test_backup_rules.BackupRuntimeTests.test_actual_backup_cast_donates_printed_bundle_to_other_creature_and_replays",
+        "tests.test_backup_rules.BackupRuntimeTests.test_self_target_only_gets_counters_and_donated_keywords_expire",
+        "tests.test_backup_rules.BackupRuntimeTests.test_actual_static_donations_apply_recipient_block_and_damage_queries"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: Backup N puts N +1/+1 counters on target creature and grants printed following abilities until EOT only to another creature (12/12 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.165b",
+      "rule_text_sha256": "4cd1696415b9d16bb6129942d2885132e1ab7512e9a1dcb216685f718e873993",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_backup_rules.BackupRuntimeTests.test_actual_copy_entry_preserves_printed_order_and_excludes_gained_keyword"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: entering copy preserves printed ability order for Backup."
+      ]
+    },
+    {
+      "rule_id": "702.165c",
+      "rule_text_sha256": "1cec631d53c77ba47ef3129cd21671aa917b57b84691d263cc2994854b5de1a0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_backup_rules.BackupCompilerTests.test_omitting_source_order_mutant_is_killed",
+        "tests.test_backup_rules.BackupRuntimeTests.test_actual_copy_entry_preserves_printed_order_and_excludes_gained_keyword"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: only printed abilities following Backup are donated; gained keywords are excluded."
+      ]
+    },
+    {
+      "rule_id": "702.165d",
+      "rule_text_sha256": "72827b96c24c429a15dd4c11a6cd9cd409cbf564364b0d8ac8e5e867ae77e21d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_backup_rules.BackupRuntimeTests.test_actual_source_departure_preserves_locked_bundle_and_target_blink_invalidates",
+        "tests.test_backup_rules.BackupRuntimeTests.test_counter_replacement_pending_reload_retains_separate_following_grant"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: donated Backup bundle locks as the trigger enters the stack and survives source departure."
+      ]
+    },
+    {
+      "rule_id": "702.166a",
+      "rule_text_sha256": "ebeb00af50b2f15074fff3f8a9bbb395e1cbddb424413425629b2eae007e0fac",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.bargain_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_bargain_model.BargainModelTests.test_bargain_union_admits_artifact_or_enchantment_or_token_not_a_conjunction",
+        "tests.test_bargain_native.BargainNativeTests.test_actual_bargain_offers_enchantment_or_artifact_and_rejects_foreign_or_ordinary_creature",
+        "tests.test_bargain_native.BargainNativeTests.test_actual_redirected_bargain_price_resumes_with_same_declaration_and_private_cast_frame"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: Bargain offers optional sacrifice of artifact/enchantment/token and rejects ineligible objects (10/10 OK)."
+      ]
+    },
+    {
+      "rule_id": "702.166c",
+      "rule_text_sha256": "d0253a3215dd9035a398298237bb7a4d282d2b0265431d50a9e1c82dd79203f3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.bargain_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_bargain_model.BargainModelTests.test_bargain_declared_instances_roundtrip_and_link_only_their_own_choice",
+        "tests.test_bargain_model.BargainModelTests.test_bargain_entry_occurrence_omits_legacy_fields_and_seals_declared_instance",
+        "tests.test_bargain_native.BargainNativeTests.test_actual_high_fae_paid_and_unpaid_casts_keep_opponent_life_results_linked"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: linked 'if it was bargained' abilities bind strictly to their declared Bargain instance."
+      ]
+    },
+    {
+      "rule_id": "702.174a",
+      "rule_text_sha256": "a02c2f0f85c7b7eac1a9b0e84d11e0c393ec7bd2f5aef4a785828d8d97b4bf35",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.gift_card_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_gift_delivery.GiftDeliveryTests.test_departure_preserves_promise_and_decline_does_not",
+        "tests.test_gift_delivery.GiftDeliveryTests.test_recheck_cast_authority_and_preserve_declared_branch",
+        "tests.test_gift_extra_turn_protection.GiftExtraTurnProtectionTests.test_declined_gift_creates_visible_birds_without_protection_or_extra_turn"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: Gift optional opponent promise is captured at cast, rechecked, and preserved across recipient departure (15/15 gift tests OK)."
+      ]
+    },
+    {
+      "rule_id": "702.174c",
+      "rule_text_sha256": "f0e2266bd09260d108a2cd4ca9183a162a8c2356081baf23e2add5b833d5f718",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.gift_card_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_gift_occurrence.GiftOccurrenceTests.test_after_gift_exile_keeps_the_already_observed_trigger",
+        "tests.test_gift_occurrence.GiftOccurrenceTests.test_copy_uses_its_controller_and_the_original_can_fizzle",
+        "tests.test_gift_occurrence.GiftOccurrenceTests.test_declined_countered_and_fizzled_spells_create_no_occurrence",
+        "tests.test_gift_occurrence.GiftOccurrenceTests.test_recipient_draw_prevention_still_triggers_only_givers_private_draw"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: 'whenever you give a gift' triggers only when a promised spell/gift ability actually resolves, not when declined/countered/fizzled."
+      ]
+    },
+    {
+      "rule_id": "702.174e",
+      "rule_text_sha256": "0cca7f3e291021f5d3ee667b0026205b7ba9bc1256fb49d6eb605d1316b4bdb9",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.gift_card_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_gift_occurrence.GiftOccurrenceTests.test_recipient_draw_prevention_still_triggers_only_givers_private_draw",
+        "tests.test_gift_delivery.GiftDeliveryTests.test_recheck_cast_authority_and_preserve_declared_branch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: 'Gift a card' delivers a card draw to the chosen opponent and observes giving a gift even under draw prevention."
+      ]
+    },
+    {
+      "rule_id": "702.174g",
+      "rule_text_sha256": "b6df1748872618d8370be96a762808ecfdb04a23400bd8f75d6753c21721e7f4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.gift_card_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_gift_extra_turn_protection.GiftExtraTurnProtectionTests.test_promised_extra_turn_precedes_the_bird_batch_and_all_controlled_phasing",
+        "tests.test_gift_extra_turn_protection.GiftExtraTurnProtectionTests.test_copy_gifts_same_player_and_countered_original_gives_nothing",
+        "tests.test_gift_extra_turn_protection.GiftExtraTurnProtectionTests.test_departed_recipient_leaves_promise_and_controller_results_intact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: 'Gift an extra turn' grants the chosen player an extra turn before remaining spell effects and skips if countered."
+      ]
+    },
+    {
+      "rule_id": "702.174j",
+      "rule_text_sha256": "456298bd8b49de4a324c9d11bf1a6d4c95b90d92ddd0efef6a5fd50637f8308e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.gift_card_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_gift_delivery.GiftDeliveryTests.test_copy_keeps_original_recipient_and_effect_order",
+        "tests.test_gift_extra_turn_protection.GiftExtraTurnProtectionTests.test_promised_extra_turn_precedes_the_bird_batch_and_all_controlled_phasing",
+        "tests.test_gift_extra_turn_protection.GiftExtraTurnProtectionTests.test_copy_gifts_same_player_and_countered_original_gives_nothing",
+        "tests.test_gift_occurrence.GiftOccurrenceTests.test_declined_countered_and_fizzled_spells_create_no_occurrence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: instant/sorcery gift effects execute before remaining spell abilities and do not happen if countered or fizzled."
+      ]
+    },
+    {
+      "rule_id": "702.194a",
+      "rule_text_sha256": "163982e8d55bcf3a94fe2e2aaca0ba3c5461d9edc0650d6a9f30800538eed3dc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_teamwork.TeamworkTests.test_ordered_payment_rechecks_power_controller_taps_and_identity"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: Teamwork taps controlled creatures meeting total power N and rechecks controller/power/taps/identity atomically."
+      ]
+    },
+    {
+      "rule_id": "702.194c",
+      "rule_text_sha256": "a3e0be3a6accad608b7f3bd70f1285282b2a1dabe07df292d4d6c261a6f53263",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_teamwork.TeamworkTests.test_decline_forbids_payment_and_conditional_target"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 executed GREEN: declining Teamwork forbids both payment and conditional teamwork-only targets."
       ]
     }
   ]
