@@ -425,6 +425,16 @@ def fixed_optional_mana_payment_node_capabilities(
     if any(effect.get("action") == "attack_sacrifice_combat_mana" for effect in effects):
         from .attack_sacrifice_combat_mana import DEPS, closed
         return DEPS if target_schema is None and closed(effects) else ()
+    from .legend_of_yangchen import (
+        YANGCHEN_CH1_OPERATION,
+        airbend_other_nonland_dependencies,
+        uses_airbend_other_nonland,
+        yangchen_ch1_dependencies,
+    )
+    if any(effect.get("op") == YANGCHEN_CH1_OPERATION for effect in effects):
+        return yangchen_ch1_dependencies(effects, target_schema)
+    if any(uses_airbend_other_nonland(effect) for effect in effects):
+        return airbend_other_nonland_dependencies(effects, target_schema)
     if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .commander_learn_shapes import commander_learn_node_capabilities
         return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
@@ -565,6 +575,10 @@ def fixed_optional_effect_node_capabilities(
 
     if bonus := bonus_dependencies(effects, target_schema, mechanics):
         return bonus
+    from .legend_of_yangchen import yangchen_ch2_dependencies
+
+    if yangchen_draw := yangchen_ch2_dependencies(effects, target_schema):
+        return yangchen_draw
     from .airbend_target_announcement import target_announcement_airbend_dependencies
 
     if airbend_target := target_announcement_airbend_dependencies(effects, target_schema):

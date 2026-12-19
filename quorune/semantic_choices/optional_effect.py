@@ -348,6 +348,29 @@ def _validated_effects(
 
     if not isinstance(effect, Mapping):
         raise SemanticChoiceError("Optional effect fields are malformed")
+    raw_children = effect.get("effects")
+    if (
+        set(effect) == {"op", "player", "effects"}
+        and effect.get("op") == OPTIONAL_EFFECT_OPERATION
+        and effect.get("player") == actor
+        and actor in query.active_seats
+        and isinstance(raw_children, (list, tuple))
+        and len(raw_children) == 2
+        and all(
+            isinstance(child, Mapping)
+            and set(child) == {"op", "player", "count", "private"}
+            and child.get("op") == "draw"
+            and child.get("count") == 3
+            and child.get("private") is True
+            and isinstance(child.get("player"), str)
+            and bool(child["player"])
+            for child in raw_children
+        )
+        and raw_children[0]["player"] != actor
+        and raw_children[0]["player"] in query.active_seats
+        and raw_children[1]["player"] == actor
+    ):
+        return actor, tuple(FrozenMap(child) for child in raw_children)
     if uses_result(effect):
         try:
             return actor, tuple(FrozenMap(child) for child in validate_bound_effect(effect, actor))
