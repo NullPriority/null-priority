@@ -242,11 +242,118 @@ def order_turn_draws(
     return tuple(draw for seat in order for draw in by_player[seat])
 
 
+def _team_draw_groups(host: DrawCoordinatorHost, draws: tuple[QueuedDraw, ...]):
+    from ..rules.team_combat import TeamCombat
+
+    seats = tuple(dict.fromkeys(draw.player for draw in draws))
+    groups = {}
+    for seat in seats:
+        team = TeamCombat.turn_members(host.state, seat)
+        groups.setdefault(team, [p for p in seats if p in team])
+    return groups
+
+
+def _choose_team_draw_batch_order(
+    host: DrawCoordinatorHost,
+    draws: tuple[QueuedDraw, ...],
+    final: DrawResume,
+    resume: Any = None,
+) -> tuple[str, ...] | None:
+    """CR 121.2d. Order shared-team effect draws: active team first, then nonactive teams."""
+    groups = _team_draw_groups(host, draws)
+    frame = {
+        "kind": "draw_batch_team_order",
+        "version": 1,
+        "draws": [draw.to_dict() for draw in draws],
+        "after": final.to_dict(),
+        "teams": [list(team) for team in groups],
+    }
+    previous = [] if resume is None else resume.continuation.get("orders")
+    if type(previous) is not list:
+        raise DrawError("Invalid prior team draw orders")
+    orders: list[list[str]] = []
+    result: list[str] = []
+    for team, group in groups.items():
+        if len(group) == 1:
+            result.extend(group)
+            continue
+        actor = team[0]
+        if len(orders) < len(previous):
+            order = previous[len(orders)]
+        elif resume is not None:
+            if (
+                resume.actors != [actor]
+                or set(resume.responses) != {actor}
+                or resume.continuation != dict(frame, orders=orders)
+            ):
+                raise DrawError("Team draw order window changed")
+            answer = resume.responses[actor]
+            if type(answer) is not dict or answer.get("action") != "order":
+                raise DrawError("Expected team draw order")
+            order = answer.get("order")
+            resume = None
+        else:
+            host.permissions.issue(
+                kind="draw.team_order",
+                role="pilot",
+                actors=[actor],
+                allowed_actions=["order"],
+                payload_by_actor={actor: {"players": list(group)}},
+                continuation=dict(frame, orders=orders),
+            )
+            return None
+        if (
+            type(order) is not list
+            or any(type(p) is not str for p in order)
+            or len(order) != len(group)
+            or sorted(order) != sorted(group)
+        ):
+            raise DrawError("Order each drawing teammate once")
+        orders.append(list(order))
+        result.extend(order)
+    if resume is not None:
+        raise DrawError("No outstanding team draw order")
+    return tuple(result)
+
+
+def complete_team_draw_batch_order(host: DrawCoordinatorHost, decision: Any) -> None:
+    """Resume a CR 121.2d shared-team-turns effect draw batch after a team orders its draws."""
+    from ..errors import GameRuleError
+
+    if (
+        host.state.game_over
+        or decision.role != "pilot"
+        or decision.kind != "draw.team_order"
+        or type(decision.continuation) is not dict
+        or decision.continuation.get("kind") != "draw_batch_team_order"
+        or decision.continuation.get("version") != 1
+    ):
+        raise GameRuleError("Stale team draw order")
+    raw_draws = decision.continuation.get("draws")
+    raw_after = decision.continuation.get("after")
+    if type(raw_draws) is not list or type(raw_after) is not dict:
+        raise GameRuleError("Malformed team draw order continuation")
+    try:
+        draws = tuple(QueuedDraw.from_dict(row) for row in raw_draws)
+        final = DrawResume.from_dict(raw_after)
+        groups = _team_draw_groups(host, draws)
+        if decision.continuation.get("teams") != [list(team) for team in groups]:
+            raise DrawError("Team draw order teams changed")
+        chosen = _choose_team_draw_batch_order(host, draws, final, resume=decision)
+        if chosen is None:
+            return
+        ordered = order_turn_draws(host, draws, chosen)
+    except DrawError as exc:
+        raise GameRuleError(str(exc)) from exc
+    begin_draw_batch(host, ordered, continuation=final.to_dict(), _team_ordered=True)
+
+
 def begin_draw_batch(
     host: DrawCoordinatorHost,
     draws: tuple[QueuedDraw, ...],
     *,
     continuation: Mapping[str, Any] | None = None,
+    _team_ordered: bool = False,
 ) -> None:
     """Resolve queued instructions in order without bypassing replacements."""
 
@@ -259,6 +366,21 @@ def begin_draw_batch(
     if not draws:
         resume_after_draw(host, final)
         return
+    if final.kind != "turn_draw" and not _team_ordered:
+        draw_seats = {draw.player for draw in draws}
+        if len(draw_seats) >= 2:
+            active_apnap = host.apnap_order()
+            if draw_seats <= set(active_apnap):
+                from ..rules.team_combat import TeamCombat
+
+                if any(len(TeamCombat.turn_members(host.state, seat)) > 1 for seat in active_apnap):
+                    draws = order_turn_draws(host, draws)
+                    groups = _team_draw_groups(host, draws)
+                    if any(len(group) > 1 for group in groups.values()):
+                        chosen = _choose_team_draw_batch_order(host, draws, final)
+                        if chosen is None:
+                            return
+                        draws = order_turn_draws(host, draws, chosen)
     current, remaining = draws[0], draws[1:]
     begin_draw_sequence(
         host,
@@ -987,6 +1109,7 @@ def resume_after_draw(
             continuation=(
                 resume.after or DrawResume.none()
             ).to_dict(),
+            _team_ordered=True,
         )
         return
     raise DrawError(f"Unsupported post-draw continuation {resume.kind!r}")

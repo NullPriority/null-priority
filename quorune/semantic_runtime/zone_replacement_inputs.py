@@ -465,10 +465,18 @@ def source_local_zone_replacement_effects(host, registry, record, card, subject,
     if not _destination_allows_source_local_inspection(host, card, subject):
         return ()
     accepted = {*SELF_GRAVEYARD_REPLACEMENT_HANDLERS, MADNESS_REPLACEMENT_HANDLER_ID, OPPONENT_DISCARD_ENTRY_HANDLER}
+    prospective_kwargs = (
+        {
+            "prospective_zone": "battlefield",
+            "prospective_controller": subject.destination_controller,
+        }
+        if subject.destination == "battlefield" and not getattr(card, "face_down", False)
+        else {}
+    )
     effects = []
     for program in programs:
         if (not program_matches_face(record, program, card)
-                or not program_static_component_is_applicable(host, program, card)):
+                or not program_static_component_is_applicable(host, program, card, **prospective_kwargs)):
             continue
         for index, descriptor in enumerate(program.handlers):
             if descriptor.get("handler_id") in accepted:
