@@ -41,6 +41,9 @@ def temporary_keyword_removal_template(text,*,source_name,source_is_permanent,so
     if removed is None or added is None or not removed or set(removed).intersection(added):return None
     if body.casefold() == "permanents your opponents control lose hexproof and indestructible":
         selection, schema = {"predicate": opponent_permanent_keyword_removal_query().to_dict()}, None
+    elif body.casefold() == "all creatures and vehicles lose indestructible":
+        from .qualified_destruction_queries import creatures_and_vehicles_query
+        selection, schema = {"predicate": creatures_and_vehicles_query().to_dict()}, None
     else:
         selected = _subject(parsed['subject'], source_name=source_name, source_is_permanent=source_is_permanent,
                             source_card_types=source_card_types)
