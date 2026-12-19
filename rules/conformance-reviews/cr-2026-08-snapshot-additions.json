@@ -52,12 +52,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["rules/rule-index.json"],
-      "executable_test_ids": ["tests.test_rules_corpus.RulesCorpusTests.test_current_snapshot_indexes_august_additions_and_multi_letter_rule"],
+      "implementation_components": [
+        "rules/rule-index.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_current_snapshot_indexes_august_additions_and_multi_letter_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-action heading; CR 701.70a owns the behavior."]
+      "notes": [
+        "Keyword-action heading; CR 701.70a owns the behavior."
+      ]
     },
     {
       "rule_id": "701.70a",
@@ -107,12 +113,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["rules/rule-index.json"],
-      "executable_test_ids": ["tests.test_rules_corpus.RulesCorpusTests.test_current_snapshot_indexes_august_additions_and_multi_letter_rule"],
+      "implementation_components": [
+        "rules/rule-index.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_current_snapshot_indexes_august_additions_and_multi_letter_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-ability heading; CR 702.195a-c own the behavior."]
+      "notes": [
+        "Keyword-ability heading; CR 702.195a-c own the behavior."
+      ]
     },
     {
       "rule_id": "702.195a",
@@ -192,7 +204,7 @@
       "rule_id": "702.195c",
       "rule_text_sha256": "4a825744ab8cbab973b6bc227c861c6727cbed145bf51bdcdc8b6c4c90d149cb",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -205,7 +217,12 @@
       "executable_test_ids": [
         "tests.test_enduring_story.EnduringStoryTests.test_two_holders",
         "tests.test_enduring_story.EnduringStoryTests.test_third_qualifying_source_acquires_story_before_its_two_entry_triggers",
-        "tests.test_enduring_story.EnduringStoryTests.test_three_qualifying_permanents_without_storied_do_not_acquire_designation"
+        "tests.test_enduring_story.EnduringStoryTests.test_three_qualifying_permanents_without_storied_do_not_acquire_designation",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_fili_threshold_entry_applies_pump_before_power_triggers",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_fili_below_threshold_stays_two_power_for_triggers",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_ori_self_pump_gates_power_four_entry_trigger",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_ori_below_threshold_does_not_trigger_power_four",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_acquisition_invalidates_characteristic_reads"
       ],
       "required_scenarios": [
         "positive",
@@ -216,13 +233,16 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "A characteristic dependent on the newly acquired marker must independently gate a preceding event trigger. Continuous reapplication and trigger discovery ordering still need that witness."
-      ],
+      "blockers": [],
       "notes": [
-        "Acquisition invalidates characteristic reads. The represented trigger multiplier sees the new marker on the threshold-crossing entry."
+        "Promoted by B9w11: closed the final CR 702.195c interaction witness live with zero engine edits required.",
+        "When F\u00edli the Pathfinder (2/2, Storied, team +1/+1 while enduring story) enters as the 3rd qualifying permanent, enduring story is acquired and characteristic reads are invalidated before trigger discovery: F\u00edli enters at 3/3 (and its 2/2 Dwarf token enters at 3/3), firing Generic History Entry Power Observer (power>=3) twice and never firing Generic Small Entry Observer (power<=2), with exact replay.",
+        "Negative control with only 1 prior qualifying permanent keeps enduring story off, F\u00edli at 2/2, firing Generic Small Entry Observer and not Generic History Entry Power Observer.",
+        "Self-pump variant with Ori, Keeper of Songs (3/3, Storied, self +1/+0 while enduring story) enters at 4/3 as the 3rd qualifying permanent and triggers Outcaster Trailblazer (power>=4) once; negative control stays 3/3 and draws 0 cards.",
+        "Verified live: tests.test_rules_b9w11_tail_sweep (8/8 OK) and tests.test_enduring_story (6/6 OK)."
       ]
     },
     {
@@ -232,12 +252,37 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.state_based_execution.commit_state_based_principal_changes", "quorune.rules.player_speed_state.controlled_start_engines_players", "quorune.rules.player_speed_state.start_player_speeds", "quorune.rules.player_speed_model.player_speed"],
-      "executable_test_ids": ["tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_control_change_starts_new_controller_without_moving_old_speed", "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_start_and_damage_trigger_increment_only_once_own_turn_and_replay", "tests.test_player_speed.PlayerSpeedRuntimeTests.test_missing_start_engines_handler_skips_battlefield_reads", "tests.test_player_speed.PlayerSpeedRuntimeTests.test_speed_uses_control_before_simultaneous_owner_departure", "tests.test_player_speed.PlayerSpeedRuntimeTests.test_start_once_per_controller_across_duplicate_and_phased_markers"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "implementation_components": [
+        "quorune.state_based_execution.commit_state_based_principal_changes",
+        "quorune.rules.player_speed_state.controlled_start_engines_players",
+        "quorune.rules.player_speed_state.start_player_speeds",
+        "quorune.rules.player_speed_model.player_speed"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_control_change_starts_new_controller_without_moving_old_speed",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_start_and_damage_trigger_increment_only_once_own_turn_and_replay",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_missing_start_engines_handler_skips_battlefield_reads",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_speed_uses_control_before_simultaneous_owner_departure",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_start_once_per_controller_across_duplicate_and_phased_markers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["A rotated active seat, duplicate markers, phased marker and existing zero distinguish eligibility and ordering across consecutive checks. The controller starts before a departing owner removes its permanent. Control changes and exact replay exercise the same initializer. This case covers initialization only."]
+      "notes": [
+        "A rotated active seat, duplicate markers, phased marker and existing zero distinguish eligibility and ordering across consecutive checks. The controller starts before a departing owner removes its permanent. Control changes and exact replay exercise the same initializer. This case covers initialization only."
+      ]
     }
   ]
 }
