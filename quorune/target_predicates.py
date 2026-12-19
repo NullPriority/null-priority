@@ -56,8 +56,10 @@ def _relative_power_matches(
     group: TargetGroup,
     row: Mapping[str, Any],
 ) -> bool:
+    from .selection.target_query import is_face_down_exile
+
     card = row.get("card")
-    if not isinstance(card, CardInstance):
+    if not isinstance(card, CardInstance) or is_face_down_exile(card):
         return False
     try:
         condition = bound_relative_power_condition(group.predicate, group.resolution_condition)
