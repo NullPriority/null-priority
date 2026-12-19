@@ -92,6 +92,13 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         if result[0] is not None:
             return ("controller-end-step-self-return-v1", result[1], None,
                     (FIXED_SELF_RETURN_MECHANIC,)), False
+    if ((binding.event.value, binding.variant, binding.active_zone) ==
+            ("creature.blocks", "this_creature_blocks", "battlefield") and body == binding.body
+            and body.replace("’", "'").casefold().removesuffix(".") == "return it to its owner's hand"):
+        from .self_return_templates import FIXED_SELF_RETURN_MECHANIC
+
+        return ("source-blocks-self-return-v1", ({"op": "bounce", "card": "$source.zone_object"},), None,
+                (FIXED_SELF_RETURN_MECHANIC,)), False
     if (binding.variant == "source_or_equipped_attack_power" and body == binding.body
             and " ".join(body.replace("’", "'").split()).casefold() ==
             "add an amount of {g} equal to its power. until end of turn, you don't lose this mana as steps and phases end."):
@@ -110,6 +117,29 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
             if power or toughness:
                 return (
                     "source-or-equipped-attack-stats-v1",
+                    ({
+                        "op": "apply_source_characteristics_until_end_of_turn",
+                        "card": "$event.permanent_object",
+                        "power_delta": power,
+                        "toughness_delta": toughness,
+                        "keywords": [],
+                    },),
+                    None,
+                    ("continuous-effect-engine",),
+                ), False
+    if (binding.event.value == "creature.becomes_blocked"
+            and binding.variant == "a_creature_you_control_becomes_blocked"
+            and body == binding.body):
+        pump = re.fullmatch(
+            r"it gets \+(?P<power>[0-9]+)/\+(?P<toughness>[0-9]+) until end of turn\.",
+            " ".join(body.split()),
+            re.IGNORECASE,
+        )
+        if pump is not None:
+            power, toughness = int(pump["power"]), int(pump["toughness"])
+            if power or toughness:
+                return (
+                    "controlled-blocked-creature-stats-v1",
                     ({
                         "op": "apply_source_characteristics_until_end_of_turn",
                         "card": "$event.permanent_object",
@@ -1770,7 +1800,13 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
         return discard
     specialized = fixed_source_combat_growth_effect_template(body, event=binding.event.value, variant=binding.variant)
     if specialized[0] is not None:return specialized,True
-    if binding.event.value.endswith('.self') or binding.variant in {'source_attacks','this_creature_blocks','this_creature_becomes_blocked','source_public_tap_state_transition','source_dealt_damage','source_turned_face_up'}:
+    from ..continuous_conditions import FixedPublicStateConditionKind
+    _source_state_cond = (
+        binding.event.value == "step.begin"
+        and getattr(binding.public_state_condition, "kind", None)
+        is FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY
+    )
+    if _source_state_cond or binding.event.value.endswith('.self') or binding.variant in {'source_attacks','this_creature_blocks','this_creature_becomes_blocked','source_public_tap_state_transition','source_dealt_damage','source_turned_face_up'}:
         from .source_self_effect_templates import normalized_source_result_body, pin_source_result_incarnation, _source_self_counter_payment
         payment=_source_self_counter_payment(body,card_name=card_name,compile_effect=effect_template)
         if payment is not None:return payment,True

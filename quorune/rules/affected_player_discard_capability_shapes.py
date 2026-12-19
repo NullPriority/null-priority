@@ -361,7 +361,7 @@ def fixed_context_player_discard_node_capabilities(*, effects, target_schema, me
         return ()
     effect = effects[0]
     context_amount = effect.get("count") == "$context.amount"
-    if (effect.get("players") not in (["$context.player"], ["$context.target"], ["$context.defending_player"])
+    if (effect.get("players") not in (["$context.player"], ["$context.target"], ["$context.defending_player"], ["$context.previous_controller"])
             or (context_amount and effect.get("players") != ["$context.target"])
             or (not context_amount and (type(effect.get("count")) is not int or effect.get("count") not in {1, 2, 3}))):
         return ()
@@ -426,6 +426,8 @@ def is_closed_fixed_bound_discard_program(program):
     if players==['$context.defending_player']:
         from .event_player_result_shapes import _event_player_reference_is_closed
         return _event_player_reference_is_closed(program,'$context.defending_player')
+    if players==['$context.previous_controller']:
+        return program.event == 'creature.dies'
     if players == ["$context.target"]:
         from ..native_rules import native
         if program.effects[-1].get("count") == "$context.amount":

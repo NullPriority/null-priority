@@ -389,10 +389,11 @@ def damage_player_discard_result(binding, body: str):
 
 def defending_player_discard_result(binding,body):
     from .event_player_results import _event_player
-    match=re.fullmatch(r'defending player discards? (?P<body>.+)',body,re.I)
+    match=re.fullmatch(r'(?P<subject>defending player|its controller) discards? (?P<body>.+)',body,re.I)
     if match is None:return None
-    player=_event_player(binding,'defending player')
-    if player is None:return None
+    subject=match['subject'].casefold()
+    player=_event_player(binding,subject)
+    if player is None or (subject=='its controller' and player!='$context.previous_controller'):return None
     template=fixed_controller_discard_effect_template('Discard '+match['body'])
     if template is None or template.count>3:return None
     effect=deepcopy(dict(template.effects[0]));effect['players']=[player]

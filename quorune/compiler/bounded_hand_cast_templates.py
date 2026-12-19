@@ -65,16 +65,31 @@ def damaged_player_hand_cast_trigger_result(binding, body):
     if ((binding.event.value, binding.variant, binding.active_zone)
             != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
             or body != binding.body
-            or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION
-            or re.fullmatch(
-                r"Look at that player['’]s hand\. You may cast a spell from among those cards "
-                r"without paying its mana cost\.", " ".join(body.split()), re.I,
-            ) is None):
+            or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION):
         return None
-    return (
-        "damaged-player-inspected-hand-cast-v1", (damaged_player_hand_cast_effect(),),
-        None, (BOUNDED_HAND_CAST_MECHANIC,),
-    ), True
+    normalized = " ".join(body.split())
+    if re.fullmatch(
+        r"Look at that player['’]s hand\. You may cast a spell from among those cards "
+        r"without paying its mana cost\.", normalized, re.I,
+    ) is not None:
+        return (
+            "damaged-player-inspected-hand-cast-v1", (damaged_player_hand_cast_effect(),),
+            None, (BOUNDED_HAND_CAST_MECHANIC,),
+        ), True
+    if re.fullmatch(
+        r"You may look at that player['’]s hand\. If you do, you may cast a spell from among "
+        r"those cards without paying its mana cost\.", normalized, re.I,
+    ) is not None:
+        from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
+
+        wrapped = FixedOptionalEffectTemplate(
+            "damaged-player-inspected-hand-cast-v1",
+            (damaged_player_hand_cast_effect(),),
+            None,
+            (FIXED_OPTIONAL_EFFECT_MECHANIC, BOUNDED_HAND_CAST_MECHANIC),
+        )
+        return wrapped.compiled(), True
+    return None
 
 
 def own_combat_hand_cast_trigger_result(binding, body):

@@ -85,7 +85,7 @@ def _occurrence_player(event,condition,variant,subject):
     elif event in {'card.discarded', 'permanent.sacrificed'}:player='$context.previous_controller'
     elif event in {'land.enter','creature.enter','permanent.enter','artifact.enter','enchantment.enter'}:player='$context.controller'
     elif event=='creature.dies':player='$context.previous_controller'
-    elif event in {LAND_PLAY_EVENT,'spell.cast','card.drawn','player.scried','player.surveilled'}:
+    elif event in {LAND_PLAY_EVENT,'spell.cast','card.drawn','card.second_draw','player.scried','player.surveilled'}:
         player='$context.player'
     else:
         player = native.DamageEventBindings.player_recipient(event, condition)

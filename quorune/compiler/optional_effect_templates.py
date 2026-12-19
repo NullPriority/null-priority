@@ -22,7 +22,7 @@ EffectCompiler = Callable[[str], CompiledEffectTemplate | None]
 
 _OPTIONAL_EFFECT = re.compile(r"you may (?P<body>.+)", re.IGNORECASE)
 _OPTIONAL_HAVE_RESULT = re.compile(
-    r"have (?P<subject>this (?:creature|artifact|enchantment|permanent)|target [^,.]+?) "
+    r"have (?P<subject>this (?:creature|artifact|enchantment|land|permanent|planeswalker)|target [^,.]+?) "
     r"(?P<verb>deal|gain|get|lose|draw|discard|mill) (?P<result>.+)", re.IGNORECASE,
 )
 
