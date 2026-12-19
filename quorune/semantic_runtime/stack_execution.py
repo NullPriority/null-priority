@@ -34,6 +34,15 @@ def execute_stack_counter(host, intent: CounterStackIntent) -> None:
             actor=intent.actor, reason=intent.reason,
         )
         return
+    if intent.ability_source_destroy is not None:
+        from ..stack_counter import counter_ability_with_source_destroy
+
+        counter_ability_with_source_destroy(
+            host, intent.stack_ref, source=intent.ability_source_destroy,
+            actor=intent.actor, reason=intent.reason,
+            replacement_selections=intent.replacement_selections,
+        )
+        return
     if intent.counter_destination is not None:
         from ..stack_counter import counter_stack_item
         from ..zone_trigger_events import COUNTER_SPELLJACK_DESTINATION, COUNTER_SUSPEND_DESTINATION

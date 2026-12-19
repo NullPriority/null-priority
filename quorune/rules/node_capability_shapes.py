@@ -628,13 +628,17 @@ def targeted_counter_node_capabilities(
 ) -> tuple[str, ...]:
     """Return capabilities only for the closed direct stack-counter grammar."""
 
-    from ..stack_counter import COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD, COUNTERED_ABILITY_SOURCE_LOSS_FIELD
+    from ..stack_counter import (
+        COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD, COUNTERED_ABILITY_SOURCE_DESTROY_FIELD,
+        COUNTERED_ABILITY_SOURCE_LOSS_FIELD,
+    )
 
     from .stack_counter_name_scan import COUNTER_NAME_SCAN_OPERATION
 
     if effects and (
         effects[0].get("op") in {"resolve_stack_counter_followup", COUNTER_NAME_SCAN_OPERATION}
         or COUNTERED_ABILITY_SOURCE_LOSS_FIELD in effects[0]
+        or COUNTERED_ABILITY_SOURCE_DESTROY_FIELD in effects[0]
         or COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD in effects[0]
     ):
         from .stack_counter_followup import stack_counter_followup_node_capabilities

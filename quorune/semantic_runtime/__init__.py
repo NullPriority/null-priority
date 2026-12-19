@@ -420,6 +420,8 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .target_become_prepared import TargetBecomePreparedHandler
     from .multi_zone_artifact_copy import MultiZoneArtifactCopyHandler
     from .ghost_vacuum import ExileGraveyardCardForGhostVacuumHandler, ReturnGhostVacuumCreaturesHandler
+    from .mass_sacrifice_reanimate_prior import MassSacrificeReanimatePriorHandler
+    from .graveyard_adventure import GrantGraveyardAdventureHandler
     from .private_hand_collections import SelectedHandEntryHandler
     from .distributed_token_creation import DistributedTokenCreationHandler
     from .exile_distributed_copy import DistributedExileCopiesHandler
@@ -448,6 +450,8 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             MultiZoneArtifactCopyHandler(),
             ExileGraveyardCardForGhostVacuumHandler(),
             ReturnGhostVacuumCreaturesHandler(),
+            MassSacrificeReanimatePriorHandler(),
+            GrantGraveyardAdventureHandler(),
             SelectedHandEntryHandler(),
             CreateCompiledEmblemHandler(),
             DistributedTokenCreationHandler(),

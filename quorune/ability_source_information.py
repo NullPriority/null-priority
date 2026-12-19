@@ -17,8 +17,10 @@ QUALIFIED_COPY_SOURCE_FILTERS = frozenset({
 })
 ACTIVATED_PUBLIC_PERMANENT_SOURCE_FILTER = "activated_artifact_creature_enchantment_land_source"
 ACTIVATED_PUBLIC_PERMANENT_SOURCE_TYPES = frozenset({"artifact", "creature", "enchantment", "land"})
+ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER = "artifact_or_enchantment_ability_source"
 ABILITY_SOURCE_FILTERS = frozenset({
     "activated_artifact_source", "noncreature_ability_source", ACTIVATED_PUBLIC_PERMANENT_SOURCE_FILTER,
+    ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER,
     *QUALIFIED_COPY_SOURCE_FILTERS,
 })
 

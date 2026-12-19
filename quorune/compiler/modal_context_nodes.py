@@ -152,6 +152,107 @@ def _bind_bounded_counter_removal_modes(node, target_schema):
     return replace(node, runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))))
 
 
+def _reflexive_modal_attack_node(
+    *, node_id, rows, oracle_text, card_name, effect_template,
+    capability_registry, capability_profile,
+):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..fixed_effect_payment import FIXED_EFFECT_PAYMENT_MECHANIC
+    from ..reflexive_trigger_model import (
+        MODAL_REFLEXIVE_PROGRAM_VERSION, REFLEXIVE_PAYMENT_MECHANIC, ReflexiveTriggerProgram,
+    )
+    from ..rules.reflexive_payment_shapes import reflexive_payment_node_capabilities
+    from .dependency_gate import explicit_capabilities_gate
+    from .fixed_effect_payment_templates import fixed_effect_payment_spec
+    from .ir_model import OracleNode, OracleResidual
+    from .source_self_effect_templates import pin_source_result_incarnation
+
+    header = " ".join(rows[0][1].replace("’", "'").split())
+    if header.casefold() != "whenever you attack, you may sacrifice another creature. when you do, choose two —":
+        return None
+    payment = fixed_effect_payment_spec("sacrifice another creature")
+    if payment is None or payment.kind != "sacrifice":
+        return None
+    synthetic_rows = ((rows[0][0], "Choose two —", rows[0][2]), *rows[1:])
+
+    def compile_branch(body: str):
+        return pin_source_result_incarnation(effect_template(body, card_name=card_name))
+
+    modal = fixed_nonrepeating_modal_template(synthetic_rows, compile_effect=compile_branch)
+    if modal is None or modal.minimum_modes != 2 or modal.maximum_modes != 2:
+        return None
+    _template, _modal_effects, modal_schema, modal_mechanics = modal.compiled()
+    child = ReflexiveTriggerProgram(
+        effects=(),
+        target_schema=modal_schema,
+        mechanic_ids=modal_mechanics,
+        schema_version=MODAL_REFLEXIVE_PROGRAM_VERSION,
+    )
+    payment_effect = {
+        "op": "offer_optional_mana_payment",
+        "schema_version": 4,
+        "player": "$controller",
+        "payment": payment.to_dict(),
+        "reflexive_program": child.to_dict(),
+    }
+    outer_mechanics = tuple(dict.fromkeys((
+        "cr-603-handling-triggered-abilities",
+        "trigger-event-normalized-public-action",
+        FIXED_EFFECT_PAYMENT_MECHANIC,
+        REFLEXIVE_PAYMENT_MECHANIC,
+        *modal_mechanics,
+    )))
+    required = reflexive_payment_node_capabilities(
+        effects=(payment_effect,),
+        target_schema=None,
+        mechanic_ids=outer_mechanics,
+    )
+    if not required:
+        return None
+    deps = tuple(sorted({*required, "trigger.effect.fixed_event", "trigger.event.normalized_public_action"}))
+    gate = explicit_capabilities_gate(
+        deps, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
+    block_text = oracle_text[span.start : span.end]
+    residuals = (
+        (OracleResidual(
+            residual_id="r1",
+            kind="dependency_contract",
+            text=block_text,
+            span=span,
+            material=True,
+            reason="reflexive modal attack trigger depends on untrusted rules dependencies",
+            blockers=gate.blockers,
+        ),)
+        if gate.blockers
+        else ()
+    )
+    closure = gate.closure
+    node = OracleNode(
+        node_id=node_id,
+        kind="triggered_ability",
+        text=block_text,
+        span=span,
+        active_zone="battlefield",
+        event="creature.attacks",
+        event_condition={"field": "controller", "op": "eq", "value": "$source.controller"},
+        effects=(payment_effect,),
+        target_schema=None,
+        lowerable=True,
+        exact=not residuals,
+        template_id="reflexive-sacrifice-another-choose-two-attack-v1",
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=outer_mechanics,
+        residual_ids=tuple(r.residual_id for r in residuals),
+        capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+    return (node,), residuals
+
+
 def _tapped_land_entry_modal_node(*, node_id, rows, oracle_text, capability_registry, capability_profile):
     from ..native_rules import native
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
@@ -247,6 +348,13 @@ def _context_node(
     activated_or_event_node: NodeCompiler,
     trigger_node: NodeCompiler,
 ) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
+    if reflexive_attack := _reflexive_modal_attack_node(
+        node_id=node_id, rows=rows, oracle_text=oracle_text, card_name=card_name,
+        effect_template=effect_template,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return reflexive_attack
+
     if tapped_land := _tapped_land_entry_modal_node(
         node_id=node_id, rows=rows, oracle_text=oracle_text,
         capability_registry=capability_registry, capability_profile=capability_profile,

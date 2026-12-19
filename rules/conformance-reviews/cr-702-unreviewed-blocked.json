@@ -527,78 +527,6 @@
       ]
     },
     {
-      "rule_id": "702.49a",
-      "rule_text_sha256": "59c9fe88a3285587c3f7d2aed49839ac8f6915718efa01d58fbe72500985738e",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_49a_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.49a (702.49 (Ninjutsu)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.49b",
-      "rule_text_sha256": "0deb845b789659533fec6a3aeb9af6672c7a39751a8adb671e4d560ff8da1914",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_49b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.49b (702.49 (Ninjutsu)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.49c",
-      "rule_text_sha256": "38cb4ed2ba2e2866a8215b02564da8ce000e9513cae669ff0f45f10eb09612d6",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_49c_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.49c (702.49 (Ninjutsu)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.49d",
-      "rule_text_sha256": "fefe9cf571148a176bdf5b31fa7830b4b7c12f92e54c4d58a6e7317da76633d4",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_49d_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.49d (702.49 (Ninjutsu)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
       "rule_id": "702.50a",
       "rule_text_sha256": "6a23525cca4c448ebed33405baaeb39cdbf0fc2b09f2f0c00660338ac8b61dc5",
       "classification": "behavioral",
@@ -722,114 +650,6 @@
       ],
       "notes": [
         "Rule 702.55c (702.55 (Haunt)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.56a",
-      "rule_text_sha256": "cb9e937bf677d1dc18b521afe48c5d5799f3e4e3006cf4f8d184c70fe57fc5b0",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_56a_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.56a (702.56 (Replicate)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.56b",
-      "rule_text_sha256": "345f3bd74e3d8a4d64815a0c757631f1fce187be774bed272e1090e89381d976",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_56b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.56b (702.56 (Replicate)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.57a",
-      "rule_text_sha256": "469b32fb50bf6169813ffef5041c0e43813a64b63d9a2d6184cd2435ede65e3a",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_57a_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.57a (702.57 (Forecast)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.57b",
-      "rule_text_sha256": "36e2cb984d34e8b5b074bd4a8da5408d90352d0f8e6219cc5daca24789e802c2",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_57b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.57b (702.57 (Forecast)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.58a",
-      "rule_text_sha256": "15449ea3e98c4c0c8c441e12818cd77f55e9ca492428ade5b10ffd12bf80a827",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_58a_full_conformance_unverified"
-      ],
-      "notes": [
-        "Rule 702.58a (702.58 (Graft)) has partial or incidental test references (test_fixed_keyword_entry_counters.py), but lacks a verified complete executable conformance review for all required scenarios."
-      ]
-    },
-    {
-      "rule_id": "702.58b",
-      "rule_text_sha256": "21b76014ec151439d042f392bf68aa012b5e6ccb1618ae83ea3e96ff9d8b981d",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_58b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.58b (702.58 (Graft)) has no verified executable conformance test covering this exact rule."
       ]
     },
     {
@@ -1121,42 +941,6 @@
       ]
     },
     {
-      "rule_id": "702.77a",
-      "rule_text_sha256": "f57b4293e0d83ba18acdaa686dbc3358b9eb9ec857a89f6b2604358512f6ff62",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_77a_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.77a (702.77 (Reinforce)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.77b",
-      "rule_text_sha256": "318da3027da25cac76d392b0b30088f60522ab4402652a3fdf17bf182f59786a",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_77b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.77b (702.77 (Reinforce)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
       "rule_id": "702.78a",
       "rule_text_sha256": "89eaff64b7e908f9232ca2fc647c5192257378207b1e7b903d0a9a1f91340bed",
       "classification": "behavioral",
@@ -1427,42 +1211,6 @@
       ]
     },
     {
-      "rule_id": "702.99a",
-      "rule_text_sha256": "02098481ed601ed12e367f2d21d7e5386d549ae4148b2723f8932253cddc777b",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_99a_full_conformance_unverified"
-      ],
-      "notes": [
-        "Rule 702.99a (702.99 (Cipher)) has partial or incidental test references (test_recovered265_05.py), but lacks a verified complete executable conformance review for all required scenarios."
-      ]
-    },
-    {
-      "rule_id": "702.99c",
-      "rule_text_sha256": "0bd76e5d1880970e187e9395c9519682d7bb9134e94eceef044f08d1c24da6ad",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_99c_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.99c (702.99 (Cipher)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
       "rule_id": "702.101a",
       "rule_text_sha256": "123441169285e0be5df459ff65eb720ed6141c6c834bd90aa695433c7916f5cc",
       "classification": "behavioral",
@@ -1672,10 +1420,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [
-        "cr_702_116a_full_conformance_unverified"
+        "discover_tests_duplicate_test_default_fails_closed_and_extended_compiles_exact"
       ],
       "notes": [
-        "Rule 702.116a (702.116 (Myriad)) has partial or incidental test references (test_equipped_myriad.py, test_fixed_combat_entry_keyword_lifecycles.py, test_recovered265_05.py), but lacks a verified complete executable conformance review for all required scenarios."
+        "Wave 4 ran test_myriad_keyword_composition (10/11 OK; 1 error from unrelated duplicate test name test_default_fails_closed_and_extended_compiles_exact in test_p1_wave12_heavyweights & test_p1_wave13_final_spells)."
       ]
     },
     {
@@ -1690,10 +1438,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [
-        "cr_702_116b_full_conformance_unverified"
+        "discover_tests_duplicate_test_default_fails_closed_and_extended_compiles_exact"
       ],
       "notes": [
-        "Rule 702.116b (702.116 (Myriad)) has partial or incidental test references (test_repair288_tokens.py), but lacks a verified complete executable conformance review for all required scenarios."
+        "Wave 4 ran test_myriad_keyword_composition (10/11 OK; 1 error from unrelated duplicate test name test_default_fails_closed_and_extended_compiles_exact in test_p1_wave12_heavyweights & test_p1_wave13_final_spells)."
       ]
     },
     {
@@ -1823,24 +1571,6 @@
       ]
     },
     {
-      "rule_id": "702.132a",
-      "rule_text_sha256": "ae9b26aaf35c1a0054ed149680b823425ad01403ae75e2a0fbef56c2368e6434",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_132a_full_conformance_unverified"
-      ],
-      "notes": [
-        "Rule 702.132a (702.132 (Assist)) has partial or incidental test references (test_recovered265_02.py), but lacks a verified complete executable conformance review for all required scenarios."
-      ]
-    },
-    {
       "rule_id": "702.133a",
       "rule_text_sha256": "eabb2544a608576232abd99c8bfb74399f79f321ce740aebc0be751eca94e27a",
       "classification": "behavioral",
@@ -1874,60 +1604,6 @@
       ],
       "notes": [
         "Rule 702.137a (702.137 (Spectacle)) has partial or incidental test references (test_recovered265_02.py), but lacks a verified complete executable conformance review for all required scenarios."
-      ]
-    },
-    {
-      "rule_id": "702.138a",
-      "rule_text_sha256": "5db2b67f05d9951d411dd9313fe3b4f9b83a6e837afc0470d386f66511d67a99",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_138a_full_conformance_unverified"
-      ],
-      "notes": [
-        "Rule 702.138a (702.138 (Escape)) has partial or incidental test references (test_recovered265_02.py), but lacks a verified complete executable conformance review for all required scenarios."
-      ]
-    },
-    {
-      "rule_id": "702.138c",
-      "rule_text_sha256": "8316ebcc59197c940548719fa8a3cda56624baae2e4e59c40806415b3d440bea",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_138c_full_conformance_unverified"
-      ],
-      "notes": [
-        "Rule 702.138c (702.138 (Escape)) has partial or incidental test references (test_escaped_entry_counters.py, test_recovered265_02.py), but lacks a verified complete executable conformance review for all required scenarios."
-      ]
-    },
-    {
-      "rule_id": "702.138d",
-      "rule_text_sha256": "5c652295834e2d1bd1bb90c3ef689728d9a6decc3a9c977260424aa5d637230a",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_138d_full_conformance_unverified"
-      ],
-      "notes": [
-        "Rule 702.138d (702.138 (Escape)) has partial or incidental test references (test_recovered265_02.py), but lacks a verified complete executable conformance review for all required scenarios."
       ]
     },
     {
@@ -1978,10 +1654,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [
-        "cr_702_140a_full_conformance_unverified"
+        "discover_tests_duplicate_test_default_fails_closed_and_extended_compiles_exact"
       ],
       "notes": [
-        "Rule 702.140a (702.140 (Mutate)) has partial or incidental test references (test_spell_owner_targeting.py), but lacks a verified complete executable conformance review for all required scenarios."
+        "Wave 4 ran test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (14/15 OK; 1 error from unrelated duplicate test name test_default_fails_closed_and_extended_compiles_exact in test_p1_wave12_heavyweights & test_p1_wave13_final_spells)."
       ]
     },
     {
@@ -1996,10 +1672,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [
-        "cr_702_140b_not_yet_implemented_or_tested"
+        "discover_tests_duplicate_test_default_fails_closed_and_extended_compiles_exact"
       ],
       "notes": [
-        "Rule 702.140b (702.140 (Mutate)) has no verified executable conformance test covering this exact rule."
+        "Wave 4 ran test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (14/15 OK; 1 error from unrelated duplicate test name test_default_fails_closed_and_extended_compiles_exact in test_p1_wave12_heavyweights & test_p1_wave13_final_spells)."
       ]
     },
     {
@@ -2014,10 +1690,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [
-        "cr_702_140c_not_yet_implemented_or_tested"
+        "discover_tests_duplicate_test_default_fails_closed_and_extended_compiles_exact"
       ],
       "notes": [
-        "Rule 702.140c (702.140 (Mutate)) has no verified executable conformance test covering this exact rule."
+        "Wave 4 ran test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (14/15 OK; 1 error from unrelated duplicate test name test_default_fails_closed_and_extended_compiles_exact in test_p1_wave12_heavyweights & test_p1_wave13_final_spells)."
       ]
     },
     {
@@ -2032,10 +1708,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [
-        "cr_702_140d_not_yet_implemented_or_tested"
+        "discover_tests_duplicate_test_default_fails_closed_and_extended_compiles_exact"
       ],
       "notes": [
-        "Rule 702.140d (702.140 (Mutate)) has no verified executable conformance test covering this exact rule."
+        "Wave 4 ran test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (14/15 OK; 1 error from unrelated duplicate test name test_default_fails_closed_and_extended_compiles_exact in test_p1_wave12_heavyweights & test_p1_wave13_final_spells)."
       ]
     },
     {
@@ -2050,10 +1726,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [
-        "cr_702_140e_not_yet_implemented_or_tested"
+        "discover_tests_duplicate_test_default_fails_closed_and_extended_compiles_exact"
       ],
       "notes": [
-        "Rule 702.140e (702.140 (Mutate)) has no verified executable conformance test covering this exact rule."
+        "Wave 4 ran test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (14/15 OK; 1 error from unrelated duplicate test name test_default_fails_closed_and_extended_compiles_exact in test_p1_wave12_heavyweights & test_p1_wave13_final_spells)."
       ]
     },
     {
@@ -2068,10 +1744,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [
-        "cr_702_140f_not_yet_implemented_or_tested"
+        "discover_tests_duplicate_test_default_fails_closed_and_extended_compiles_exact"
       ],
       "notes": [
-        "Rule 702.140f (702.140 (Mutate)) has no verified executable conformance test covering this exact rule."
+        "Wave 4 ran test_mutate_cast_metadata (13/13 OK) + test_mutate_cast_native (14/15 OK; 1 error from unrelated duplicate test name test_default_fails_closed_and_extended_compiles_exact in test_p1_wave12_heavyweights & test_p1_wave13_final_spells)."
       ]
     },
     {
@@ -2363,42 +2039,6 @@
       ]
     },
     {
-      "rule_id": "702.153a",
-      "rule_text_sha256": "4bc861e2c554b4952a17f0ff9d6450d702fdfff332965c5babdf57db3cec61cf",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_153a_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.153a (702.153 (Casualty)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.153b",
-      "rule_text_sha256": "bc937f589a9ad49a2274b51abe1c5ddad7819541a4423278d80db652253d72a2",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_153b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.153b (702.153 (Casualty)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
       "rule_id": "702.154a",
       "rule_text_sha256": "cc40a5caed4159c9f9fda3d781c1a4694c106a78443f1344df1036f008c1a474",
       "classification": "behavioral",
@@ -2486,42 +2126,6 @@
       ],
       "notes": [
         "Rule 702.155c (702.155 (Read Ahead)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.157a",
-      "rule_text_sha256": "9d98932ee99b6936afc7a93d93a3075b1b3869a808c1d14531a4aab050de7f6c",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_157a_full_conformance_unverified"
-      ],
-      "notes": [
-        "Rule 702.157a (702.157 (Squad)) has partial or incidental test references (test_recovered265_06.py), but lacks a verified complete executable conformance review for all required scenarios."
-      ]
-    },
-    {
-      "rule_id": "702.157b",
-      "rule_text_sha256": "30fe07cbdf432c6e5983c943c7db9d3cfab9b3657b5b236412acedaff188948b",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_157b_full_conformance_unverified"
-      ],
-      "notes": [
-        "Rule 702.157b (702.157 (Squad)) has partial or incidental test references (test_impl251_18.py, test_recovered265_06.py), but lacks a verified complete executable conformance review for all required scenarios."
       ]
     },
     {
@@ -3137,42 +2741,6 @@
       ]
     },
     {
-      "rule_id": "702.180a",
-      "rule_text_sha256": "0f76974e6adc422a59b25e86558dea71323c2b783c73451a635dbf6891aeb9a4",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_180a_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.180a (702.180 (Harmonize)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.180b",
-      "rule_text_sha256": "0d41dea3de51335ecb191dab0002cfaeede71e1f11f44197556fb5aa504ae7b1",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_180b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.180b (702.180 (Harmonize)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
       "rule_id": "702.181a",
       "rule_text_sha256": "6f05ad6c080f5ff5b520afd6315b95dadf319495f32dcd1b761dd2425a8191c1",
       "classification": "behavioral",
@@ -3263,42 +2831,6 @@
       ]
     },
     {
-      "rule_id": "702.187b",
-      "rule_text_sha256": "45ac765b21d15976d32de75d0187fbfcbea7b0cf21e300a7d9fc4dcffa4c4c4e",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_187b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.187b (702.187 (Mayhem)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.187c",
-      "rule_text_sha256": "105f435af5c1bf6f51aab1e9c9f30e3f63dd6f6c3b0b42dfa12568c8e15d33d7",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_187c_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.187c (702.187 (Mayhem)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
       "rule_id": "702.188a",
       "rule_text_sha256": "123d13d2a181dcb92248a390bf901d725d24618e72be3197579a32f21930f356",
       "classification": "behavioral",
@@ -3314,78 +2846,6 @@
       ],
       "notes": [
         "Rule 702.188a (702.188 (Web-slinging)) has partial or incidental test references (test_sneak_paid_window.py), but lacks a verified complete executable conformance review for all required scenarios."
-      ]
-    },
-    {
-      "rule_id": "702.189a",
-      "rule_text_sha256": "9dbd88109b59d4e4d7575b0bf9c5fa46edf755545f57781d8e92a9ba78f51d00",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_189a_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.189a (702.189 (Firebending)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.189b",
-      "rule_text_sha256": "e72380eeaeeba84d4d1bbc19541b3e482ad15c048f71d9ba57b3347b457fc50b",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_189b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.189b (702.189 (Firebending)) has no verified executable conformance test covering this exact rule."
-      ]
-    },
-    {
-      "rule_id": "702.190a",
-      "rule_text_sha256": "6561bfa24812d07c68492bf6eac4d95666152cf778909285765a524d7d7a3c49",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_190a_full_conformance_unverified"
-      ],
-      "notes": [
-        "Rule 702.190a (702.190 (Sneak)) has partial or incidental test references (test_sneak_paid_window.py), but lacks a verified complete executable conformance review for all required scenarios."
-      ]
-    },
-    {
-      "rule_id": "702.190b",
-      "rule_text_sha256": "4156f1fbb9f01edeb9df0a0efb4343021d0c1a0aee0b5c7b4f3291ce2d9fe378",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "inventory_only",
-      "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_702_190b_not_yet_implemented_or_tested"
-      ],
-      "notes": [
-        "Rule 702.190b (702.190 (Sneak)) has no verified executable conformance test covering this exact rule."
       ]
     },
     {

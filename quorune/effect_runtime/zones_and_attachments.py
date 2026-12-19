@@ -79,9 +79,16 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
         from ..rules.self_death_exile_reflexive import (
             FIELD as SELF_DEATH_EXILE_FIELD, apply_self_death_exile_reflexive,
         )
+        from ..rules.hit_counter_combat_exile import (
+            FIELD as HIT_COUNTER_EXILE_FIELD, apply_hit_counter_combat_exile,
+        )
 
         if SELF_DEATH_EXILE_FIELD in effect:
             return apply_self_death_exile_reflexive(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        if HIT_COUNTER_EXILE_FIELD in effect:
+            return apply_hit_counter_combat_exile(
                 host, effect, actor=actor, operation=op, reason=reason,
             )
     if op == "sacrifice":
@@ -937,6 +944,9 @@ def _apply_reanimate(
 
     if uses_flying_angel_warrior_reanimation(effect):
         return apply_reanimate_flying_angel_warrior(host, effect, actor=actor, reason=reason)
+    from ..rules.linked_exile_counter_reanimate import COMMIT_FIELD, apply_linked_exile_reanimate
+    if COMMIT_FIELD in effect:
+        return apply_linked_exile_reanimate(host, effect, actor=actor, reason=reason)
     if uses_reanimation_subtype_counters(effect):
         return apply_reanimation_subtype_counters(host, effect, actor=actor, reason=reason)
     if (entry_handler := reanimation_entry_handler(effect)) is not None:

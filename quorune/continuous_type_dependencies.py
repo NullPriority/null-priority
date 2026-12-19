@@ -363,7 +363,7 @@ def effects_with_live_type_recipient_scopes(
 
                         group_values = tuple(remaining.values())
                         for key, effect in remaining.items():
-                            if effect.applies.keywords_none:
+                            if effect.applies.keywords_all or effect.applies.keywords_none:
                                 deps[key].update(_ability_presence_dependency_ids(effect, group_values))
                     return deps
                 bound = bind_type_applicability_dependencies(remaining.values(), base, context, layer)

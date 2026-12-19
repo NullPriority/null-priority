@@ -44,8 +44,15 @@ def _temporary_play_permission_payload_dependencies(value: Mapping[str, Any]) ->
     from ..rules.land_play_permissions import (
         TURN_LAND_PLAY_ALLOWANCE_CAPABILITY, TURN_LAND_PLAY_ALLOWANCE_FIELD, turn_land_plays_effect_amount,
     )
+    from ..rules.library_top_turn_life_play import (
+        LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES, LIBRARY_TOP_LIFE_PLAY_TURN_FIELD,
+        validate_library_top_life_play_turn_effect,
+    )
     from ..rules.temporary_cast_timing import TEMPORARY_CAST_TIMING_FIELD, temporary_cast_timing_payload_dependencies
 
+    if LIBRARY_TOP_LIFE_PLAY_TURN_FIELD in value:
+        validate_library_top_life_play_turn_effect(value)
+        return LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES
     if TURN_LAND_PLAY_ALLOWANCE_FIELD in value:
         turn_land_plays_effect_amount(value)
         return (TURN_LAND_PLAY_ALLOWANCE_CAPABILITY,)
@@ -697,6 +704,9 @@ def _scan_typed_result_mapping(value: Mapping, *, mechanics: tuple[str, ...]) ->
         or value.get('fact') == TOKEN_CREATION_FACT
     ) else ()
     if value.get('field')==QUALIFIED_SPELL_ORDINAL_FIELD:history=(*history,*qualified_spell_ordinal_dependencies(value))
+    from ..rules.x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, first_x_cost_trigger_dependencies
+    if value.get('field') == X_COST_SPELL_NUMBER_CONTEXT:
+        history = (*history, *first_x_cost_trigger_dependencies(value))
     if history:
         return tuple(sorted({*history,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
     from ..rules.modal_node_capabilities import modal_schema_runtime_dependencies

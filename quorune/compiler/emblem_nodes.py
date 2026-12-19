@@ -56,6 +56,26 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
     else:
         from .tyvar_elf_emblem import child as elf_emblem_child
         child = elf_emblem_child(body,node_id=node_id,span=span,registry=registry,profile=profile)
+        if child is None and " ".join(body.strip().casefold().split()) == (
+            "whenever a creature dies, return it to the battlefield under your control at the beginning of the next end step."
+        ):
+            from ..rules.liliana_heretical_healer import (
+                LILIANA_EMBLEM_MECHANIC,
+                LILIANA_EMBLEM_TEMPLATE,
+                liliana_emblem_child_effect,
+                liliana_emblem_dependencies,
+                liliana_emblem_event_condition,
+            )
+            child = OracleNode(
+                node_id=node_id, kind="granted_triggered_ability", text=body, span=span,
+                active_zone="command", event="creature.dies",
+                event_condition=liliana_emblem_event_condition(),
+                lowerable=True, exact=True,
+                template_id=LILIANA_EMBLEM_TEMPLATE, effects=(liliana_emblem_child_effect(),),
+                mechanics=(LILIANA_EMBLEM_MECHANIC, "cr-603-handling-triggered-abilities"),
+                runtime_coverage=(EMBLEM_CHILD_COVERAGE,),
+                capability_dependencies=liliana_emblem_dependencies(),
+            )
         child = child or _cast_target_control_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)
         child = child or _artifact_graveyard_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)
         child = child or _artifact_animation_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)

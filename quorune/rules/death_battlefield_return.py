@@ -181,6 +181,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     from .linked_death_cast import CAPABILITY as LINKED_DEATH_CAST_CAPABILITY
 
     from .attached_death_reattachment import CAPABILITY as ATTACHED_DEATH_REATTACHMENT
+    from .liliana_heretical_healer import LILIANA_EMBLEM_CAPABILITY
     watched = (
         ("creature.dies", ATTACHED_DEATH_REATTACHMENT),
         ("creature.dies", LINKED_DEATH_TOKEN_COPY_CAPABILITY),
@@ -188,6 +189,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
         ("creature.dies", DEATH_BATTLEFIELD_RETURN_CAPABILITY),
         ("creature.dies", OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY),
         ("creature.dies", EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY),
+        ("creature.dies", LILIANA_EMBLEM_CAPABILITY),
         ("creature.dies", LINKED_DEATH_UPKEEP_CAPABILITY),
         ("creature.dies.self", GRANTED_DEATH_ROLE_RETURN_CAPABILITY),
     )

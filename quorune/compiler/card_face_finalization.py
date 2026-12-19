@@ -24,6 +24,12 @@ def finalize_card_faces(record,faces,*,material_line_for,capability_registry,cap
         faces, layout=record.layout, material_line_for=material_line_for, capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
+    from .linked_exile_counter_reanimate import compile_linked_exile_counter_reanimate_faces
+
+    faces = compile_linked_exile_counter_reanimate_faces(
+        faces, material_line_for=material_line_for, capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
     from .linked_graveyard_aura_nodes import compile_linked_graveyard_aura_faces
 
     faces = compile_linked_graveyard_aura_faces(

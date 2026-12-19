@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from ...target_source import ability_targeting_source
 from ...targets import target_plan
 from ..announced_mana_value_target import (
@@ -42,6 +44,11 @@ def bind_activation_targets(program, ability, schema, response, *, announced_x, 
         return announced_artifact_copy_target_schema(announced_x)
     if has_activation_mana_value_target(schema):
         return bind_announced_mana_value_limit(schema, announced_x, activation=True)
+    from ..liliana_heretical_healer import LILIANA_MINUS_X_SCHEMA_FIELD
+    if isinstance(schema, Mapping) and LILIANA_MINUS_X_SCHEMA_FIELD in schema:
+        bound = {k: v for k, v in schema.items() if k != LILIANA_MINUS_X_SCHEMA_FIELD}
+        bound["mana_value"] = announced_x
+        return bound
     return bind_activation_target_cardinality(ability, schema, response, target_limit=target_limit)
 
 
@@ -58,6 +65,9 @@ def activation_public_targets(host, seat, source, ability, program, schema):
     if has_activation_mana_value_target(schema):
         schema = bind_announced_mana_value_limit(schema, 0, activation=True)
         del schema["mana_value_max" if graveyard_bound or named_counter_bound else "mana_value"]
+    from ..liliana_heretical_healer import LILIANA_MINUS_X_SCHEMA_FIELD
+    if isinstance(schema, Mapping) and LILIANA_MINUS_X_SCHEMA_FIELD in schema:
+        schema = {k: v for k, v in schema.items() if k != LILIANA_MINUS_X_SCHEMA_FIELD}
     acting = ability_targeting_source(host, source)
     public = host._public_target_schema(
         seat, schema, acting_source=acting, source_ref=source.ref, announcing_targets=True,

@@ -63,8 +63,9 @@ def opposing_death_delayed_return_effect(*, version=OPPOSING_DEATH_DELAYED_RETUR
 
 
 def is_opposing_death_delayed_return(effect):
+    from .liliana_heretical_healer import LILIANA_EMBLEM_VERSION
     return effect.get("op") == REANIMATE_OPERATION and (
-        effect.get("schema_version") in (OPPOSING_DEATH_DELAYED_RETURN_VERSION, EQUIPPED_DEATH_DELAYED_RETURN_VERSION)
+        effect.get("schema_version") in (OPPOSING_DEATH_DELAYED_RETURN_VERSION, EQUIPPED_DEATH_DELAYED_RETURN_VERSION, LILIANA_EMBLEM_VERSION)
         or DEATH_BATTLEFIELD_ARRIVALS in effect and "phase" in effect
     )
 
@@ -85,6 +86,9 @@ def equipped_death_delayed_return_node_capabilities(effects, target_schema):
 
 
 def opposing_death_delayed_return_runtime_dependencies(program):
+    from .liliana_heretical_healer import LILIANA_EMBLEM_VERSION, liliana_emblem_program_dependencies
+    if any(effect.get("schema_version") == LILIANA_EMBLEM_VERSION for effect in program.effects):
+        return liliana_emblem_program_dependencies(program)
     if any(effect.get("schema_version") == EQUIPPED_DEATH_DELAYED_RETURN_VERSION for effect in program.effects):
         required = equipped_death_delayed_return_node_capabilities(program.effects, program.target_schema)
         if (not required or (program.event, program.active_zone) != ("creature.dies", "battlefield")
@@ -106,6 +110,7 @@ def opposing_death_delayed_return_runtime_dependencies(program):
 
 def validate_opposing_death_delayed_return(effect, *, required_phase=None):
     """Read a materialized occurrence or a saved return continuation."""
+    from .liliana_heretical_healer import LILIANA_EMBLEM_VERSION
     if not isinstance(effect, Mapping):
         raise ValueError("Opposing death continuation requires an instruction object")
     fields = opposing_death_delayed_return_effect().keys()
@@ -116,7 +121,7 @@ def validate_opposing_death_delayed_return(effect, *, required_phase=None):
         not fields <= effect.keys() <= fields | extras or phase not in ("schedule", "return")
         or required_phase is not None and phase != required_phase
         or effect["op"] != REANIMATE_OPERATION or type(effect["schema_version"]) is not int
-        or effect["schema_version"] not in (OPPOSING_DEATH_DELAYED_RETURN_VERSION, EQUIPPED_DEATH_DELAYED_RETURN_VERSION)
+        or effect["schema_version"] not in (OPPOSING_DEATH_DELAYED_RETURN_VERSION, EQUIPPED_DEATH_DELAYED_RETURN_VERSION, LILIANA_EMBLEM_VERSION)
         or type(controller) is not str or not controller or controller.startswith("$")
         or not isinstance(effect.get("_replacement_selections", ()), (list, tuple))
     ):
@@ -246,9 +251,11 @@ def _return_eligible_arrivals(host, effect, source, actor, reason, arrivals):
 
 
 def apply_opposing_death_delayed_return(host, effect, *, actor, reason):
+    from .liliana_heretical_healer import LILIANA_EMBLEM_VERSION, liliana_emblem_program_dependencies
     try:
         arrivals = validate_opposing_death_delayed_return(effect)
         version = effect["schema_version"]
+        emblem = version == LILIANA_EMBLEM_VERSION
         equipped = version == EQUIPPED_DEATH_DELAYED_RETURN_VERSION
         kinds = {"triggered_ability", "triggered_ability_copy"} if equipped else {"triggered_ability"}
         source = ResolutionEffectSource.from_effect(effect)
@@ -264,7 +271,22 @@ def apply_opposing_death_delayed_return(host, effect, *, actor, reason):
             raise ValueError("Opposing death return requires its resolving trigger and controller")
         scheduling = effect["phase"] == "schedule"
         if scheduling:
-            (_sealed_equipped_death_source if equipped else _sealed_death_source)(host, item, arrivals)
+            if emblem:
+                facts = item.context
+                program = host.semantics.get(item.semantic_key)
+                if (
+                    facts.get("event") != "creature.dies"
+                    or facts.get("from") != "battlefield"
+                    or facts.get("to") != "graveyard"
+                    or "creature" not in facts.get("types", ())
+                    or program is None
+                    or not liliana_emblem_program_dependencies(program)
+                    or decode_death_battlefield_arrivals(facts.get(DEATH_BATTLEFIELD_ARRIVALS)) != arrivals
+                ):
+                    raise ValueError("Emblem creature death return lost its original occurrence")
+                _validate_original_arrival(facts, arrivals)
+            else:
+                (_sealed_equipped_death_source if equipped else _sealed_death_source)(host, item, arrivals)
         else:
             _require_delayed_return_instruction(item, arrivals, version=version)
     except (KeyError, TypeError, ValueError) as exc:

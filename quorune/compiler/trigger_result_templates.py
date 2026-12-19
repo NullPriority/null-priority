@@ -86,8 +86,11 @@ def _controller_end_step_hand_refill_result(binding, body):
 
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
     from ..rules.legend_of_yangchen import yangchen_second_spell_airbend_result
+    from ..rules.liliana_heretical_healer import liliana_front_result
     if yangchen := yangchen_second_spell_airbend_result(binding, body):
         return yangchen, False
+    if liliana := liliana_front_result(binding, body, card_name=card_name):
+        return liliana, False
     if ((binding.event.value, binding.variant, binding.active_zone) ==
             ("step.begin", "your end step", "battlefield") and body == binding.body
             and body.casefold().removesuffix(".") == "return this creature to its owner's hand"):
@@ -1381,6 +1384,11 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
 
     if binding.variant == OPPONENT_BLIGHT_ENTRY_VARIANT and re.fullmatch(r"each opponent blights 1[.]?", body, re.I):
         return ("fixed-opponents-blight-v1", (opponent_blight_effect(),), None, (OPPONENT_BLIGHT_MECHANIC,)), False
+    from ..rules.rottenmouth_viper import blight_punisher_template
+
+    if binding.template_id == "fixed-counter-public-multi-event-trigger-v1":
+        if blight_punisher := blight_punisher_template(body):
+            return blight_punisher, True
     from .captured_counter_keyword_mode import captured_legendary_cast_counter_result
 
     if cohort := captured_legendary_cast_counter_result(binding, body):

@@ -1127,6 +1127,16 @@ def _dispatch_cast_events(
     )
     cast_colors = tuple(effective_spell.get("colors") or ())
     mana_cost = str(effective_spell.get("mana_cost") or "")
+    has_x_cost = "{X}" in mana_cost.upper()
+    from ..spell_cast_events import condition_mentions_first_x_cost_spell
+    recorded_has_x_cost = (
+        True
+        if has_x_cost and any(
+            condition_mentions_first_x_cost_spell(getattr(p, "event_condition", None))
+            for p in host.semantics.programs_for_event("spell.cast")
+        )
+        else None
+    )
     cast_mana_value = mana_value_of_cost(mana_cost, x_value=int(item.x_value or 0))
     host._record_turn_history(
         "spell_cast",
@@ -1138,11 +1148,15 @@ def _dispatch_cast_events(
         spell_colors=(_colors(cast_colors)
                       if getattr(host.state.turn_history, "spell_color_history_version", None) == 1 else None),
         treasure_mana_spent=recorded_treasure_spent,
+        has_x_cost=recorded_has_x_cost,
     )
     from ...spell_cast_names import record_spell_cast_names
 
     record_spell_cast_names(host, item=item, card=card, effective=effective_spell,
                             caster=proposal.seat, origin=proposal.origin, program=program)
+    from ..x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, record_x_cost_spell_cast
+
+    x_cost_spell_ordinal = record_x_cost_spell_cast(host.state, proposal.seat, mana_cost)
     lifecycle = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if isinstance(lifecycle, Mapping) and lifecycle.get("kind") == FixedCastLifecycleKind.WARP.value:
         from ...turn_history import record_warped_spell
@@ -1208,6 +1222,8 @@ def _dispatch_cast_events(
     bind_paid_creature_entry(item, card, cast_event, mana_allocations)
     trigger_batch.extend(spent_mana_cast_triggers(host, cast_event, mana_allocations))
     context = cast_event.to_context()
+    if x_cost_spell_ordinal is not None:
+        context[X_COST_SPELL_NUMBER_CONTEXT] = x_cost_spell_ordinal
     event_sources = _ordered_event_sources(host,None)
     if all(source.object_id != card.object_id for source in event_sources):
         event_sources.append(card)

@@ -767,6 +767,58 @@
         "vintage": "legal"
       },
       "card_faces": []
+    },
+    {
+      "oracle_id": "8e62d05a-6efd-4764-bca8-97895e0cb613",
+      "name": "Caesar, Legion's Emperor",
+      "mana_cost": "{1}{R}{W}{B}",
+      "cmc": 4.0,
+      "type_line": "Legendary Creature \u2014 Human Soldier",
+      "oracle_text": "Whenever you attack, you may sacrifice another creature. When you do, choose two \u2014\n\u2022 Create two 1/1 red and white Soldier creature tokens with haste that are tapped and attacking.\n\u2022 You draw a card and you lose 1 life.\n\u2022 Caesar deals damage equal to the number of creature tokens you control to target opponent.",
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B",
+        "R",
+        "W"
+      ],
+      "color_identity": [
+        "B",
+        "R",
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-03-08",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "card_faces": []
     }
   ]
 }

@@ -411,6 +411,8 @@ def effect_node_capabilities(
     from ..semantic_runtime.target_become_prepared import target_become_prepared_node_capabilities
     from ..semantic_runtime.multi_zone_artifact_copy import multi_zone_artifact_copy_node_capabilities
     from ..semantic_runtime.ghost_vacuum import ghost_vacuum_node_capabilities
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import mass_sac_reanimate_prior_node_capabilities
+    from ..semantic_runtime.graveyard_adventure import graveyard_adventure_node_capabilities
     dependencies.update(random_hand_look_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(announced_unblockable_power2_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(damage_and_draw_x_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
@@ -420,6 +422,8 @@ def effect_node_capabilities(
     dependencies.update(target_become_prepared_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(multi_zone_artifact_copy_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     dependencies.update(ghost_vacuum_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(mass_sac_reanimate_prior_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(graveyard_adventure_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     if dependencies:
         from .finality_counters import finality_counter_dependencies
         dependencies.update(finality_counter_dependencies(effects))

@@ -109,10 +109,15 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.landfall_resolution_ordinal import program_dependencies as landfall_ordinal_dependencies
     from ..rules.tap_enchanted_unattach_equipment import program_dependencies as tap_enchanted_unattach_dependencies
     from ..rules.self_death_exile_reflexive import program_dependencies as self_death_exile_reflexive_dependencies
+    from ..rules.entry_pay_life_counters import program_dependencies as entry_pay_life_counters_dependencies
+    from ..rules.hit_counter_combat_exile import program_dependencies as hit_counter_combat_exile_dependencies
     from ..rules.end_step_total_toughness import program_dependencies as end_step_total_toughness_dependencies
     from ..rules.sacrifice_reveal_creature_demon import program_dependencies as sacrifice_reveal_creature_demon_dependencies
     from ..rules.opponent_upkeep_impulse_draw_replacement import program_dependencies as opponent_upkeep_impulse_draw_replacement_dependencies
     from ..rules.end_step_sacrifice_reveal_lesser import program_dependencies as end_step_sacrifice_reveal_lesser_dependencies
+    from ..rules.noncreature_cast_collection_sacrifice import program_dependencies as noncreature_cast_collection_sacrifice_dependencies
+    from ..rules.draw_step_exile_land_or_free_cast import program_dependencies as draw_step_exile_land_or_free_cast_dependencies
+    from ..rules.linked_exile_counter_reanimate import program_dependencies as linked_exile_counter_reanimate_dependencies
     from ..rules.keep_three_sacrifice import keep_three_sacrifice_runtime_dependencies
     from ..rules.counter_marked_keep import keep_counter_runtime_dependencies
     from ..rules.colored_permanent_sacrifice import all_colored_sacrifice_program_dependencies
@@ -179,10 +184,15 @@ def _affected_player_choice_runtime_requirements(program):
         (landfall_ordinal_dependencies, "landfall_resolution_ordinal"),
         (tap_enchanted_unattach_dependencies, "tap_enchanted_unattach_equipment"),
         (self_death_exile_reflexive_dependencies, "self_death_exile_reflexive"),
+        (entry_pay_life_counters_dependencies, "entry_pay_life_counters"),
+        (hit_counter_combat_exile_dependencies, "hit_counter_combat_exile"),
         (end_step_total_toughness_dependencies, "end_step_total_toughness"),
         (sacrifice_reveal_creature_demon_dependencies, "sacrifice_reveal_creature_demon"),
         (opponent_upkeep_impulse_draw_replacement_dependencies, "opponent_upkeep_impulse_draw_replacement"),
         (end_step_sacrifice_reveal_lesser_dependencies, "end_step_sacrifice_reveal_lesser"),
+        (noncreature_cast_collection_sacrifice_dependencies, "noncreature_cast_collection_sacrifice"),
+        (draw_step_exile_land_or_free_cast_dependencies, "draw_step_exile_land_or_free_cast"),
+        (linked_exile_counter_reanimate_dependencies, "linked_exile_counter_reanimate"),
         (keep_three_sacrifice_runtime_dependencies, "keep_three_sacrifice"),
         (keep_counter_runtime_dependencies, "counter_marked_keep"),
         (ordered_type_sacrifice_program_dependencies, "ordered_type_sacrifice"),
@@ -469,6 +479,7 @@ def _event_query_runtime_requirements(program):
     """Infer descriptor-owned subscriptions and normalized event queries."""
     from ..public_history_query_model import public_history_query_dependencies
     from ..spell_history_ordinal_model import qualified_spell_ordinal_dependencies
+    from ..rules.x_cost_spell_history import first_x_cost_trigger_dependencies
     from ..rules.qualified_attacks import qualified_attack_runtime_dependencies
     from ..rules.chosen_creature_departure import linked_creature_runtime_dependencies
     from ..saddle import saddle_activation_runtime_dependencies, saddled_attack_runtime_dependencies
@@ -533,6 +544,7 @@ def _event_query_runtime_requirements(program):
         (linked_creature_runtime_dependencies,program,'linked_creature_departure'),
         (public_history_query_dependencies,program.event_condition,'public_history'),
         (qualified_spell_ordinal_dependencies,program.event_condition,'qualified_spell_ordinal'),
+        (first_x_cost_trigger_dependencies,program.event_condition,'first_x_cost_spell_cast'),
         (qualified_attack_runtime_dependencies,program,'qualified_attack'),
         (saddle_activation_runtime_dependencies,program,'saddle_activation'),
         (entry_animation_runtime_dependencies,program,'entry_animation'),
@@ -1306,6 +1318,8 @@ def _battlefield_runtime_requirements(program, required, blockers):
     from ..semantic_runtime.target_become_prepared import target_become_prepared_runtime_dependencies
     from ..semantic_runtime.multi_zone_artifact_copy import multi_zone_artifact_copy_runtime_dependencies
     from ..semantic_runtime.ghost_vacuum import ghost_vacuum_runtime_dependencies
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import mass_sac_reanimate_prior_runtime_dependencies
+    from ..semantic_runtime.graveyard_adventure import graveyard_adventure_runtime_dependencies
     from ..rules.qualified_destruction import combat_damaged_controller_destruction_runtime_dependencies
     from ..rules.live_modifier_quantities import controller_turn_life_loss_modifier_runtime_dependencies
     from ..rules.temporary_ability_grant import (
@@ -1371,6 +1385,8 @@ def _battlefield_runtime_requirements(program, required, blockers):
         (target_become_prepared_runtime_dependencies, "target_become_prepared"),
         (multi_zone_artifact_copy_runtime_dependencies, "multi_zone_artifact_copy"),
         (ghost_vacuum_runtime_dependencies, "ghost_vacuum"),
+        (mass_sac_reanimate_prior_runtime_dependencies, "mass_sac_reanimate_prior"),
+        (graveyard_adventure_runtime_dependencies, "graveyard_adventure"),
         (combat_damaged_controller_destruction_runtime_dependencies, "combat_damaged_controller_destruction"),
         (die_draw_hand_size_runtime_dependencies, "single_d20_draw_hand_size"),
         (die_token_count_runtime_dependencies, "die_token_count"),

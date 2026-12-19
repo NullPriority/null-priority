@@ -454,6 +454,13 @@ def query_bound_search_amount_from_dict(value):
 SOURCE_DEATH_POWER_SEARCH_CAPABILITY = "library.search.basic_lands_source_death_power"
 
 
+def controller_speed_search_amount():
+    """One closed player-speed profile for tapped basic-land arrival."""
+    from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    return ScalarEffectAmountSpec(ScalarAmountOrigin.CONTROLLER_SPEED)
+
+
 def source_death_power_search_amount():
     from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 
@@ -463,7 +470,7 @@ def source_death_power_search_amount():
 def validate_query_bound_search_amount(amount, *, tapped_battlefield):
     if not tapped_battlefield and amount == source_death_power_search_amount():
         return
-    if tapped_battlefield and amount == controlled_creature_power_search_amount():
+    if tapped_battlefield and amount in (controlled_creature_power_search_amount(), controller_speed_search_amount()):
         return
     if (not isinstance(amount, PublicQueryAmountSpec) or amount.schema_version != 1
             or amount.coefficient != 1 or amount.binding_id is not None):

@@ -1128,8 +1128,7 @@ def _land_entry_intervening_recheck(host, program, context, controller):
     return None
 
 
-def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
-    """Recheck a condition whose source occurrence carries the relevant facts."""
+def _recheck_priority_event_conditions(host, program, *, context, controller, source_object_id):
     from .spell_cast_events import (
         OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_CAST_DRAW_FIELD, OFF_TURN_OPPONENT_TOKEN_CAPABILITY,
         recheck_off_turn_cast_damage,
@@ -1161,6 +1160,16 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             return recheck_repeat_plains_search_entry(host, program, context, controller)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    return None
+
+
+def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
+    """Recheck a condition whose source occurrence carries the relevant facts."""
+    priority = _recheck_priority_event_conditions(
+        host, program, context=context, controller=controller, source_object_id=source_object_id,
+    )
+    if priority is not None:
+        return priority
     from ..other_spell_history_model import OTHER_SPELL_CAST_MECHANIC
     from .attached_greatest_power_condition import attached_greatest_power_event_condition, recheck_attached_greatest_power
     from .combat_damage_entry_history import COMBAT_DAMAGE_ENTRY_COVERAGE, recheck_combat_damage_entry

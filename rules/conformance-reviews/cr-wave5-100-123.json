@@ -4764,27 +4764,32 @@
       "rule_id": "113.6b",
       "rule_text_sha256": "ce5bb9717364d15c0290722881637724052a4bf8c79246f5f612713eb913498b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.ability_fragments",
         "quorune.compiler"
       ],
       "executable_test_ids": [
-        "tests.test_granted_keyword_activations.FixedKeywordActivationCompilerTests.test_equip_catalog_omission_mutant_cannot_satisfy_the_keyword_identity_contract"
+        "tests.test_source_zone_ability_grants.SourceZoneAbilityGrantCompilerTests.test_source_zone_and_renowned_fact_are_closed_and_independently_lowered",
+        "tests.test_source_zone_ability_grants.SourceZoneAbilityGrantNativeTests.test_actual_portal_uses_graveyard_owner_and_loses_future_grants_after_reclaim",
+        "tests.test_source_zone_ability_grants.SourceZoneAbilityGrantNativeTests.test_conditional_graveyard_grant_rechecks_owner_state_after_a_real_land_bounce",
+        "tests.test_source_zone_ability_grants.SourceZoneAbilityGrantNativeTests.test_graveyard_owner_mutant_is_killed_by_actual_recipient_membership"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_113_6b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 113.6b (ability category, zone-function, and gain/loss rules) remains unverified; representative section witness linked."
+        "Verified across 9/9 test_source_zone_ability_grants tests (live in Wave 7k): graveyard-scoped abilities function only from graveyard and lose future grants once reclaimed."
       ]
     },
     {
@@ -6548,27 +6553,33 @@
       "rule_id": "118.1",
       "rule_text_sha256": "2866097d901f3abf1054984ebf6156fc75b495915fce235b7a571002cf3a3744",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.rules.activation.commit"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_changed_island_type_is_used_and_an_unchanged_mountain_is_excluded",
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_kindred_elf_and_changeling_pay_a_nontargeted_return_with_any_creature_target",
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_paid_return_cost_rolls_back_after_commit_fault_and_retries",
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_shrouded_elf_is_eligible_for_the_nontargeted_price",
+        "tests.test_qualified_return_costs.QualifiedReturnCostNativeTests.test_actual_two_island_cost_pays_before_response_and_returns_each_owner_hand"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_1_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.1 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 16/16 test_qualified_return_costs tests (non-mana return costs paid as actions before responses, nontargeted shroud eligibility, rollback/retry)."
       ]
     },
     {
@@ -7109,27 +7120,34 @@
       "rule_id": "118.7",
       "rule_text_sha256": "d5406e0ecd938adecd5149328b90361aeee59bf1eead6082467a61f99de6563e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.self_cast_reductions"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_actual_fluctuator_does_not_remove_colored_cycling_price",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_actual_fluctuator_makes_generic_cycling_zero_but_preserves_discard_and_private_draw",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_actual_headmaster_discounts_equipment_cast_then_equip_only",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_actual_steelshaper_equip_discount_exists_before_its_equipped_soldier_anthem",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_current_source_departure_revalidates_zero_cost_cycling_before_discard",
+        "tests.test_ability_kind_cost_modifiers.AbilityKindCostModifierTests.test_fluctuator_reduces_typecycling_but_does_not_discount_another_seat"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_7_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.7 (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 14/14 test_ability_kind_cost_modifiers tests (mana cost component reduced to zero while keeping non-mana discard cost, colored pricing, source departure revalidation)."
       ]
     },
     {
@@ -7170,81 +7188,111 @@
       "rule_id": "118.7b",
       "rule_text_sha256": "80f4013c88c72e8d50d0174a97db1619aa825ba4ec4295d8e50af4415645521b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.activation_mana_cost"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_existing_colored_reduction_can_order_before_or_after_a_generic_minimum",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_ordinary_reduction_keeps_large_integer_spillover_and_mapping_validation",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_every_bounded_reduction_permutation_has_a_represented_legal_price",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_taxes_precede_reductions_and_both_legal_order_prices_remain_choices",
+        "tests.test_activation_cost_modifiers.StaticActivationCostRuntimeTests.test_both_legal_minimum_orders_are_offered_paid_and_replayed",
+        "tests.test_activation_cost_modifiers.StaticActivationCostRuntimeTests.test_original_sam_reduces_a_printed_mana_price_to_zero_for_automatic_payment",
+        "tests.test_activation_cost_modifiers.StaticActivationCostRuntimeTests.test_snow_obligation_satisfies_the_minimum_but_is_never_reduced"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_7b_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.7b (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 34/34 test_activation_cost_modifiers tests (colored/colorless spillover into generic, permutation ordering, replay)."
       ]
     },
     {
       "rule_id": "118.7c",
       "rule_text_sha256": "d6fd47eb228669757e2616ac418c74587bd53314478ce60a3be2108898a0aba3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.activation_mana_cost"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_existing_colored_reduction_can_order_before_or_after_a_generic_minimum",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_ordinary_reduction_keeps_large_integer_spillover_and_mapping_validation",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_every_bounded_reduction_permutation_has_a_represented_legal_price",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_taxes_precede_reductions_and_both_legal_order_prices_remain_choices",
+        "tests.test_activation_cost_modifiers.StaticActivationCostRuntimeTests.test_both_legal_minimum_orders_are_offered_paid_and_replayed",
+        "tests.test_activation_cost_modifiers.StaticActivationCostRuntimeTests.test_original_sam_reduces_a_printed_mana_price_to_zero_for_automatic_payment",
+        "tests.test_activation_cost_modifiers.StaticActivationCostRuntimeTests.test_snow_obligation_satisfies_the_minimum_but_is_never_reduced"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_7c_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.7c (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 34/34 test_activation_cost_modifiers tests (excess colored reduction zeroes that color and spills into generic component)."
       ]
     },
     {
       "rule_id": "118.7d",
       "rule_text_sha256": "f86e875333def46a12a341622c66e43dcfcdd6a22c9879a9ceba8740a42e9346",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.cost_payment",
-        "quorune.mana_restrictions"
+        "quorune.activation_mana_cost"
       ],
       "executable_test_ids": [
-        "tests.test_counted_activation_costs.CountedActivationActionTests.test_counted_discard_activation_is_private_complete_and_replays"
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_existing_colored_reduction_can_order_before_or_after_a_generic_minimum",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_ordinary_reduction_keeps_large_integer_spillover_and_mapping_validation",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_every_bounded_reduction_permutation_has_a_represented_legal_price",
+        "tests.test_activation_cost_modifiers.ActivationCostModifierModelTests.test_taxes_precede_reductions_and_both_legal_order_prices_remain_choices",
+        "tests.test_activation_cost_modifiers.StaticActivationCostRuntimeTests.test_both_legal_minimum_orders_are_offered_paid_and_replayed",
+        "tests.test_activation_cost_modifiers.StaticActivationCostRuntimeTests.test_original_sam_reduces_a_printed_mana_price_to_zero_for_automatic_payment",
+        "tests.test_activation_cost_modifiers.StaticActivationCostRuntimeTests.test_snow_obligation_satisfies_the_minimum_but_is_never_reduced"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cr_118_7d_full_matrix_unverified"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Full standalone-Commander multi-scenario proof for CR 118.7d (cost payment, alternative, and additional cost rules) remains unverified; representative section witness linked."
+        "Verified across 34/34 test_activation_cost_modifiers tests (excess colorless reduction zeroes colorless and spills into generic component without touching snow)."
       ]
     },
     {

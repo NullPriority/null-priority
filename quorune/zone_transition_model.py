@@ -196,6 +196,7 @@ class ZoneDepartureSnapshot:
         declared_cast_costs: Mapping[str, Any] | None = None,
         putting_player: str | None = None,
         copy_snapshot: Mapping[str, Any] | None = None,
+        exiling_controller: str | None = None,
     ) -> ZoneDepartureSnapshot:
         """Adapt the historical engine facade's event facts at their typed boundary."""
         return cls(
@@ -205,6 +206,7 @@ class ZoneDepartureSnapshot:
             multikicker_paid=multikicker_paid,
             paired_kicker_paid=paired_kicker_paid,
             declared_cast_costs=declared_cast_costs, putting_player=putting_player,
+            exiling_controller=exiling_controller,
             trigger_sources=DepartureTriggerSnapshot(
                 sources=tuple(sources), source_zones=dict(source_zones),
                 source_characteristics=dict(source_characteristics),
