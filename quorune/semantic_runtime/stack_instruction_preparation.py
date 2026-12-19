@@ -511,6 +511,18 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
                     card.face_down = False
                     card.known_to = list(host.active_seats)
                     card.revealed_to = list(host.active_seats)
+        from ..rules.chefs_kiss import MARKER_FIELD as CK_MARKER, execute_chefs_kiss
+        if CK_MARKER in raw_effect:
+            return True, execute_chefs_kiss(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.zoyowas_justice import MARKER_FIELD as ZJ_MARKER, execute_zoyowas_justice
+        if ZJ_MARKER in raw_effect:
+            return True, execute_zoyowas_justice(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.murmurs_from_beyond import OPERATION as MFB_OP, reveal_top_cards
+        if raw_effect.get("op") == MFB_OP and raw_effect.get("stage") == "start" and "revealed" not in raw_effect:
+            revealed = reveal_top_cards(
+                host, controller=item.controller, count=int(raw_effect.get("count", 3)),
+            )
+            return True, {**raw_effect, "player": item.controller, "controller": item.controller, "revealed": revealed}
     except (ValueError, TypeError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     from ..rules.attached_copy_payment import uses_attached_copy_payment
