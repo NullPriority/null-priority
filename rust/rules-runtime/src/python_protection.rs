@@ -10,6 +10,39 @@ use crate::python_scalar_bridge::{
 
 const PROTECTION: &str = "quorune.protection";
 const FRAGMENTS: &str = "quorune.ability_fragments";
+const ALL_PROTECTION_COLORS: [&str; 5] = ["W", "U", "B", "R", "G"];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ThreeValuedVerdict {
+    Allowed,
+    Blocked,
+    Unresolved,
+}
+
+fn combine_each_set_verdicts(verdicts: impl IntoIterator<Item = ThreeValuedVerdict>) -> ThreeValuedVerdict {
+    let mut unresolved = false;
+    for item in verdicts {
+        match item {
+            ThreeValuedVerdict::Blocked => return ThreeValuedVerdict::Blocked,
+            ThreeValuedVerdict::Unresolved => unresolved = true,
+            ThreeValuedVerdict::Allowed => {}
+        }
+    }
+    if unresolved {
+        ThreeValuedVerdict::Unresolved
+    } else {
+        ThreeValuedVerdict::Allowed
+    }
+}
+
+fn expand_color_symbols(excluded: impl IntoIterator<Item = String>) -> Vec<&'static str> {
+    let excluded_upper: std::collections::HashSet<String> =
+        excluded.into_iter().map(|c| c.to_ascii_uppercase()).collect();
+    ALL_PROTECTION_COLORS
+        .into_iter()
+        .filter(|c| !excluded_upper.contains(*c))
+        .collect()
+}
 
 fn verdict<'py>(py: Python<'py>, name: &str) -> PyResult<Value<'py>> {
     attr(py, PROTECTION, "ProtectionVerdict")?.getattr(name)
@@ -458,5 +491,164 @@ impl TypedProtection {
             .try_iter()?
             .map(|fragment| writer.call1((fragment?,)))
             .collect()
+    }
+
+    #[staticmethod]
+    fn expand_protection_set<'py>(values_in: &Value<'py>) -> PyResult<Value<'py>> {
+        let py = values_in.py();
+        let spec_cls = attr(py, FRAGMENTS, "ProtectionSpec")?;
+        let mut expanded: Vec<Value<'py>> = Vec::new();
+        for item in values_in.try_iter()? {
+            let item = item?;
+            if !item.is_instance(&spec_cls)? {
+                let name: String = item.get_type().name()?.extract()?;
+                return Err(PyTypeError::new_err(format!(
+                    "Expected ProtectionSpec, got {name}"
+                )));
+            }
+            let mut duplicate = false;
+            for existing in &expanded {
+                if existing.eq(&item)? {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if !duplicate {
+                expanded.push(item);
+            }
+        }
+        tuple(py, &expanded)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (excluded=None))]
+    fn protection_from_each_color_specs<'py>(
+        py: Python<'py>,
+        excluded: Option<&Value<'py>>,
+    ) -> PyResult<Value<'py>> {
+        let mut excluded_terms = Vec::new();
+        if let Some(excluded) = excluded {
+            for color in excluded.try_iter()? {
+                let term: String = call(py, "builtins", "str", (color?,), None)?.extract()?;
+                excluded_terms.push(term);
+            }
+        }
+        let spec_cls = attr(py, FRAGMENTS, "ProtectionSpec")?;
+        let color_kind = attr(py, FRAGMENTS, "ProtectionQualityKind")?.getattr("COLOR")?;
+        let mut specs = Vec::new();
+        for symbol in expand_color_symbols(excluded_terms) {
+            specs.push(spec_cls.call1((&color_kind, symbol))?);
+        }
+        tuple(py, &specs)
+    }
+
+    #[staticmethod]
+    fn protection_from_each_player_specs<'py>(seats: &Value<'py>) -> PyResult<Value<'py>> {
+        let py = seats.py();
+        let spec_cls = attr(py, FRAGMENTS, "ProtectionSpec")?;
+        let player_kind = attr(py, FRAGMENTS, "ProtectionQualityKind")?.getattr("PLAYER")?;
+        let kwargs = fields!(py, "schema_version" => 4);
+        let mut raw = Vec::new();
+        for seat in seats.try_iter()? {
+            raw.push(spec_cls.call((&player_kind, seat?), Some(&kwargs))?);
+        }
+        let raw_tuple = tuple(py, &raw)?;
+        Self::expand_protection_set(&raw_tuple)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (specs, source, aura=None, attachment=None, simultaneous=None, source_player=None))]
+    fn protection_from_each_verdict<'py>(
+        specs: &Value<'py>,
+        source: &Value<'py>,
+        aura: Option<&Value<'py>>,
+        attachment: Option<&Value<'py>>,
+        simultaneous: Option<&Value<'py>>,
+        source_player: Option<&Value<'py>>,
+    ) -> PyResult<Value<'py>> {
+        let py = specs.py();
+        let expanded = Self::expand_protection_set(specs)?;
+        let none = py.None().into_bound(py);
+        let empty_tuple = tuple(py, &[])?;
+        let aura = aura.unwrap_or(&none);
+        let attachment = attachment.unwrap_or(&none);
+        let simultaneous = simultaneous.unwrap_or(&empty_tuple);
+        let source_player = source_player.unwrap_or(&none);
+        let blocked = verdict(py, "BLOCKED")?;
+        let unknown = verdict(py, "UNRESOLVED")?;
+        let writer = attr(py, FRAGMENTS, "ability_fragment_to_dict")?;
+        let mut outcomes = Vec::new();
+        for spec in expanded.try_iter()? {
+            let spec = spec?;
+            let fragment = writer.call1((&spec,))?;
+            let single = fields!(
+                py,
+                "keywords" => vec!["Protection"],
+                "ability_fragments" => vec![fragment]
+            );
+            let item = evaluate(
+                single.as_any(),
+                source,
+                aura,
+                attachment,
+                simultaneous,
+                source_player,
+            )?;
+            let mapped = if item.is(&blocked) {
+                ThreeValuedVerdict::Blocked
+            } else if item.is(&unknown) {
+                ThreeValuedVerdict::Unresolved
+            } else {
+                ThreeValuedVerdict::Allowed
+            };
+            outcomes.push(mapped);
+            if mapped == ThreeValuedVerdict::Blocked {
+                break;
+            }
+        }
+        let final_name = match combine_each_set_verdicts(outcomes) {
+            ThreeValuedVerdict::Blocked => "BLOCKED",
+            ThreeValuedVerdict::Unresolved => "UNRESOLVED",
+            ThreeValuedVerdict::Allowed => "ALLOWED",
+        };
+        verdict(py, final_name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ALL_PROTECTION_COLORS, ThreeValuedVerdict, combine_each_set_verdicts, expand_color_symbols,
+    };
+
+    #[test]
+    fn color_expansion_handles_full_complement_case_and_duplicates() {
+        assert_eq!(expand_color_symbols(Vec::<String>::new()), ALL_PROTECTION_COLORS);
+        assert_eq!(
+            expand_color_symbols(vec!["w".into(), "R".into(), "W".into()]),
+            vec!["U", "B", "G"]
+        );
+        assert!(expand_color_symbols(vec!["W".into(), "U".into(), "B".into(), "R".into(), "G".into()]).is_empty());
+    }
+
+    #[test]
+    fn kleene_three_valued_or_matches_cr_702_16i() {
+        assert_eq!(combine_each_set_verdicts([]), ThreeValuedVerdict::Allowed);
+        assert_eq!(
+            combine_each_set_verdicts([ThreeValuedVerdict::Allowed, ThreeValuedVerdict::Allowed]),
+            ThreeValuedVerdict::Allowed
+        );
+        assert_eq!(
+            combine_each_set_verdicts([ThreeValuedVerdict::Allowed, ThreeValuedVerdict::Unresolved]),
+            ThreeValuedVerdict::Unresolved
+        );
+        assert_eq!(
+            combine_each_set_verdicts([ThreeValuedVerdict::Unresolved, ThreeValuedVerdict::Blocked]),
+            ThreeValuedVerdict::Blocked
+        );
+        assert_eq!(
+            combine_each_set_verdicts([ThreeValuedVerdict::Blocked, ThreeValuedVerdict::Unresolved]),
+            ThreeValuedVerdict::Blocked
+        );
     }
 }
