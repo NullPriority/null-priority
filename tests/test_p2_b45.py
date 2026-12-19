@@ -41,7 +41,7 @@ from quorune.rules.p2_b45 import (
 
 
 class P2B45Tests(unittest.TestCase):
-    def test_family_metadata_and_replay_hash(self) -> None:
+    def test_p2_b45_family_metadata_and_replay_hash(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b45")
         self.assertEqual(len(FAMILY_CARDS), 7)
         self.assertEqual(apnap_order(("p1", "p2", "p3", "p4"), "p2"), ("p2", "p3", "p4", "p1"))

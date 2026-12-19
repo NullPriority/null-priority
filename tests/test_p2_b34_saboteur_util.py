@@ -36,7 +36,7 @@ from quorune.rules.p2_b34_saboteur_util import (
 
 
 class P2B34SaboteurUtilTests(unittest.TestCase):
-    def test_family_metadata_and_turn_order(self) -> None:
+    def test_p2_b34_saboteur_util_family_metadata_and_turn_order(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b34-saboteur-util")
         self.assertEqual(len(FAMILY_CARDS), 5)
         self.assertEqual(

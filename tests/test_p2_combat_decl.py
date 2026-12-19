@@ -788,7 +788,7 @@ class TestP2CombatDecl(unittest.TestCase):
     # ------------------------------------------------------------------
     # Replay Hash Determinism
     # ------------------------------------------------------------------
-    def test_replay_digest_determinism(self) -> None:
+    def test_p2_combat_decl_replay_digest_determinism(self) -> None:
         def run_sequence(seed: str, *, include_land: bool = True) -> tuple[str, tuple[str, ...]]:
             jeskai = _jeskai("jeskai", owner="p1", controller="p1")
             top = _creature("top", "p1", zone="library", name="Top Creature")

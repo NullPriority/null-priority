@@ -49,7 +49,7 @@ from quorune.rules.temporary_ability_grant import BACKUP_CAPABILITY
 
 
 class P2B26FlyEtb2Tests(unittest.TestCase):
-    def test_family_metadata_and_reused_owners(self) -> None:
+    def test_p2_b26_fly_etb2_family_metadata_and_reused_owners(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b26-fly-etb2")
         self.assertEqual(len(FAMILY_CARDS), 8)
         self.assertEqual(BLOODLORD_BLOODTHIRST, BloodthirstSpec(3))

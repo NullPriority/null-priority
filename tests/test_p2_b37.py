@@ -29,7 +29,7 @@ from quorune.rules.p2_b37 import (
 
 
 class P2B37Tests(unittest.TestCase):
-    def test_family_metadata_and_turn_order(self) -> None:
+    def test_p2_b37_family_metadata_and_turn_order(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b37")
         self.assertEqual(len(FAMILY_CARDS), 7)
         self.assertEqual(apnap_order(("p1", "p2", "p3", "p4"), "p2"), ("p2", "p3", "p4", "p1"))

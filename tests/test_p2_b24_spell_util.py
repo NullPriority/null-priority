@@ -35,7 +35,7 @@ from quorune.rules.p2_b24_spell_util import (
 
 
 class P2B24SpellUtilTests(unittest.TestCase):
-    def test_family_metadata_and_apnap(self) -> None:
+    def test_p2_b24_spell_util_family_metadata_and_apnap(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b24-spell-util")
         self.assertEqual(len(FAMILY_CARDS), 9)
         self.assertEqual(apnap_order(("p1", "p2", "p3", "p4"), "p3"), ("p3", "p4", "p1", "p2"))

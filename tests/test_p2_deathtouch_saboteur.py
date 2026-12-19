@@ -372,7 +372,7 @@ class P2DeathtouchSaboteurTests(unittest.TestCase):
         self.assertFalse(declined.accepted_copy)
         self.assertEqual(declined.copy_count, 0)
 
-    def test_replay_digest_determinism(self):
+    def test_p2_deathtouch_saboteur_replay_digest_determinism(self):
         events = [{"type": "shadow_throw", "mv": 4}, {"type": "ashnod_copy", "copies": 1}]
         state = {"life": {"A": 40, "B": 36}, "hand": {"A": 5}}
         self.assertEqual(replay_digest(events, state), replay_digest(events, dict(reversed(list(state.items())))))

@@ -36,7 +36,7 @@ def _nonbasic(cid: str, name: str = "Command Tower", controller: str = "p2") -> 
 
 
 class P2B47Tests(unittest.TestCase):
-    def test_family_metadata_and_apnap(self) -> None:
+    def test_p2_b47_family_metadata_and_apnap(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b47")
         self.assertEqual(len(FAMILY_CARDS), 7)
         self.assertEqual(len(ALL_CAPABILITIES), 7)

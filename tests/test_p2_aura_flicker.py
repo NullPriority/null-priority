@@ -294,7 +294,7 @@ class TestFlickerform(unittest.TestCase):
         next_turn = resolve_flickerform_delayed_return(host, res.delayed_return)
         self.assertEqual(next_turn.returned_creature_id, creature.object_id)
 
-    def test_replay_hash_deterministic(self) -> None:
+    def test_p2_aura_flicker_1_replay_hash_deterministic(self) -> None:
         def run() -> str:
             host, _, flicker, _, _ = self._build_scenario()
             res = activate_flickerform(host, flicker)
@@ -444,7 +444,7 @@ class TestShiftingShadow(unittest.TestCase):
         self.assertTrue(res.shifting_shadow_pending_sba_graveyard)
         self.assertEqual(len(res.bottomed_card_ids), 2)
 
-    def test_replay_hash_deterministic(self) -> None:
+    def test_p2_aura_flicker_2_replay_hash_deterministic(self) -> None:
         def run() -> str:
             host, creature, shadow = self._build_scenario()
             resolve_shifting_shadow_upkeep(
@@ -547,7 +547,7 @@ class TestSongbirdsBlessing(unittest.TestCase):
         self.assertIsNone(public_view_for_seat(host, "p2")["players"]["p1"]["hand"])
         self.assertEqual(public_view_for_seat(host, "p2")["players"]["p1"]["hand_count"], 1)
 
-    def test_replay_hash_deterministic(self) -> None:
+    def test_p2_aura_flicker_3_replay_hash_deterministic(self) -> None:
         def run() -> str:
             host, opp_creature, blessing = self._build_scenario()
             resolve_songbirds_blessing_attack(host, blessing, put_on_battlefield=False)
@@ -621,7 +621,7 @@ class TestRiteOfTheRagingStorm(unittest.TestCase):
         self.assertEqual(sacs, (tok.object_id,))
         self.assertEqual(tok.zone, "ceased")
 
-    def test_replay_hash_deterministic(self) -> None:
+    def test_p2_aura_flicker_4_replay_hash_deterministic(self) -> None:
         def run() -> str:
             host, _, _ = self._build_scenario()
             create_lightning_rager_token(host, "p2", _Card)
@@ -774,7 +774,7 @@ class TestMimicVat(unittest.TestCase):
         r = resolve_mimic_vat_imprint(host, vat, tok, exile_card=True)
         self.assertIsNone(r.imprinted_card_id)
 
-    def test_replay_hash_deterministic(self) -> None:
+    def test_p2_aura_flicker_5_replay_hash_deterministic(self) -> None:
         def run() -> str:
             host, vat, _, c2 = self._build_scenario()
             resolve_mimic_vat_imprint(host, vat, c2, exile_card=True)

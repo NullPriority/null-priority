@@ -38,7 +38,7 @@ from quorune.rules.p2_b27_morph_disguise import (
 
 
 class TestP2B27Metadata(unittest.TestCase):
-    def test_family_metadata_and_reused_owners(self) -> None:
+    def test_p2_b27_morph_disguise_family_metadata_and_reused_owners(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b27-morph-disguise")
         self.assertEqual(len(FAMILY_CARDS), 6)
         self.assertEqual(

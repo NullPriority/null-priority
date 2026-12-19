@@ -35,7 +35,7 @@ from quorune.rules.p2_b39 import (
 
 
 class P2B39Tests(unittest.TestCase):
-    def test_family_metadata(self) -> None:
+    def test_p2_b39_family_metadata(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b39")
         self.assertEqual(
             FAMILY_CARDS,

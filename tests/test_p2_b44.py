@@ -362,7 +362,7 @@ class TestSummonersSending(unittest.TestCase):
         )
         self.assertFalse(declined["token_created"])
 
-    def test_replay_hash_deterministic(self) -> None:
+    def test_p2_b44_replay_hash_deterministic(self) -> None:
         r1 = p2_b44.resolve_summoners_sending_trigger(
             "ss-1",
             "p1",

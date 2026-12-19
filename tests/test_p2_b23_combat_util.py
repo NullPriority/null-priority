@@ -30,7 +30,7 @@ from quorune.rules.p2_b23_combat_util import (
 
 
 class P2B23CombatUtilTests(unittest.TestCase):
-    def test_family_metadata(self) -> None:
+    def test_p2_b23_combat_util_family_metadata(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b23-combat-util")
         self.assertEqual(
             FAMILY_CARDS,

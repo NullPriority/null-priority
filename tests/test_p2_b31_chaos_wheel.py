@@ -42,7 +42,7 @@ from quorune.rules.p2_b31_chaos_wheel import (
 
 
 class P2B31ChaosWheelTests(unittest.TestCase):
-    def test_family_metadata_and_reused_owners(self) -> None:
+    def test_p2_b31_chaos_wheel_family_metadata_and_reused_owners(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b31-chaos-wheel")
         self.assertEqual(len(FAMILY_CARDS), 6)
         self.assertEqual(set(REUSED_OWNERS.keys()), set(FAMILY_CARDS))

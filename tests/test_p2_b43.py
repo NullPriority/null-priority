@@ -32,7 +32,7 @@ from quorune.rules.p2_b43 import (
 
 
 class P2B43Tests(unittest.TestCase):
-    def test_family_metadata_and_apnap(self) -> None:
+    def test_p2_b43_family_metadata_and_apnap(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b43")
         self.assertEqual(len(FAMILY_CARDS), 7)
         self.assertEqual(PARTY_TYPES, ("Cleric", "Rogue", "Warrior", "Wizard"))

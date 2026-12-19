@@ -29,7 +29,7 @@ from quorune.rules.p2_b33_control_steal import (
 
 
 class P2B33ControlStealTests(unittest.TestCase):
-    def test_family_metadata_and_replay_hash(self) -> None:
+    def test_p2_b33_control_steal_family_metadata_and_replay_hash(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b33-control-steal")
         self.assertEqual(len(FAMILY_CARDS), 6)
         h1 = state_replay_hash({"b": 2, "a": 1})

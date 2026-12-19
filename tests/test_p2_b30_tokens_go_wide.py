@@ -28,7 +28,7 @@ from quorune.rules.p2_b30_tokens_go_wide import (
 
 
 class P2B30TokensGoWideTests(unittest.TestCase):
-    def test_family_metadata(self) -> None:
+    def test_p2_b30_tokens_go_wide_family_metadata(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b30-tokens-go-wide")
         self.assertEqual(len(FAMILY_CARDS), 6)
         self.assertEqual(

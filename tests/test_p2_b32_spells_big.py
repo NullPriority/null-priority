@@ -28,7 +28,7 @@ from quorune.rules.p2_b32_spells_big import (
 
 
 class P2B32SpellsBigTests(unittest.TestCase):
-    def test_family_metadata_and_reused_owners(self) -> None:
+    def test_p2_b32_spells_big_family_metadata_and_reused_owners(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b32-spells-big")
         self.assertEqual(len(FAMILY_CARDS), 7)
         self.assertIn("shares_color", EXISTING_OWNERS)

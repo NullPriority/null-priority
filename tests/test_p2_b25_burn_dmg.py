@@ -40,7 +40,7 @@ from quorune.rules.p2_b25_burn_dmg import (
 
 
 class P2B25BurnDmgTests(unittest.TestCase):
-    def test_family_metadata_and_replay_hash(self) -> None:
+    def test_p2_b25_burn_dmg_family_metadata_and_replay_hash(self) -> None:
         self.assertEqual(FAMILY_ID, "p2-b25-burn-dmg")
         self.assertEqual(len(FAMILY_CARDS), 7)
         self.assertEqual(
