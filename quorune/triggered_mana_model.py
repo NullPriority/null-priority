@@ -17,6 +17,7 @@ from .util import stable_json
 
 LAND_MANA_TAP_EVENT = "land.tapped_for_mana"
 LAND_MANA_TAP_VARIANT = "ordinary_land_mana_tap"
+LAND_MANA_TAP_RETURN_VARIANT = "land_mana_tap_return_owner_hand"
 
 
 def land_mana_tap_condition(*, nonbasic):
@@ -25,6 +26,21 @@ def land_mana_tap_condition(*, nonbasic):
 
 def land_mana_tap_damage_effect():
     return {"op": "damage", "source": "$source", "target": "$context.player", "amount": 1}
+
+
+def land_mana_tap_return_effect():
+    return {"op": "bounce", "card": "$event.permanent_object"}
+
+
+def land_mana_tap_return_runtime_dependencies(program):
+    if program.event != LAND_MANA_TAP_EVENT or tuple(program.effects) != (land_mana_tap_return_effect(),):
+        return ()
+    if (program.active_zone != "battlefield" or program.target_schema is not None
+            or program.cost_schema is not None or program.handlers
+            or "one_or_more_event_batch" in program.coverage
+            or program.event_condition is not None):
+        raise ValueError("Land mana-tap return requires the exact land mana event and its original land")
+    return ("permanent.return.owner_hand", "resolution.event_object.fixed_result", "trigger.event.normalized_public_action")
 
 
 SOURCE_MANA_TAP_EVENT = "permanent.tapped_for_mana"

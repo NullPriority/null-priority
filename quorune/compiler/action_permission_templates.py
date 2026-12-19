@@ -68,11 +68,11 @@ _REVEAL_ALL_LIBRARY_TOPS = re.compile(
     re.IGNORECASE,
 )
 _ADDITIONAL_LAND_PLAYS = re.compile(
-    r"^You may play (?P<count>an|two) additional lands? on each of your turns\.?$",
+    r"^You may play (?P<count>an|two) additional lands? (?:on|during) each of your turns\.?$",
     re.IGNORECASE,
 )
 _SHARED_ADDITIONAL_LAND_PLAYS = re.compile(
-    r"^Each player may play (?P<count>an|two) additional lands? on each of their turns\.?$",
+    r"^Each player may play (?P<count>an|two) additional lands? (?:on|during) each of their turns\.?$",
     re.IGNORECASE,
 )
 _TOP_LIBRARY_CAST = re.compile(

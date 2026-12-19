@@ -1348,6 +1348,7 @@ def fixed_public_action_event_binding_spec(
         or _source_mana_tap_damage_spec(material_line)
         or artifact_mana_tap_control_binding(material_line, _spec)
         or _land_mana_tap_damage_spec(material_line)
+        or _land_mana_tap_return_spec(material_line)
         or _mana_tapped_land_untap_spec(material_line)
         or _public_expend_spec(material_line)
         or _public_ring_spec(material_line)
@@ -1451,6 +1452,22 @@ def _land_mana_tap_damage_spec(material_line):
         LAND_MANA_TAP_EVENT, LAND_MANA_TAP_VARIANT, match["body"],
         "fixed-counter-land-mana-tap-trigger-v1", "trigger-event-normalized-public-action",
         condition=land_mana_tap_condition(nonbasic=match["nonbasic"] is not None),
+    )
+
+
+def _land_mana_tap_return_spec(material_line):
+    from ..triggered_mana_model import LAND_MANA_TAP_EVENT, LAND_MANA_TAP_RETURN_VARIANT
+
+    match = re.fullmatch(
+        r"Whenever a land is tapped for mana, (?P<body>return it to its owner['’]s hand\.)",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    return _spec(
+        LAND_MANA_TAP_EVENT, LAND_MANA_TAP_RETURN_VARIANT, match["body"],
+        "fixed-land-mana-tap-return-v1", "trigger-event-normalized-public-action",
+        condition=None,
     )
 
 

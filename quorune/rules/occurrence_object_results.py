@@ -565,9 +565,12 @@ def occurrence_object_runtime_dependencies(program):
 
 def _attack_and_tap_occurrence_dependencies(program):
     from .tap_state_capability_shapes import mana_tapped_land_untap_runtime_dependencies
+    from ..triggered_mana_model import land_mana_tap_return_runtime_dependencies
 
     if restraint := mana_tapped_land_untap_runtime_dependencies(program):
         return restraint
+    if returned := land_mana_tap_return_runtime_dependencies(program):
+        return returned
     if program.event=='creature.attacks':
         from .referenced_damage_shapes import referenced_damage_node_capabilities,referenced_damage_runtime_dependencies
         if referenced_damage_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=('cr-120-damage',)):
@@ -676,6 +679,10 @@ def occurrence_object_node_capabilities(*,effects,target_schema,mechanic_ids):
         'target':{'kind':'occurrence_controller_information','schema_version':1}}
     if effect==expected and 'cr-122-counters' in mechanics and type(effect.get('amount')) is int and type(effect['target'].get('schema_version')) is int:
         return ('resolution.event_object.fixed_result','counter.producer.fixed_player_effect','resolution.target_controller_information')
+    from ..triggered_mana_model import land_mana_tap_return_effect
+    if (effect == land_mana_tap_return_effect()
+            and {'return-to-owner-hand', 'trigger-event-normalized-public-action'}.issubset(mechanics)):
+        return ('permanent.return.owner_hand', 'resolution.event_object.fixed_result', 'trigger.event.normalized_public_action')
     return ()
 
 
