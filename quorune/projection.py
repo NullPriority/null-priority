@@ -52,7 +52,7 @@ from .projection_packets import ProjectionCursor, ProjectionPacketOwner
 from .stack_trace_projection import build_public_stack_traces
 from .turn_priority_model import manual_main_priority, upcoming_turn_player
 from .util import stable_json, truncate
-from .zone_object_state import face_down_exile_viewers
+from .zone_object_state import _LIBRARY_EXILE_STAY, face_down_exile_viewers
 from .rules.copied_flip_faces import current_flipped_status
 from .team import TeamLedger
 from .rules.face_characteristic_values import printed_face_colors
@@ -236,6 +236,37 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                 return True
         return False
 
+    def _has_stale_public_reveal(self, card: CardInstance) -> bool:
+        # Entering a public zone (exile, command, graveyard) face up sets
+        # revealed_to to every seat. If the card is later face down without a
+        # structured grant, that blanket reveal is stale and must not expose
+        # the hidden face to unauthorized viewers.
+        players = self.state.players
+        return len(players) > 1 and set(players).issubset(card.revealed_to)
+
+    def _face_down_exile_viewers(self, card: CardInstance) -> frozenset[str]:
+        viewers = face_down_exile_viewers(self.state, card)
+        if not viewers:
+            return viewers
+        from .private_opponent_library_cast_model import (
+            has_private_opponent_library_cast_designation,
+        )
+        from .rules.private_opponent_top_exile import has_private_top_exile_designation
+
+        # Structured grants already ignore blanket known_to/revealed_to lists
+        # inside face_down_exile_viewers (including Hideaway multi-viewer looks).
+        if (
+            _LIBRARY_EXILE_STAY in card.annotations
+            or has_private_opponent_library_cast_designation(card)
+            or has_private_top_exile_designation(card)
+        ):
+            return viewers
+        # CR 406.3: reject a stale public-zone reveal on an unannotated
+        # face-down exiled card so no unauthorized seat receives cid/n/defs.
+        if self._has_stale_public_reveal(card):
+            return frozenset()
+        return viewers
+
     def _card_visible(self, card: CardInstance, principal: str) -> bool:
         if principal in {"analyst", "admin"} or is_public_companion(self.state, card):
             return True
@@ -261,7 +292,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                 seat == card.owner or seat in card.known_to or seat in card.revealed_to
             )
         if card.zone == "exile" and card.face_down:
-            return bool(self._view_seats_for(principal) & face_down_exile_viewers(self.state, card))
+            return bool(self._view_seats_for(principal) & self._face_down_exile_viewers(card))
         if card.annotations.get("hidden_after_owner_left"):
             seats = self._view_seats_for(principal)
             return any(
@@ -287,6 +318,8 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                 matches = [item for item in self.state.stack if item.card_object_id == card.object_id]
                 return (len(matches) == 1 and matches[0].kind == "spell"
                         and matches[0].controller in seats)
+            if self._has_stale_public_reveal(card):
+                return card.controller in seats
             return any(
                 seat == card.controller
                 or seat in card.known_to
