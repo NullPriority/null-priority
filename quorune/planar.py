@@ -246,6 +246,10 @@ class RollEvent:
         return numeric_results(self.occurrence)
 
 
+_ENCOUNTER_SLOT = PlanarAbility("encounter", Ability.TRIGGERED)
+_AWAY_SLOT = PlanarAbility("planeswalk_away", Ability.TRIGGERED)
+
+
 @dataclass(frozen=True, slots=True)
 class PlanarTransition:
     """Private ordered event. Source generations refer to pre-concealment objects."""
@@ -256,15 +260,42 @@ class PlanarTransition:
     encounter: bool
     bottom: tuple[str, ...] = field(default=(), repr=False)
     encounter_grant: PlanarGrant | None = field(default=None, repr=False)
+    away_grants: tuple[PlanarGrant, ...] = field(default=(), repr=False)
+
+    @property
+    def planeswalked_to(self) -> PlanarRef:
+        """CR 701.31d: the plane or phenomenon card turned face up."""
+        return self.destination
+
+    @property
+    def planeswalked_away_from(self) -> tuple[PlanarRef, ...]:
+        """CR 701.31d: planes or phenomena turned face down or that left the game."""
+        return self.origins
 
     @staticmethod
-    def capture(card, controller, ref):
-        # Only an explicitly bound encounter slot can identify a printed
-        # program. Other triggered slots need their own event match.
-        slot = PlanarAbility("encounter", Ability.TRIGGERED)
-        if card.phenomenon and card.printed is not None and slot in card.printed:
-            return PlanarGrant(PlanarAbilitySource(ref, controller), slot)
+    def capture(card, controller, ref, *, away: bool = False):
+        # Only explicitly bound encounter / planeswalk_away slots can identify
+        # printed programs. Other triggered slots need their own event match.
+        if card.printed is None:
+            return None
+        if away:
+            if _AWAY_SLOT in card.printed:
+                return PlanarGrant(PlanarAbilitySource(ref, controller), _AWAY_SLOT)
+            return None
+        if card.phenomenon and _ENCOUNTER_SLOT in card.printed:
+            return PlanarGrant(PlanarAbilitySource(ref, controller), _ENCOUNTER_SLOT)
         return None
+
+    @staticmethod
+    def capture_away(cards_by_uid, controller, origins):
+        # CR 603.10g / 701.31d: look back at pre-event planes and phenomena
+        # turned face down or removed when their owner leaves the game.
+        captured = []
+        for ref in origins:
+            grant = PlanarTransition.capture(cards_by_uid[ref.uid], controller, ref, away=True)
+            if grant is not None:
+                captured.append(grant)
+        return tuple(captured)
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,15 +378,24 @@ class PlanarTable:
             raise ValueError("Invalid planar controller")
         ref = grant.source.ref
         source = next((c for c in self.planes.cards if c.ref.uid == ref.uid), None)
-        if source is None or not self._was_visible(source, ref):
+        departed_away = False
+        if source is None and self.opening is not None and grant.ability == _AWAY_SLOT:
+            if any(event.cause == "departure" and grant in event.away_grants for event in self.walks):
+                source = next((c for c in self.opening[1].cards if c.ref.uid == ref.uid), None)
+                departed_away = source is not None
+        if source is None or (not departed_away and not self._was_visible(source, ref)):
             raise ValueError("Invalid pending planar source")
         if (source.printed is not None and grant.ability not in source.printed
                 and not source.has_chaos_trigger(grant.ability)):
             raise ValueError("Unknown planar trigger")
         if (source.phenomenon and source.printed is not None
-                and grant.ability == PlanarAbility("encounter", Ability.TRIGGERED)
+                and grant.ability == _ENCOUNTER_SLOT
                 and not any(event.encounter_grant == grant for event in self.walks)):
             raise ValueError("Missing encounter or incorrect trigger controller")
+        if (source.printed is not None
+                and grant.ability == _AWAY_SLOT
+                and not any(grant in event.away_grants for event in self.walks)):
+            raise ValueError("Missing planeswalk-away or incorrect trigger controller")
         return self.ledger.members(grant.source.controller)
 
     def _was_visible(self, card, ref):
@@ -427,6 +467,9 @@ class PlanarTable:
                 if ref.generation != generations[ref.uid]:
                     raise ValueError("Discontinuous planar history")
                 generations[ref.uid] += 1
+            expected_away = PlanarTransition.capture_away(cards, event.controller, event.origins)
+            if event.away_grants != expected_away:
+                raise ValueError("Changed planeswalk-away binding")
             for uid in event.bottom:
                 decks[shared or cards[uid].owner].append(uid)
             queue = decks[shared or event.controller]
@@ -826,7 +869,7 @@ class PlanarTable:
         if origins:
             # Departed objects are already absent. All remaining face-up
             # objects follow the same owner ordering and generation rules.
-            result = result._walk("departure", orders, departed=origins)
+            result = result._walk("departure", orders, departed=origins, departed_cards=lost)
         elif orders is not None:
             raise ValueError("No departure walk to order")
         staged = _stage_host(host)
@@ -859,7 +902,7 @@ class PlanarTable:
         self._bind_result(staged.state, result)
         return result, staged
 
-    def _walk(self, cause, orders=None, *, departed=()):
+    def _walk(self, cause, orders=None, *, departed=(), departed_cards=None):
         plan, planes = self.plan, self.planes
         origins = tuple(c.ref for c in planes.cards if c.position is Position.FACE_UP)
         required = {z.owner for z in plan.command if len(z.placed) > 1}
@@ -884,17 +927,24 @@ class PlanarTable:
             plan = plan.with_zone(_bottom_zone(zone, bottom))
         if any(c.position is Position.FACE_UP for c in planes.cards):
             raise ValueError("Unplaced planar object")
-        return replace(self, plan=plan, planes=planes)._reveal(cause, departed + origins, tuple(ordered))
+        return replace(self, plan=plan, planes=planes)._reveal(
+            cause, departed + origins, tuple(ordered), departed_cards=departed_cards
+        )
 
-    def _reveal(self, cause, origins, bottom):
+    def _reveal(self, cause, origins, bottom, *, departed_cards=None):
         seat = self.planes.control.seat
         destination = self.deck_for(seat)
         revealed = destination.reveal_after(0)
         card = destination.deck[0]
         ref = self._ref(card.uid, Position.DECK)
-        source = next(c for c in self.planes.cards if c.ref == ref)
+        cards_by_uid = {c.ref.uid: c for c in self.planes.cards}
+        if departed_cards:
+            cards_by_uid.update(departed_cards)
+        source = cards_by_uid[ref.uid]
+        encounter_grant = PlanarTransition.capture(source, seat, ref)
+        away_grants = PlanarTransition.capture_away(cards_by_uid, seat, origins)
         event = PlanarTransition(seat, cause, origins, ref, source.phenomenon, bottom,
-                                 PlanarTransition.capture(source, seat, ref))
+                                 encounter_grant, away_grants)
         return replace(self, plan=self.plan.with_zone(revealed), walks=self.walks + (event,),
                        planes=self.planes.transition(ref, Position.FACE_UP))
 
