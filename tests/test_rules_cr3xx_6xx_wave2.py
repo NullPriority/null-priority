@@ -334,3 +334,27 @@ class LayerSystemWave2Tests(unittest.TestCase):
             context=ident.to_dict(),
         )
         self.assertEqual((4, 5), (evaluated.characteristics["power"], evaluated.characteristics["toughness"]))
+
+    def test_cr613_7f_face_down_and_face_up_refresh_zone_timestamp(self):
+        from quorune.zone_object_state import (
+            ZoneObjectStateError,
+            turn_card_face_down,
+            turn_card_face_up,
+        )
+
+        card = CardInstance("fd1", "R-fd1", "o-fd1", "Morph", "A", "A", "battlefield", zone_timestamp=10)
+        with self.assertRaises(ZoneObjectStateError):
+            turn_card_face_down(card, timestamp=10)
+        with self.assertRaises(ZoneObjectStateError):
+            turn_card_face_down(card, timestamp=9)
+        turn_card_face_down(card, timestamp=11)
+        self.assertTrue(card.face_down)
+        self.assertEqual(11, card.zone_timestamp)
+        with self.assertRaises(ZoneObjectStateError):
+            turn_card_face_up(card, viewers=("A", "B"), timestamp=11)
+        with self.assertRaises(ZoneObjectStateError):
+            turn_card_face_up(card, viewers=("A", "B"), timestamp=10)
+        turn_card_face_up(card, viewers=("A", "B"), timestamp=12)
+        self.assertFalse(card.face_down)
+        self.assertEqual(12, card.zone_timestamp)
+        self.assertEqual(["A", "B"], card.revealed_to)

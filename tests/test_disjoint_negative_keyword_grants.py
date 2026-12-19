@@ -71,6 +71,8 @@ class NegativeKeywordDependencyTests(unittest.TestCase):
         removal=ContinuousEffect('remove','blanker',Layer.ABILITY,'6',3,(ContinuousOperation('remove_all_abilities'),))
         result=evaluate_continuous_effects(CharacteristicState('receiver',card_types={'Creature'},abilities=['Flying']),(absence,removal))
         self.assertEqual(['Reach'],result.characteristics['abilities']);self.assertEqual(('remove','absence'),result.applied_effects)
+        ground=evaluate_continuous_effects(CharacteristicState('ground',card_types={'Creature'}),(absence,removal))
+        self.assertEqual(['Reach'],ground.characteristics['abilities']);self.assertEqual(('remove','absence'),ground.applied_effects)
 
     def test_omitted_absence_dependency_mutant_is_killed(self):
         import quorune.continuous_effects as effects
