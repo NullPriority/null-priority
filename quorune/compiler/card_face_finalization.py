@@ -56,6 +56,8 @@ def finalize_card_faces(record,faces,*,material_line_for,capability_registry,cap
     from .wand_of_wonder import compile_wand_of_wonder_faces
     from .descendants_fury import compile_descendants_fury_faces
     from .kinetic_ooze import compile_kinetic_ooze_faces
+    from .lazav_dimir_mastermind import compile_lazav_dimir_mastermind_faces
+    from .thousand_moons_smithy import compile_thousand_moons_smithy_faces
 
     faces = compile_balor_faces(
         faces, material_line_for=material_line_for,
@@ -78,6 +80,14 @@ def finalize_card_faces(record,faces,*,material_line_for,capability_registry,cap
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
     faces = compile_kinetic_ooze_faces(
+        faces, material_line_for=material_line_for,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    faces = compile_lazav_dimir_mastermind_faces(
+        faces, material_line_for=material_line_for,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    faces = compile_thousand_moons_smithy_faces(
         faces, material_line_for=material_line_for,
         capability_registry=capability_registry, capability_profile=capability_profile,
     )

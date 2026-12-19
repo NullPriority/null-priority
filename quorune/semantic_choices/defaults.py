@@ -68,6 +68,8 @@ from .murmurs_from_beyond import MurmursFromBeyondChoiceHandler
 from .plunge_into_darkness import PlungePayLifeChoiceHandler, PlungeSacrificeChoiceHandler
 from .balor import BalorArtifactSacrificeChoiceHandler
 from .descendants_fury import DescendantsFurySacrificeChoiceHandler
+from .lazav_dimir_mastermind import LazavCopyChoiceHandler
+from .thousand_moons_smithy import ThousandMoonsSmithyTransformChoiceHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
 from .optional_hand_plot import OptionalHandPlotChoice
 from .saga_treasure_sacrifice import SagaTreasureSacrificeChoice
@@ -457,6 +459,8 @@ def _selection_and_replacement_handlers():
         PlungePayLifeChoiceHandler(),
         BalorArtifactSacrificeChoiceHandler(),
         DescendantsFurySacrificeChoiceHandler(),
+        LazavCopyChoiceHandler(),
+        ThousandMoonsSmithyTransformChoiceHandler(),
         EndStepSacrificeRevealLesserHandler(),
         IndustrialAdvancementSacrificeHandler(),
         IndustrialAdvancementSelectHandler(),
