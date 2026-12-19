@@ -125,7 +125,8 @@ class P1W2BilboKellanTests(unittest.TestCase):
                 capability_registry=reg,
                 capability_profile="commander_review",
             )
-            self.assertEqual(len(bilbo_ir.material_residuals), 1)
+            self.assertEqual(bilbo_ir.status, "exact")
+            self.assertEqual(len(bilbo_ir.material_residuals), 0)
             self.assertTrue(bilbo_ir.faces[0].nodes[0].exact)
             self.assertEqual(bilbo_ir.faces[0].nodes[0].template_id, NONHAND_COST_TEMPLATE)
             self.assertEqual(bilbo_ir.faces[0].nodes[1].event, "creature.attacks")
@@ -135,7 +136,8 @@ class P1W2BilboKellanTests(unittest.TestCase):
                 capability_registry=reg,
                 capability_profile="commander_review",
             )
-            self.assertEqual(len(kellan_ir.material_residuals), 1)
+            self.assertEqual(kellan_ir.status, "exact")
+            self.assertEqual(len(kellan_ir.material_residuals), 0)
             self.assertTrue(kellan_ir.faces[0].nodes[0].exact)
             self.assertEqual(kellan_ir.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
             self.assertEqual(kellan_ir.faces[0].nodes[1].event, "spell.cast")
