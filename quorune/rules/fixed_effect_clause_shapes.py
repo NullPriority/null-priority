@@ -859,8 +859,16 @@ def fixed_effect_clause_sequence_node_capabilities(
             target_schema=target_schema if targeted else None,
             mechanics=set(native.fixed_clause_mechanics(tuple(sorted(mechanics)), targeted)),
         )
-        if not component and index == 1 and target_land_type_node_capabilities(
-            effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics
+        if not component and index == 1 and (
+            target_land_type_node_capabilities(
+                effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics
+            )
+            or (
+                target_schema is None
+                and fixed_resolution_mana_capabilities(
+                    effects=(effects[0],), target_schema=None, mechanic_ids=mechanics
+                )
+            )
         ):
             component = fixed_next_turn_draw_node_capabilities(
                 effects=(effect,), target_schema=None, mechanic_ids=mechanics

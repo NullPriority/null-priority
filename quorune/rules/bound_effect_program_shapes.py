@@ -298,17 +298,25 @@ def bound_effect_program_node_capabilities(
         return ()
     component_schema = target_schema
     legacy_attachment = False
+    implicit_any = False
     if target_schema is not None:
         if type(target_schema.get("count")) is not int or target_schema.get("count") != 1:
             return ()
         player_schema = {
             "zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1,
         }
-        # The mill owner omits the optional "any" relation on target player.
-        implicit_any = (effects[0].get("op") == "mill" and effects[0].get("player") == "$target.0"
-                        and "player_relation" not in target_schema
-                        and {**target_schema, "player_relation": "any"} == player_schema)
-        if not implicit_any and dict(target_schema) not in (player_schema, {**player_schema, "player_relation": "opponent"}):
+        # Mill and targeted-damage owners omit the optional "any" relation on target player.
+        implicit_any = (
+            (
+                effects[0].get("op") == "mill" and effects[0].get("player") == "$target.0"
+                or effects[0].get("op") == "damage" and effects[0].get("target") == "$target.0"
+            )
+            and "player_relation" not in target_schema
+            and {**target_schema, "player_relation": "any"} == player_schema
+        )
+        if implicit_any:
+            component_schema = player_schema
+        elif dict(target_schema) not in (player_schema, {**player_schema, "player_relation": "opponent"}):
             if not direct_permanent_target_schema_is_closed(target_schema):
                 legacy = {"zones": ["battlefield"], "categories": ["permanent"],
                           "creature": True, "controller": "you", "count": 1}
@@ -349,8 +357,14 @@ def bound_effect_program_node_capabilities(
             return ()
         target_seen |= targeted
         component = closed_effect_component_capabilities(
-            (effect,), target_schema=(target_schema if legacy_attachment and index == 0 else component_schema)
-            if targeted else None, mechanics=mechanics,
+            (effect,),
+            target_schema=(
+                target_schema
+                if (legacy_attachment and index == 0) or (implicit_any and effect.get("op") == "damage")
+                else component_schema
+            )
+            if targeted else None,
+            mechanics=mechanics,
         )
         if not component:
             return ()
