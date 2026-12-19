@@ -19,7 +19,18 @@ def _return_body(body,card_name,*,optional):
 def graveyard_self_return_binding(text,*,card_name,compile_binding):
     split=re.fullmatch(r'(?P<head>.+?), (?P<body>.+)',text,re.I)
     if split is None:return None
+    head=split['head']
     body=split['body']
+    if (head.casefold() == 'at the beginning of your upkeep'
+            and body.casefold().startswith('if this card is in your graveyard, ')):
+        inner = body[len('if this card is in your graveyard, '):]
+        life_ret = re.fullmatch(
+            r"(?P<pay>you may pay [1-9][0-9]* life)\. If you do, return it to your hand\.?",
+            inner, re.I,
+        )
+        if life_ret is not None:
+            body = f"{life_ret['pay']}. If you do, return this card from your graveyard to your hand."
+            text = f"{head}, {body}"
     if (split["head"].casefold() == "whenever a permanent you control is turned face up"
             and body.casefold() == "you may return this card from your graveyard to the battlefield face up or face down."):
         from ..face_up_effect_model import TURN_FACE_UP_EVENT
@@ -29,7 +40,10 @@ def graveyard_self_return_binding(text,*,card_name,compile_binding):
         return replace(base, body=body, public_active_zone="graveyard",
                        public_condition={"field": "controller", "op": "eq", "value": "$source.owner"},
                        public_capabilities=(*base.explicit_capabilities, GRAVEYARD_SELF_ENTRY_CAPABILITY))
-    paid=re.fullmatch(r'you may pay (?P<mana>(?:\{(?:0|[1-9][0-9]*|[WUBRGC])\})+)\. If you do, (?P<result>return .+)',body,re.I)
+    paid=re.fullmatch(
+        r'you may (?:pay (?P<mana>(?:\{(?:0|[1-9][0-9]*|[WUBRGC])\})+)|pay [1-9][0-9]* life|discard two cards)\. If you do, (?P<result>return .+)',
+        body, re.I,
+    )
     result = _return_body(paid['result'] if paid else body,card_name,optional=paid is None)
     if result is None:return None
     battlefield = result['destination'].casefold() == 'the battlefield'
@@ -66,7 +80,7 @@ def graveyard_self_return_binding(text,*,card_name,compile_binding):
         if isinstance(value,dict):return {key:owner_relative(child) for key,child in value.items()}
         if isinstance(value,(list,tuple)):return [owner_relative(child) for child in value]
         return '$source.owner' if value=='$source.controller' else value
-    return replace(base,body=split['body'],public_active_zone='graveyard',public_condition=owner_relative(condition),
+    return replace(base,body=body,public_active_zone='graveyard',public_condition=owner_relative(condition),
         public_mechanic=base.public_mechanic or (base.event_mechanics[0] if base.event_mechanics else 'cr-603-handling-triggered-abilities'),public_template_id='fixed-counter-graveyard-self-return-v1',
         public_capabilities=tuple(dict.fromkeys((*base.explicit_capabilities,
             GRAVEYARD_SELF_ENTRY_CAPABILITY if battlefield else GRAVEYARD_SELF_RETURN_CAPABILITY))),
