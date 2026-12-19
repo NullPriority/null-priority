@@ -143,10 +143,25 @@ def _require_discover_treasure_source(host, item, progress):
 
 
 def _require_capped_nonland_source(host, item, progress):
-    from .discover_model import uses_capped_nonland_scan
-    from .rules.discover_capability_shapes import validate_capped_nonland_entry_program
+    from .discover_model import uses_capped_nonland_scan, uses_source_power_nonland_scan
+    from .rules.discover_capability_shapes import (
+        validate_capped_nonland_entry_program, validate_source_power_nonland_attack_program,
+    )
 
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    source_power = program is not None and any(uses_source_power_nonland_scan(effect) for effect in program.effects)
+    if source_power:
+        if (not progress.bottom_random or progress.nonland_cast_limit is None
+                or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+                or not host.semantic_program_is_current_trusted(program)):
+            raise GameRuleError("The source-power first-nonland scan lost its trusted original attack trigger")
+        try:
+            validate_source_power_nonland_attack_program(program)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        return
+    if progress.bottom_random:
+        raise GameRuleError("The first-nonland continuation changed its bottom-random rule")
     capped = program is not None and any(uses_capped_nonland_scan(effect) for effect in program.effects)
     if capped != (progress.nonland_cast_limit is not None):
         raise GameRuleError("The first-nonland continuation changed its printed cast limit")
@@ -222,6 +237,8 @@ def _discover_cast_option_pairs(host,*,item,actor,effect):
     if program is not None and SCAN in program.capability_dependencies:
         prefix = "energy-nonland:"
     limit = progress.amount if progress.nonland_cast_limit is None else progress.nonland_cast_limit
+    if progress.bottom_random and limit < 0:
+        return ()
     for option in options:
         if prefix == "energy-nonland:":
             try:

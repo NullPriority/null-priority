@@ -19,6 +19,7 @@ from .tap_enchanted_unattach_equipment import tap_enchanted_unattach_equipment_n
 from .self_death_exile_reflexive import self_death_exile_reflexive_node
 from .end_step_total_toughness import end_step_total_toughness_node
 from .sacrifice_reveal_creature_demon import sacrifice_reveal_creature_demon_node
+from .attack_exile_until_nonland import attack_exile_until_nonland_node
 
 
 def _optional_equipment_set_node(*, node_id, line, material_line, span, capability_registry,
@@ -206,6 +207,7 @@ def typed_observer_node(*, card_name, **source):
             or self_death_exile_reflexive_node(card_name=card_name, **source)
             or end_step_total_toughness_node(**source)
             or sacrifice_reveal_creature_demon_node(card_name=card_name, **source)
+            or attack_exile_until_nonland_node(card_name=card_name, **source)
             or _optional_second_cast_token_attachment_node(**source)
             or bounty_node(**source)
             or fight_block_node(**source)
