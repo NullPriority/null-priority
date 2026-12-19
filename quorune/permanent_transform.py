@@ -400,6 +400,41 @@ def set_transform_prohibition(card: CardInstance, *, effect_id: str, active: boo
         card.annotations.pop(_TRANSFORM_PROHIBITIONS, None)
 
 
+def _has_live_transform_prohibition(
+    host: PermanentTransformHost, card: CardInstance
+) -> bool:
+    """Return whether a resolved or attached static prohibition blocks transform."""
+
+    if _transform_prohibitions(card):
+        return True
+    cards = getattr(host.state, "cards", None)
+    if not isinstance(cards, Mapping):
+        return False
+    attached = [
+        other
+        for other in cards.values()
+        if other.zone == "battlefield"
+        and not other.phased_out
+        and other.attached_to == card.object_id
+    ]
+    if not attached:
+        return False
+    from .ability_fragments import declaration_restriction_specs
+    from .declaration_fragments import DeclarationRestrictionTemplate
+
+    for source in attached:
+        if any(
+            isinstance(template, DeclarationRestrictionTemplate)
+            and template.scope == "attached"
+            and template.cant_transform
+            for template in declaration_restriction_specs(
+                host._effective_ability_fragments(source)
+            )
+        ):
+            return True
+    return False
+
+
 def _prepared_transform_faces(
     host: PermanentTransformHost,
     card: CardInstance,
@@ -431,7 +466,7 @@ def _prepared_transform_faces(
         raise PermanentTransformError("Malformed current transform count")
     if expected_transform_count is not None and card.transform_count != expected_transform_count:
         return None
-    if _transform_prohibitions(card):
+    if _has_live_transform_prohibition(host, card):
         return None
     if card.permanent_composition is not None:
         from .composition_face_changes import prepare_composition_transform_instruction

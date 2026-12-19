@@ -821,6 +821,7 @@ _RESTRICTION_FIELDS = frozenset({
     "template_id", "declarations", "scope", "mode", "count", "subject", "opposing", "matching",
     "condition", "applies_when_condition", "option_relation", "includes_planeswalkers",
 })
+_RESTRICTION_FIELD_SETS = (_RESTRICTION_FIELDS, _RESTRICTION_FIELDS | {"cant_transform"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -839,6 +840,7 @@ class DeclarationRestrictionTemplate:
     applies_when_condition: bool = True
     option_relation: Literal["source_controller"] | None = None
     includes_planeswalkers: bool = False
+    cant_transform: bool = False
 
     def __post_init__(self) -> None:
         if type(self.template_id) is not str or not self.template_id:
@@ -870,7 +872,7 @@ class DeclarationRestrictionTemplate:
             )
         if type(self.applies_when_condition) is not bool or type(
             self.includes_planeswalkers
-        ) is not bool:
+        ) is not bool or type(self.cant_transform) is not bool:
             raise ValueError("Declaration restriction flags must be booleans")
         if self.option_relation not in {None, "source_controller"}:
             raise ValueError("Unknown declaration option relation")
@@ -928,6 +930,13 @@ class DeclarationRestrictionTemplate:
                     or not self.applies_when_condition or self.option_relation is not None or self.includes_planeswalkers
                     or any(predicate != DeclarationObjectPredicate() for predicate in (self.subject, self.opposing, self.matching))):
                 raise ValueError("Defending-player rad requires the complete intrinsic blocker prohibition")
+        if self.cant_transform or self.template_id == "attached-attack-block-transform-prohibition-v1":
+            if (not self.cant_transform or self.template_id != "attached-attack-block-transform-prohibition-v1"
+                    or (self.declarations, self.scope, self.mode, self.count) != (("attack", "block"), "attached", "prohibit", 0)
+                    or self.condition is not None or not self.applies_when_condition
+                    or self.option_relation is not None or self.includes_planeswalkers
+                    or any(predicate != DeclarationObjectPredicate() for predicate in (self.subject, self.opposing, self.matching))):
+                raise ValueError("Attached transform prohibition requires the complete attack, block, or transform restriction")
 
     @property
     def mechanics(self) -> tuple[str, ...]:
@@ -950,6 +959,7 @@ class DeclarationRestrictionTemplate:
             "applies_when_condition": self.applies_when_condition,
             "option_relation": self.option_relation,
             "includes_planeswalkers": self.includes_planeswalkers,
+            **({"cant_transform": True} if self.cant_transform else {}),
         }
 
     @classmethod
@@ -964,7 +974,8 @@ class DeclarationRestrictionTemplate:
 
     @classmethod
     def _from_wire(cls, value: Mapping[str, Any]) -> "DeclarationRestrictionTemplate":
-        if not isinstance(value, Mapping) or set(value) != _RESTRICTION_FIELDS:
+        if (not isinstance(value, Mapping) or set(value) not in _RESTRICTION_FIELD_SETS
+                or ("cant_transform" in value and value["cant_transform"] is not True)):
             raise ValueError(
                 "Declaration restriction fragments have a closed schema"
             )
@@ -1004,6 +1015,7 @@ class DeclarationRestrictionTemplate:
             applies_when_condition=value["applies_when_condition"],
             option_relation=value["option_relation"],
             includes_planeswalkers=value["includes_planeswalkers"],
+            cant_transform=value.get("cant_transform", False),
         )
 
 
