@@ -187,6 +187,27 @@ def _dynamic_metric(text: str) -> CastReductionMetric | None:
             ),
             schema_version=2,
         )
+    subtype_match = re.fullmatch(r"(?P<subtype>[a-z][a-z' -]*) you control", normalized)
+    if subtype_match is not None:
+        from ..creature_subtypes import canonical_creature_subtype
+
+        subtype = canonical_creature_subtype(subtype_match.group("subtype"))
+        if subtype is not None:
+            query = ObjectQuerySpec(
+                zones=("battlefield",),
+                types_all=("creature",),
+                subtypes_all=(subtype,),
+            )
+            return CastReductionMetric(
+                kind=CastReductionMetricKind.OBJECT_COUNT,
+                queries=(
+                    CastReductionObjectQuery(
+                        CastReductionQueryScope.CONTROLLER_ZONE,
+                        query,
+                    ),
+                ),
+                schema_version=2,
+            )
     fact = {
         "time you've cast a commander from the command zone this game": (
             CastReductionTurnFact.CONTROLLER_COMMANDER_CAST_COUNT

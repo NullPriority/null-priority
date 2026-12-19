@@ -1034,6 +1034,12 @@ def _activated_effect_material(ability: ActivatedAbility, *, source_name=None) -
     """Normalize a bound source pronoun or an already represented restriction."""
 
     material = ability.effect_text.strip()
+    if (
+        ability.zones == ("battlefield",)
+        and re.search(r"\bfrom this creature\b", ability.cost_text, re.I)
+        and re.fullmatch(r"It (?:gets [+-]\d+/[+-]\d+|gains [A-Za-z ]+) until end of turn\.?", material, re.I)
+    ):
+        material = "This creature " + material[3:]
     if ability.sacrifice_source and ability.zones == ("battlefield",):
         damage_and_removal = native.source_sacrifice_damage_and_removal_text(material)
         if damage_and_removal is not None:
