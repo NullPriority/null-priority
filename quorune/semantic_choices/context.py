@@ -284,6 +284,8 @@ class SnapshotSemanticChoiceQuery:
     influence_snapshot: InfluenceSnapshot | None = None
     # VariantSpec.groups includes departed seats. Empty means free-for-all.
     team_groups: tuple[tuple[str, ...], ...] = ()
+    # CR 701.34b: Two-Headed Giant shared-team poison pairs only.
+    shared_poison_groups: tuple[tuple[str, ...], ...] = ()
     target_chooser: str | None = None
 
     def __post_init__(self) -> None:
