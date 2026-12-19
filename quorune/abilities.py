@@ -1715,6 +1715,9 @@ def _parse_activated_line(
     # A solved Case grants its child through the Case lifecycle only.
     if re.match(r"^Solved\s*[—-]", raw, re.I):
         return ()
+    # A CR 123 sticker-sheet slot prefix ({TK}+ — ...) is not an activated ability cost.
+    if re.match(r"^(?:\{TK\})+\s*[—-]\s*", raw, re.I):
+        return ()
     line, keyword_override = _normalized_ability_line(raw)
     if not line or ":" not in line:
         return ()
