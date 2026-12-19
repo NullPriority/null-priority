@@ -1,0 +1,231 @@
+"""Land-entry replacement sacrificing a matching basic-subtype land or going to graveyard (CR 614.1c, 614.12)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from ..replacement.immutable import thaw_value
+from ..replacement.model import ReplacementClass, ReplacementEffect
+from ..replacement.operations import ReserveZoneChange, SetField
+
+
+ENTRY_LAND_SACRIFICE_CAPABILITY = "zone.entry.sacrifice_basic_subtype_or_graveyard"
+ENTRY_LAND_SACRIFICE_HANDLER = "replacement.zone.entry-basic-land-sacrifice.v1"
+ENTRY_LAND_SACRIFICE_FIELD = "entry_basic_land_sacrifice"
+ENTRY_LAND_SACRIFICE_DEPENDENCIES = (
+    ENTRY_LAND_SACRIFICE_CAPABILITY,
+    "zone.change.destination_replacement",
+)
+BASIC_LAND_SUBTYPES = frozenset({"plains", "island", "swamp", "mountain", "forest"})
+
+
+def entry_basic_land_sacrifice_descriptor(subtype: str) -> dict[str, object]:
+    if type(subtype) is not str or subtype not in BASIC_LAND_SUBTYPES:
+        raise ValueError("Entry land sacrifice requires one canonical basic land subtype")
+    return {
+        "handler_id": ENTRY_LAND_SACRIFICE_HANDLER,
+        "schema_version": 1,
+        "event": "zone.change",
+        "subtype": subtype,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class EntryBasicLandSacrificeChoice:
+    object_id: str
+    ref: str
+    incarnation: str
+    actor: str
+    subtype: str
+
+    def __post_init__(self) -> None:
+        if any(
+            type(value) is not str or not value
+            for value in (self.object_id, self.ref, self.incarnation, self.actor, self.subtype)
+        ):
+            raise ValueError("Entry land sacrifice choice requires exact object incarnation and actor")
+        if self.subtype not in BASIC_LAND_SUBTYPES:
+            raise ValueError("Entry land sacrifice choice requires a canonical basic land subtype")
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "object_id": self.object_id,
+            "ref": self.ref,
+            "incarnation": self.incarnation,
+            "actor": self.actor,
+            "subtype": self.subtype,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, object]) -> "EntryBasicLandSacrificeChoice":
+        if not isinstance(raw, Mapping) or set(raw) != {"object_id", "ref", "incarnation", "actor", "subtype"}:
+            raise ValueError("Entry land sacrifice choice fields are closed")
+        return cls(**raw)
+
+    def current_card(self, host):
+        card = host.state.cards.get(self.object_id)
+        if (
+            card is None
+            or card.phased_out
+            or card.controller != self.actor
+            or card.zone != "battlefield"
+            or card.ref != self.ref
+            or card.logical_object_id != self.incarnation
+        ):
+            raise ValueError("The selected land sacrifice has left its captured battlefield incarnation")
+        data = host._effective_card_data(card)
+        if self.subtype not in host._type_parts(str(data.get("type_line") or ""))[1]:
+            raise ValueError(f"The selected permanent must still be a {self.subtype.capitalize()}")
+        return card
+
+
+def paid_sacrifice_selection(event) -> EntryBasicLandSacrificeChoice | None:
+    value = event.payload.get(ENTRY_LAND_SACRIFICE_FIELD)
+    return None if value is None or value == "decline" else EntryBasicLandSacrificeChoice.from_dict(value)
+
+
+def require_prepared_sacrifice(parent, plan) -> EntryBasicLandSacrificeChoice:
+    from ..zone_trigger_events import ZoneTransitionKind
+
+    paid = paid_sacrifice_selection(parent.event)
+    if (
+        paid is None
+        or plan.object_id != paid.object_id
+        or plan.logical_object_id != paid.incarnation
+        or plan.event.payload.get("object_ref") != paid.ref
+        or plan.origin != "battlefield"
+        or plan.requested_destination != "graveyard"
+        or plan.state_revision != parent.state_revision
+        or plan.transition_kind is not ZoneTransitionKind.SACRIFICE
+        or plan.entry_basic_land_sacrifice is not None
+    ):
+        raise ValueError("Prepared entry sacrifice does not match its exact battlefield selection")
+    return paid
+
+
+@dataclass(frozen=True, slots=True)
+class EntryBasicLandSacrificeHandler:
+    handler_id: str = ENTRY_LAND_SACRIFICE_HANDLER
+    schema_version: int = 1
+    family: str = "replacement.zone.entry_basic_land_sacrifice"
+    event: str = "zone.change"
+    rule_references: tuple[str, ...] = ("118.11", "614.1c", "614.12", "616.1", "701.17a")
+    capability_dependencies: tuple[str, ...] = ENTRY_LAND_SACRIFICE_DEPENDENCIES
+
+    def validate(self, descriptor) -> str:
+        from ..semantic_runtime.component_registry import exact_fields
+        from ..semantic_runtime.context import SemanticNodeError
+
+        exact_fields(
+            descriptor,
+            {"handler_id", "schema_version", "event", "subtype"},
+            field="entry basic land sacrifice replacement",
+        )
+        subtype = descriptor["subtype"]
+        if (
+            descriptor["handler_id"] != self.handler_id
+            or type(descriptor["schema_version"]) is not int
+            or descriptor["schema_version"] != 1
+            or descriptor["event"] != self.event
+            or type(subtype) is not str
+            or subtype not in BASIC_LAND_SUBTYPES
+            or thaw_value(descriptor) != entry_basic_land_sacrifice_descriptor(subtype)
+        ):
+            raise SemanticNodeError("Entry basic land sacrifice replacement identity changed")
+        return subtype
+
+    def lower(self, descriptor, context):
+        self.validate(descriptor)
+        return ()
+
+    def subject_replacement_effects(self, descriptor, *, subject, component_id):
+        self.validate(descriptor)
+        return ()
+
+
+def entry_basic_land_sacrifice_options(host, subject, *, subtype: str, component_id: str) -> tuple[ReplacementEffect, ...]:
+    actor = subject.destination_controller
+    if actor not in host.state.players:
+        return ()
+    candidates = []
+    for object_id in host.state.players[actor].zones["battlefield"]:
+        if object_id == subject.object_id:
+            continue
+        card = host.state.cards.get(object_id)
+        if card is None or card.phased_out or card.controller != actor:
+            continue
+        data = host._effective_card_data(card)
+        type_parts = host._type_parts(str(data.get("type_line") or ""))
+        if subtype in type_parts[1]:
+            candidates.append(card)
+    conditions = {
+        "destination": {"eq": "battlefield"},
+        "object_ref": {"eq": subject.object_ref},
+        ENTRY_LAND_SACRIFICE_FIELD: {"eq": None},
+    }
+    choices = [
+        (
+            EntryBasicLandSacrificeChoice(
+                card.object_id, card.ref, card.logical_object_id, actor, subtype,
+            ).to_dict(),
+            f"Sacrifice {card.printed_name} ({card.ref})",
+        )
+        for card in sorted(candidates, key=lambda item: item.ref)
+    ]
+    choices.append(("decline", "Decline and put this land into its owner's graveyard"))
+    return tuple(
+        ReplacementEffect(
+            effect_id=f"{ENTRY_LAND_SACRIFICE_HANDLER}:{subject.object_ref}:{component_id}:{index}",
+            source_id=subject.object_ref,
+            event_kind="zone.change",
+            replacement_class=ReplacementClass.OTHER,
+            conditions=conditions,
+            label=label,
+            operations=(
+                SetField(ENTRY_LAND_SACRIFICE_FIELD, selection),
+                *(
+                    (SetField("destination", "graveyard"),)
+                    if selection == "decline"
+                    else (ReserveZoneChange((selection["object_id"],)),)
+                ),
+            ),
+        )
+        for index, (selection, label) in enumerate(choices)
+    )
+
+
+def collect_entry_basic_land_sacrifice_effects(host, subjects, *, prospective_objects=None) -> tuple[ReplacementEffect, ...]:
+    from ..card_program_faces import program_matches_face
+    from ..semantic_runtime.self_entry_counters import program_static_component_is_applicable
+
+    handler = EntryBasicLandSacrificeHandler()
+    effects: list[ReplacementEffect] = []
+    for subject in subjects:
+        if subject.destination != "battlefield" or subject.destination_controller is None:
+            continue
+        source = (prospective_objects or {}).get(subject.object_id) or host.state.cards.get(subject.object_id)
+        record = host.card_record(source) if source is not None else None
+        if record is None:
+            continue
+        for program in host.semantics.runtime_handler_programs_for_oracle(
+            record.oracle_id, active_zone="all", event="zone.change",
+        ):
+            if (
+                not host.semantic_program_is_current_trusted(program)
+                or not program_matches_face(record, program, source)
+                or not program_static_component_is_applicable(
+                    host, program, source,
+                    prospective_zone="battlefield",
+                    prospective_controller=subject.destination_controller,
+                )
+            ):
+                continue
+            for index, descriptor in enumerate(program.handlers):
+                if descriptor.get("handler_id") != ENTRY_LAND_SACRIFICE_HANDLER:
+                    continue
+                subtype = handler.validate(descriptor)
+                effects.extend(entry_basic_land_sacrifice_options(
+                    host, subject, subtype=subtype, component_id=f"{program.key}:{index}",
+                ))
+    return tuple(effects)

@@ -72,6 +72,8 @@ def _occurrence_player(event,condition,variant,subject):
         # CR 608.2h uses current information while the original blocker remains.
         if event == 'creature.blocks' and variant == 'a_creature_blocks' and condition is None:
             return occurrence_controller_reference()
+        if event == 'creature.becomes_blocked_by' and variant == 'source_block_pair_counterpart':
+            return occurrence_controller_reference()
         return '$context.previous_controller' if event=='creature.dies' else None
     if subject=='defending player':
         if event == 'creature.attacks' and (

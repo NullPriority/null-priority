@@ -188,7 +188,12 @@ def apply_move_if_in_zone(
             host, movement, actor=actor, operation=operation, reason=reason, required_owner=actor,
         )
     from ..rules.optional_death_exile_return import FIELD as OPTIONAL_DEATH_EXILE_FIELD, apply as apply_death_exile_return
+    from ..rules.turn_controlled_graveyard_exile_return import (
+        COSMIC_INTERVENTION_RETURN_FIELD, apply_cosmic_intervention_return,
+    )
 
+    if COSMIC_INTERVENTION_RETURN_FIELD in effect:
+        return apply_cosmic_intervention_return(host, effect, actor=actor, reason=reason)
     if OPTIONAL_DEATH_EXILE_FIELD in effect:
         return apply_death_exile_return(host, effect, actor=actor, reason=reason)
     if has_death_source_exile(effect):

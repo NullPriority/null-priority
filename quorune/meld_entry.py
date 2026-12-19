@@ -126,7 +126,7 @@ def commit_meld_entry(owner, entry, *, reason, replacement_selections=()):
         if plan.destination != "battlefield":
             raise GameRuleError("This replacement of a melded entry requires a supported joint arrival")
         prepared = plan.prepared_replacement
-        if prepared.devour_sacrifices or prepared.graveyard_copy_exiles or prepared.entry_land_discard:
+        if prepared.devour_sacrifices or prepared.graveyard_copy_exiles or prepared.entry_land_discard or prepared.entry_basic_land_sacrifice:
             raise GameRuleError("This melded entry requires a supported additional replacement continuation")
         reveals = prepare_zone_side_effects(owner.host, (prepared,))
         entering_player = entry_putting_player(owner.host, root, "battlefield", entry.owner)

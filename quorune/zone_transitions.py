@@ -604,7 +604,7 @@ class ZoneTransitionOwner:
             putting_player = entry_putting_player(self.host, card, "battlefield", card.owner)
         prepared = plan.prepared_replacement
         self._validate_move_origin(card.object_id, plan.requested_destination, prepared)
-        if (prepared.devour_sacrifices or prepared.graveyard_copy_exiles or prepared.entry_land_discard) and not _devour_batch:
+        if (prepared.devour_sacrifices or prepared.graveyard_copy_exiles or prepared.entry_land_discard or prepared.entry_basic_land_sacrifice) and not _devour_batch:
             from .zone_devour import commit_single_devour_entry
             return commit_single_devour_entry(self,plan,reason=reason,log=log,aura_target_ref=aura_target_ref,
                 semantic_events=semantic_events, putting_player=putting_player)
@@ -830,13 +830,20 @@ class ZoneTransitionOwner:
             return card
         prepared_life_payment = prepare_move_entry_life_payment(self.host, replacement)
         from .face_down_characteristics_model import reveals_face_down_departure
+        from .self_graveyard_exile_model import SELF_DEATH_LIBRARY_POSITION_FIELD
+        resolved_library_position = replacement_library_position(replacement, library_position)
+        if replacement.destination == "library" and SELF_DEATH_LIBRARY_POSITION_FIELD in replacement.event.payload:
+            edge = replacement.event.payload[SELF_DEATH_LIBRARY_POSITION_FIELD]
+            if edge not in {"top", "bottom"}:
+                raise GameRuleError("Self death library position must be 'top' or 'bottom'")
+            resolved_library_position = edge
         return ZoneMovePlan(
             card=card,
             requested_destination=requested_destination,
             destination=aura_move.destination,
             origin=origin,
             origin_identity_public=origin_identity_public,
-            library_position=replacement_library_position(replacement, library_position),
+            library_position=resolved_library_position,
             destination_type_line=destination_type_line,
             enter_face=enter_face,
             prepared_replacement=replacement,
@@ -1002,7 +1009,9 @@ class ZoneTransitionOwner:
                 unviewed=unviewed_library_exile, cast_source=private_library_cast_source,
             )
             from .rules.linked_graveyard_play import committed_linked_graveyard_exile
+            from .rules.turn_controlled_graveyard_exile_return import schedule_cosmic_intervention_return
             committed_linked_graveyard_exile(self.host, card, plan.prepared_replacement)
+            schedule_cosmic_intervention_return(self.host, card, plan.prepared_replacement)
 
     def _prepared_entry_doors(self, plan, enter_face):
         if plan.destination != "battlefield" or plan.library_face_down_entry:
@@ -1923,9 +1932,10 @@ class ZoneTransitionOwner:
         from .rules.graveyard_entry_copy import expand_graveyard_copy_zone_plans
         changes,prepared,kinds=expand_devour_zone_plans(self.host,changes,prepared,kinds)
         changes,prepared,kinds=expand_graveyard_copy_zone_plans(self.host,changes,prepared,kinds)
-        from .semantic_runtime.entry_cost_preparation import expand_entry_land_discards
+        from .semantic_runtime.entry_cost_preparation import expand_entry_land_discards, expand_entry_land_sacrifices
 
         changes,prepared,kinds=expand_entry_land_discards(self.host,changes,prepared,kinds,error_type=GameRuleError)
+        changes,prepared,kinds=expand_entry_land_sacrifices(self.host,changes,prepared,kinds,error_type=GameRuleError)
         for oid,destination in changes:
             self._validate_batch_replacement(oid, destination, prepared[oid], controllers, entry_characteristics, kinds)
         from .semantic_runtime.zone_life_followup import validate_zone_life_batches

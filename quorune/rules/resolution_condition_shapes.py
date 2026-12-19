@@ -102,6 +102,18 @@ def _same_target_condition_branches_closed(wrapper, conditional, otherwise, targ
         schema = DirectPermanentTargetSpec(types_any=("creature",)).to_target_schema()
         if thaw_value(target_schema) == schema and _same_target_copy_count_closed(conditional, otherwise):
             return True
+        gy_schema = {"zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+                     "types_any": ["creature"], "count": 1}
+        if (thaw_value(target_schema) == gy_schema
+                and type(target_schema.get("count")) is int
+                and len(otherwise) == 1
+                and thaw_value(otherwise[0]) == {"op": "return_graveyard_card_to_owner_hand", "card": "$target.0"}
+                and len(conditional) == 1
+                and thaw_value(conditional[0]) in (
+                    {"op": "reanimate", "card": "$target.0", "controller": "$controller", "tapped": False},
+                    {"op": "reanimate", "card": "$target.0", "controller": "$controller", "tapped": True},
+                )):
+            return True
         ordered = {BOUND_EFFECT_PROGRAM_MECHANIC, CLOSED_EFFECT_PROGRAM_MECHANIC}
         scoped = all(ordered <= set(wrapper[field]) for field in ("mechanic_ids", "otherwise_mechanic_ids"))
         if target_schema == schema and scoped and all(

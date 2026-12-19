@@ -238,6 +238,8 @@ def serialize_prepared_copy_entry(prepared):
         if plans:result[name]=[serialize_prepared_copy_entry(v) for v in plans]
     if prepared.entry_land_discard is not None:
         result['entry_land_discard'] = serialize_prepared_copy_entry(prepared.entry_land_discard)
+    if prepared.entry_basic_land_sacrifice is not None:
+        result['entry_basic_land_sacrifice'] = serialize_prepared_copy_entry(prepared.entry_basic_land_sacrifice)
     if prepared.entry_admission is not None:
         from dataclasses import asdict
         result['entry_admission'] = asdict(prepared.entry_admission)
@@ -265,6 +267,8 @@ def restore_prepared_copy_entry(value, *, revision):
         data[name]=tuple(restore_prepared_copy_entry(v,revision=revision) for v in data[name])
     if data['entry_land_discard'] is not None:
         data['entry_land_discard'] = restore_prepared_copy_entry(data['entry_land_discard'], revision=revision)
+    if data['entry_basic_land_sacrifice'] is not None:
+        data['entry_basic_land_sacrifice'] = restore_prepared_copy_entry(data['entry_basic_land_sacrifice'], revision=revision)
     if data['entry_admission'] is not None:
         from .semantic_runtime.entry_admission import BattlefieldEntryAdmission
         from .continuous_effect_model import ContinuousObjectIdentity
@@ -292,6 +296,9 @@ def restore_prepared_copy_entry(value, *, revision):
     from .rules.entry_land_discard import paid_selection
     if paid_selection(data['event']) is not None and data['entry_land_discard'] is None:
         raise ValueError('Retained copied entry lost its selected discard')
+    from .rules.entry_basic_land_sacrifice import paid_sacrifice_selection
+    if paid_sacrifice_selection(data['event']) is not None and data['entry_basic_land_sacrifice'] is None:
+        raise ValueError('Retained copied entry lost its selected sacrifice')
     data['effects'] = tuple(ReplacementEffect.from_dict(x) for x in data['effects'])
     data['counter_events'] = tuple(ReplaceableEvent.from_dict(x) for x in data['counter_events'])
     data['keyword_grants'] = tuple(EntryKeywordGrant(**x) for x in data['keyword_grants'])

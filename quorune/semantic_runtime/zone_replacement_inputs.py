@@ -392,11 +392,11 @@ def snapshot_entry_scope(snapshot: ZoneChangeReplacementSnapshot) -> EntryReplac
 def zone_change_snapshot_events(snapshot: ZoneChangeReplacementSnapshot) -> tuple[ReplaceableEvent, ...]:
     from dataclasses import replace
     from ..replacement.amplify import AmplifyEntryOperation
-    from .entry_cost_preparation import has_entry_land_discard
+    from .entry_cost_preparation import has_entry_land_discard, has_entry_land_sacrifice
 
     events = tuple(zone_change_snapshot_event(snapshot, subject) for subject in snapshot.subjects)
     from ..replacement.operations import CreateNestedEvent
-    if not has_entry_land_discard(snapshot) and not any(isinstance(operation, (AmplifyEntryOperation, CreateNestedEvent))
+    if not has_entry_land_discard(snapshot) and not has_entry_land_sacrifice(snapshot) and not any(isinstance(operation, (AmplifyEntryOperation, CreateNestedEvent))
         for effect in snapshot.effects for operation in (*effect.operations, *effect.decline_operations)):
         return events
     scope = snapshot_entry_scope(snapshot)

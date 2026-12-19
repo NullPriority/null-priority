@@ -133,12 +133,32 @@ def _descriptor(
 
 def static_counter_quantity_replacement_handler(
     text: str, *, source_is_class: bool = False, capability_profile: str | None = None,
+    source_name: str | None = None,
 ) -> tuple[str, Mapping[str, Any], str] | None:
     """Lower the closed ordinary counter-quantity replacement grammar."""
 
     normalized = " ".join(text.casefold().split())
     if source_is_class and normalized != _CONTROLLER_COUNTER_DOUBLING_TEXT:
         return None
+    if source_name and "one or more +1/+1 counters would be put on " in normalized:
+        from ..rules.source_references import SourceReferenceSpec
+        from ..semantic_runtime.counter_replacements import ONLY_QUANTITY_REPLACEMENT_SOURCE_FIELD
+
+        self_match = re.fullmatch(
+            r"if one or more \+1/\+1 counters would be put on (?P<source>[^,]+), "
+            r"that many plus one \+1/\+1 counters are put on it instead\.",
+            normalized,
+        )
+        if self_match is not None and (
+            self_match["source"] in {"this creature", "this permanent"}
+            or SourceReferenceSpec(source_name).matches(self_match["source"])
+        ):
+            descriptor = _descriptor(
+                effect_scope="any", placing_player_relation="any",
+                target=_TARGETS["a creature you control"], counters="+1/+1 counters", quantity="that many plus one",
+            )
+            return ("static-self-counter-plus-one-v2",
+                    {**descriptor, ONLY_QUANTITY_REPLACEMENT_SOURCE_FIELD: True}, _CAPABILITY)
     if "on another creature you control" in normalized:
         from _quorune_rules_native import native_other_controlled_creature_counter_increment
         from ..semantic_runtime.counter_replacements import EXCLUDE_QUANTITY_REPLACEMENT_SOURCE_FIELD

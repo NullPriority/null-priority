@@ -20,8 +20,11 @@ def fixed_connive_node_capabilities(*, effects, target_schema, mechanic_ids, **k
         return (CONNIVE_CAPABILITY,)
     if effect['card'] != '$target.0' or effect['player'] != '$target.current_controller.0':
         return ()
+    from ..replacement.immutable import thaw_value
+
+    schema = thaw_value(target_schema) if target_schema is not None else None
     base = {'zones': ['battlefield'], 'categories': ['permanent'], 'types_any': ['creature'], 'count': 1}
-    if target_schema in (base, {**base, 'controller_relation': 'you'}):
+    if schema in (base, {**base, 'controller_relation': 'you'}):
         return (CONNIVE_CAPABILITY, 'target.revalidate_resolution')
     from ..creature_subtypes import canonical_creature_subtype
     from .permanent_predicate_capability_shapes import (
@@ -31,18 +34,18 @@ def fixed_connive_node_capabilities(*, effects, target_schema, mechanic_ids, **k
 
     subtype_keys = {'zones', 'categories', 'count', 'subtypes_any'}
     if (
-        isinstance(target_schema, dict)
-        and set(target_schema) in (subtype_keys, subtype_keys | {'controller_relation'})
-        and target_schema.get('zones') == ['battlefield']
-        and target_schema.get('categories') == ['permanent']
-        and type(target_schema.get('count')) is int and target_schema.get('count') == 1
-        and target_schema.get('controller_relation', 'you') in {'any', 'you'}
-        and isinstance(target_schema.get('subtypes_any'), (list, tuple))
-        and len(target_schema['subtypes_any']) == 1
-        and canonical_creature_subtype(target_schema['subtypes_any'][0]) is not None
-        and direct_permanent_target_schema_is_closed(target_schema)
+        isinstance(schema, dict)
+        and set(schema) in (subtype_keys, subtype_keys | {'controller_relation'})
+        and schema.get('zones') == ['battlefield']
+        and schema.get('categories') == ['permanent']
+        and type(schema.get('count')) is int and schema.get('count') == 1
+        and schema.get('controller_relation', 'you') in {'any', 'you'}
+        and isinstance(schema.get('subtypes_any'), (list, tuple))
+        and len(schema['subtypes_any']) == 1
+        and canonical_creature_subtype(schema['subtypes_any'][0]) is not None
+        and direct_permanent_target_schema_is_closed(schema)
     ):
-        return (CONNIVE_CAPABILITY, 'target.revalidate_resolution', *direct_target_predicate_capabilities(target_schema))
+        return (CONNIVE_CAPABILITY, 'target.revalidate_resolution', *direct_target_predicate_capabilities(schema))
     return ()
 
 

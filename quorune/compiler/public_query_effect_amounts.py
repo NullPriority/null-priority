@@ -93,6 +93,12 @@ _DRAW_PATTERNS = (
         re.IGNORECASE,
     ),
 )
+_MILL_FOR_EACH = re.compile(
+    r"^(?P<subject>target player|target opponent|each opponent|each player) "
+    r"mills? (?P<coefficient>a|an|one|two|three|four|five|[1-9]\d*) cards? "
+    r"for each (?P<quantity>.+?)\.?$",
+    re.IGNORECASE,
+)
 _TOKEN_PATTERN = re.compile(
     r"^Create X (?P<definition>.+? tokens?(?: with .+?)?), where X is the number of "
     r"(?P<quantity>.+?)\.?$",
@@ -265,6 +271,15 @@ def _parsed_candidate(
         match = pattern.fullmatch(text)
         if match is not None:
             return "draw", match.group("quantity"), 1, "Draw two cards.", index == 1
+    mill = _MILL_FOR_EACH.fullmatch(text)
+    if mill is not None:
+        return (
+            "mill",
+            mill.group("quantity"),
+            _coefficient(mill.group("coefficient")),
+            f"{mill.group('subject')} mills two cards.",
+            False,
+        )
     token = (_TOKEN_PATTERN.fullmatch(text) or _TOKEN_FOR_EACH.fullmatch(text)
              or _TOKEN_FOR_EACH_PREFIX.fullmatch(text) or _TOKEN_COMPLETE_VALUE.fullmatch(text))
     if token is not None:
@@ -351,6 +366,7 @@ _AMOUNT_FIELDS = {
     "damage": "amount",
     "damage_each_opponent": "amount",
     "draw": "count",
+    "mill": "count",
     "scry": "count",
     "surveil": "count",
     "create_token": "quantity",

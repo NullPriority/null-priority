@@ -1161,6 +1161,7 @@ def _permanent_static_runtime_template(text, *, source_name, source_is_class, ca
         )
     counter_quantity = static_counter_quantity_replacement_handler(
         text, source_is_class=source_is_class, capability_profile=capability_profile,
+        source_name=source_name,
     )
     if counter_quantity is not None:
         return StaticRuntimeTemplate(
@@ -1168,7 +1169,7 @@ def _permanent_static_runtime_template(text, *, source_name, source_is_class, ca
             kind="replacement_effect",
             event="counter.place",
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,)
-                if source_is_class else (),
+                if source_is_class or counter_quantity[0] == "static-self-counter-plus-one-v2" else (),
             dependency_reason=(
                 "generic counter-quantity replacement depends on an "
                 "untrusted rules capability"

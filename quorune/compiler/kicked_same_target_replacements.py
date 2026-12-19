@@ -53,6 +53,17 @@ def same_target_kicked_replacement(normal_text,alternative,normal,compile_compon
                 and len(replacement[1])==1 and replacement[1][0].get('op')=='move'
                 and replacement[1][0].get('card')=='$target.0'
                 and replacement[1][0].get('destination')=='library') else None
+    if original.get('op')=='return_graveyard_card_to_owner_hand':
+        if (re.fullmatch(r'Return target creature card from your graveyard to your hand\.',normal_text,re.I) is None
+                or (re_alt:=re.fullmatch(r'put that card onto the battlefield(?P<tapped> tapped)?\.',alternative,re.I)) is None):
+            return None
+        tapped=' tapped' if re_alt['tapped'] else ''
+        replacement=compile_component(f'Return target creature card from your graveyard to the battlefield{tapped}.')
+        return replacement if (replacement[0] is not None and replacement[2]==schema
+            and len(replacement[1])==1 and replacement[1][0].get('op')=='reanimate'
+            and replacement[1][0].get('card')=='$target.0'
+            and replacement[1][0].get('controller')=='$controller'
+            and replacement[1][0].get('tapped') is bool(re_alt['tapped'])) else None
     if original.get('op')!='damage' or original.get('source')!='$source' or original.get('target')!='$target.0':
         return None
     count=re.fullmatch(rf'it deals (?P<count>{FIXED_COUNT_PATTERN}) damage(?: to (?P<reference>that creature|that permanent or player))?\.',alternative,re.I)

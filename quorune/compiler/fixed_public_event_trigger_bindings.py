@@ -61,8 +61,7 @@ _PUBLIC_DAMAGE_TRIGGER = re.compile(
 ANYWHERE_GRAVEYARD_VARIANT = 'public_anywhere_graveyard_card'
 ANYWHERE_GRAVEYARD_CAPABILITY = 'trigger.event.normalized_anywhere_graveyard'
 _ANYWHERE_GRAVEYARD = re.compile(
-    r'^(?:When|Whenever) a(?:n)? (?P<quality>(?:(?:white|blue|black|red|green|colorless|'
-    r'nonland|noncreature|artifact|battle|creature|enchantment|instant|kindred|land|planeswalker|sorcery) )?)'
+    r'^(?:When|Whenever) a(?:n)? (?P<quality>(?:[a-z][a-z\' -]*? )?)'
     r'card is put into (?P<owner>your|an opponent\'s|a) graveyard from anywhere, (?P<body>.+)$', re.I,
 )
 
@@ -74,13 +73,23 @@ def _anywhere_graveyard_spec(material_line):
     quality = match['quality'].strip().casefold()
     conditions = [{'field': 'token', 'op': 'eq', 'value': False}]
     colors = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
+    card_types = {
+        'artifact', 'battle', 'creature', 'enchantment', 'instant',
+        'kindred', 'land', 'planeswalker', 'sorcery',
+    }
     if quality in colors:
         conditions.append({'field': 'colors', 'op': 'contains_any', 'value': [colors[quality]]})
     elif quality == 'colorless':
         conditions.append({'field': 'colors', 'op': 'eq', 'value': []})
-    elif quality:
+    elif quality in card_types or quality in {'nonland', 'noncreature'}:
         condition = {'field': 'types', 'op': 'contains_any', 'value': [quality.removeprefix('non')]}
         conditions.append({'not': condition} if quality.startswith('non') else condition)
+    elif quality:
+        from .direct_target import DIRECT_NONCREATURE_SUBTYPES
+
+        if quality not in DIRECT_NONCREATURE_SUBTYPES:
+            return None
+        conditions.append({'field': 'subtypes', 'op': 'contains_any', 'value': [quality]})
     if match['owner'].casefold() != 'a':
         conditions.append({'field': 'owner', 'op': 'eq' if match['owner'].casefold() == 'your' else 'ne',
                            'value': '$source.controller'})

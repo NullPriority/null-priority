@@ -1319,10 +1319,17 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
         raise GameRuleError("Next-turn expiry requires the resolution effect journal")
     expiry_player = actor if next_turn else None
     from ..rules.source_protection_choice_shapes import (
-        WHITE_CREATURE_PROTECTION_FIELD, validate_white_creature_protection_result,
+        CONTROLLED_CREATURE_PROTECTION_FIELD,
+        WHITE_CREATURE_PROTECTION_FIELD,
+        validate_white_creature_protection_result,
     )
 
-    keywords = () if WHITE_CREATURE_PROTECTION_FIELD in effect else _fixed_characteristic_keywords(effect)
+    chosen_protection_field = (
+        WHITE_CREATURE_PROTECTION_FIELD if WHITE_CREATURE_PROTECTION_FIELD in effect
+        else CONTROLLED_CREATURE_PROTECTION_FIELD if CONTROLLED_CREATURE_PROTECTION_FIELD in effect
+        else None
+    )
+    keywords = () if chosen_protection_field is not None else _fixed_characteristic_keywords(effect)
     from ..rules.fixed_resolution_characteristic_shapes import (
         EACH_COLOR_PROTECTION_FIELD, fixed_set_each_color_protection_is_closed,
     )
@@ -1362,13 +1369,15 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
             ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color))
             for color in "WUBRG"
         )
-    elif WHITE_CREATURE_PROTECTION_FIELD in effect:
+    elif chosen_protection_field is not None:
         if next_turn or host.state.continuous_effects is None:
             raise GameRuleError("Chosen color protection requires its ordinary until-end-of-turn grant")
         from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, ability_fragment_to_dict
 
         try:
-            color = validate_white_creature_protection_result(effect, actor)
+            color = validate_white_creature_protection_result(
+                effect, actor, white_only=chosen_protection_field == WHITE_CREATURE_PROTECTION_FIELD,
+            )
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         fragments = (ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color)),)

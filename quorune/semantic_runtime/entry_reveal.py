@@ -55,10 +55,33 @@ def entry_reveal_replacement_effects(host,subject):
     return tuple(effects)
 
 
+def _controls_matching_permanent(host, subject, actor, spec):
+    from ..object_predicate import ObjectQuerySpec
+
+    battlefield_query = ObjectQuerySpec(
+        zones=('battlefield',),
+        controller=actor,
+        subtypes_any=spec.query.subtypes_any,
+    )
+    for object_id in host.state.players[actor].zones['battlefield']:
+        card = host.state.cards.get(object_id)
+        if card is None or card.phased_out or card.object_id == subject.object_id:
+            continue
+        data = host._effective_card_data(card)
+        row = object_query_result(
+            card, data, type_parts=host._type_parts(str(data.get('type_line') or '')),
+            known_to_actor=True, attached_to_ref=None,
+        )
+        if object_matches_query(row, battlefield_query):
+            return True
+    return False
+
+
 def entry_reveal_effects_for_spec(host,subject,spec,*,component_id):
     actor=subject.destination_controller
     if actor is None:return ()
     query=replace(spec.query,owner=actor)
+    controls_match=spec.unless_controls_subtype and _controls_matching_permanent(host,subject,actor,spec)
     effects=[]
     options=[]
     for object_id in host.state.players[actor].zones['hand']:
@@ -71,9 +94,15 @@ def entry_reveal_effects_for_spec(host,subject,spec,*,component_id):
     # a card does not set tapped false and cannot override another owner.
     for card in (*options,None):
         selected={'object_id':card.object_id,'logical_object_id':card.logical_object_id,'ref':card.ref,'player':actor,'oracle_id':card.oracle_id,'name':card.printed_name} if card is not None else 'declined'
-        operations=(SetField(ENTRY_REVEAL_FIELD,selected),*((SetField('tapped',True),) if card is None else ()))
+        enter_tapped=card is None and not controls_match
+        operations=(SetField(ENTRY_REVEAL_FIELD,selected),*((SetField('tapped',True),) if enter_tapped else ()))
+        label=(
+            f'Reveal {card.printed_name} ({card.ref})' if card is not None
+            else 'Enter untapped without revealing a card' if controls_match
+            else 'Enter tapped without revealing a card'
+        )
         effects.append(ReplacementEffect(effect_id=f'{ENTRY_REVEAL_HANDLER}:{subject.object_ref}:{component_id}:{card.ref if card is not None else "decline"}',
             source_id=subject.object_ref,event_kind='zone.change',replacement_class=ReplacementClass.OTHER,
             conditions={'destination':{'eq':'battlefield'},'object_ref':{'eq':subject.object_ref},ENTRY_REVEAL_FIELD:{'eq':None}},
-            operations=operations,label=f'Reveal {card.printed_name} ({card.ref})' if card is not None else 'Enter tapped without revealing a card'))
+            operations=operations,label=label))
     return tuple(effects)

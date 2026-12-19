@@ -160,7 +160,22 @@ def fixed_resolution_characteristic_set_node_capabilities(
     from .counter_snapshot_protection import FIELD, KEYWORDS, counter_snapshot_protection_query
 
     if len(effects) == 1 and FIELD in effects[0]:
-        if target_schema is not None or not {"cr-611-continuous-effects", "cr-615-prevention-effects"} <= set(mechanic_ids):
+        version = effects[0].get(FIELD)
+        if target_schema is not None:
+            return ()
+        if version == 2:
+            if "cr-611-continuous-effects" not in set(mechanic_ids):
+                return ()
+            try:
+                query = counter_snapshot_protection_query(effects[0])
+            except (TypeError, ValueError):
+                return ()
+            return (
+                FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY,
+                *object_query_capabilities(query),
+                *(cap for keyword in KEYWORDS for cap in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword]),
+            )
+        if not {"cr-611-continuous-effects", "cr-615-prevention-effects"} <= set(mechanic_ids):
             return ()
         try:
             query = counter_snapshot_protection_query(effects[0])

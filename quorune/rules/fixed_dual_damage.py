@@ -102,6 +102,13 @@ def bound_fixed_dual_damage_recipients(value,*,actor,amount):
         raise ValueError('Fixed target/controller damage requires one or two bound recipients')
     recipients = tuple(AllocatedDamageRecipient.from_dict(row) for row in values)
     controller = recipients[-1]
+    if spec.target_controller:
+        if (len(recipients)!=2 or recipients[0].logical_object_id is None
+                or recipients[0].amount!=spec.target_amount
+                or controller.logical_object_id is not None
+                or controller.amount!=spec.controller_amount):
+            raise ValueError('Fixed target-controller damage requires one creature and its controller')
+        return recipients
     if (controller.ref!=actor or controller.logical_object_id is not None
             or controller.amount!=(spec.total if len(recipients)==1 else spec.controller_amount)
             or len(recipients)==2 and (recipients[0].ref==actor or recipients[0].amount!=spec.target_amount)):
@@ -121,7 +128,18 @@ def bind_fixed_dual_damage(host,effect,item):
     spec = fixed_dual_damage_spec(effect)
     from .damage_snapshots import recipient_snapshot
     target = recipient_snapshot(host,item.targets[0],actor=item.controller)
-    if target.ref==item.controller:
+    if spec.target_controller:
+        card = next((c for c in host.state.cards.values()
+                     if c.ref == target.ref and c.zone == 'battlefield'
+                     and c.logical_object_id == target.logical_object_id), None)
+        if card is None:
+            raise ValueError('Fixed target-controller damage requires the revalidated creature on the battlefield')
+        target_ctrl = host._effective_card_data(card).get('controller', card.controller)
+        recipients = (
+            AllocatedDamageRecipient(target.ref,target.logical_object_id,spec.target_amount),
+            AllocatedDamageRecipient(target_ctrl,None,spec.controller_amount),
+        )
+    elif target.ref==item.controller:
         recipients = (AllocatedDamageRecipient(item.controller,None,spec.total),)
     else:
         recipients = (AllocatedDamageRecipient(target.ref,target.logical_object_id,spec.target_amount),

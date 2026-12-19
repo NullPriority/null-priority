@@ -817,6 +817,57 @@ def fixed_effect_clause_sequence_node_capabilities(
             "zone.change.destination_replacement",
             FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
         )
+    from ..ring_model import RING_MECHANIC, RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
+    from .spell_cast_events import creature_growth_cast_effects
+
+    if (
+        len(effects) == 2
+        and {"cr-122-counters", "tap-and-untap", "fixed-effect-clause-sequence"} <= set(mechanic_ids)
+        and target_schema is None
+        and [thaw_value(row) for row in effects] == [thaw_value(row) for row in creature_growth_cast_effects()]
+    ):
+        return (
+            "counter.producer.fixed_effect",
+            "permanent.untap.effect",
+            FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
+        )
+    if (
+        len(effects) == 2
+        and {"cr-701-transform", "tap-and-untap", "fixed-effect-clause-sequence"} <= set(mechanic_ids)
+        and target_schema is None
+        and [thaw_value(row) for row in effects] == [
+            {"op": "transform", "card": "$source.zone_object", "expected_transform_count": "$source.transform_count"},
+            {"op": "untap", "card": "$source.zone_object"},
+        ]
+    ):
+        from .transform_capability_shapes import PERMANENT_TRANSFORM_CAPABILITY_ID
+
+        return (
+            PERMANENT_TRANSFORM_CAPABILITY_ID,
+            "permanent.untap.effect",
+            FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
+        )
+
+    if (
+        len(effects) == 3
+        and RING_MECHANIC in mechanic_ids
+        and [thaw_value(row) for row in effects] == [
+            {"op": "return_permanent_targets_to_owner_hand", "cards": "$targets", "maximum_targets": 2},
+            {"op": "scry", "player": "$controller", "count": 1},
+            {"op": RING_TEMPTATION_OPERATION, "player": "$controller"},
+        ]
+        and thaw_value(target_schema) == {
+            "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "up_to": 2,
+        }
+    ):
+        return (
+            "resolution.effect.fixed_homogeneous_target_set",
+            "permanent.return.owner_hand",
+            "target.revalidate_resolution",
+            "library.scry.fixed_controller",
+            RING_TEMPTATION_CAPABILITY,
+            FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
+        )
     from .paid_entrant_grant import MECHANIC as ENTRANT_GRANT, reward_capabilities
 
     if ENTRANT_GRANT in mechanic_ids:
@@ -1020,7 +1071,9 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
             return False
     elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE,
                        LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE, OPTIONAL_REANIMATE_DESTROY_TEMPLATE,
-                       "reanimate-opponent-then-exile-owner-graveyard-v1"}:
+                       "reanimate-opponent-then-exile-owner-graveyard-v1",
+                       "bounce-up-to-two-scry-ring-v1", "source-counter-and-untap-v1",
+                       "transform-source-then-untap-v1"}:
         required = fixed_effect_clause_sequence_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )

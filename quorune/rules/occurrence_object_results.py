@@ -522,7 +522,7 @@ def occurrence_object_runtime_dependencies(program):
             if not required:
                 raise ValueError('Attack controller information requires a closed life instruction')
             return required
-        if program.event == 'creature.blocks':
+        if program.event in {'creature.blocks', 'creature.becomes_blocked_by'}:
             from .event_player_result_shapes import blocking_controller_runtime_dependencies
             required = blocking_controller_runtime_dependencies(program)
             if not required:
