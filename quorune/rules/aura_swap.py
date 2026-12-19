@@ -14,16 +14,20 @@ share a single authoritative owner.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import re
 
 from ..aura.grammar import is_aura_type_line
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..fixed_mana_model import FIXED_MANA_COST_PATTERN, fixed_mana_variants
+from ..model import StackItem
+from ..util import pay_mana_from_pool
 from .zone_exchange import ZoneExchangePlan
 
 AURA_SWAP_MECHANIC = "aura swap"
 AURA_SWAP_HANDLER_ID = "ability.activated.aura-swap.v1"
+AURA_SWAP_CAPABILITY = "ability.activated.aura_swap.fixed_mana"
 
 _AURA_SWAP_LINE = re.compile(
     rf"Aura swap\s+(?P<cost>{FIXED_MANA_COST_PATTERN})\.?",
@@ -174,11 +178,122 @@ def execute_aura_swap(
     return plan.commit(host, reason=reason)
 
 
+def build_aura_swap_activation_spec(material_line: str) -> dict[str, object] | None:
+    """Return a compiler-ready activation descriptor for ``Aura swap [cost]``."""
+    spec = parse_aura_swap_line(material_line)
+    if spec is None:
+        return None
+    return {
+        **spec.to_descriptor(),
+        "capability_id": AURA_SWAP_CAPABILITY,
+        "mechanic": AURA_SWAP_MECHANIC,
+    }
+
+
+def can_pay_aura_swap_cost(host, actor: str, spec: AuraSwapSpec) -> bool:
+    """Return ``True`` when ``actor``'s current mana pool can pay ``spec.mana_cost``."""
+    player = host.state.players.get(actor)
+    if player is None:
+        return False
+    try:
+        pay_mana_from_pool(player.mana_pool, spec.mana_requirements)
+    except ValueError:
+        return False
+    return True
+
+
+def dispatch_aura_swap(
+    host,
+    actor: str,
+    source_object_id: str,
+    selected_hand_object_id: str | None,
+    *,
+    spec: AuraSwapSpec | None = None,
+    payment: Mapping[str, int] | None = None,
+    accept: bool = True,
+    reason: str = "aura_swap",
+) -> bool:
+    """Activate, place on stack, and resolve an Aura swap ability (CR 702.65a, 702.65b).
+
+    If the activation itself is illegal (inactive actor, ``source`` not a live
+    unphased Aura controlled by ``actor`` on the battlefield, or unpayable
+    ``spec.mana_cost``), returns ``False`` with zero state mutation.
+    Once legally activated, the mana cost is paid, a stack item is pushed and
+    resolved via ``execute_aura_swap``, and the stack item is popped. If the
+    player declines ("you may") or either half of the exchange cannot complete
+    (CR 702.65b), the ability has no effect on zones and returns ``False``.
+    """
+    state = host.state
+    if actor not in host.active_seats:
+        return False
+    source = state.cards.get(source_object_id)
+    if (
+        source is None
+        or source.zone != "battlefield"
+        or source.phased_out
+        or source.controller != actor
+        or not _is_aura_card(host, source)
+    ):
+        return False
+    new_pool: dict[str, int] | None = None
+    if spec is not None:
+        player = state.players.get(actor)
+        if player is None:
+            return False
+        try:
+            new_pool, _spent = pay_mana_from_pool(
+                player.mana_pool,
+                spec.mana_requirements,
+                payment=payment,
+            )
+        except ValueError:
+            return False
+
+    stack_ref = f"stack:aura_swap:{len(state.stack) + 1}:{source.object_id}"
+    item = StackItem(
+        stack_id=stack_ref,
+        ref=stack_ref,
+        kind="activated_ability",
+        controller=actor,
+        label="Aura swap",
+        source_object_id=source.object_id,
+        semantic_key=AURA_SWAP_HANDLER_ID,
+        context={
+            "currently_resolving": True,
+            "accept": bool(accept),
+            "selected_hand_object_id": selected_hand_object_id,
+        },
+    )
+    with host.transaction():
+        if new_pool is not None:
+            state.players[actor].mana_pool = new_pool
+        state.stack.append(item)
+        try:
+            committed = execute_aura_swap(
+                host,
+                actor,
+                source_object_id,
+                selected_hand_object_id,
+                accept=accept,
+                reason=reason,
+            )
+        finally:
+            if state.stack and state.stack[-1] is item:
+                state.stack.pop()
+            elif item in state.stack:
+                state.stack.remove(item)
+    return committed
+
+
 __all__ = [
+    "AURA_SWAP_CAPABILITY",
     "AURA_SWAP_HANDLER_ID",
     "AURA_SWAP_MECHANIC",
     "AuraSwapSpec",
     "aura_swap_candidate_ids",
+    "build_aura_swap_activation_spec",
+    "can_pay_aura_swap_cost",
+    "dispatch_aura_swap",
     "execute_aura_swap",
     "parse_aura_swap_line",
 ]
