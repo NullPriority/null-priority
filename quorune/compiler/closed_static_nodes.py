@@ -113,6 +113,13 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
             material_line=material_line, span=span, capability_registry=capability_registry,
             capability_profile=capability_profile, residuals=residuals):
         return discard_entry
+    from .combat_damage_counters_mill_nodes import combat_damage_counters_mill_node
+    if combat_mill := combat_damage_counters_mill_node(
+        source_name=face_name or record.name, node_id=node_id, line=line,
+        material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return combat_mill
     from .noncast_creature_entry_exile_nodes import noncast_creature_entry_exile_node
     if noncast_exile := noncast_creature_entry_exile_node(
         node_id=node_id, line=line, material_line=material_line, span=span,

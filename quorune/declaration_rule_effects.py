@@ -36,6 +36,10 @@ from .rules.noncast_creature_entry_exile import (
     NONCAST_CREATURE_ENTRY_EXILE_KIND,
     ResolvedNoncastCreatureEntryExile,
 )
+from .rules.turn_controlled_graveyard_exile_return import (
+    COSMIC_INTERVENTION_KIND,
+    ResolvedTurnControlledGraveyardExileReturn,
+)
 from .linked_departure_exile_model import LINKED_DEPARTURE_EXILE_KIND, ResolvedLinkedDepartureExile
 from .source_untap_rule_model import SOURCE_UNTAP_RESTRAINT_KIND, ResolvedSourceUntapRestraint
 from .sacrifice_prohibition_model import SACRIFICE_PROHIBITION_KIND, ResolvedSacrificeProhibition
@@ -468,6 +472,7 @@ ContinuousJournalEffect: TypeAlias = (
     | ResolvedCounterBoundAttackRestriction
     | ResolvedChosenAttackTurn
     | ResolvedNoncastCreatureEntryExile
+    | ResolvedTurnControlledGraveyardExileReturn
 )
 
 
@@ -516,6 +521,8 @@ def continuous_journal_effect_from_dict(
             return ResolvedDamageDeathExile.from_dict(value)
         if value["effect_kind"] == NONCAST_CREATURE_ENTRY_EXILE_KIND:
             return ResolvedNoncastCreatureEntryExile.from_dict(value)
+        if value["effect_kind"] == COSMIC_INTERVENTION_KIND:
+            return ResolvedTurnControlledGraveyardExileReturn.from_dict(value)
         if value['effect_kind'] == LINKED_DEPARTURE_EXILE_KIND:
             return ResolvedLinkedDepartureExile.from_dict(value)
         if value['effect_kind']==LIBRARY_SEARCH_TEMP_KIND:return ResolvedLibrarySearchProhibition.from_dict(value)

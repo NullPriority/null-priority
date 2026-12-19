@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from .damage_death_exile_model import ResolvedDamageDeathExile
 from .rules.noncast_creature_entry_exile import ResolvedNoncastCreatureEntryExile
+from .rules.turn_controlled_graveyard_exile_return import ResolvedTurnControlledGraveyardExileReturn
 from .linked_departure_exile_model import ResolvedLinkedDepartureExile
 from .life_gain_permission import ResolvedLifeGainProhibition
 from .damage_prevention_permission import ResolvedDamagePreventionProhibition
@@ -257,7 +258,8 @@ def commit_continuous_effect(
          ResolvedAllPlayerTurnRule, ResolvedTurnLandManaTrigger, ResolvedSacrificeProhibition, ResolvedNoMaximumHandSize,
          ResolvedNextTurnSorceryTiming, ResolvedNextTurnAttackRestriction, ResolvedTargetCombatDamageMultiplier,
          ResolvedCounterBoundAttackRestriction, ResolvedChosenAttackTurn, ResolvedDirectionalAttackRestriction,
-         ResolvedNoncastCreatureEntryExile),
+         ResolvedNoncastCreatureEntryExile,
+         ResolvedTurnControlledGraveyardExileReturn),
     ):
         raise ContinuousEffectStateError(
             "Continuous-effect commits require a typed effect"

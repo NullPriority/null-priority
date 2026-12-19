@@ -101,6 +101,15 @@ from ..rules.noncast_creature_entry_exile import (
     NoncastCreatureEntryExileHandler,
     collect_noncast_creature_entry_exile_effects,
 )
+from ..rules.entry_basic_land_sacrifice import (
+    ENTRY_LAND_SACRIFICE_CAPABILITY,
+    ENTRY_LAND_SACRIFICE_HANDLER,
+    EntryBasicLandSacrificeHandler,
+    collect_entry_basic_land_sacrifice_effects,
+)
+from ..rules.turn_controlled_graveyard_exile_return import (
+    collect_turn_controlled_graveyard_exile_return_effects,
+)
 from ..read_ahead import read_ahead_entry_handler_descriptor
 from .entry_state import (
     ENTRY_STATE_HANDLER_ID,
@@ -542,6 +551,11 @@ def default_zone_change_replacement_registry(
                 if capabilities.capability(NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY) is not None
                 else ()
             ),
+            *(
+                (EntryBasicLandSacrificeHandler(),)
+                if capabilities.capability(ENTRY_LAND_SACRIFICE_CAPABILITY) is not None
+                else ()
+            ),
             *intrinsic_entry_counter_handlers(),
             SunburstEntryCounterHandler(),
             ZoneDestinationReplacementHandler(),
@@ -674,6 +688,7 @@ def collect_zone_change_replacement_effects(
                     *SELF_GRAVEYARD_REPLACEMENT_HANDLERS,
                     EFFECT_DISCARD_LIBRARY_TOP_HANDLER,
                     NONCAST_CREATURE_ENTRY_EXILE_HANDLER,
+                    ENTRY_LAND_SACRIFICE_HANDLER,
                 ):
                     continue
                 effects.extend(registry.source_replacement_effects(
@@ -1112,6 +1127,10 @@ def _zone_change_snapshot_effects(
                 *(effect for subject in subjects for effect in devour_replacement_effects(host, subject,prospective_objects=prospective_objects)),
                 *collect_effect_discard_library_top_effects(host, subjects),
                 *collect_noncast_creature_entry_exile_effects(host, subjects),
+                *collect_entry_basic_land_sacrifice_effects(
+                    host, subjects, prospective_objects=prospective_objects,
+                ),
+                *collect_turn_controlled_graveyard_exile_return_effects(host, subjects),
                 *subject_effects,
     )
     try:
