@@ -39,6 +39,9 @@ from .random_hand_look import LookRandomHandCardIntent
 from .announced_unblockable_power import AnnouncedUnblockablePower2Intent
 from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXIntent
 from .turn_graveyard_loss import ScheduleTurnGraveyardLossIntent
+from .goad_draw_mana import GoadDrawAddRedIntent
+from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightIntent
+from .target_become_prepared import TargetBecomePreparedIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from ..temporary_cast_rule_model import TemporaryCastRestrictionIntent
@@ -1609,6 +1612,9 @@ SemanticIntent: TypeAlias = (
     | AnnouncedUnblockablePower2Intent
     | DamageTargetAndControllerDrawXIntent
     | ScheduleTurnGraveyardLossIntent
+    | GoadDrawAddRedIntent
+    | RollD4TreasuresPassRightIntent
+    | TargetBecomePreparedIntent
     | TargetLandTypeSettingIntent
     | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | NoMaximumForGameIntent

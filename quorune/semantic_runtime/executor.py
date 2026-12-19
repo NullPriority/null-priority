@@ -72,6 +72,9 @@ from .random_hand_look import LookRandomHandCardIntent
 from .announced_unblockable_power import AnnouncedUnblockablePower2Intent
 from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXIntent
 from .turn_graveyard_loss import ScheduleTurnGraveyardLossIntent
+from .goad_draw_mana import GoadDrawAddRedIntent
+from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightIntent
+from .target_become_prepared import TargetBecomePreparedIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from .random_graveyard_returns import execute_random_graveyard_return
@@ -896,7 +899,8 @@ PlayerIntent = (
     BecomeMonarchIntent | MillCardsIntent | ImpulseAccessIntent | DiscardWholeHandsIntent
     | DiscardWholeHandsResultIntent | HandLibraryRedrawIntent | RandomDiscardIntent | RandomGraveyardReturnIntent
     | GraveyardRecyclingIntent | LookRandomHandCardIntent | AnnouncedUnblockablePower2Intent
-    | DamageTargetAndControllerDrawXIntent | ScheduleTurnGraveyardLossIntent | FixedSourceSacrificeIntent
+    | DamageTargetAndControllerDrawXIntent | ScheduleTurnGraveyardLossIntent
+    | GoadDrawAddRedIntent | RollD4TreasuresPassRightIntent | TargetBecomePreparedIntent | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | ProhibitLibrarySearchIntent | ScheduleTurnSkipIntent | ScheduleExtraCombatIntent
     | ScheduleAdditionalBeginningIntent | ScheduleAdditionalEndStepIntent | NoMaximumForGameIntent
     | TemporaryProtectedAttackPaymentIntent
@@ -908,7 +912,9 @@ PLAYER_INTENT_TYPES = (
     BecomeMonarchIntent, MillCardsIntent, ImpulseAccessIntent, DiscardWholeHandsIntent,
     DiscardWholeHandsResultIntent, HandLibraryRedrawIntent, RandomDiscardIntent, RandomGraveyardReturnIntent,
     GraveyardRecyclingIntent, LookRandomHandCardIntent, AnnouncedUnblockablePower2Intent,
-    DamageTargetAndControllerDrawXIntent, ScheduleTurnGraveyardLossIntent, TargetLandTypeSettingIntent, FixedSourceSacrificeIntent,
+    DamageTargetAndControllerDrawXIntent, ScheduleTurnGraveyardLossIntent,
+    GoadDrawAddRedIntent, RollD4TreasuresPassRightIntent, TargetBecomePreparedIntent,
+    TargetLandTypeSettingIntent, FixedSourceSacrificeIntent,
     TemporaryCastRestrictionIntent, TemporaryDrawRedirectIntent, TargetCombatDamageMultiplierIntent, ScheduleNextDrawResultIntent, ProhibitLibrarySearchIntent, ScheduleTurnSkipIntent, ScheduleExtraCombatIntent, ScheduleAdditionalBeginningIntent, ScheduleAdditionalEndStepIntent, NoMaximumForGameIntent,
     TemporaryProtectedAttackPaymentIntent,
     NextTurnAttackRestrictionIntent, CounterBoundAttackRestrictionIntent,
@@ -960,6 +966,15 @@ def _execute_player_intent(
     if isinstance(intent, ScheduleTurnGraveyardLossIntent):
         from .turn_graveyard_loss import execute_schedule_turn_graveyard_loss
         return intent.actor, execute_schedule_turn_graveyard_loss(sink, intent)
+    if isinstance(intent, GoadDrawAddRedIntent):
+        from .goad_draw_mana import execute_goad_draw_add_red
+        return intent.actor, execute_goad_draw_add_red(sink, intent)
+    if isinstance(intent, RollD4TreasuresPassRightIntent):
+        from .roll_d4_treasure_pass_right import execute_roll_d4_treasures_pass_right
+        return intent.actor, execute_roll_d4_treasures_pass_right(sink, intent)
+    if isinstance(intent, TargetBecomePreparedIntent):
+        from .target_become_prepared import execute_target_become_prepared
+        return intent.actor, execute_target_become_prepared(sink, intent)
     if isinstance(intent, TakeInitiativeIntent):
         from ..initiative_runtime import commit_take_initiative
 

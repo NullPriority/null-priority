@@ -574,6 +574,12 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
     from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_template
     gy_loss = turn_graveyard_loss_template(text)
     if gy_loss is not None:return gy_loss
+    from ..semantic_runtime.goad_draw_mana import goad_draw_add_red_template
+    goad_red = goad_draw_add_red_template(text)
+    if goad_red is not None:return goad_red
+    from ..semantic_runtime.target_become_prepared import target_become_prepared_template
+    prep = target_become_prepared_template(text)
+    if prep is not None:return prep
     from .search_allocation_templates import search_allocation_template
     allocation = search_allocation_template(text)
     if allocation is not None:return allocation
@@ -807,11 +813,14 @@ def _greatest_power_target_template(text: str) -> CompiledEffectTemplate | None:
 
 def _source_reference_resolution_template(text, *, card_name, source_is_permanent, attachment):
     from .controller_damage_redirection import controller_damage_redirection_template
+    from ..semantic_runtime.roll_d4_treasure_pass_right import roll_d4_treasures_pass_right_template
 
     if redirection := controller_damage_redirection_template(
         text, source_is_permanent=source_is_permanent, source_attachment_relation=attachment,
     ):
         return redirection
+    if card_name and (purse := roll_d4_treasures_pass_right_template(text, source_name=card_name)) is not None:
+        return purse
     from ..rules.combat_prevention_draw import combat_prevention_draw_grant_template
 
     combat_draw = combat_prevention_draw_grant_template(text)

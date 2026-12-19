@@ -415,6 +415,9 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .announced_unblockable_power import AnnouncedUnblockablePower2Handler
     from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXHandler
     from .turn_graveyard_loss import ScheduleTurnGraveyardLossHandler
+    from .goad_draw_mana import GoadDrawAddRedHandler
+    from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightHandler
+    from .target_become_prepared import TargetBecomePreparedHandler
     from .private_hand_collections import SelectedHandEntryHandler
     from .distributed_token_creation import DistributedTokenCreationHandler
     from .exile_distributed_copy import DistributedExileCopiesHandler
@@ -437,6 +440,9 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             AnnouncedUnblockablePower2Handler(),
             DamageTargetAndControllerDrawXHandler(),
             ScheduleTurnGraveyardLossHandler(),
+            GoadDrawAddRedHandler(),
+            RollD4TreasuresPassRightHandler(),
+            TargetBecomePreparedHandler(),
             SelectedHandEntryHandler(),
             CreateCompiledEmblemHandler(),
             DistributedTokenCreationHandler(),

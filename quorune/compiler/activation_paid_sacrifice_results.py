@@ -788,10 +788,24 @@ def _remaining_paid_activation_dependency_gate(scope):
     from ..semantic_runtime.turn_graveyard_loss import (
         TURN_GRAVEYARD_LOSS_CAPABILITY, TURN_GRAVEYARD_LOSS_MECHANIC, turn_graveyard_loss_node_capabilities,
     )
+    from ..semantic_runtime.goad_draw_mana import (
+        GOAD_DRAW_ADD_RED_CAPABILITY, GOAD_DRAW_ADD_RED_MECHANIC, goad_draw_add_red_node_capabilities,
+    )
+    from ..semantic_runtime.roll_d4_treasure_pass_right import (
+        ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY, ROLL_D4_TREASURES_PASS_RIGHT_MECHANIC,
+        roll_d4_treasures_pass_right_node_capabilities,
+    )
+    from ..semantic_runtime.target_become_prepared import (
+        TARGET_BECOME_PREPARED_CAPABILITY, TARGET_BECOME_PREPARED_MECHANIC,
+        target_become_prepared_node_capabilities,
+    )
     for mechanic, cap, resolver in (
         (ANNOUNCED_UNBLOCKABLE_POWER2_MECHANIC, ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY, announced_unblockable_power2_node_capabilities),
         (DAMAGE_AND_DRAW_X_MECHANIC, DAMAGE_AND_DRAW_X_CAPABILITY, damage_and_draw_x_node_capabilities),
         (TURN_GRAVEYARD_LOSS_MECHANIC, TURN_GRAVEYARD_LOSS_CAPABILITY, turn_graveyard_loss_node_capabilities),
+        (GOAD_DRAW_ADD_RED_MECHANIC, GOAD_DRAW_ADD_RED_CAPABILITY, goad_draw_add_red_node_capabilities),
+        (ROLL_D4_TREASURES_PASS_RIGHT_MECHANIC, ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY, roll_d4_treasures_pass_right_node_capabilities),
+        (TARGET_BECOME_PREPARED_MECHANIC, TARGET_BECOME_PREPARED_CAPABILITY, target_become_prepared_node_capabilities),
     ):
         if mechanic in scope["mechanics"]:
             required = resolver(
