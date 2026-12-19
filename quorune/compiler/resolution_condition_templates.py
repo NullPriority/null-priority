@@ -41,6 +41,11 @@ _DRAW_TAPPED_LAND_REPEAT = re.compile(
 _ATTACK_HISTORY_DRAW_DISCARD = re.compile(
     r"(?P<draw>Draw (?:a card|two cards)\.) Then discard a card unless you attacked this turn\.", re.I,
 )
+_LOSE_LIFE_UNLESS_CONTROL = re.compile(
+    r"^(?P<prefix>.+?\. )?You lose (?P<amount>[1-9][0-9]*) life unless you control "
+    r"(?:an?|any) (?P<subtype>[A-Za-z][A-Za-z-]*)\.$",
+    re.I,
+)
 BLOCKER_PROTECTION_TEMPLATE = "fixed-blocker-requirement-and-protection-v1"
 
 
@@ -469,6 +474,13 @@ def resolution_condition_template(
     mastery = native.is_spell_mastery_fixed_mana_text(normalized)
     if attack_discard := _ATTACK_HISTORY_DRAW_DISCARD.fullmatch(normalized):
         normalized = f"{attack_discard['draw']} If you haven't attacked this turn, discard a card."
+    if unless_control := _LOSE_LIFE_UNLESS_CONTROL.fullmatch(normalized):
+        from ..creature_subtypes import canonical_creature_subtype
+        if canonical_creature_subtype(unless_control["subtype"]) is not None:
+            normalized = (
+                f"{unless_control['prefix'] or ''}If you control no {unless_control['subtype']}, "
+                f"you lose {unless_control['amount']} life."
+            )
     if ordinal := _second_ability_draw_template(normalized, compile_component):
         return ordinal
     from .public_self_replacement_templates import fixed_public_self_replacement_template
