@@ -467,6 +467,11 @@ def _zone_move_runtime_requirements(program, required, blockers):
         required.update(ascent_runtime_dependencies(program))
     except (ValueError, TypeError) as exc:
         blockers.add(f'runtime_ascent_of_the_worthy:invalid:{exc}')
+    from ..rules.rottenmouth_viper import blight_punisher_runtime_dependencies
+    try:
+        required.update(blight_punisher_runtime_dependencies(program))
+    except (ValueError, TypeError) as exc:
+        blockers.add(f'runtime_rottenmouth_viper:invalid:{exc}')
 
 
 def is_closed_target_death_return_program(program) -> bool:

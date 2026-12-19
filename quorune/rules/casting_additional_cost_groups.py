@@ -571,13 +571,15 @@ def fixed_additional_cost_node_capabilities(*, cost_schema):
     )
     from .colored_hand_credit import colored_hand_credit_dependencies
     from .casting.optional_creature_payments import sacrifice_credit_dependencies
+    from .rottenmouth_viper import nonland_sacrifice_credit_dependencies
     from .behold_additional_cost import linked_behold_cost_dependencies
     from .fixed_payment_groups import fixed_discard_sacrifice_dependencies
     from .tap_additional_cost import fixed_tap_additional_cost_node_capabilities
 
     dedicated = (fixed_discard_sacrifice_dependencies(cost_schema)
                  or colored_hand_credit_dependencies(cost_schema)
-                 or sacrifice_credit_dependencies(cost_schema))
+                 or sacrifice_credit_dependencies(cost_schema)
+                 or nonland_sacrifice_credit_dependencies(cost_schema))
     if dedicated:
         return dedicated
     owners = (
@@ -595,6 +597,7 @@ def fixed_additional_cost_node_capabilities(*, cost_schema):
 def dynamic_additional_cast_cost_dependencies(cost_schema):
     """Validate dependency receipts for typed dynamic and combined casting prices."""
     from .casting.optional_creature_payments import sacrifice_credit_dependencies
+    from .rottenmouth_viper import nonland_sacrifice_credit_dependencies
     from .colored_hand_credit import colored_hand_credit_dependencies
     from .fixed_payment_groups import fixed_discard_sacrifice_dependencies
     from .random_discard_additional_cost import random_spell_cost_dependencies
@@ -603,6 +606,7 @@ def dynamic_additional_cast_cost_dependencies(cost_schema):
     yield from fixed_discard_sacrifice_dependencies(cost_schema)
     yield from colored_hand_credit_dependencies(cost_schema)
     yield from sacrifice_credit_dependencies(cost_schema)
+    yield from nonland_sacrifice_credit_dependencies(cost_schema)
     yield from random_spell_cost_dependencies(cost_schema)
 
 

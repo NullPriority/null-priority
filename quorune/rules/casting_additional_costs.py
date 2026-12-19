@@ -381,6 +381,7 @@ def _validate_color_return_cost(cost) -> None:
 DAMAGE_QUALIFIED_SACRIFICE_VERSION = 9
 DAMAGE_QUALIFIED_SACRIFICE_CAPABILITY = "casting.additional_cost.zone_change.damage_dealt_sacrifice"
 CAST_COPY_SACRIFICE_PRICE_VERSION = 10
+NONLAND_SACRIFICE_PRICE_VERSION = 12
 
 
 def damage_qualified_sacrifice_predicate() -> ObjectQuerySpec:
@@ -401,6 +402,15 @@ def _validate_zone_change_cardinality(cost) -> None:
                 or type(cost.count) is not int or cost.count < 1 or cost.unblocked_attacker is not False
                 or cost.predicate != damage_qualified_sacrifice_predicate()):
             raise AdditionalCostError("Cast-linked copy prices need a positive number of controlled creatures")
+        return
+    if cost.schema_version == NONLAND_SACRIFICE_PRICE_VERSION:
+        expected_nonland = ObjectQuerySpec(
+            zones=("battlefield",), controller="$actor", excluded_types=("land",), known_to_actor=True,
+        )
+        if (cost.operation != SACRIFICE_ONE_COST or cost.count_parameter is not None
+                or type(cost.count) is not int or cost.count < 1 or cost.unblocked_attacker is not False
+                or cost.predicate != expected_nonland):
+            raise AdditionalCostError("Nonland sacrifice credit prices need a positive number of nonland permanents")
         return
     if cost.count_parameter is not None or type(cost.count) is not int or not 1 <= cost.count <= 99:
         raise AdditionalCostError("Fixed zone-change additional costs require 1-99 objects")
@@ -468,7 +478,7 @@ class FixedZoneChangeAdditionalCost:
             type(self.schema_version) is not int
             or self.schema_version not in {1, 2, 3, 4, 5, COLOR_RETURN_SCHEMA_VERSION,
                 QUALIFIED_RETURN_COST_VERSION, KEYWORD_SACRIFICE_COST_VERSION, DAMAGE_QUALIFIED_SACRIFICE_VERSION,
-                CAST_COPY_SACRIFICE_PRICE_VERSION, ISLAND_PAIR_DISCARD_VERSION, NAMED_SACRIFICE_COST_VERSION}
+                CAST_COPY_SACRIFICE_PRICE_VERSION, NONLAND_SACRIFICE_PRICE_VERSION, ISLAND_PAIR_DISCARD_VERSION, NAMED_SACRIFICE_COST_VERSION}
         ):
             raise AdditionalCostError(
                 "Zone-change additional-cost schema version is unsupported"
@@ -628,7 +638,7 @@ class FixedZoneChangeAdditionalCost:
         try:
             if (value["schema_version"] in {COLOR_RETURN_SCHEMA_VERSION, QUALIFIED_RETURN_COST_VERSION,
                     KEYWORD_SACRIFICE_COST_VERSION, DAMAGE_QUALIFIED_SACRIFICE_VERSION,
-                    CAST_COPY_SACRIFICE_PRICE_VERSION}
+                    CAST_COPY_SACRIFICE_PRICE_VERSION, NONLAND_SACRIFICE_PRICE_VERSION}
                     and set(value) != _FIXED_ZONE_CHANGE_FIELDS):
                 raise ValueError("Versioned fixed zone-change cost fields are closed")
             predicate = ObjectQuerySpec.from_dict(value["predicate"])
@@ -852,7 +862,7 @@ def fixed_zone_change_cost_candidates(
     """Read operation-owned candidates through the layer required by the price."""
 
     if cost.schema_version in {4, 5, COLOR_RETURN_SCHEMA_VERSION, DAMAGE_QUALIFIED_SACRIFICE_VERSION,
-                               CAST_COPY_SACRIFICE_PRICE_VERSION}:
+                               CAST_COPY_SACRIFICE_PRICE_VERSION, NONLAND_SACRIFICE_PRICE_VERSION}:
         from .casting.source_placement import prospective_sacrifice_read_host
         host = prospective_sacrifice_read_host(host, actor, exclude_object_id)
 

@@ -51,7 +51,10 @@ def permanent_additional_cost_node(*, node_id, line, material_line, span: Source
         if (cost_schema is not None or announced_price != announced_x_additional_cost_template(material_line)):
             return None
         cost_schema = announced_price.cost_schema
+    from ..rules.rottenmouth_viper import nonland_sacrifice_credit_template
+
     template = None if cost_schema is not None else next((value for parse in (
+        nonland_sacrifice_credit_template,
         fixed_waterbend_additional_cost_template,
         fixed_tap_additional_cost_template, fixed_counter_additional_cost_template, fixed_sacrifice_additional_cost_template,
         partial(fixed_zone_change_additional_cost_template,allow_counted=True), fixed_life_payment_additional_cost_template,

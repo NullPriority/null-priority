@@ -1083,6 +1083,9 @@ def _dispatch_cast_events(
 
     record_spell_cast_names(host, item=item, card=card, effective=effective_spell,
                             caster=proposal.seat, origin=proposal.origin, program=program)
+    from ..x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, record_x_cost_spell_cast
+
+    x_cost_spell_ordinal = record_x_cost_spell_cast(host.state, proposal.seat, mana_cost)
     lifecycle = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if isinstance(lifecycle, Mapping) and lifecycle.get("kind") == FixedCastLifecycleKind.WARP.value:
         from ...turn_history import record_warped_spell
@@ -1134,6 +1137,8 @@ def _dispatch_cast_events(
     bind_paid_creature_entry(item, card, cast_event, mana_allocations)
     trigger_batch.extend(spent_mana_cast_triggers(host, cast_event, mana_allocations))
     context = cast_event.to_context()
+    if x_cost_spell_ordinal is not None:
+        context[X_COST_SPELL_NUMBER_CONTEXT] = x_cost_spell_ordinal
     event_sources = _ordered_event_sources(host,None)
     if all(source.object_id != card.object_id for source in event_sources):
         event_sources.append(card)

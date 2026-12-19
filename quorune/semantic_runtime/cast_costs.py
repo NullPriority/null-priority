@@ -852,6 +852,7 @@ def _modifier_context_applies(
     source_controller: str,
     caster: str,
     origin: str,
+    spell_mana_cost: str | None = None,
 ) -> bool:
     if not _modifier_controller_applies(
         spec,
@@ -876,6 +877,13 @@ def _modifier_context_applies(
         return False
     if spec.excluded_cast_origin_zones and origin in spec.excluded_cast_origin_zones:
         return False
+    if isinstance(spec, PublicCastCostModifierV2Spec) and spec.requires_x_cost:
+        from ..rules.x_cost_spell_history import mana_cost_contains_x, x_cost_spells_cast_this_turn
+
+        return (
+            mana_cost_contains_x(spell_mana_cost)
+            and x_cost_spells_cast_this_turn(host.state, caster) == 0
+        )
     prior_casts = sum(
         getattr(event, "actor", None) == caster
         and any(
@@ -1084,6 +1092,7 @@ def active_fixed_spell_cost_reductions(
                     source_controller=source.controller,
                     caster=seat,
                     origin=card.zone,
+                    spell_mana_cost=str(effective.get("mana_cost") or ""),
                 )
                 and any(
                     object_matches_query(spell_row, predicate)
@@ -1119,14 +1128,16 @@ def active_fixed_spell_cost_reductions(
                     )
                     if not multiplier:
                         continue
-                    spec = replace(
-                        spec,
-                        mana_adjustment=tuple(
+                    resolved_fields = {
+                        "mana_adjustment": tuple(
                             (key, amount * multiplier)
                             for key, amount in spec.mana_adjustment
                         ),
-                        multiplier=None,
-                    )
+                        "multiplier": None,
+                    }
+                    if spec.requires_x_cost:
+                        resolved_fields.update(schema_version=2, requires_x_cost=False)
+                    spec = replace(spec, **resolved_fields)
                 reductions.append(spec)
     from ..rules.eminence_subtype_costs import active_reductions as active_eminence_reductions
     from .static_cast_rules import active_first_creature_cost_reductions
