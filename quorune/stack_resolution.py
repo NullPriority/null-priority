@@ -682,6 +682,15 @@ def complete_stack_resolution(host: StackResolutionCompletionHost,*,item: StackI
     from .mentor import dispatch_resolved_mentor
 
     dispatch_resolved_mentor(host, item)
+    from .attack_counter_triggers import (
+        TRAINING_PLACED_COUNTERS_FIELD,
+        dispatch_resolved_training,
+    )
+
+    training_placed = item.context.pop(TRAINING_PLACED_COUNTERS_FIELD, 0)
+    dispatch_resolved_training(
+        host, item, placed_plus_one_counters=training_placed
+    )
     _finish_pending_ordinal(host, item)
     FirebendingResolved.observe(host, item)
     # CR 608.2p. A counter or a failed intervening condition bypasses

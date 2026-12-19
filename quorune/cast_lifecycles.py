@@ -978,9 +978,13 @@ def fixed_cast_lifecycle_resolution_destination(
     """Apply lifecycle destinations that are not replacement choices."""
 
     from .adventure import adventure_resolution_destination
+    from .beam_me_up import beam_me_up_leave_stack_destination
     from .omen import omen_resolution_destination
 
-    destination = omen_resolution_destination(item, adventure_resolution_destination(item, destination))
+    destination = beam_me_up_leave_stack_destination(
+        item,
+        omen_resolution_destination(item, adventure_resolution_destination(item, destination)),
+    )
     raw = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if not isinstance(raw, Mapping):
         return destination
