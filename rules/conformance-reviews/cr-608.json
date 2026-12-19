@@ -325,16 +325,29 @@
       "rule_id": "608.2h",
       "rule_text_sha256": "e4eb3b30cd02d1bc1d3782c25773912b665c2caaf28041e9834c42e701f0fd7e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._semantic_value",
+        "quorune.semantic_runtime.values.InformationSourceKind",
+        "quorune.semantic_runtime.values.GameInfoQuerySpec",
+        "quorune.semantic_runtime.values.OneTimeGameInfoResult",
+        "quorune.semantic_runtime.values.OneTimeGameInfoCache",
+        "quorune.semantic_runtime.values.ObjectActionActor",
+        "quorune.semantic_runtime.values.capture_object_lki",
+        "quorune.semantic_runtime.values.resolve_one_time_game_info",
+        "quorune.semantic_runtime.values.resolve_object_action_actor",
+        "quorune.semantic_runtime.values.resolve_semantic_value",
         "CommanderEngine._target_snapshot",
         "CardInstance.logical_object_id"
       ],
       "executable_test_ids": [
-        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_target_that_leaves_and_returns_is_a_new_illegal_object"
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_target_that_leaves_and_returns_is_a_new_illegal_object",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2h_target_snapshot_tracks_current_public_zone_and_rejects_departure",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2h_one_time_game_info_cache_evaluates_once_and_ignores_later_state_change",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2h_current_public_info_vs_lki_after_zone_change_and_phasing",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2h_public_to_hidden_uses_lki_and_unrecorded_hidden_is_withheld",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2h_actor_attribution_and_semantic_value_replay_determinism"
       ],
       "required_scenarios": [
         "positive",
@@ -345,16 +358,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "hidden_information"
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "there is no universal typed one-time game-information query",
-        "last-known information is captured for selected targets and zone events rather than every referenced object",
-        "public-to-hidden movement does not expose one audited LKI interface to all effect operations",
-        "source-as-actor attribution is not generic"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected target snapshots preserve legal information, but complete current-versus-LKI selection remains blocked."
+        "B1w10 (CR 608.2h): added typed one-time game-info query/cache (GameInfoQuerySpec, OneTimeGameInfoResult, OneTimeGameInfoCache), audited immutable LKI capture (capture_object_lki, using exact_numeric_characteristic for effective P/T), unified current-vs-LKI resolution with public-to-hidden withholding (resolve_one_time_game_info), generic object-as-actor attribution (resolve_object_action_actor / ObjectActionActor), and live resolve_semantic_value(kind='one_time_game_info') dispatch with deterministic GameState round-trip replay."
       ]
     },
     {
@@ -403,15 +414,23 @@
       "rule_id": "608.2j",
       "rule_text_sha256": "902aa4de91b6001798bc5c054d08314e58b6628d537763ff6157b479a11bc3c7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._effective_card_data",
-        "targets.TargetGroup"
+        "quorune.object_query.CANONICAL_CHARACTERISTIC_NAMES",
+        "quorune.object_query.CharacteristicProjectionSpec",
+        "quorune.object_query.CharacteristicProjection",
+        "quorune.object_query.ObjectQueryResult.characteristics",
+        "quorune.object_query.ObjectQueryResult.project_characteristics",
+        "quorune.object_query.project_object_characteristics",
+        "quorune.object_query.characteristic_matches_isolated"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2j_query_checks_only_specified_characteristic_not_related_ones",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2j_characteristic_projection_isolates_specified_fields_and_blocks_related",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2j_isolated_matching_ignores_related_characteristics_and_rejects_metadata_filters"
       ],
       "required_scenarios": [
         "positive",
@@ -419,30 +438,38 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "effect information queries are not represented as typed characteristic projections",
-        "related characteristics can still be consulted by card-specific effect handlers",
-        "the full characteristic and derived-property model is incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Declarative target predicates request named fields, but this does not prove every effect query ignores related characteristics."
+        "B1w10 (CR 608.2j): added typed CharacteristicProjectionSpec / CharacteristicProjection over CANONICAL_CHARACTERISTIC_NAMES (all 16 represented CR 109.3 fields on ObjectQueryResult.characteristics), ObjectQueryResult.project_characteristics, project_object_characteristics, and characteristic_matches_isolated. Projection reads strictly reject undeclared/related characteristics and non-characteristic metadata with ObjectQueryError, hidden rows fail closed, and isolated matching rejects non-characteristic ObjectQuerySpec filters."
       ]
     },
     {
       "rule_id": "608.2k",
       "rule_text_sha256": "032e8cdeec385eb34761e6866c3e2cd5b7483ae72b07a9ac5517781349f79667",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.logical_object_id",
-        "CommanderEngine._semantic_value"
+        "quorune.semantic_runtime.values.UntargetedObjectOrigin",
+        "quorune.semantic_runtime.values.UntargetedLogicalObjectHandle",
+        "quorune.semantic_runtime.values.bind_untargeted_logical_object",
+        "quorune.semantic_runtime.values.store_untargeted_handle_in_context",
+        "quorune.semantic_runtime.values.resolve_untargeted_logical_object",
+        "quorune.semantic_runtime.values.resolve_untargeted_handle_from_item",
+        "quorune.semantic_runtime.values.resolve_semantic_value",
+        "CardInstance.logical_object_id"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2k_logical_identity_persists_across_characteristic_change_only",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2k_untargeted_handle_survives_characteristic_and_control_changes",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2k_untargeted_handle_breaks_on_zone_change_and_ignores_legacy_ref_fallback",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2k_untargeted_handle_graveyard_cost_binding_and_replay_determinism"
       ],
       "required_scenarios": [
         "positive",
@@ -451,15 +478,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "cost and trigger references are not universally stored as typed untargeted logical-object handles",
-        "not every effect distinguishes characteristic changes from zone-change new-object identity",
-        "legacy semantic programs still use physical refs in selected links"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected cost and delayed links retain an object reference, but the general CR 608.2k relationship is not compiled."
+        "B1w10 (CR 608.2k): added typed UntargetedObjectOrigin / UntargetedLogicalObjectHandle keyed solely on (object_id, logical_object_id, zone_change_counter, expected_zone) with origin in {cost, trigger_condition}, bind_untargeted_logical_object, store_untargeted_handle_in_context (no silent clobber), resolve_untargeted_logical_object, resolve_untargeted_handle_from_item, and live resolve_semantic_value(kind='untargeted_logical_object') dispatch. Survives in-zone characteristic and controller changes, breaks on zone change or phasing without falling back to legacy original_ref, rejects malformed payloads, and round-trips deterministically across GameState serialization."
       ]
     },
     {
