@@ -3,7 +3,7 @@
 from ..created_token_counter_model import validate_single_created_token
 from ..next_draw_replacement_model import (
     NEXT_DRAW_REPLACEMENT_CAPABILITY, NEXT_DRAW_REPLACEMENT_MECHANIC,
-    NEXT_DRAW_REPLACEMENT_OPERATION, PUBLIC_PERMANENT_RETURN_RESULT, NextDrawResult,
+    NEXT_DRAW_REPLACEMENT_OPERATION, PUBLIC_PERMANENT_RETURN_RESULT, EXILE_TOP_PLAY_THIS_TURN_RESULT, NextDrawResult,
 )
 
 PUBLIC_PERMANENT_RETURN_CAPABILITY = "zone.draw.next_controller_public_return"
@@ -31,6 +31,7 @@ def next_draw_replacement_node_capabilities(*, effects, target_schema, mechanic_
         "create_token": ("token.creation.fixed_definition",),
         "discard_each_opponent": ("zone.change.destination_replacement", "zone.discard.typed_cause"),
         PUBLIC_PERMANENT_RETURN_RESULT: (PUBLIC_PERMANENT_RETURN_CAPABILITY, "zone.change.destination_replacement"),
+        EXILE_TOP_PLAY_THIS_TURN_RESULT: ("zone.impulse_access.fixed",),
     }
     return NEXT_DRAW_REPLACEMENT_CAPABILITY, *dependencies[result.kind]
 
