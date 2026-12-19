@@ -264,6 +264,8 @@ def _validate_plan(host: MillHost, plan: MillPlan) -> tuple[str, ...]:
 def commit_mill(
     host: MillHost, plan: MillPlan, *,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
+    graveyard_orders: Any = None,
+    require_graveyard_order: bool = False,
 ) -> MillResult:
     """Commit one validated simultaneous library-to-graveyard instruction."""
 
@@ -276,6 +278,8 @@ def commit_mill(
             reason=plan.request.reason,
             log=False,
             replacement_selections=replacement_selections,
+            graveyard_orders=graveyard_orders,
+            require_graveyard_order=require_graveyard_order,
         )
         if object_ids
         else ()
@@ -333,10 +337,16 @@ def _finish_mill(
 def mill_cards(
     host: MillHost, request: MillRequest, *,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
+    graveyard_orders: Any = None,
+    require_graveyard_order: bool = False,
 ) -> MillResult:
     (amount,), remaining = resolve_mill_amounts(host, (request,), replacement_selections)
     plan = prepare_mill(host, request, effective_count=amount if amount != request.count else None)
-    return commit_mill(host, plan, replacement_selections=remaining)
+    return commit_mill(
+        host, plan, replacement_selections=remaining,
+        graveyard_orders=graveyard_orders,
+        require_graveyard_order=require_graveyard_order,
+    )
 
 
 def current_public_milled_cards(
@@ -401,6 +411,8 @@ def current_public_milled_card(
 def mill_player_batch(
     host: MillHost, requests: Sequence[MillRequest], *,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
+    graveyard_orders: Any = None,
+    require_graveyard_order: bool = False,
 ) -> tuple[MillResult, ...]:
     """Validate every player's top snapshot before one simultaneous zone move."""
     requests = tuple(requests)
@@ -421,6 +433,8 @@ def mill_player_batch(
             reason=requests[0].reason,
             log=False,
             replacement_selections=movement_selections,
+            graveyard_orders=graveyard_orders,
+            require_graveyard_order=require_graveyard_order,
         ) if object_ids else ()
     )
     results = []
