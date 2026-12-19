@@ -322,6 +322,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'mana-announced-target-set': ('target.cardinality.mana_announced_x',),
     'announced-x-destroy-or-life-modal': ('choice.modal.announced_x_destroy_or_life',),
     'announced-x-ordered-player-and-exile-modes': ('choice.modal.announced_x_ordered_player_and_exile',),
+    'announced-x-shrink-life-or-graveyard-exile-modal': ('choice.modal.announced_x_shrink_life_or_graveyard_exile',),
     'any-number-target-set': ('target.cardinality.any_number',),
     'selected-player-result-set': ('resolution.target_set.selected_player_results',),
     'emblem-then-tapped-land-type-search': ('activation.loyalty.emblem_then_land_search',),

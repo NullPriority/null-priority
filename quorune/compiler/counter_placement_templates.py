@@ -1345,6 +1345,10 @@ def fixed_counter_placement_set_effect_template(
         from ..counter_placement_sets import controlled_nonflying_counter_subjects
 
         parsed = (controlled_nonflying_counter_subjects(), None)
+    elif " ".join(subject.casefold().replace("’", "'").split()) == "each permanent you control that's a creature or vehicle":
+        from ..counter_placement_sets import controlled_creature_or_vehicle_subjects
+
+        parsed = (controlled_creature_or_vehicle_subjects(), None)
     else:
         parsed = _fixed_counter_set_query(subject)
     if parsed is None:

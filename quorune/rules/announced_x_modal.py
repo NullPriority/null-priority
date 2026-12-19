@@ -12,6 +12,13 @@ from .announced_x_ordered_modes import (
     ORDERED_X_MODAL_CAPABILITY, ORDERED_X_MODAL_DEPENDENCIES, bind_ordered_x_modal_targets,
     uses_ordered_x_modal, validate_ordered_x_modal_schema,
 )
+from .announced_x_shrink_graveyard_modal import (
+    DEPENDENCIES as SHRINK_GRAVEYARD_X_MODAL_DEPENDENCIES,
+    SHRINK_GRAVEYARD_X_MODAL_CAPABILITY,
+    bind_shrink_graveyard_x_modal_targets,
+    uses_shrink_graveyard_x_modal,
+    validate_shrink_graveyard_x_modal_schema,
+)
 
 
 ANNOUNCED_X_MODAL_MECHANIC = "announced-x-destroy-or-life-modal"
@@ -88,6 +95,8 @@ def uses_announced_x_modal(schema):
         return True
     if uses_ordered_x_modal(schema):
         return True
+    if uses_shrink_graveyard_x_modal(schema):
+        return True
     modes = schema.get("modes") if isinstance(schema, Mapping) else None
     return isinstance(modes, Mapping) and any(
         isinstance(mode, Mapping) and isinstance(mode.get("mechanics"), (list, tuple))
@@ -108,6 +117,8 @@ def validate_announced_x_modal_schema(schema):
         return
     if uses_ordered_x_modal(schema):
         return validate_ordered_x_modal_schema(schema)
+    if uses_shrink_graveyard_x_modal(schema):
+        return validate_shrink_graveyard_x_modal_schema(schema)
     modes = schema.get("modes") if isinstance(schema, Mapping) else None
     if (not isinstance(modes, Mapping) or tuple(modes) != (DESTROY_MODE, LIFE_MODE)
             or type(schema.get("mode_count")) is not int
@@ -132,13 +143,18 @@ def announced_x_modal_dependencies(schema):
                 "permanent.destroy.effect", "target.permanent.characteristic_predicate",
                 "target.revalidate_resolution",
                 *announced_x_damage_set_dependencies(schema["modes"]["mode_1"]["effects"][0]))
-    return ORDERED_X_MODAL_DEPENDENCIES if uses_ordered_x_modal(schema) else DEPENDENCIES
+    if uses_ordered_x_modal(schema):
+        return ORDERED_X_MODAL_DEPENDENCIES
+    if uses_shrink_graveyard_x_modal(schema):
+        return SHRINK_GRAVEYARD_X_MODAL_DEPENDENCIES
+    return DEPENDENCIES
 
 
 def announced_x_modal_runtime_dependencies(program):
     schema = getattr(program, "target_schema", None)
     if not uses_announced_x_modal(schema):
-        if ORDERED_X_MODAL_CAPABILITY in program.capability_dependencies:
+        if (ORDERED_X_MODAL_CAPABILITY in program.capability_dependencies
+                or SHRINK_GRAVEYARD_X_MODAL_CAPABILITY in program.capability_dependencies):
             raise ValueError("Announced-X mode authority requires its exact target schema")
         return ()
     required = announced_x_modal_dependencies(schema)
@@ -151,6 +167,8 @@ def announced_x_modal_runtime_dependencies(program):
 def bind_announced_x_modal_targets(schema, declared_x):
     if uses_ordered_x_modal(schema):
         return bind_ordered_x_modal_targets(schema, declared_x)
+    if uses_shrink_graveyard_x_modal(schema):
+        return bind_shrink_graveyard_x_modal_targets(schema, declared_x)
     validate_announced_x_modal_schema(schema)
     bound = thaw_value(FrozenMap(schema))
     from .commander_mode_pairs import marked

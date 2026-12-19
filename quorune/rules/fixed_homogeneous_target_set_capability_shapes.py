@@ -385,8 +385,18 @@ def announced_target_set_node_capabilities(
     ):
         return ()
     try:
+        from ..target_cardinality import AnnouncedTargetCardinality
+
         maximum = CastXAmountSpec.from_dict(effect["maximum_targets"])
-        if maximum.coefficient != 1 or not isinstance(target_schema, Mapping) or "count_parameter" not in target_schema:
+        if not isinstance(target_schema, Mapping) or "count_parameter" not in target_schema:
+            return ()
+        count_param = AnnouncedTargetCardinality.from_dict(target_schema["count_parameter"])
+        if (count_param.parameter != "x"
+                or maximum.coefficient != count_param.coefficient
+                or (count_param.schema_version == 4 and (
+                    count_param.coefficient != 2
+                    or effect.get("op") != "exile_public_graveyard_targets"
+                ))):
             return ()
         schema = bind_announced_target_schema(target_schema, 2)
     except (TypeError, ValueError):
@@ -394,7 +404,7 @@ def announced_target_set_node_capabilities(
     if reanimation and (schema.get('owner_relation') != 'you' or schema.get('types_any') != ['creature']):
         return ()
     fixed = {key: value for key, value in effect.items() if key != "announced_target_count"}
-    fixed["maximum_targets"] = 2
+    fixed["maximum_targets"] = 2 * maximum.coefficient
     if reanimation:
         fixed["schema_version"] = 1
     owner = target_characteristic_set_capabilities if characteristic else fixed_homogeneous_target_set_node_capabilities

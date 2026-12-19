@@ -70,6 +70,32 @@ def announced_x_modal_template(record, material_rows):
     if len(material_rows) != 3 or material_rows[0][1] != _HEADER:
         return None
     first, second = (row[1] for row in material_rows[1:])
+    if (first.casefold() == "• target creature gets -x/-x until end of turn. you gain x life."
+            and second.casefold() == "• exile up to twice x target cards from graveyards."):
+        from ..rules.announced_x_shrink_graveyard_modal import (
+            SHRINK_GRAVEYARD_X_MODAL_MECHANIC,
+            shrink_graveyard_x_modal_schema,
+            validate_shrink_graveyard_x_modal_schema,
+        )
+
+        graveyard = announced_target_set_effect_template(second[2:])
+        if graveyard is None:
+            return None
+        schema = shrink_graveyard_x_modal_schema()
+        try:
+            validate_shrink_graveyard_x_modal_schema(schema)
+        except (TypeError, ValueError, KeyError):
+            return None
+        mechanics = tuple(dict.fromkeys((
+            FIXED_CHOOSE_ONE_MODAL_MECHANIC,
+            *(m for mode in schema["modes"].values() for m in mode["mechanics"]),
+            SHRINK_GRAVEYARD_X_MODAL_MECHANIC,
+        )))
+        return FixedChooseOneModalSpellTemplate(
+            component_template_ids=("declared-shrink-x-and-gain-x-life", graveyard[0]),
+            _target_schema=schema,
+            mechanic_ids=mechanics,
+        )
     if first.casefold() != "• " + _DESTRUCTION or second.casefold() != "• " + _LIFE_GAIN:
         return None
     destroy = announced_target_set_effect_template(first[2:])
