@@ -1,0 +1,4027 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "sa-15-plan-for-all-outcomes",
+      "card_name": "Plan for All Outcomes",
+      "face_name": "Plan for All Outcomes",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "equals": "When this enchantment enters, the owner of up to one other target nonland permanent puts it on their choice of the top or bottom of their library."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-sa-15-plan-etb-owner-library-v1",
+          "effects": [
+            {
+              "op": "plan_etb_owner_library_choice",
+              "p2_sa_15_version": 1
+            }
+          ],
+          "mechanics": [
+            "triggered_ability",
+            "library_top_or_bottom_owner_choice"
+          ],
+          "capability_deps": [
+            "keyword_action.empower_jace.fixed",
+            "library.surveil.fixed_controller",
+            "trigger.etb_and_first_noncreature_empower_jace",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": false,
+          "reason": "Plan for All Outcomes ETB requires trusted sa-15 capability closure.",
+          "node_index": 0,
+          "target_schema": {
+            "up_to": 1,
+            "filter": "other_nonland_permanent"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever you cast your first noncreature spell each turn, empower Jace 1. (Put a loyalty counter on a Jace token you control. If you don't control one, first create a blue Jace planeswalker token with \"[−1]: Surveil 1\" and \"[−3]: Draw a card.\")"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-sa-15-plan-first-noncreature-empower-jace-v1",
+          "effects": [
+            {
+              "op": "plan_first_noncreature_empower_jace",
+              "p2_sa_15_version": 1,
+              "empower_amount": 1
+            }
+          ],
+          "mechanics": [
+            "triggered_ability",
+            "empower_jace"
+          ],
+          "capability_deps": [
+            "keyword_action.empower_jace.fixed",
+            "library.surveil.fixed_controller",
+            "trigger.etb_and_first_noncreature_empower_jace",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": false,
+          "reason": "Plan for All Outcomes empower Jace trigger requires trusted sa-15 capability closure.",
+          "node_index": 1,
+          "event_condition": {
+            "spell_filter": "first_noncreature_each_turn",
+            "controller_only": true
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_15"
+    },
+    {
+      "handler_id": "sa-15-proteus-staff",
+      "card_name": "Proteus Staff",
+      "face_name": "Proteus Staff",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{2}{U}, {T}: Put target creature on the bottom of its owner's library. That creature's controller reveals cards from the top of their library until they reveal a creature card. The player puts that card onto the battlefield and the rest on the bottom of their library in any order. Activate only as a sorcery."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-sa-15-proteus-staff-v1",
+          "effects": [
+            {
+              "op": "proteus_staff_polymorph",
+              "p2_sa_15_version": 1
+            }
+          ],
+          "mechanics": [
+            "activated_ability",
+            "sorcery_timing",
+            "library_reveal_until_creature"
+          ],
+          "capability_deps": [
+            "activated.sorcery.library_bottom_reveal_until_creature",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Proteus Staff requires trusted sa-15 capability closure.",
+          "node_index": 0,
+          "cost": {
+            "mana": "{2}{U}",
+            "tap": true,
+            "timing": "sorcery"
+          },
+          "target_schema": {
+            "count": 1,
+            "filter": "creature"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_15"
+    },
+    {
+      "handler_id": "sa-15-venser-fervent-forger",
+      "card_name": "Venser, Fervent Forger",
+      "face_name": "Venser, Fervent Forger",
+      "expected_node_count": 4,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "When Venser enters, choose one —"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-sa-15-venser-modal-etb-v1",
+          "effects": [
+            {
+              "op": "venser_modal_etb_header",
+              "p2_sa_15_version": 1,
+              "mode_count": 2,
+              "choose_count": 1
+            }
+          ],
+          "mechanics": [
+            "triggered_ability",
+            "modal_choose_one"
+          ],
+          "capability_deps": [
+            "casting.permission.classic_flash_cleanup",
+            "combat.attack.haste",
+            "token.creation.fixed_definition",
+            "trigger.modal.copy_opponent_spell_or_hasty_permanent_tokens",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Venser, Fervent Forger modal ETB requires trusted sa-15 capability closure.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "• Copy target instant or sorcery spell an opponent controls twice. You may choose new targets for the copies."
+          },
+          "kind": "triggered_ability_mode",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-sa-15-venser-mode-copy-spell-v1",
+          "effects": [
+            {
+              "op": "venser_mode_copy_opponent_spell_twice",
+              "p2_sa_15_version": 1,
+              "copies": 2
+            }
+          ],
+          "mechanics": [
+            "copy_spell",
+            "retarget_optional"
+          ],
+          "capability_deps": [
+            "casting.permission.classic_flash_cleanup",
+            "combat.attack.haste",
+            "token.creation.fixed_definition",
+            "trigger.modal.copy_opponent_spell_or_hasty_permanent_tokens",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Venser, Fervent Forger spell-copy mode requires trusted sa-15 capability closure.",
+          "node_index": 2,
+          "target_schema": {
+            "count": 1,
+            "filter": "opponent_instant_or_sorcery_spell"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "• Create two tokens that are copies of target permanent an opponent controls. They gain haste. At the beginning of the next end step, sacrifice them."
+          },
+          "kind": "triggered_ability_mode",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-sa-15-venser-mode-copy-permanent-v1",
+          "effects": [
+            {
+              "op": "venser_mode_two_hasty_permanent_copies",
+              "p2_sa_15_version": 1,
+              "copies": 2,
+              "grant_haste": true,
+              "sacrifice_step": "next_end_step"
+            }
+          ],
+          "mechanics": [
+            "token_copy",
+            "haste",
+            "delayed_sacrifice_next_end_step"
+          ],
+          "capability_deps": [
+            "casting.permission.classic_flash_cleanup",
+            "combat.attack.haste",
+            "token.creation.fixed_definition",
+            "trigger.modal.copy_opponent_spell_or_hasty_permanent_tokens",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Venser, Fervent Forger token-copy mode requires trusted sa-15 capability closure.",
+          "node_index": 3,
+          "target_schema": {
+            "count": 1,
+            "filter": "opponent_permanent"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_15"
+    },
+    {
+      "handler_id": "sa-15-exchange-of-words",
+      "card_name": "Exchange of Words",
+      "face_name": "Exchange of Words",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "When this enchantment enters, choose two target creatures. For as long as this enchantment remains on the battlefield, exchange the text boxes of those creatures."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-sa-15-exchange-of-words-v1",
+          "effects": [
+            {
+              "op": "exchange_text_boxes_duration",
+              "p2_sa_15_version": 1
+            }
+          ],
+          "mechanics": [
+            "triggered_ability",
+            "text_changing_effect",
+            "layer_3"
+          ],
+          "capability_deps": [
+            "trigger.etb.exchange_text_boxes_duration",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Exchange of Words requires trusted sa-15 capability closure.",
+          "node_index": 0,
+          "target_schema": {
+            "count": 2,
+            "filter": "creature"
+          },
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_15"
+    },
+    {
+      "handler_id": "sa-15-extinction-event",
+      "card_name": "Extinction Event",
+      "face_name": "Extinction Event",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Choose odd or even. Exile each creature with mana value of the chosen quality. (Zero is even.)"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-15-extinction-event-v1",
+          "effects": [
+            {
+              "op": "extinction_event_parity_exile",
+              "p2_sa_15_version": 1,
+              "choices": [
+                "odd",
+                "even"
+              ],
+              "zero_is_even": true
+            }
+          ],
+          "mechanics": [
+            "spell_ability",
+            "choose_parity",
+            "mass_exile"
+          ],
+          "capability_deps": [
+            "permanent.exile.effect",
+            "spell.resolution.choose_parity_exile_creatures",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Extinction Event requires trusted sa-15 capability closure.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_15"
+    },
+    {
+      "handler_id": "sa-16-fatespinner",
+      "card_name": "Fatespinner",
+      "face_name": "Fatespinner",
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of each opponent's upkeep, that player chooses draw step, main phase, or combat phase. The player skips each instance of the chosen step or phase this turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.upkeep.begins",
+          "template_id": "p2-sa-16-fatespinner-v1",
+          "effects": [
+            {
+              "op": "p2_sa_16_fatespinner",
+              "p2_sa_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "upkeep-trigger",
+            "skip-chosen-phase-or-step",
+            "cr-614-10-skip"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.upkeep.opponent_choose_skip_phase_or_step",
+            "turn.boundary.scheduled_skip",
+            "turn.step.static_skip"
+          ],
+          "lowerable": false,
+          "reason": "Fatespinner requires an opponent upkeep trigger that skips all instances of the opponent's chosen step or phase this turn.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_16"
+    },
+    {
+      "handler_id": "sa-16-inniaz-the-gale-force",
+      "card_name": "Inniaz, the Gale Force",
+      "face_name": "Inniaz, the Gale Force",
+      "nodes": [
+        {
+          "match": {
+            "equals": "{2}{W/U}: Attacking creatures with flying get +1/+1 until end of turn. ({W/U} can be paid with either {W} or {U}.)"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-16-inniaz-pump-v1",
+          "effects": [
+            {
+              "op": "p2_sa_16_inniaz_pump",
+              "p2_sa_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "activated-ability",
+            "hybrid-mana",
+            "flying-attackers-pump"
+          ],
+          "capability_deps": [
+            "activation.mana_cost.fixed_complex",
+            "combat.block.flying",
+            "trigger.attack_three_flyers.directional_nonland_control_rotation"
+          ],
+          "lowerable": false,
+          "reason": "Inniaz, the Gale Force requires a hybrid-cost activated ability giving attacking creatures with flying +1/+1 until end of turn.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever three or more creatures you control with flying attack, each player gains control of a nonland permanent of your choice controlled by the player to their right."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.attackers_declared",
+          "template_id": "p2-sa-16-inniaz-rotate-v1",
+          "effects": [
+            {
+              "op": "p2_sa_16_inniaz_rotate",
+              "p2_sa_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "attack-threshold-trigger",
+            "directional-control-rotation",
+            "cr-613-1b-control"
+          ],
+          "capability_deps": [
+            "combat.block.flying",
+            "continuous.control.directional_nonland_rotation",
+            "continuous.control.permanent_exchange",
+            "trigger.attack_three_flyers.directional_nonland_control_rotation",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Inniaz, the Gale Force requires a 3+ flying attackers trigger rotating control of chosen nonland permanents from each seat's right.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_16"
+    },
+    {
+      "handler_id": "sa-16-master-of-predicaments",
+      "card_name": "Master of Predicaments",
+      "face_name": "Master of Predicaments",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever this creature deals combat damage to a player, choose a card in your hand. That player guesses whether the card's mana value is greater than 4. If the player guessed wrong, you may cast the card without paying its mana cost."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat_damage.player",
+          "template_id": "p2-sa-16-master-of-predicaments-v1",
+          "effects": [
+            {
+              "op": "p2_sa_16_master_of_predicaments",
+              "p2_sa_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "combat-damage-trigger",
+            "secret-hand-guess",
+            "free-cast-without-mana-cost"
+          ],
+          "capability_deps": [
+            "casting.resolution.own_hand_after_source_combat_damage",
+            "combat.block.flying",
+            "trigger.combat_damage.secret_hand_mv_guess_free_cast",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Master of Predicaments requires a combat-damage trigger with a hidden hand choice, mana-value > 4 guess, and optional free cast.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_16"
+    },
+    {
+      "handler_id": "sa-16-planeswalkers-mischief",
+      "card_name": "Planeswalker's Mischief",
+      "face_name": "Planeswalker's Mischief",
+      "nodes": [
+        {
+          "match": {
+            "equals": "{3}{U}: Target opponent reveals a card at random from their hand. If it's an instant or sorcery card, exile it. You may cast it without paying its mana cost for as long as it remains exiled. At the beginning of the next end step, if you haven't cast it, return it to its owner's hand. Activate only as a sorcery."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-16-planeswalkers-mischief-v1",
+          "effects": [
+            {
+              "op": "p2_sa_16_planeswalkers_mischief",
+              "p2_sa_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "sorcery-activation",
+            "random-hand-reveal",
+            "delayed-end-step-return"
+          ],
+          "capability_deps": [
+            "activated.sorcery.random_opponent_hand_exile_free_cast_return",
+            "activation.permission.public_battlefield",
+            "hand.look.random_target_player",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Planeswalker's Mischief requires a sorcery-speed random opponent hand reveal that exiles instants/sorceries for free casting with an end-step return.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_16"
+    },
+    {
+      "handler_id": "sa-16-psychic-battle",
+      "card_name": "Psychic Battle",
+      "face_name": "Psychic Battle",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever a player chooses one or more targets, each player reveals the top card of their library. The player who reveals the card with the greatest mana value may change the target or targets. If two or more cards are tied for greatest, the target or targets remain unchanged. Changing targets this way doesn't trigger abilities of permanents named Psychic Battle."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "targets.chosen",
+          "template_id": "p2-sa-16-psychic-battle-v1",
+          "effects": [
+            {
+              "op": "p2_sa_16_psychic_battle",
+              "p2_sa_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "targets-chosen-trigger",
+            "reveal-top-clash",
+            "change-targets"
+          ],
+          "capability_deps": [
+            "stack.retarget.mana_value_life_loss",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.targets_chosen.clash_greatest_mv_change_targets"
+          ],
+          "lowerable": false,
+          "reason": "Psychic Battle requires a targets-chosen trigger revealing top cards so the unique greatest mana value may change targets without self-retriggering.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_16"
+    },
+    {
+      "handler_id": "sa-16-shared-fate",
+      "card_name": "Shared Fate",
+      "face_name": "Shared Fate",
+      "nodes": [
+        {
+          "match": {
+            "equals": "If a player would draw a card, that player exiles the top card of one of their opponents' libraries face down instead."
+          },
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "player.draw_card",
+          "template_id": "p2-sa-16-shared-fate-draw-v1",
+          "effects": [
+            {
+              "op": "p2_sa_16_shared_fate_draw",
+              "p2_sa_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "mandatory-draw-replacement",
+            "exile-opponent-top-face-down",
+            "cr-614-1a-replacement"
+          ],
+          "capability_deps": [
+            "replacement.draw.exile_opponent_top_face_down_linked_play",
+            "zone.draw.replacement.linked_exile_turn_play",
+            "zone.exile.linked_library_face_down"
+          ],
+          "lowerable": false,
+          "reason": "Shared Fate requires a mandatory draw replacement exiling the top card of a chosen opponent's library face down.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Each player may look at cards they exiled with this enchantment, and they may play lands and cast spells from among those cards."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-16-shared-fate-play-v1",
+          "effects": [
+            {
+              "op": "p2_sa_16_shared_fate_play",
+              "p2_sa_16_version": 1
+            }
+          ],
+          "mechanics": [
+            "linked-exile-permission",
+            "play-lands-and-cast-spells",
+            "cr-406-3a-face-down"
+          ],
+          "capability_deps": [
+            "replacement.draw.exile_opponent_top_face_down_linked_play",
+            "zone.draw.replacement.linked_exile_turn_play",
+            "zone.exile.linked_library_face_down"
+          ],
+          "lowerable": false,
+          "reason": "Shared Fate requires a linked static permission letting each player look at, play lands, and cast spells from cards they exiled with it.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_16"
+    },
+    {
+      "handler_id": "sa-17-soothsaying",
+      "card_name": "Soothsaying",
+      "face_name": "Soothsaying",
+      "nodes": [
+        {
+          "match": {
+            "equals": "{X}: Look at the top X cards of your library, then put them back in any order."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-17-soothsaying-look-x-v1",
+          "effects": [
+            {
+              "op": "p2_sa_17_soothsaying_look_x",
+              "p2_sa_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "announced-x",
+            "library-look-reorder",
+            "cr-401-library"
+          ],
+          "capability_deps": [
+            "activation.announced_x.look_top_x_reorder",
+            "activation.mana_cost.announced_x",
+            "library.order.fixed_target_then_optional_shuffle"
+          ],
+          "lowerable": false,
+          "reason": "Soothsaying requires an announced-{X} activated ability to look at the top X cards of your library and put them back in any order.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_17"
+    },
+    {
+      "handler_id": "sa-17-space-beleren",
+      "card_name": "Space Beleren",
+      "face_name": "Space Beleren",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Space sculptor (Space Beleren divides the battlefield into alpha, beta, and gamma sectors. If a creature isn't assigned to a sector, its controller assigns it to one. Opponents assign first.)"
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-17-space-beleren-sculptor-v1",
+          "effects": [
+            {
+              "op": "p2_sa_17_space_beleren_sculptor",
+              "p2_sa_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "space-sculptor",
+            "battlefield-sectors",
+            "cr-704-sba"
+          ],
+          "capability_deps": [
+            "activation.loyalty.committed_usage",
+            "activation.loyalty.positive_counter_cost",
+            "combat.block.bounded_as_though",
+            "counter.placement.mixed_controlled_recipients_plus_one",
+            "permanent.destroy.chosen_type_set",
+            "planeswalker.space_sculptor.sector_abilities"
+          ],
+          "lowerable": false,
+          "reason": "Space Beleren requires space sculptor sector assignment state-based actions dividing the battlefield into alpha, beta, and gamma sectors.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "+1: Creatures in each sector can be blocked this turn only by creatures in the same sector."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-17-space-beleren-plus1-v1",
+          "effects": [
+            {
+              "op": "p2_sa_17_space_beleren_plus1",
+              "p2_sa_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "loyalty-ability",
+            "sector-blocking-restriction",
+            "cr-509-blockers"
+          ],
+          "capability_deps": [
+            "activation.loyalty.committed_usage",
+            "activation.loyalty.positive_counter_cost",
+            "combat.block.bounded_as_though",
+            "counter.placement.mixed_controlled_recipients_plus_one",
+            "permanent.destroy.chosen_type_set",
+            "planeswalker.space_sculptor.sector_abilities"
+          ],
+          "lowerable": false,
+          "reason": "Space Beleren's +1 restricts blocking this turn so creatures in each sector can be blocked only by creatures in the same sector.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "−1: Put a +1/+1 counter on each creature in the sector of your choice."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-17-space-beleren-minus1-v1",
+          "effects": [
+            {
+              "op": "p2_sa_17_space_beleren_minus1",
+              "p2_sa_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "loyalty-ability",
+            "sector-counters",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "activation.loyalty.committed_usage",
+            "activation.loyalty.positive_counter_cost",
+            "combat.block.bounded_as_though",
+            "counter.placement.mixed_controlled_recipients_plus_one",
+            "permanent.destroy.chosen_type_set",
+            "planeswalker.space_sculptor.sector_abilities"
+          ],
+          "lowerable": false,
+          "reason": "Space Beleren's -1 puts a +1/+1 counter on each creature in a sector chosen on resolution.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "−5: Destroy all creatures in the sector of your choice."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-17-space-beleren-minus5-v1",
+          "effects": [
+            {
+              "op": "p2_sa_17_space_beleren_minus5",
+              "p2_sa_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "loyalty-ability",
+            "sector-mass-destroy",
+            "cr-606-loyalty"
+          ],
+          "capability_deps": [
+            "activation.loyalty.committed_usage",
+            "activation.loyalty.positive_counter_cost",
+            "combat.block.bounded_as_though",
+            "counter.placement.mixed_controlled_recipients_plus_one",
+            "permanent.destroy.chosen_type_set",
+            "planeswalker.space_sculptor.sector_abilities"
+          ],
+          "lowerable": false,
+          "reason": "Space Beleren's -5 destroys all creatures in a sector chosen on resolution.",
+          "node_id": "front:n4",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_17"
+    },
+    {
+      "handler_id": "sa-17-vesuvan-drifter",
+      "card_name": "Vesuvan Drifter",
+      "face_name": "Vesuvan Drifter",
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of each combat, you may reveal the top card of your library. If you reveal a creature card this way, this creature becomes a copy of that card until end of turn, except it has flying."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.beginning_of_combat",
+          "template_id": "p2-sa-17-vesuvan-drifter-copy-v1",
+          "effects": [
+            {
+              "op": "p2_sa_17_vesuvan_drifter_copy",
+              "p2_sa_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "beginning-of-combat",
+            "reveal-top-copy-eot",
+            "cr-707-copy"
+          ],
+          "capability_deps": [
+            "combat.block.flying",
+            "copy.card.retained_snapshot",
+            "trigger.combat_begin.reveal_top_copy_until_eot_with_flying",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Vesuvan Drifter requires a beginning-of-combat trigger to optionally reveal the top card and copy a creature card until end of turn with flying.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_17"
+    },
+    {
+      "handler_id": "sa-17-ancient-cornucopia",
+      "card_name": "Ancient Cornucopia",
+      "face_name": "Ancient Cornucopia",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you cast a spell that's one or more colors, you may gain 1 life for each of that spell's colors. Do this only once each turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-sa-17-ancient-cornucopia-cast-v1",
+          "effects": [
+            {
+              "op": "p2_sa_17_ancient_cornucopia_cast",
+              "p2_sa_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "spell-cast-trigger",
+            "gain-life-per-color",
+            "once-each-turn"
+          ],
+          "capability_deps": [
+            "life.gain.fixed_public_scope",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.spell_cast.colored_gain_life_per_color_once_each_turn"
+          ],
+          "lowerable": false,
+          "reason": "Ancient Cornucopia requires a once-each-turn optional life gain trigger counting distinct colors of a cast spell using LKI if countered.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_17"
+    },
+    {
+      "handler_id": "sa-17-gruff-triplets",
+      "card_name": "Gruff Triplets",
+      "face_name": "Gruff Triplets",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When this creature enters, if it isn't a token, create two tokens that are copies of it."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enters",
+          "template_id": "p2-sa-17-gruff-triplets-etb-v1",
+          "effects": [
+            {
+              "op": "p2_sa_17_gruff_triplets_etb",
+              "p2_sa_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "intervening-if-nontoken",
+            "create-token-copies",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "counter.placement.mixed_controlled_recipients_plus_one",
+            "token.copy.optional_controlled_set",
+            "token.creation.fixed_definition",
+            "trigger.etb_nontoken_copy_two_and_dies_counters_named",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Gruff Triplets requires an intervening-if nontoken ETB trigger creating two token copies of itself.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "When this creature dies, put a number of +1/+1 counters equal to its power on each creature you control named Gruff Triplets."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.dies",
+          "template_id": "p2-sa-17-gruff-triplets-dies-v1",
+          "effects": [
+            {
+              "op": "p2_sa_17_gruff_triplets_dies",
+              "p2_sa_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "dies-trigger",
+            "lki-power-counters-named",
+            "cr-608-2h-lki"
+          ],
+          "capability_deps": [
+            "counter.placement.mixed_controlled_recipients_plus_one",
+            "token.copy.optional_controlled_set",
+            "token.creation.fixed_definition",
+            "trigger.etb_nontoken_copy_two_and_dies_counters_named",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Gruff Triplets requires a dies trigger putting +1/+1 counters equal to last-known power on each controlled creature named Gruff Triplets.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_17"
+    },
+    {
+      "handler_id": "sa-18-lathiel-the-bounteous-dawn",
+      "card_name": "Lathiel, the Bounteous Dawn",
+      "face_name": "Lathiel, the Bounteous Dawn",
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of each end step, if you gained life this turn, distribute up to that many +1/+1 counters among any number of other target creatures."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-sa-18-lathiel-end-step-v1",
+          "effects": [
+            {
+              "op": "p2_sa_18_lathiel_end_step",
+              "p2_sa_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "intervening-if-life-gained",
+            "distribute-counters",
+            "cr-603-4-intervening-if"
+          ],
+          "capability_deps": [
+            "damage.result.lifelink",
+            "life.gain.fixed_public_scope",
+            "trigger.end_step.intervening_if_life_gained_distribute_counters",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Lathiel, the Bounteous Dawn requires an end-step intervening-if life-gained trigger that distributes up to that many +1/+1 counters.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_18"
+    },
+    {
+      "handler_id": "sa-18-phyrexian-processor",
+      "card_name": "Phyrexian Processor",
+      "face_name": "Phyrexian Processor",
+      "nodes": [
+        {
+          "match": {
+            "equals": "As this artifact enters, pay any amount of life."
+          },
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "replace",
+          "template_id": "p2-sa-18-phyrexian-processor-etb-v1",
+          "effects": [
+            {
+              "op": "p2_sa_18_phyrexian_processor_etb",
+              "p2_sa_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "as-enters-pay-life",
+            "linked-ability",
+            "cr-614-replacement-effects"
+          ],
+          "capability_deps": [
+            "artifact.etb_pay_any_life_linked_token_factory",
+            "token.creation.fixed_definition",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Phyrexian Processor requires an as-enters replacement effect paying any amount of life linked to its activated ability.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "{4}, {T}: Create an X/X black Phyrexian Minion creature token, where X is the life paid as this artifact entered."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-sa-18-phyrexian-processor-token-v1",
+          "effects": [
+            {
+              "op": "p2_sa_18_phyrexian_processor_token",
+              "p2_sa_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "linked-ability",
+            "variable-pt-token",
+            "cr-607-linked-abilities"
+          ],
+          "capability_deps": [
+            "artifact.etb_pay_any_life_linked_token_factory",
+            "token.creation.fixed_definition",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Phyrexian Processor requires an activated ability creating an X/X black Phyrexian Minion token using the linked life paid.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_18"
+    },
+    {
+      "handler_id": "sa-18-song-of-freyalise",
+      "card_name": "Song of Freyalise",
+      "face_name": "Song of Freyalise",
+      "nodes": [
+        {
+          "match": {
+            "equals": "I, II — Until your next turn, creatures you control gain \"{T}: Add one mana of any color.\""
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1_2",
+          "template_id": "p2-sa-18-song-of-freyalise-i-ii-v1",
+          "effects": [
+            {
+              "op": "p2_sa_18_song_of_freyalise_i_ii",
+              "p2_sa_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "saga-chapter",
+            "mana-ability-grant",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "combat.attack.vigilance",
+            "combat.damage.assignment.trample",
+            "counter.producer.saga_lore",
+            "permanent.indestructible.ordinary",
+            "saga.song_of_freyalise.mana_grant_and_chapter_iii_buff",
+            "state_based.saga_final_chapter",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Song of Freyalise requires Saga chapters I and II granting creatures you control a tap-for-any-color mana ability until your next turn.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "III — Put a +1/+1 counter on each creature you control. Those creatures gain vigilance, trample, and indestructible until end of turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-sa-18-song-of-freyalise-iii-v1",
+          "effects": [
+            {
+              "op": "p2_sa_18_song_of_freyalise_iii",
+              "p2_sa_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "saga-chapter",
+            "team-counters-and-keywords",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "combat.attack.vigilance",
+            "combat.damage.assignment.trample",
+            "counter.producer.saga_lore",
+            "permanent.indestructible.ordinary",
+            "saga.song_of_freyalise.mana_grant_and_chapter_iii_buff",
+            "state_based.saga_final_chapter",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Song of Freyalise requires Saga chapter III putting a +1/+1 counter on each creature you control and granting vigilance, trample, and indestructible.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_18"
+    },
+    {
+      "handler_id": "sa-18-age-of-ultron",
+      "card_name": "Age of Ultron",
+      "face_name": "Age of Ultron",
+      "nodes": [
+        {
+          "match": {
+            "equals": "II — For each opponent, you create a 2/2 colorless Robot Villain artifact creature token."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-sa-18-age-of-ultron-ii-v1",
+          "effects": [
+            {
+              "op": "p2_sa_18_age_of_ultron_ii",
+              "p2_sa_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "saga-chapter",
+            "per-opponent-token-creation",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "combat.damage.assignment.deathtouch",
+            "counter.producer.saga_lore",
+            "damage.result.deathtouch",
+            "saga.age_of_ultron.robot_villain_tokens_and_artifact_buff",
+            "state_based.saga_final_chapter",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Age of Ultron requires Saga chapter II creating a 2/2 colorless Robot Villain artifact creature token for each opponent.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "III — Artifact creatures you control gain deathtouch until end of turn. Put a +1/+1 counter on each of them."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-sa-18-age-of-ultron-iii-v1",
+          "effects": [
+            {
+              "op": "p2_sa_18_age_of_ultron_iii",
+              "p2_sa_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "saga-chapter",
+            "artifact-creature-deathtouch-counter",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "combat.damage.assignment.deathtouch",
+            "counter.producer.saga_lore",
+            "damage.result.deathtouch",
+            "saga.age_of_ultron.robot_villain_tokens_and_artifact_buff",
+            "state_based.saga_final_chapter",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Age of Ultron requires Saga chapter III granting deathtouch and putting a +1/+1 counter on each artifact creature you control.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_18"
+    },
+    {
+      "handler_id": "sa-18-ancestral-communion",
+      "card_name": "Ancestral Communion",
+      "face_name": "Ancestral Communion",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When you cast this spell while you control your commander, copy this spell. You may choose a new target for the copy."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "stack",
+          "event": "spell.cast",
+          "template_id": "p2-sa-18-ancestral-communion-copy-v1",
+          "effects": [
+            {
+              "op": "p2_sa_18_ancestral_communion_copy",
+              "p2_sa_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "cast-trigger",
+            "intervening-if-commander",
+            "copy-spell"
+          ],
+          "capability_deps": [
+            "stack.copy.additional_spell_copy",
+            "stack.copy.cast_event_spell",
+            "trigger.cast.while_control_commander_copy_spell",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Ancestral Communion requires a cast trigger with intervening-if commander control that copies the spell with an optional new target.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_18"
+    },
+    {
+      "handler_id": "sa-18-baron-strucker-hydra-overlord",
+      "card_name": "Baron Strucker, HYDRA Overlord",
+      "face_name": "Baron Strucker, HYDRA Overlord",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever another Villain you control enters, you may have it connive. Do this only once each turn. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on that creature.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "template_id": "p2-sa-18-baron-strucker-connive-v1",
+          "effects": [
+            {
+              "op": "p2_sa_18_baron_strucker_connive",
+              "p2_sa_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "other-subtype-etb",
+            "optional-connive",
+            "once-each-turn"
+          ],
+          "capability_deps": [
+            "casting.cost.modifier.fixed_query",
+            "hand.connive.fixed_count",
+            "trigger.etb.other_villain_optional_connive_once_each_turn",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Baron Strucker, HYDRA Overlord requires an ETB trigger for another Villain you control with optional connive usable once each turn.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_18"
+    },
+    {
+      "handler_id": "sa-19-batroc-the-leaper",
+      "card_name": "Batroc the Leaper",
+      "face_name": "Batroc the Leaper",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Batroc enters with a +1/+1 counter on him for each time he was kicked."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-19-batroc-entry-counters-v1",
+          "effects": [
+            {
+              "op": "batroc_multikicker_entry_counters",
+              "p2_sa_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "multikicker",
+            "entry_counters"
+          ],
+          "capability_deps": [
+            "casting.multikicker.fixed_mana",
+            "quantity_expression.multikicker_count",
+            "replacement.etb.batroc_multikicker_plus_one_counters",
+            "replacement.multikicker.named_entry_counters"
+          ],
+          "lowerable": false,
+          "reason": "Batroc multikicker entry counter replacement requires trusted capability closure",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "When Batroc enters, he deals damage equal to his power to each of up to X targets, where X is the number of times he was kicked."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone_change",
+          "template_id": "p2-sa-19-batroc-etb-damage-v1",
+          "effects": [
+            {
+              "op": "batroc_etb_damage_up_to_x_targets",
+              "p2_sa_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "multikicker",
+            "etb_damage"
+          ],
+          "capability_deps": [
+            "casting.multikicker.fixed_mana",
+            "quantity_expression.multikicker_count",
+            "target.cardinality.multikicker_distinct",
+            "trigger.etb.batroc_damage_power_up_to_x_kicked_targets",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Batroc multikicker ETB damage trigger requires trusted capability closure",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_19"
+    },
+    {
+      "handler_id": "sa-19-black-bolt-inhuman-king",
+      "card_name": "Black Bolt, Inhuman King",
+      "face_name": "Black Bolt, Inhuman King",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Lethal Voice — Whenever Black Bolt becomes the target of a spell or ability an opponent controls, destroy target nonland permanent that player controls."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "becomes_target",
+          "template_id": "p2-sa-19-black-bolt-lethal-voice-v1",
+          "effects": [
+            {
+              "op": "black_bolt_lethal_voice_destroy",
+              "p2_sa_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "becomes_target",
+            "destroy_nonland"
+          ],
+          "capability_deps": [
+            "trigger.becomes_target.opponent_destroy_nonland_permanent",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Black Bolt Lethal Voice trigger requires trusted capability closure",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_19"
+    },
+    {
+      "handler_id": "sa-19-captain-america-team-leader",
+      "card_name": "Captain America, Team Leader",
+      "face_name": "Captain America, Team Leader",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever another Hero you control enters, it gains vigilance and haste until end of turn. Put a +1/+1 counter on that Hero and a +1/+1 counter on Captain America."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone_change",
+          "template_id": "p2-sa-19-captain-america-hero-etb-v1",
+          "effects": [
+            {
+              "op": "captain_america_hero_etb_buff",
+              "p2_sa_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "hero_etb",
+            "keyword_grant_eot",
+            "plus_one_counters"
+          ],
+          "capability_deps": [
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "trigger.etb.other_hero_vigilance_haste_and_plus_one_counters",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Captain America Hero ETB trigger requires trusted capability closure",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_19"
+    },
+    {
+      "handler_id": "sa-19-captain-marvel-apex-avenger",
+      "card_name": "Captain Marvel, Apex Avenger",
+      "face_name": "Captain Marvel, Apex Avenger",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you put one or more counters on another creature, if it's not a Kree, you may put the same number and kind of counters on Captain Marvel."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "counters_put",
+          "template_id": "p2-sa-19-captain-marvel-copy-counters-v1",
+          "effects": [
+            {
+              "op": "captain_marvel_copy_non_kree_counters",
+              "p2_sa_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "counters_put",
+            "copy_counters"
+          ],
+          "capability_deps": [
+            "counter.placement.mixed_controlled_recipients_plus_one",
+            "trigger.counters.copy_non_kree_creature_counters_optional",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Captain Marvel counter-copy trigger requires trusted capability closure",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_19"
+    },
+    {
+      "handler_id": "sa-19-crystal-inhuman-princess",
+      "card_name": "Crystal, Inhuman Princess",
+      "face_name": "Crystal, Inhuman Princess",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you cast a noncreature spell, Crystal deals X damage to each opponent, where X is the number of colors that spell is."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell_cast",
+          "template_id": "p2-sa-19-crystal-noncreature-damage-v1",
+          "effects": [
+            {
+              "op": "crystal_noncreature_color_damage",
+              "p2_sa_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "spell_cast",
+            "color_count_damage"
+          ],
+          "capability_deps": [
+            "trigger.cast.noncreature_damage_each_opponent_spell_colors",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Crystal noncreature color-count damage trigger requires trusted capability closure",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_19"
+    },
+    {
+      "handler_id": "sa-19-damocles-base-sword-of-kang",
+      "card_name": "Damocles Base, Sword of Kang",
+      "face_name": "Damocles Base, Sword of Kang",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Damocles Base deals combat damage to a player, that player faces a villainous choice — They sacrifice a nontoken creature of their choice, or they lose 2 life and you draw two cards."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat_damage",
+          "template_id": "p2-sa-19-damocles-base-villainous-choice-v1",
+          "effects": [
+            {
+              "op": "damocles_base_villainous_choice",
+              "p2_sa_19_version": 1
+            }
+          ],
+          "mechanics": [
+            "combat_damage",
+            "villainous_choice"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.villainous_choice_sac_nontoken_or_drain_draw",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Damocles Base villainous choice trigger requires trusted capability closure",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_19"
+    },
+    {
+      "handler_id": "sa-20-doctor-doom-king-of-latveria",
+      "card_name": "Doctor Doom, King of Latveria",
+      "face_name": "Doctor Doom, King of Latveria",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever you discard one or more land cards, each opponent loses 2 life."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.discard",
+          "template_id": "p2-sa20-doctor-doom-land-discard-v1",
+          "effects": [
+            {
+              "op": "p2_sa20_doctor_doom_land_discard",
+              "p2_sa_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-20",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-discard"
+          ],
+          "capability_deps": [
+            "combat.block.menace",
+            "hand.connive.fixed_count",
+            "trigger.discard_land.opponent_life_loss_and_begin_combat_villain_menace_connive",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Doctor Doom requires a batched one-or-more land discard trigger causing each opponent to lose 2 life.",
+          "node_index": 0,
+          "event_condition": {
+            "field": "cards_include_land",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "match": {
+            "startswith": "At the beginning of combat on your turn, target Villain you control gains menace until end of turn. It connives."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "phase.beginning_of_combat",
+          "template_id": "p2-sa20-doctor-doom-begin-combat-v1",
+          "effects": [
+            {
+              "op": "p2_sa20_doctor_doom_begin_combat",
+              "p2_sa_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-20",
+            "cr-507-beginning-of-combat-step",
+            "cr-701-connive",
+            "cr-702-menace"
+          ],
+          "capability_deps": [
+            "combat.block.menace",
+            "hand.connive.fixed_count",
+            "trigger.discard_land.opponent_life_loss_and_begin_combat_villain_menace_connive",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Doctor Doom requires a beginning-of-combat trigger targeting a Villain you control for menace and connive.",
+          "node_index": 1,
+          "event_condition": {
+            "field": "active_player",
+            "op": "eq",
+            "value": "$controller"
+          }
+        }
+      ],
+      "source": "p2_wire_sa_20"
+    },
+    {
+      "handler_id": "sa-20-dooms-time-platform",
+      "card_name": "Doom's Time Platform",
+      "face_name": "Doom's Time Platform",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever you attack, exile target nonland card from your graveyard with two time counters on it. If it doesn't have suspend, it gains suspend."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "template_id": "p2-sa20-dooms-time-platform-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa20_dooms_time_platform_attack",
+              "p2_sa_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-20",
+            "cr-508-declare-attackers-step",
+            "cr-702-suspend"
+          ],
+          "capability_deps": [
+            "trigger.attack.graveyard_nonland_exile_two_time_suspend",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.exile.optional_nonland_mana_value_suspend"
+          ],
+          "lowerable": false,
+          "reason": "Doom's Time Platform requires an attack trigger exiling a nonland graveyard card with two time counters and granting suspend.",
+          "node_index": 0,
+          "event_condition": {
+            "field": "controller",
+            "op": "eq",
+            "value": "$controller"
+          }
+        }
+      ],
+      "source": "p2_wire_sa_20"
+    },
+    {
+      "handler_id": "sa-20-dragon-man-reformed-robot",
+      "card_name": "Dragon Man, Reformed Robot",
+      "face_name": "Dragon Man, Reformed Robot",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Dragon Man's power is equal to the greatest mana value among noncreature permanents you control and noncreature cards in your graveyard."
+          },
+          "kind": "static_ability",
+          "active_zone": "all",
+          "event": null,
+          "template_id": "p2-sa20-dragon-man-power-cda-v1",
+          "effects": [
+            {
+              "op": "p2_sa20_dragon_man_power_cda",
+              "p2_sa_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-20",
+            "cr-604-characteristic-defining-abilities",
+            "cr-613-layer-7a-cda"
+          ],
+          "capability_deps": [
+            "static.cda.power_greatest_noncreature_mv_permanent_and_graveyard"
+          ],
+          "lowerable": false,
+          "reason": "Dragon Man, Reformed Robot requires a power CDA equal to the greatest MV among controlled noncreature permanents and graveyard noncreature cards.",
+          "node_index": 1
+        }
+      ],
+      "source": "p2_wire_sa_20"
+    },
+    {
+      "handler_id": "sa-20-endless-ranks-of-hydra",
+      "card_name": "Endless Ranks of HYDRA",
+      "face_name": "Endless Ranks of HYDRA",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "For each opponent, you create a 2/1 black Villain creature token with menace."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": null,
+          "template_id": "p2-sa20-endless-ranks-hydra-tokens-v1",
+          "effects": [
+            {
+              "op": "p2_sa20_endless_ranks_hydra_tokens",
+              "p2_sa_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-20",
+            "cr-111-tokens",
+            "cr-702-menace"
+          ],
+          "capability_deps": [
+            "combat.block.menace",
+            "format.commander.designated_construction",
+            "spell.token_per_opponent_villain_menace_and_graveyard_commander_return",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Endless Ranks of HYDRA requires creating one 2/1 black Villain token with menace per opponent.",
+          "node_index": 0
+        },
+        {
+          "match": {
+            "startswith": "Whenever your commander enters or attacks, you may pay {1}{B}. If you do, return this card from your graveyard to your hand."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "graveyard",
+          "event": "commander.enters_or_attacks",
+          "template_id": "p2-sa20-endless-ranks-hydra-return-v1",
+          "effects": [
+            {
+              "op": "p2_sa20_endless_ranks_hydra_return",
+              "p2_sa_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-20",
+            "cr-603-handling-triggered-abilities",
+            "cr-903-commander"
+          ],
+          "capability_deps": [
+            "combat.block.menace",
+            "format.commander.designated_construction",
+            "spell.token_per_opponent_villain_menace_and_graveyard_commander_return",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Endless Ranks of HYDRA requires a graveyard-zone trigger when your commander enters or attacks with an optional {1}{B} return to hand.",
+          "node_index": 1,
+          "event_condition": {
+            "field": "owner",
+            "op": "eq",
+            "value": "$controller"
+          }
+        }
+      ],
+      "source": "p2_wire_sa_20"
+    },
+    {
+      "handler_id": "sa-20-extract-power",
+      "card_name": "Extract Power",
+      "face_name": "Extract Power",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Look at the top card of each player's library, then exile those cards face down. You may play them without paying their mana costs for as long as they remain exiled."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": null,
+          "template_id": "p2-sa20-extract-power-v1",
+          "effects": [
+            {
+              "op": "p2_sa20_extract_power",
+              "p2_sa_20_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-20",
+            "cr-406-exile-face-down",
+            "cr-118-without-paying-mana-cost"
+          ],
+          "capability_deps": [
+            "spell.exile_top_each_library_face_down_free_play",
+            "zone.exile.linked_library_face_down"
+          ],
+          "lowerable": false,
+          "reason": "Extract Power requires looking at and exiling the top card of each player's library face down with linked free-play permission.",
+          "node_index": 0
+        }
+      ],
+      "source": "p2_wire_sa_20"
+    },
+    {
+      "handler_id": "sa-21-fight-for-the-throne",
+      "card_name": "Fight for the Throne",
+      "face_name": "Fight for the Throne",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Put a +1/+1 counter on target creature you control. Then it fights target creature an opponent controls. When the creature an opponent controls dies this turn, if you control your commander, you become the monarch."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-21-fight-for-the-throne-v1",
+          "effects": [
+            {
+              "op": "p2_sa_21_fight_for_the_throne_resolve",
+              "p2_sa_21_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-21-fight-delayed-monarch",
+            "cr-603-4-intervening-if",
+            "cr-701-12-fight",
+            "cr-724-the-monarch"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "monarch.become_controller",
+            "spell.fight.counter_target_delayed_dies_monarch",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Fight for the Throne requires putting a +1/+1 counter on target creature you control, having it fight target creature an opponent controls, and creating a delayed dies-this-turn trigger with an intervening-if commander check to become the monarch.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_21"
+    },
+    {
+      "handler_id": "sa-21-first-family",
+      "card_name": "First Family",
+      "face_name": "First Family",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "You draw X cards and gain X life, where X is the number of colors among permanents you control and spells you've cast this turn."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-21-first-family-v1",
+          "effects": [
+            {
+              "op": "p2_sa_21_first_family_resolve",
+              "p2_sa_21_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-21-first-family-color-count",
+            "cr-105-colors",
+            "cr-119-life",
+            "cr-121-drawing-a-card"
+          ],
+          "capability_deps": [
+            "life.gain.fixed_public_scope",
+            "spell.draw_gain_life.colors_among_permanents_and_cast_spells",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": false,
+          "reason": "First Family requires counting the distinct colors among permanents you control and spells you've cast this turn, then drawing X cards and gaining X life.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_21"
+    },
+    {
+      "handler_id": "sa-21-flame-on",
+      "card_name": "Flame On!",
+      "face_name": "Flame On!",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Put X +1/+1 counters on target creature, where X is the number of noncreature, nonland cards in your graveyard. It gains flying until end of turn."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-21-flame-on-v1",
+          "effects": [
+            {
+              "op": "p2_sa_21_flame_on_resolve",
+              "p2_sa_21_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-21-flame-on-counters-flying",
+            "cr-122-1a-plus-counters",
+            "cr-611-2b-until-end-of-turn",
+            "cr-702-9a-flying"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "spell.counters_and_flying.noncreature_nonland_graveyard_count"
+          ],
+          "lowerable": false,
+          "reason": "Flame On! requires counting noncreature, nonland cards in your graveyard, putting X +1/+1 counters on target creature, and granting it flying until end of turn.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_21"
+    },
+    {
+      "handler_id": "sa-21-galactus-devourer-of-worlds",
+      "card_name": "Galactus, Devourer of Worlds",
+      "face_name": "Galactus, Devourer of Worlds",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Insatiable Hunger — Galactus attacks an opponent with the most life among your opponents each combat if able unless you control a creature named Silver Surfer, Galactus's Herald."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-sa-21-galactus-insatiable-hunger-v1",
+          "effects": [
+            {
+              "op": "p2_sa_21_galactus_insatiable_hunger_static",
+              "p2_sa_21_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-21-galactus-attack-most-life",
+            "cr-508-1d-attack-requirements",
+            "cr-508-1e-max-requirements"
+          ],
+          "capability_deps": [
+            "combat.attack.defender",
+            "static.combat.attack_most_life_opponent_unless_named_creature"
+          ],
+          "lowerable": false,
+          "reason": "Galactus, Devourer of Worlds requires attacking an opponent with the most life among your opponents each combat if able unless you control a creature named Silver Surfer, Galactus's Herald.",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_21"
+    },
+    {
+      "handler_id": "sa-21-genesis-ultimatum",
+      "card_name": "Genesis Ultimatum",
+      "face_name": "Genesis Ultimatum",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Look at the top five cards of your library. Put any number of permanent cards from among them onto the battlefield and the rest into your hand. Exile Genesis Ultimatum."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-21-genesis-ultimatum-v1",
+          "effects": [
+            {
+              "op": "p2_sa_21_genesis_ultimatum_resolve",
+              "p2_sa_21_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-21-genesis-ultimatum-top-five",
+            "cr-303-4f-aura-noncast-entry",
+            "cr-406-2-exile",
+            "cr-603-6a-deferred-etb-triggers"
+          ],
+          "capability_deps": [
+            "attachment.aura.simple_object",
+            "spell.library_top_five.permanent_cards_battlefield_rest_hand_exile_self",
+            "trigger.placement.apnap",
+            "zone.move.fixed_private_hand_choice"
+          ],
+          "lowerable": false,
+          "reason": "Genesis Ultimatum requires looking at the top five cards of your library, putting any number of permanent cards onto the battlefield (honoring CR 303.4f for Auras), putting the rest into your hand privately, and exiling itself before any ETB triggers are placed on the stack.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_21"
+    },
+    {
+      "handler_id": "sa-22-glorious-purpose",
+      "card_name": "Glorious Purpose",
+      "face_name": "Glorious Purpose",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever a creature you control connives, put a +1/+1 counter on that creature and a plan counter on this enchantment."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.connives",
+          "template_id": "p2-sa-22-glorious-purpose-connive-v1",
+          "effects": [
+            {
+              "op": "p2_sa_22_glorious_purpose_connive_trigger",
+              "p2_sa_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-22-glorious-purpose-connive-plan-counter",
+            "cr-122-1a-counters",
+            "cr-701-50-connive"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "hand.connive.fixed_count",
+            "trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Glorious Purpose requires putting a +1/+1 counter on a conniving creature you control and a plan counter on itself.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "When the sixth plan counter is put on this enchantment, sacrifice it. If you do, exile the top four cards of your library. You may cast any number of spells from among them without paying their mana costs. Put the rest into your hand."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "counter.added",
+          "template_id": "p2-sa-22-glorious-purpose-sixth-plan-v1",
+          "effects": [
+            {
+              "op": "p2_sa_22_glorious_purpose_sixth_plan_trigger",
+              "p2_sa_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-22-glorious-purpose-sixth-plan-sacrifice",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-603-12-reflexive-style-if-you-do"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "hand.connive.fixed_count",
+            "trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Glorious Purpose requires sacrificing itself on its sixth plan counter, exiling four cards, casting any number without paying mana costs, and putting the rest into hand.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_22"
+    },
+    {
+      "handler_id": "sa-22-hawkeye-avenging-archer",
+      "card_name": "Hawkeye, Avenging Archer",
+      "face_name": "Hawkeye, Avenging Archer",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever a creature an opponent controls dies, if Hawkeye dealt damage to it this turn, draw a card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "template_id": "p2-sa-22-hawkeye-dies-draw-v1",
+          "effects": [
+            {
+              "op": "p2_sa_22_hawkeye_dies_draw_trigger",
+              "p2_sa_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-22-hawkeye-damaged-this-turn-dies",
+            "cr-603-4-intervening-if",
+            "cr-700-4-dies"
+          ],
+          "capability_deps": [
+            "trigger.dies.opponent_creature_damaged_by_source_this_turn_draw",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": false,
+          "reason": "Hawkeye, Avenging Archer requires drawing a card when a creature an opponent controls dies after Hawkeye dealt damage to it this turn.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_22"
+    },
+    {
+      "handler_id": "sa-22-heart-shaped-herb",
+      "card_name": "Heart-Shaped Herb",
+      "face_name": "Heart-Shaped Herb",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{2}, {T}, Sacrifice this artifact: You may sacrifice a creature. If you do, return that card to the battlefield under its owner's control with three +1/+1 counters on it and you become the monarch."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-sa-22-heart-shaped-herb-activate-v1",
+          "effects": [
+            {
+              "op": "p2_sa_22_heart_shaped_herb_activate",
+              "p2_sa_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-22-heart-shaped-herb-sac-return-monarch",
+            "cr-614-1c-enters-with-counters",
+            "cr-726-1-the-monarch"
+          ],
+          "capability_deps": [
+            "activation.sacrifice_self_optional_sac_creature_return_three_counters_monarch",
+            "counter.producer.fixed_effect",
+            "monarch.become_controller",
+            "zone.reanimate.entry_counters"
+          ],
+          "lowerable": false,
+          "reason": "Heart-Shaped Herb requires optionally sacrificing a creature, returning it under its owner's control with three +1/+1 counters, and becoming the monarch.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_22"
+    },
+    {
+      "handler_id": "sa-22-helmut-zemo-mastermind",
+      "card_name": "Helmut Zemo, Mastermind",
+      "face_name": "Helmut Zemo, Mastermind",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Helmut Zemo attacks, you may cast target instant or sorcery card with mana value less than or equal to his power from your graveyard. If that spell would be put into your graveyard, exile it instead. If you cast a spell this way, put a +1/+1 counter on Helmut Zemo."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-22-helmut-zemo-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_22_helmut_zemo_attack_trigger",
+              "p2_sa_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-22-helmut-zemo-graveyard-cast-exile-rider",
+            "cr-601-3-permission-to-cast",
+            "cr-614-1a-exile-instead"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Helmut Zemo, Mastermind requires attack-triggered permission to cast a targeted instant or sorcery with MV <= power from graveyard, exile rider, and a +1/+1 counter if cast.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_22"
+    },
+    {
+      "handler_id": "sa-22-hercules-olympian-hero",
+      "card_name": "Hercules, Olympian Hero",
+      "face_name": "Hercules, Olympian Hero",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Hercules attacks, put a +1/+1 counter on him. He gains indestructible until end of turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-22-hercules-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_22_hercules_attack_trigger",
+              "p2_sa_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-22-hercules-attack-counter-indestructible",
+            "cr-122-1a-counters",
+            "cr-702-12-indestructible"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "permanent.indestructible.ordinary",
+            "trigger.attack_counter_indestructible_and_first_damage_counters",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Hercules, Olympian Hero requires putting a +1/+1 counter on himself and gaining indestructible until end of turn whenever he attacks.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever Hercules is dealt damage for the first time each turn, put that many +1/+1 counters on him. (He must survive the damage to get the counters.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "template_id": "p2-sa-22-hercules-first-damage-v1",
+          "effects": [
+            {
+              "op": "p2_sa_22_hercules_first_damage_trigger",
+              "p2_sa_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-22-hercules-first-damage-counters",
+            "cr-120-3e-damage-to-creature",
+            "cr-704-5g-lethal-damage-sba"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "permanent.indestructible.ordinary",
+            "trigger.attack_counter_indestructible_and_first_damage_counters",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Hercules, Olympian Hero requires putting +1/+1 counters equal to the first damage dealt to him each turn if he survives.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_22"
+    },
+    {
+      "handler_id": "sa-22-human-torch",
+      "card_name": "Human Torch",
+      "face_name": "Human Torch",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of combat on your turn, if you've cast a noncreature spell this turn, Human Torch gains flying, double strike, and haste until end of turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-sa-22-human-torch-boc-keywords-v1",
+          "effects": [
+            {
+              "op": "p2_sa_22_human_torch_boc_trigger",
+              "p2_sa_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-22-human-torch-noncreature-keywords",
+            "cr-507-1-beginning-of-combat",
+            "cr-603-4-intervening-if"
+          ],
+          "capability_deps": [
+            "combat.attack.haste",
+            "combat.block.flying",
+            "trigger.combat_noncreature_keywords_and_attack_pay_rgwu_splash_combat_damage",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Human Torch requires granting flying, double strike, and haste until end of turn at beginning of combat if a noncreature spell was cast this turn.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever Human Torch attacks, you may pay {R}{G}{W}{U}. If you do, until end of turn, whenever he deals combat damage to an opponent, he deals that much damage to each other opponent."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-22-human-torch-attack-splash-v1",
+          "effects": [
+            {
+              "op": "p2_sa_22_human_torch_attack_trigger",
+              "p2_sa_22_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-22-human-torch-rgwu-splash-damage",
+            "cr-510-2-combat-damage",
+            "cr-603-7-delayed-triggered-ability"
+          ],
+          "capability_deps": [
+            "combat.attack.haste",
+            "combat.block.flying",
+            "trigger.combat_noncreature_keywords_and_attack_pay_rgwu_splash_combat_damage",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Human Torch requires paying {R}{G}{W}{U} on attack to create a delayed trigger splashing combat damage dealt to an opponent to each other opponent.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_22"
+    },
+    {
+      "handler_id": "sa-23-invisible-woman",
+      "card_name": "Invisible Woman",
+      "face_name": "Invisible Woman",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you attack, you may pay {R}{G}{W}{U}. When you do, target creature gets +1/+0 until end of turn for each creature you control and can't be blocked this turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-23-invisible-woman-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_23_invisible_woman_attack",
+              "p2_sa_23_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-23-invisible-woman-reflexive-pump-unblockable",
+            "cr-509-1b-cant-be-blocked",
+            "cr-603-12-reflexive-triggered-ability",
+            "cr-611-2c-locked-value"
+          ],
+          "capability_deps": [
+            "trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Invisible Woman requires an optional {R}{G}{W}{U} attack payment with a reflexive trigger granting +X/+0 and unblockable until end of turn.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_23"
+    },
+    {
+      "handler_id": "sa-23-iron-man-armored-avenger",
+      "card_name": "Iron Man, Armored Avenger",
+      "face_name": "Iron Man, Armored Avenger",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Iron Man attacks, other attacking modified creatures gain flying until end of turn. (Equipment, Auras you control, and counters are modifications.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-23-iron-man-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_23_iron_man_attack",
+              "p2_sa_23_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-23-iron-man-modified-flying",
+            "cr-700-9-modified",
+            "cr-702-9-flying"
+          ],
+          "capability_deps": [
+            "combat.block.flying",
+            "trigger.attack.other_attacking_modified_creatures_gain_flying",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Iron Man, Armored Avenger requires granting flying until end of turn to other attacking modified creatures whenever he attacks.",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_23"
+    },
+    {
+      "handler_id": "sa-23-iron-monger-sadistic-tycoon",
+      "card_name": "Iron Monger, Sadistic Tycoon",
+      "face_name": "Iron Monger, Sadistic Tycoon",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever a creature you control connives, put a +1/+1 counter on each Villain you control."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.connives",
+          "template_id": "p2-sa-23-iron-monger-connive-v1",
+          "effects": [
+            {
+              "op": "p2_sa_23_iron_monger_connive",
+              "p2_sa_23_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-23-iron-monger-connive-villain-counters",
+            "cr-122-1a-plus-one-counter",
+            "cr-701-50-connive"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "hand.connive.fixed_count",
+            "trigger.connive.controlled_creature_counters_each_villain",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Iron Monger, Sadistic Tycoon requires putting a +1/+1 counter on each Villain you control whenever a creature you control connives.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_23"
+    },
+    {
+      "handler_id": "sa-23-jocasta-automaton-avenger",
+      "card_name": "Jocasta, Automaton Avenger",
+      "face_name": "Jocasta, Automaton Avenger",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever your commander deals combat damage to a player, put a +1/+1 counter on Jocasta."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.commander",
+          "template_id": "p2-sa-23-jocasta-commander-damage-v1",
+          "effects": [
+            {
+              "op": "p2_sa_23_jocasta_commander_damage",
+              "p2_sa_23_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-23-jocasta-commander-combat-damage-counter",
+            "cr-120-2-damage",
+            "cr-903-3-commander"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "state_query.commander.permanent_designation",
+            "trigger.combat_damage.commander_self_counter",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Jocasta, Automaton Avenger requires putting a +1/+1 counter on Jocasta whenever your commander deals combat damage to a player.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever you attack with your commander, if this card is in your graveyard, you may return it to the battlefield tapped and attacking."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "graveyard",
+          "event": "commander.attacks",
+          "template_id": "p2-sa-23-jocasta-commander-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_23_jocasta_commander_attack",
+              "p2_sa_23_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-23-jocasta-graveyard-return-tapped-attacking",
+            "cr-508-4-put-onto-battlefield-attacking",
+            "cr-603-4-intervening-if",
+            "cr-903-3-commander"
+          ],
+          "capability_deps": [
+            "state_query.commander.permanent_designation",
+            "trigger.attack.commander_graveyard_return_tapped_attacking",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target"
+          ],
+          "lowerable": false,
+          "reason": "Jocasta, Automaton Avenger requires an intervening-if graveyard trigger to optionally return tapped and attacking when you attack with your commander.",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_23"
+    },
+    {
+      "handler_id": "sa-23-kang-prime",
+      "card_name": "Kang Prime",
+      "face_name": "Kang Prime",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Kang Prime enters or attacks, exile cards from the top of your library until you exile a nonland card. Put two time counters on that card. If it doesn't have suspend, it gains suspend. (At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost. If it's a creature, it has haste.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter_or_attack",
+          "template_id": "p2-sa-23-kang-prime-suspend-v1",
+          "effects": [
+            {
+              "op": "p2_sa_23_kang_prime_trigger",
+              "p2_sa_23_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-23-kang-prime-exile-nonland-suspend",
+            "cr-406-2-exile",
+            "cr-702-62a-suspend"
+          ],
+          "capability_deps": [
+            "trigger.enter_or_attack.exile_until_nonland_suspend_two",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Kang Prime requires exiling cards from the top of your library until a nonland card is exiled, placing two time counters on it, and granting suspend if it doesn't already have suspend.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_23"
+    },
+    {
+      "handler_id": "sa-23-killmonger-ruthless-usurper",
+      "card_name": "Killmonger, Ruthless Usurper",
+      "face_name": "Killmonger, Ruthless Usurper",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Killmonger attacks, he gets +1/+0 until end of turn for each artifact defending player controls."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-23-killmonger-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_23_killmonger_attack",
+              "p2_sa_23_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-23-killmonger-attack-pump-defending-artifacts",
+            "cr-508-5-defending-player",
+            "cr-611-2c-locked-value"
+          ],
+          "capability_deps": [
+            "trigger.attack.self_power_per_defending_artifact",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Killmonger, Ruthless Usurper requires granting +1/+0 until end of turn for each artifact defending player controls when he attacks.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever Killmonger deals combat damage to a player, that player sacrifices an artifact of their choice and you create a Treasure token."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "template_id": "p2-sa-23-killmonger-combat-damage-v1",
+          "effects": [
+            {
+              "op": "p2_sa_23_killmonger_combat_damage",
+              "p2_sa_23_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-23-killmonger-sac-artifact-treasure",
+            "cr-111-10a-treasure-token",
+            "cr-701-21a-sacrifice"
+          ],
+          "capability_deps": [
+            "choice.affected_player.fixed_sacrifice",
+            "trigger.combat_damage.player_sacrifice_artifact_treasure",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Killmonger, Ruthless Usurper requires forcing the damaged player to sacrifice an artifact of their choice and creating a Treasure token.",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_23"
+    },
+    {
+      "handler_id": "sa-24-klaw-master-of-sound",
+      "card_name": "Klaw, Master of Sound",
+      "face_name": "Klaw, Master of Sound",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you play a card from exile, Klaw gains indestructible until end of turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "card.played",
+          "template_id": "p2-sa-24-klaw-play-from-exile-v1",
+          "effects": [
+            {
+              "op": "p2_sa_24_klaw_play_from_exile_trigger",
+              "p2_sa_24_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-24-klaw-play-from-exile-indestructible",
+            "cr-702-12-indestructible"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.play_from_exile.self_indestructible_eot"
+          ],
+          "lowerable": false,
+          "reason": "Klaw, Master of Sound requires granting indestructible until end of turn whenever its controller plays a card from exile.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever Klaw deals combat damage to a player, look at the top card of that player's library, then exile it face down. You may play it for as long as it remains exiled. Mana of any type can be spent to cast a spell this way."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "template_id": "p2-sa-24-klaw-combat-exile-play-v1",
+          "effects": [
+            {
+              "op": "p2_sa_24_klaw_combat_damage_trigger",
+              "p2_sa_24_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-24-klaw-facedown-exile-any-mana",
+            "cr-406-3-face-down-exile",
+            "cr-708-2-face-down-visibility"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.exile_opponent_top_facedown_play_any_mana",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Klaw, Master of Sound requires exiling the damaged player's top card face down with persistent play permission and mana of any type to cast it.",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_24"
+    },
+    {
+      "handler_id": "sa-24-lady-loki-agent-of-chaos",
+      "card_name": "Lady Loki, Agent of Chaos",
+      "face_name": "Lady Loki, Agent of Chaos",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you cast your first instant, sorcery, or Villain spell each turn, exile it, then exile cards from the top of your library until you exile a nonland card. Lady Loki deals damage to each opponent equal to the difference between that spell's mana value and that nonland card's mana value. You may cast that card without paying its mana cost."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-sa-24-lady-loki-chaos-cascade-v1",
+          "effects": [
+            {
+              "op": "p2_sa_24_lady_loki_trigger",
+              "p2_sa_24_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-24-lady-loki-first-spell-mv-diff",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-202-3-mana-value"
+          ],
+          "capability_deps": [
+            "damage.amount.positive",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.spell_cast.first_instant_sorcery_villain_exile_cascade_diff_damage"
+          ],
+          "lowerable": false,
+          "reason": "Lady Loki, Agent of Chaos requires exiling the first instant/sorcery/Villain spell each turn, exiling until a nonland card, dealing the mana value difference to each opponent, and optionally casting that card for free.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_24"
+    },
+    {
+      "handler_id": "sa-24-living-laser",
+      "card_name": "Living Laser",
+      "face_name": "Living Laser",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Living Laser attacks, for each card you've discarded this turn, create a token that's a copy of Living Laser, except the token isn't legendary. The tokens enter tapped and attacking. Exile the tokens at the beginning of the next end step."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-24-living-laser-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_24_living_laser_attack_trigger",
+              "p2_sa_24_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-24-living-laser-discard-scaled-copies",
+            "cr-508-4-tapped-and-attacking",
+            "cr-707-9b-copy-exception"
+          ],
+          "capability_deps": [
+            "token.copy.optional_controlled_set",
+            "trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Living Laser requires creating nonlegendary tapped-and-attacking self copies equal to cards discarded this turn and exiling them at the next end step.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_24"
+    },
+    {
+      "handler_id": "sa-24-loki-the-deceiver",
+      "card_name": "Loki, the Deceiver",
+      "face_name": "Loki, the Deceiver",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Loki attacks, create a tapped and attacking token that's a copy of another target Villain you control, except it isn't legendary and it's an Illusion in addition to its other types. Sacrifice that token at the beginning of the next end step."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-24-loki-deceiver-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_24_loki_deceiver_attack_trigger",
+              "p2_sa_24_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-24-loki-villain-illusion-copy",
+            "cr-508-4-tapped-and-attacking",
+            "cr-707-9b-copy-exception",
+            "cr-707-9d-copy-additional-subtype"
+          ],
+          "capability_deps": [
+            "token.copy.optional_controlled_set",
+            "trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Loki, the Deceiver requires creating a nonlegendary Illusion tapped-and-attacking token copy of another target Villain you control and sacrificing it at the next end step.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_24"
+    },
+    {
+      "handler_id": "sa-24-love-on-the-battlefield",
+      "card_name": "Love on the Battlefield",
+      "face_name": "Love on the Battlefield",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you attack with exactly two creatures, those creatures gain first strike until end of turn, then draw a card. Whenever either of those creatures deals combat damage to a player this combat, put a +1/+1 counter on it."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-24-love-on-the-battlefield-v1",
+          "effects": [
+            {
+              "op": "p2_sa_24_love_on_the_battlefield_trigger",
+              "p2_sa_24_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-24-exact-two-attackers-delayed-counter",
+            "cr-603-7-delayed-triggered-ability",
+            "cr-702-7-first-strike"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": false,
+          "reason": "Love on the Battlefield requires triggering only when attacking with exactly two creatures, granting them first strike, drawing a card, and setting delayed combat-damage +1/+1 counter triggers for this combat.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_24"
+    },
+    {
+      "handler_id": "sa-25-mbaku-jabari-chieftain",
+      "card_name": "M'Baku, Jabari Chieftain",
+      "face_name": "M'Baku, Jabari Chieftain",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of your end step, if there is no monarch, target opponent becomes the monarch."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.end",
+          "template_id": "p2-sa-25-mbaku-end-step-monarch-v1",
+          "effects": [
+            {
+              "op": "p2_sa_25_mbaku_end_step_monarch",
+              "p2_sa_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "intervening-if",
+            "monarch",
+            "cr-726-monarch"
+          ],
+          "capability_deps": [
+            "monarch.become_controller",
+            "trigger.end_step.if_no_monarch_target_opponent_becomes_monarch",
+            "trigger.event.normalized_monarch_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "M'Baku, Jabari Chieftain requires an end-step intervening-if trigger that makes target opponent the monarch when there is no monarch.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever a creature attacks one of your opponents, if that player is the monarch, that creature gets +1/+1 and gains trample until end of turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-25-mbaku-attack-monarch-pump-v1",
+          "effects": [
+            {
+              "op": "p2_sa_25_mbaku_attack_monarch_pump",
+              "p2_sa_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "intervening-if",
+            "monarch",
+            "combat-pump-trample"
+          ],
+          "capability_deps": [
+            "combat.damage.assignment.trample",
+            "trigger.attack_opponent.if_monarch_pump_plus1_trample",
+            "trigger.event.normalized_monarch_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "M'Baku, Jabari Chieftain requires an attack trigger granting +1/+1 and trample until end of turn when a creature attacks an opponent who is the monarch.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_25"
+    },
+    {
+      "handler_id": "sa-25-mister-fantastic",
+      "card_name": "Mister Fantastic",
+      "face_name": "Mister Fantastic",
+      "nodes": [
+        {
+          "match": {
+            "equals": "{R}{G}{W}{U}, {T}: Copy target triggered ability you control twice. You may choose new targets for the copies."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-25-mister-fantastic-copy-twice-v1",
+          "effects": [
+            {
+              "op": "p2_sa_25_mister_fantastic_copy_twice",
+              "p2_sa_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "copy-triggered-ability",
+            "retarget-copies",
+            "cr-707-10-copying-stack"
+          ],
+          "capability_deps": [
+            "activated.copy_target_triggered_ability_twice",
+            "stack.copy.announced_controlled_abilities"
+          ],
+          "lowerable": false,
+          "reason": "Mister Fantastic requires an activated ability that copies target triggered ability you control twice with optional new targets.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_25"
+    },
+    {
+      "handler_id": "sa-25-molecule-man",
+      "card_name": "Molecule Man",
+      "face_name": "Molecule Man",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Nonland cards in your hand have miracle {0}. (You may cast a card for its miracle cost when you draw it if it's the first card you drew this turn.)"
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-25-molecule-man-miracle-zero-v1",
+          "effects": [
+            {
+              "op": "p2_sa_25_molecule_man_miracle_zero",
+              "p2_sa_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "static-hand-grant",
+            "miracle-zero",
+            "cr-702-94-miracle"
+          ],
+          "capability_deps": [
+            "casting.miracle.fixed_mana",
+            "static.hand_nonland_cards_have_miracle_zero"
+          ],
+          "lowerable": false,
+          "reason": "Molecule Man requires a static ability granting miracle {0} to nonland cards in its controller's hand.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_25"
+    },
+    {
+      "handler_id": "sa-25-moonstone-harsh-mistress",
+      "card_name": "Moonstone, Harsh Mistress",
+      "face_name": "Moonstone, Harsh Mistress",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you discard a card, you may exile that card from your graveyard. If you do, until the end of your next turn, you may play that card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.discard",
+          "template_id": "p2-sa-25-moonstone-discard-impulse-v1",
+          "effects": [
+            {
+              "op": "p2_sa_25_moonstone_discard_impulse",
+              "p2_sa_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "discard-trigger",
+            "exile-from-graveyard",
+            "impulse-play-next-turn"
+          ],
+          "capability_deps": [
+            "trigger.discard.may_exile_from_graveyard_play_until_next_turn",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.impulse_access.declared_count"
+          ],
+          "lowerable": false,
+          "reason": "Moonstone, Harsh Mistress requires a discard trigger that may exile the discarded card from the graveyard and grant play permission until the end of the controller's next turn.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_25"
+    },
+    {
+      "handler_id": "sa-25-nyami-class-mother-ship",
+      "card_name": "N'Yami-Class Mother Ship",
+      "face_name": "N'Yami-Class Mother Ship",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever this Vehicle deals combat damage to a player, look at the top card of your library. If it's a permanent card, you may put it onto the battlefield. If you don't put it onto the battlefield, put it into your hand."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat_damage.player",
+          "template_id": "p2-sa-25-nyami-combat-look-top-v1",
+          "effects": [
+            {
+              "op": "p2_sa_25_nyami_combat_look_top",
+              "p2_sa_25_version": 1
+            }
+          ],
+          "mechanics": [
+            "combat-damage-trigger",
+            "look-top-card",
+            "permanent-to-bf-or-hand"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage_player.look_top_permanent_to_bf_or_hand",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "N'Yami-Class Mother Ship requires a combat-damage-to-player trigger that looks at the top card and optionally puts a permanent card onto the battlefield, otherwise into the controller's hand.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_25"
+    },
+    {
+      "handler_id": "sa-26-namor-atlantean-king",
+      "card_name": "Namor, Atlantean King",
+      "face_name": "Namor, Atlantean King",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Namor attacks a player who has more life than you, other creatures you control attacking that player get +2/+0 until end of turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-26-namor-attack-more-life-pump-v1",
+          "effects": [
+            {
+              "op": "p2_sa_26_namor_attack_more_life_pump",
+              "p2_sa_26_version": 1
+            }
+          ],
+          "mechanics": [
+            "attack-trigger",
+            "life-comparison",
+            "other-attackers-pump"
+          ],
+          "capability_deps": [
+            "trigger.attack_player_more_life.other_attackers_same_player_plus2_0",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Namor, Atlantean King requires an attack trigger that gives other creatures attacking the same higher-life player +2/+0 until end of turn.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_26"
+    },
+    {
+      "handler_id": "sa-26-negative-zone-portal",
+      "card_name": "Negative Zone Portal",
+      "face_name": "Negative Zone Portal",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{2}, {T}: Exile target card from an opponent's graveyard. If it's a creature card, draw a card."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-26-negative-zone-exile-draw-v1",
+          "effects": [
+            {
+              "op": "p2_sa_26_negative_zone_exile_draw",
+              "p2_sa_26_version": 1
+            }
+          ],
+          "mechanics": [
+            "linked-exile",
+            "opponent-graveyard",
+            "conditional-draw"
+          ],
+          "capability_deps": [
+            "activated.exile_opponent_graveyard_creature_draw",
+            "state_query.public_zone.condition",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Negative Zone Portal requires an activated ability that exiles a target card from an opponent's graveyard and draws a card if it is a creature card.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "At the beginning of your upkeep, if there are four or more creature cards exiled with this artifact, flip a coin. If you lose the flip, sacrifice this artifact and return a card exiled with it at random to its owner's hand."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.upkeep",
+          "template_id": "p2-sa-26-negative-zone-upkeep-flip-v1",
+          "effects": [
+            {
+              "op": "p2_sa_26_negative_zone_upkeep_flip",
+              "p2_sa_26_version": 1
+            }
+          ],
+          "mechanics": [
+            "intervening-if",
+            "linked-exile",
+            "coin-flip",
+            "return-random"
+          ],
+          "capability_deps": [
+            "state_query.public_zone.condition",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.upkeep.four_exiled_creatures_coin_flip_sac_return_random"
+          ],
+          "lowerable": false,
+          "reason": "Negative Zone Portal requires an upkeep intervening-if trigger checking four or more exiled creature cards, flipping a coin, and sacrificing to return a random exiled card on a loss.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_26"
+    },
+    {
+      "handler_id": "sa-26-nova-flame",
+      "card_name": "Nova Flame",
+      "face_name": "Nova Flame",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Put X +1/+1 counters on target creature you control. It deals damage equal to its power to each other creature."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": null,
+          "template_id": "p2-sa-26-nova-flame-x-counters-damage-v1",
+          "effects": [
+            {
+              "op": "p2_sa_26_nova_flame_x_counters_damage",
+              "p2_sa_26_version": 1
+            }
+          ],
+          "mechanics": [
+            "x-counters",
+            "sequential-damage",
+            "power-based-damage"
+          ],
+          "capability_deps": [
+            "counter.placement.mixed_controlled_recipients_plus_one",
+            "spell.put_x_plus1_counters_then_bite_each_other_creature"
+          ],
+          "lowerable": false,
+          "reason": "Nova Flame requires putting X +1/+1 counters on target controlled creature and then having it deal damage equal to its updated power to each other creature.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_26"
+    },
+    {
+      "handler_id": "sa-26-okoye-mighty-and-adored",
+      "card_name": "Okoye, Mighty and Adored",
+      "face_name": "Okoye, Mighty and Adored",
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of combat on your turn, put a +1/+1 counter on target creature. Whenever that creature attacks the monarch this turn, it gains double strike and trample until end of turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin_combat",
+          "template_id": "p2-sa-26-okoye-combat-delayed-monarch-v1",
+          "effects": [
+            {
+              "op": "p2_sa_26_okoye_combat_delayed_monarch",
+              "p2_sa_26_version": 1
+            }
+          ],
+          "mechanics": [
+            "delayed-trigger",
+            "monarch",
+            "double-strike-trample"
+          ],
+          "capability_deps": [
+            "combat.damage.assignment.trample",
+            "trigger.begin_combat.counter_delayed_attack_monarch_double_strike_trample",
+            "trigger.event.normalized_monarch_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Okoye, Mighty and Adored requires a beginning-of-combat trigger placing a +1/+1 counter and creating a delayed trigger that grants double strike and trample when that creature attacks the monarch this turn.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_26"
+    },
+    {
+      "handler_id": "sa-26-panther-habit",
+      "card_name": "Panther Habit",
+      "face_name": "Panther Habit",
+      "nodes": [
+        {
+          "match": {
+            "equals": "If equipped creature would be dealt damage, prevent that damage and put that many +1/+1 counters on it."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-26-panther-habit-prevent-counters-v1",
+          "effects": [
+            {
+              "op": "p2_sa_26_panther_habit_prevent_counters",
+              "p2_sa_26_version": 1
+            }
+          ],
+          "mechanics": [
+            "damage-prevention",
+            "replacement-effect",
+            "plus-one-counters"
+          ],
+          "capability_deps": [
+            "damage.prevention.attached_recipient",
+            "damage.prevention.order",
+            "static.equipped_creature_prevent_damage_plus1_counters"
+          ],
+          "lowerable": false,
+          "reason": "Panther Habit requires a static prevention replacement effect preventing damage to equipped creature and placing that many +1/+1 counters on it.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_26"
+    },
+    {
+      "handler_id": "sa-26-power-pack",
+      "card_name": "Power Pack",
+      "face_name": "Power Pack",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Power Pack deals combat damage to a player, exile target instant or sorcery card from your graveyard chosen at random. At the beginning of your next upkeep, you may cast that card without paying its mana cost. If that spell would be put into your graveyard, exile it instead."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat_damage.player",
+          "template_id": "p2-sa-26-power-pack-random-spell-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_sa_26_power_pack_random_spell_upkeep",
+              "p2_sa_26_version": 1
+            }
+          ],
+          "mechanics": [
+            "combat-damage-trigger",
+            "random-graveyard-exile",
+            "free-cast-exile-rider"
+          ],
+          "capability_deps": [
+            "casting.resolution.random_own_graveyard_exile",
+            "trigger.combat_damage_player.exile_random_gy_spell_cast_next_upkeep_free",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Power Pack requires a combat-damage-to-player trigger exiling a random instant or sorcery from the graveyard with a delayed free-cast trigger at the next upkeep and a graveyard-to-exile replacement rider.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_26"
+    },
+    {
+      "handler_id": "sa-27-puppet-master-string-puller",
+      "card_name": "Puppet Master, String Puller",
+      "face_name": "Puppet Master, String Puller",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever one or more goaded creatures deal combat damage to one of your opponents, create a Treasure token."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat_damage.opponent.goaded_batch",
+          "template_id": "p2-sa-27-puppet-master-goaded-treasure-v1",
+          "effects": [
+            {
+              "op": "p2_sa_27_puppet_master_goaded_treasure",
+              "p2_sa_27_version": 1
+            }
+          ],
+          "mechanics": [
+            "batch-combat-damage-trigger",
+            "goad",
+            "treasure-token"
+          ],
+          "capability_deps": [
+            "combat.goad.fixed_instruction",
+            "trigger.combat_damage_opponent.one_or_more_goaded_create_treasure",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Puppet Master, String Puller requires a batch combat-damage trigger creating a Treasure token when one or more goaded creatures deal combat damage to an opponent.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_27"
+    },
+    {
+      "handler_id": "sa-27-rescue-pepper-potts",
+      "card_name": "Rescue, Pepper Potts",
+      "face_name": "Rescue, Pepper Potts",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When Rescue enters, return up to one other target artifact or creature you control to its owner's hand. If it was an artifact, put a +1/+1 counter on Rescue."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-sa-27-rescue-etb-bounce-counter-v1",
+          "effects": [
+            {
+              "op": "p2_sa_27_rescue_etb_bounce_counter",
+              "p2_sa_27_version": 1
+            }
+          ],
+          "mechanics": [
+            "etb-trigger",
+            "up-to-one-target",
+            "bounce-and-conditional-counter"
+          ],
+          "capability_deps": [
+            "trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Rescue, Pepper Potts requires an ETB trigger returning up to one other target artifact or creature you control to its owner's hand, adding a +1/+1 counter if it was an artifact.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_27"
+    },
+    {
+      "handler_id": "sa-27-scarlet-witch-chaotic-avenger",
+      "card_name": "Scarlet Witch, Chaotic Avenger",
+      "face_name": "Scarlet Witch, Chaotic Avenger",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Scarlet Witch deals combat damage to a player, look at the top two cards of your library, then exile them face down. Then you may cast a Hero or noncreature spell from among cards exiled with Scarlet Witch without paying its mana cost."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "template_id": "p2-sa-27-scarlet-witch-exile-free-cast-v1",
+          "effects": [
+            {
+              "op": "p2_sa_27_scarlet_witch_exile_free_cast",
+              "p2_sa_27_version": 1
+            }
+          ],
+          "mechanics": [
+            "combat-damage-trigger",
+            "linked-face-down-exile",
+            "free-cast"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage_player.exile_top_two_face_down_cast_hero_or_noncreature_free",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.exile.linked_library_face_down"
+          ],
+          "lowerable": false,
+          "reason": "Scarlet Witch, Chaotic Avenger requires a combat-damage trigger that exiles the top two cards face down and allows casting a Hero or noncreature spell from among linked exiled cards without paying its mana cost.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_27"
+    },
+    {
+      "handler_id": "sa-27-shang-chi-and-the-ten-rings",
+      "card_name": "Shang-Chi and the Ten Rings",
+      "face_name": "Shang-Chi and the Ten Rings",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you draw a card, put a +1/+1 counter on Shang-Chi."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "card.drawn",
+          "template_id": "p2-sa-27-shang-chi-draw-counter-v1",
+          "effects": [
+            {
+              "op": "p2_sa_27_shang_chi_draw_counter",
+              "p2_sa_27_version": 1
+            }
+          ],
+          "mechanics": [
+            "card-draw-trigger",
+            "plus1-counter-self"
+          ],
+          "capability_deps": [
+            "trigger.draw.put_plus1_counter_on_self",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Shang-Chi and the Ten Rings requires a draw trigger that puts a +1/+1 counter on itself whenever its controller draws a card.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "When the tenth +1/+1 counter is put on Shang-Chi, you draw five cards and gain 5 life."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "counter.tenth_plus1_added",
+          "template_id": "p2-sa-27-shang-chi-tenth-counter-v1",
+          "effects": [
+            {
+              "op": "p2_sa_27_shang_chi_tenth_counter",
+              "p2_sa_27_version": 1
+            }
+          ],
+          "mechanics": [
+            "counter-threshold-trigger",
+            "draw-five",
+            "gain-five-life"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.tenth_plus1_counter.draw_five_gain_five"
+          ],
+          "lowerable": false,
+          "reason": "Shang-Chi and the Ten Rings requires a trigger when the tenth +1/+1 counter is put on it to draw five cards and gain 5 life.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_27"
+    },
+    {
+      "handler_id": "sa-27-she-hulk-wallbreaker",
+      "card_name": "She-Hulk, Wallbreaker",
+      "face_name": "She-Hulk, Wallbreaker",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever a Hero you control becomes blocked, put a +1/+1 counter on that Hero for each creature blocking it."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.becomes_blocked.hero",
+          "template_id": "p2-sa-27-she-hulk-hero-blocked-counters-v1",
+          "effects": [
+            {
+              "op": "p2_sa_27_she_hulk_hero_blocked_counters",
+              "p2_sa_27_version": 1
+            }
+          ],
+          "mechanics": [
+            "becomes-blocked-trigger",
+            "hero-tribal",
+            "counters-per-blocker"
+          ],
+          "capability_deps": [
+            "combat.damage.assignment.trample",
+            "trigger.event.normalized_public_action",
+            "trigger.hero_becomes_blocked.plus1_counters_per_blocker",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "She-Hulk, Wallbreaker requires a trigger whenever a Hero you control becomes blocked to put a +1/+1 counter on that Hero for each blocking creature.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_27"
+    },
+    {
+      "handler_id": "sa-28-silver-surfer-galactuss-herald",
+      "card_name": "Silver Surfer, Galactus's Herald",
+      "face_name": "Silver Surfer, Galactus's Herald",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Silver Surfer deals combat damage to a player, until the end of your next turn, target creature attacks that player each combat if able."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "template_id": "p2-sa-28-silver-surfer-force-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_28_silver_surfer_force_attack",
+              "p2_sa_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "combat-damage-trigger",
+            "forced-attack-requirement",
+            "cr-508-1d"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage_player.force_target_attack_player_until_next_turn",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Silver Surfer, Galactus's Herald requires a combat-damage-to-player trigger forcing target creature to attack that player each combat if able until the end of the controller's next turn.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_28"
+    },
+    {
+      "handler_id": "sa-28-stilt-man-towering-terror",
+      "card_name": "Stilt-Man, Towering Terror",
+      "face_name": "Stilt-Man, Towering Terror",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever one or more Villains you control deal combat damage to a player, gain control of target noncreature, nonland permanent that player controls until the end of your next turn. It gains \"This permanent can't be sacrificed\" until the end of your next turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "template_id": "p2-sa-28-stilt-man-villain-steal-v1",
+          "effects": [
+            {
+              "op": "p2_sa_28_stilt_man_villain_steal",
+              "p2_sa_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "villain-batch-combat-damage",
+            "temporary-control-change",
+            "sacrifice-prohibition"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.villain_combat_damage_player.steal_noncreature_nonland_no_sac_until_next_turn"
+          ],
+          "lowerable": false,
+          "reason": "Stilt-Man, Towering Terror requires a Villain batch combat-damage trigger that gains control of target noncreature, nonland permanent and prevents it from being sacrificed until the end of the controller's next turn.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_28"
+    },
+    {
+      "handler_id": "sa-28-storm-queen-of-wakanda",
+      "card_name": "Storm, Queen of Wakanda",
+      "face_name": "Storm, Queen of Wakanda",
+      "require_all_specs_matched": false,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Storm attacks, until end of turn, another target attacking creature gains flying and gets +X/+0, where X is Storm's power."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-28-storm-attack-flying-pump-v1",
+          "effects": [
+            {
+              "op": "p2_sa_28_storm_attack_flying_pump",
+              "p2_sa_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "attack-trigger",
+            "grant-flying",
+            "power-scaled-pump"
+          ],
+          "capability_deps": [
+            "combat.block.flying",
+            "trigger.attack.another_attacker_flying_and_power_pump",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Storm, Queen of Wakanda requires an attack trigger granting flying and +X/+0 until end of turn to another target attacking creature, where X is Storm's power.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever a creature with flying attacks you, Storm deals damage equal to her power to that creature."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-28-storm-defend-flying-damage-v1",
+          "effects": [
+            {
+              "op": "p2_sa_28_storm_defend_flying_damage",
+              "p2_sa_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "attacked-by-flying-trigger",
+            "power-scaled-damage",
+            "cr-508-2"
+          ],
+          "capability_deps": [
+            "combat.block.flying",
+            "trigger.event.normalized_public_action",
+            "trigger.flying_attacks_you.source_deals_power_damage_to_attacker",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Storm, Queen of Wakanda requires a defensive trigger dealing damage equal to her power to a creature with flying that attacks her controller.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_28"
+    },
+    {
+      "handler_id": "sa-28-superior-foes-of-spider-man",
+      "card_name": "Superior Foes of Spider-Man",
+      "face_name": "Superior Foes of Spider-Man",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you cast a spell with mana value 4 or greater, you may exile the top card of your library. If you do, you may play that card until you exile another card with this creature."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-sa-28-superior-foes-impulse-v1",
+          "effects": [
+            {
+              "op": "p2_sa_28_superior_foes_impulse",
+              "p2_sa_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "mana-value-4-cast-trigger",
+            "linked-impulse-exile",
+            "normal-timing-rules"
+          ],
+          "capability_deps": [
+            "trigger.cast_mv_four_or_more.optional_exile_top_play_until_next_exile",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.impulse_access.declared_count"
+          ],
+          "lowerable": false,
+          "reason": "Superior Foes of Spider-Man requires a mana-value-4-or-greater cast trigger that optionally exiles the top card and allows playing it until another card is exiled with the creature.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_28"
+    },
+    {
+      "handler_id": "sa-28-the-fantasticar",
+      "card_name": "The Fantasticar",
+      "face_name": "The Fantasticar",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you cast a noncreature spell, you may have The Fantasticar become an artifact creature until end of turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-sa-28-fantasticar-animate-v1",
+          "effects": [
+            {
+              "op": "p2_sa_28_fantasticar_animate",
+              "p2_sa_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "noncreature-cast-trigger",
+            "optional-vehicle-animation",
+            "cr-301-7b"
+          ],
+          "capability_deps": [
+            "continuous.resolution.target_vehicle_animation",
+            "trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "The Fantasticar requires a noncreature spell cast trigger that optionally animates it into an artifact creature until end of turn.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ],
+      "source": "p2_wire_sa_28"
+    }
+  ]
+}

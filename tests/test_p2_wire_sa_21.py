@@ -6,18 +6,16 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_21 import (
-    FIGHT_FOR_THE_THRONE_CAPABILITY,
-    FIGHT_FOR_THE_THRONE_CAPS,
-    FIRST_FAMILY_CAPABILITY,
-    FIRST_FAMILY_CAPS,
-    FLAME_ON_CAPABILITY,
-    FLAME_ON_CAPS,
-    GALACTUS_CAPABILITY,
-    GALACTUS_CAPS,
-    GENESIS_ULTIMATUM_CAPABILITY,
-    GENESIS_ULTIMATUM_CAPS,
-)
+FIGHT_FOR_THE_THRONE_CAPABILITY = 'spell.fight.counter_target_delayed_dies_monarch'
+FIGHT_FOR_THE_THRONE_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'monarch.become_controller', 'spell.fight.counter_target_delayed_dies_monarch', 'trigger.placement.apnap')
+FIRST_FAMILY_CAPABILITY = 'spell.draw_gain_life.colors_among_permanents_and_cast_spells'
+FIRST_FAMILY_CAPS: tuple[str, ...] = ('life.gain.fixed_public_scope', 'spell.draw_gain_life.colors_among_permanents_and_cast_spells', 'zone.draw.library_to_hand')
+FLAME_ON_CAPABILITY = 'spell.counters_and_flying.noncreature_nonland_graveyard_count'
+FLAME_ON_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'spell.counters_and_flying.noncreature_nonland_graveyard_count')
+GALACTUS_CAPABILITY = 'static.combat.attack_most_life_opponent_unless_named_creature'
+GALACTUS_CAPS: tuple[str, ...] = ('combat.attack.defender', 'static.combat.attack_most_life_opponent_unless_named_creature')
+GENESIS_ULTIMATUM_CAPABILITY = 'spell.library_top_five.permanent_cards_battlefield_rest_hand_exile_self'
+GENESIS_ULTIMATUM_CAPS: tuple[str, ...] = ('attachment.aura.simple_object', 'spell.library_top_five.permanent_cards_battlefield_rest_hand_exile_self', 'trigger.placement.apnap', 'zone.move.fixed_private_hand_choice')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_21 import (

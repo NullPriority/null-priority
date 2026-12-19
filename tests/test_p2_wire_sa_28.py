@@ -6,20 +6,18 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_28 import (
-    FANTASTICAR_ANIMATE_CAPABILITY,
-    FANTASTICAR_CAPS,
-    SILVER_SURFER_CAPS,
-    SILVER_SURFER_COMBAT_FORCE_ATTACK_CAPABILITY,
-    STILT_MAN_CAPS,
-    STILT_MAN_VILLAIN_STEAL_CAPABILITY,
-    STORM_ATTACK_CAPS,
-    STORM_ATTACK_FLYING_PUMP_CAPABILITY,
-    STORM_DEFEND_CAPS,
-    STORM_DEFEND_FLYING_DAMAGE_CAPABILITY,
-    SUPERIOR_FOES_CAPS,
-    SUPERIOR_FOES_IMPULSE_CAPABILITY,
-)
+FANTASTICAR_ANIMATE_CAPABILITY = 'trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot'
+FANTASTICAR_CAPS: tuple[str, ...] = ('continuous.resolution.target_vehicle_animation', 'trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SILVER_SURFER_CAPS: tuple[str, ...] = ('trigger.combat_damage_player.force_target_attack_player_until_next_turn', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SILVER_SURFER_COMBAT_FORCE_ATTACK_CAPABILITY = 'trigger.combat_damage_player.force_target_attack_player_until_next_turn'
+STILT_MAN_CAPS: tuple[str, ...] = ('trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.villain_combat_damage_player.steal_noncreature_nonland_no_sac_until_next_turn')
+STILT_MAN_VILLAIN_STEAL_CAPABILITY = 'trigger.villain_combat_damage_player.steal_noncreature_nonland_no_sac_until_next_turn'
+STORM_ATTACK_CAPS: tuple[str, ...] = ('combat.block.flying', 'trigger.attack.another_attacker_flying_and_power_pump', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+STORM_ATTACK_FLYING_PUMP_CAPABILITY = 'trigger.attack.another_attacker_flying_and_power_pump'
+STORM_DEFEND_CAPS: tuple[str, ...] = ('combat.block.flying', 'trigger.event.normalized_public_action', 'trigger.flying_attacks_you.source_deals_power_damage_to_attacker', 'trigger.placement.apnap')
+STORM_DEFEND_FLYING_DAMAGE_CAPABILITY = 'trigger.flying_attacks_you.source_deals_power_damage_to_attacker'
+SUPERIOR_FOES_CAPS: tuple[str, ...] = ('trigger.cast_mv_four_or_more.optional_exile_top_play_until_next_exile', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.impulse_access.declared_count')
+SUPERIOR_FOES_IMPULSE_CAPABILITY = 'trigger.cast_mv_four_or_more.optional_exile_top_play_until_next_exile'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_28 import (

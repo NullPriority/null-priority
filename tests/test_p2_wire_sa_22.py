@@ -6,20 +6,18 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_22 import (
-    GLORIOUS_PURPOSE_CAPABILITY,
-    GLORIOUS_PURPOSE_CAPS,
-    HAWKEYE_CAPABILITY,
-    HAWKEYE_CAPS,
-    HEART_SHAPED_HERB_CAPABILITY,
-    HEART_SHAPED_HERB_CAPS,
-    HELMUT_ZEMO_CAPABILITY,
-    HELMUT_ZEMO_CAPS,
-    HERCULES_CAPABILITY,
-    HERCULES_CAPS,
-    HUMAN_TORCH_CAPABILITY,
-    HUMAN_TORCH_CAPS,
-)
+GLORIOUS_PURPOSE_CAPABILITY = 'trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast'
+GLORIOUS_PURPOSE_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'hand.connive.fixed_count', 'trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+HAWKEYE_CAPABILITY = 'trigger.dies.opponent_creature_damaged_by_source_this_turn_draw'
+HAWKEYE_CAPS: tuple[str, ...] = ('trigger.dies.opponent_creature_damaged_by_source_this_turn_draw', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
+HEART_SHAPED_HERB_CAPABILITY = 'activation.sacrifice_self_optional_sac_creature_return_three_counters_monarch'
+HEART_SHAPED_HERB_CAPS: tuple[str, ...] = ('activation.sacrifice_self_optional_sac_creature_return_three_counters_monarch', 'counter.producer.fixed_effect', 'monarch.become_controller', 'zone.reanimate.entry_counters')
+HELMUT_ZEMO_CAPABILITY = 'trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter'
+HELMUT_ZEMO_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+HERCULES_CAPABILITY = 'trigger.attack_counter_indestructible_and_first_damage_counters'
+HERCULES_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'permanent.indestructible.ordinary', 'trigger.attack_counter_indestructible_and_first_damage_counters', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+HUMAN_TORCH_CAPABILITY = 'trigger.combat_noncreature_keywords_and_attack_pay_rgwu_splash_combat_damage'
+HUMAN_TORCH_CAPS: tuple[str, ...] = ('combat.attack.haste', 'combat.block.flying', 'trigger.combat_noncreature_keywords_and_attack_pay_rgwu_splash_combat_damage', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_22 import (
