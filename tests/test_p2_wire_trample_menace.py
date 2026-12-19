@@ -15,29 +15,90 @@ from quorune.compiler.p2_face_registry import (
     reset_p2_face_registry_cache,
 )
 from quorune.compiler.p2_wire_trample_menace import (
-    ABADDON_DEPS,
-    ABADDON_TEMPLATE,
-    ANIKTHEA_DEPS,
-    ANIKTHEA_TEMPLATE,
-    CAP_ABADDON,
-    CAP_ANIKTHEA,
-    CAP_CRIMSON_HONOR_GUARD,
-    CAP_KARI_ZEV,
-    CAP_MOLDGRAF_MONSTROSITY,
     CAP_UMARO,
-    CAP_VINCENT,
-    CRIMSON_HONOR_GUARD_DEPS,
-    CRIMSON_HONOR_GUARD_TEMPLATE,
-    KARI_ZEV_DEPS,
-    KARI_ZEV_TEMPLATE,
-    MOLDGRAF_MONSTROSITY_DEPS,
-    MOLDGRAF_MONSTROSITY_TEMPLATE,
     SOURCE,
     UMARO_DEPS,
     UMARO_TEMPLATE,
-    VINCENT_DEPS,
-    VINCENT_TEMPLATE,
 )
+
+CAP_CRIMSON_HONOR_GUARD = "trigger.end_step.each_player_damage_unless_controls_commander"
+CAP_MOLDGRAF_MONSTROSITY = "trigger.dies.self_exile_then_return_random_creatures"
+CAP_ABADDON = "static.cast_from_hand.life_lost_cascade_grant"
+CAP_KARI_ZEV = "trigger.attack.create_tapped_attacking_legendary_token_exile_eoc"
+CAP_VINCENT = "trigger.combat_damage.chaos_power_threshold_other_opponents"
+CAP_ANIKTHEA = "trigger.etb_or_attack.exile_graveyard_enchantment_zombie_token_copy"
+
+CRIMSON_HONOR_GUARD_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            CAP_CRIMSON_HONOR_GUARD,
+            "combat.damage.assignment.trample",
+            "trigger.placement.apnap",
+        }
+    )
+)
+MOLDGRAF_MONSTROSITY_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            CAP_MOLDGRAF_MONSTROSITY,
+            "combat.damage.assignment.trample",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.return.random_own_graveyard_creature_branch",
+        }
+    )
+)
+ABADDON_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            CAP_ABADDON,
+            "combat.damage.assignment.trample",
+            "continuous.ability.conditional_stack_cascade",
+            "trigger.keyword.cascade",
+        }
+    )
+)
+KARI_ZEV_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            CAP_KARI_ZEV,
+            "combat.block.menace",
+            "token.creation.fixed_attacking_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+        }
+    )
+)
+VINCENT_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            CAP_VINCENT,
+            "combat.block.menace",
+            "counter.producer.fixed_effect",
+            "damage.result.commander_combat_other_opponents",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+        }
+    )
+)
+ANIKTHEA_DEPS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            CAP_ANIKTHEA,
+            "combat.block.menace",
+            "trigger.event.normalized_public_action",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+        }
+    )
+)
+
+CRIMSON_HONOR_GUARD_TEMPLATE = "p2-trample-crimson-honor-guard-end-step-v1"
+MOLDGRAF_MONSTROSITY_TEMPLATE = "p2-trample-moldgraf-monstrosity-dies-v1"
+ABADDON_TEMPLATE = "p2-trample-abaddon-life-lost-cascade-v1"
+KARI_ZEV_TEMPLATE = "p2-menace-kari-zev-attack-ragavan-v1"
+VINCENT_TEMPLATE = "p2-menace-vincent-chaos-trigger-v1"
+ANIKTHEA_TEMPLATE = "p2-menace-anikthea-etb-attack-token-copy-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_trample_menace import (
