@@ -727,6 +727,11 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
     capabilities = load_default_capability_registry()
     if any(row["id"] == CHOSEN_NAME_CAST_COST_CAPABILITY for row in capabilities.capabilities()):
         registry.register(ChosenNameSpellCostIncreaseHandler())
+    from ..rules.turn_cast_grant_model import TURN_CAST_SERRA_CAPABILITY
+    if any(row["id"] == TURN_CAST_SERRA_CAPABILITY for row in capabilities.capabilities()):
+        from .turn_cast_grants import death_exile_life_turn_grant_handler
+
+        registry.register(death_exile_life_turn_grant_handler())
     return registry.freeze_with_capabilities(capabilities)
 
 

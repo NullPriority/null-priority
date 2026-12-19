@@ -1311,6 +1311,8 @@ def _source_may_observe_event(source, event, programs, *, context=None, characte
     """Retain sources with shared keywords or a potentially matching subscription."""
     if event == "permanent.enter" and is_evoked_annotation(source.annotations.get("evoked")):
         return True
+    if event == "permanent.graveyard" and "death_exile_life_designation" in source.annotations:
+        return True
     blitz = source.annotations.get("fixed_blitz_designation")
     if isinstance(blitz, Mapping):
         legacy = blitz.get("schema_version", 1) == 1
@@ -1576,6 +1578,24 @@ def dispatch_semantic_event(
                 trigger_multiplier_copies(
                     host,
                     item=blitz_item,
+                    source=source,
+                    event=event,
+                    context=context,
+                    participation_sources=participation_sources,participation_characteristics=source_characteristics,
+                    ability_characteristics=characteristics,active_zone=active_zone,
+                )
+            )
+        from .rules.death_exile_life_grant import death_exile_life_trigger_item
+
+        death_exile_item = death_exile_life_trigger_item(
+            host, source, event, context, characteristics=characteristics,
+        )
+        if death_exile_item is not None:
+            triggered.append(death_exile_item)
+            triggered.extend(
+                trigger_multiplier_copies(
+                    host,
+                    item=death_exile_item,
                     source=source,
                     event=event,
                     context=context,

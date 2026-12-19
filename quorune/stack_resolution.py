@@ -857,6 +857,8 @@ def _complete_stack_resolution(
         applied_replacement_effect_ids=applied_replacement_effect_ids,
         granted_blitz_cleanup=granted_blitz_cleanup,
     )
+    from .rules.death_exile_life_grant import finalize_death_exile_life_entry
+    finalize_death_exile_life_entry(host, card, stack_ref=item.ref)
     from .adventure import complete_adventure_resolution
     complete_adventure_resolution(item,card)
     if final_destination == "library" and omen_resolution_binding(item) is not None:

@@ -265,7 +265,7 @@ def consume_land_play_permission(
     }
     state.stats.pop(USED_ADDITIONAL_LAND_PLAY_SLOTS_STAT, None)
     state.land_plays_remaining = max(0, base_allowance - completed)
-    if source_choice is not None:commit_source_land_choice(host,player,source_choice)
+    if source_choice is not None:commit_source_land_choice(host,player,source_choice,played_card=played_card)
     if played_card is not None and type_line is not None:
         consume_temporary_play_timing(state.stats, host.state.turn_sequence, type_line=type_line,
                                       object_kind=played_card.object_kind)
