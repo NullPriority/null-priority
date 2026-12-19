@@ -223,6 +223,9 @@ pub mod linked_emblem_play;
 pub mod locked_effects;
 mod main_phase_attack_untap;
 pub mod mana_search;
+pub mod mana_solver;
+#[cfg(feature = "python")]
+mod python_mana_solver;
 #[cfg(feature = "python")]
 mod mixed_stack_counter_target;
 mod monarch_upkeep_tokens;
@@ -727,6 +730,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<convoke::ConvokeSearch>()?;
     module.add_function(wrap_pyfunction!(python::convoke_search, module)?)?;
     module.add("MANA_SEARCH_ABI", 3)?;
+    python_mana_solver::register(module)?;
     module.add(
         "MANA_SEARCH_COLORS",
         PyTuple::new(module.py(), mana_search::COLORS)?,

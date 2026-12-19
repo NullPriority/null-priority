@@ -806,7 +806,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
         } : undefined}
         onChange={setTablePreference} loopControls={tabletop ? undefined : <LoopControls controller={loop} />}
         opponentSeats={opponents.map(([seat]) => seat)} compact={tabletop} />;
-  const floatingMana = !loopPlayback && !isSpectator && Object.values(asRecord(ownPlayer.mana)).some(amount => Number(amount) > 0);
+  const floatingMana = !loopPlayback && Object.values(asRecord(ownPlayer.mana)).some(amount => Number(amount) > 0);
   const detachBoards = <OpponentBoardsControl seats={opponents.map(([seat]) => seat)} selected={detachedSeats}
     onChange={(seat, checked) => setDetachedSeats(seats => checked ? [...seats, seat] : seats.filter(id => id !== seat))}
     onOpen={() => {

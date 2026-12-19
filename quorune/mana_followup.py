@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Prefer automatic payments that preserve a legal response from the payer's hand."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from .additional_cost_vocabulary import ZONE_CHANGE_COST_KIND
@@ -18,6 +18,72 @@ def selected_zone_cost_refs(option):
             if "card" in selection:
                 refs.add(selection["card"])
     return frozenset(refs)
+
+
+@dataclass(frozen=True, slots=True)
+class ExtortFollowupSpec:
+    source_object_id: str
+    source_ref: str
+    source_name: str
+
+
+def extort_followup_specs(host, seat) -> tuple[ExtortFollowupSpec, ...]:
+    """Identify battlefield permanents with Extort (CR 702.101a) without pre-paying triggers."""
+    from .rules.extort import EXTORT_CAPABILITY
+
+    state = host.state
+    registry = getattr(host, "semantics", None)
+    if registry is None:
+        return ()
+    player = state.players.get(seat)
+    if player is None:
+        return ()
+    extort_oracles = {
+        program.oracle_id
+        for program in registry.programs()
+        if EXTORT_CAPABILITY in program.capability_dependencies
+    }
+    specs: list[ExtortFollowupSpec] = []
+    for object_id in player.zones.get("battlefield", ()):
+        card = state.cards.get(object_id)
+        if card is None or card.phased_out or card.face_down:
+            continue
+        is_extort = card.oracle_id in extort_oracles
+        if not is_extort:
+            record = host.card_record(card)
+            if record is not None and any(str(kw).lower() == "extort" for kw in getattr(record, "keywords", ())):
+                is_extort = True
+        if is_extort:
+            specs.append(ExtortFollowupSpec(card.object_id, card.ref, host.display_name(object_id)))
+    return tuple(specs)
+
+
+def build_solver_followups(host, seat, excluded=(), unavailable_for_reply=()) -> tuple[dict, ...]:
+    """Build disjunctive FollowupDemand specs for Extort + hand instants/flash spells."""
+    followups: list[dict] = []
+    extorts = extort_followup_specs(host, seat)
+    if extorts:
+        followups.append({
+            "weight": 10 * len(extorts),
+            "options": [
+                {"fixed": (1, 0, 0, 0, 0, 0), "generic": 0, "reserve": (0, 0, 0, 0, 0, 0)},
+                {"fixed": (0, 0, 1, 0, 0, 0), "generic": 0, "reserve": (0, 0, 0, 0, 0, 0)},
+            ],
+        })
+    seen_prices = set()
+    response_options = []
+    for card in _response_candidates(host, seat, excluded or (), unavailable_for_reply or ()):
+        for reqs in _response_prices(host, seat, card):
+            key = tuple(sorted(reqs.items()))
+            if key in seen_prices:
+                continue
+            seen_prices.add(key)
+            fixed = tuple(int(reqs.get(c, 0)) for c in "WUBRGC")
+            generic = int(reqs.get("GENERIC", 0))
+            response_options.append({"fixed": fixed, "generic": generic, "reserve": (0, 0, 0, 0, 0, 0)})
+    if response_options:
+        followups.append({"weight": 8, "options": response_options})
+    return tuple(followups)
 
 
 def _planned_payment(requirements, sources, **options):

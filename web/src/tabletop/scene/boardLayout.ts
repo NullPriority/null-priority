@@ -48,6 +48,8 @@ export type SceneSeat = Readonly<{
   knownHandCount?: number;
   counterSummary?: string;
   playerCounters?: readonly { kind: string; amount: number }[];
+  mana?: Readonly<Record<string, number>>;
+  manaDetail?: readonly import("../../generated/protocol").PublicManaLot[];
   accent: string;
   active?: boolean;
   priority?: boolean;

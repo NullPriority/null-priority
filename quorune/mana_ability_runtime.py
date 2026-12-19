@@ -580,6 +580,7 @@ def has_ordinary_mana_mode_price(ability: ActivatedAbility) -> bool:
     if colors(ability):
         return True
     from .fixed_mana_abilities import (
+        supports_fixed_mana_price,
         supports_paid_distinct_planeswalker_mana, supports_paid_five_color_combination,
         supports_sacrifice_distinct_color_mana,
     )
@@ -587,7 +588,8 @@ def has_ordinary_mana_mode_price(ability: ActivatedAbility) -> bool:
     from .fixed_mana_results import doubles_unspent_mana
     from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
 
-    if (is_exert_mana(ability)
+    if (supports_fixed_mana_price(ability)
+            or is_exert_mana(ability)
             or doubles_unspent_mana(ability)
             or supports_paid_five_color_combination(ability)
             or supports_paid_distinct_planeswalker_mana(ability)

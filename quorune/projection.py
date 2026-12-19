@@ -66,6 +66,47 @@ _DISPLAY_FIELDS = (
 _NATIVE_MERGE_DISPLAY = getattr(_native, "merge_projected_card_display", None)
 
 
+def _public_mana_detail(player: Any) -> list[dict[str, Any]]:
+    """Project public mana lot metadata without private source refs or identities."""
+    from .mana_provenance import mana_origin_lots
+    from .mana_spend_rules import public_mana_restriction_label
+
+    try:
+        lots = mana_origin_lots(player)
+    except ValueError:
+        return []
+    if not any(lot.has_payment_traits for lot in lots):
+        return []
+    grouped: dict[tuple[str, str, bool, bool, str | None], int] = {}
+    for lot in lots:
+        retention = lot.retention if lot.retention is not None else "step"
+        label = public_mana_restriction_label(lot.restriction)
+        for color, amount in lot.bundle:
+            if amount <= 0:
+                continue
+            key = (color, retention, bool(lot.snow), bool(lot.treasure), label)
+            grouped[key] = grouped.get(key, 0) + amount
+    color_order = {c: i for i, c in enumerate("WUBRGC")}
+    result: list[dict[str, Any]] = []
+    for (color, retention, snow, treasure, label), amount in sorted(
+        grouped.items(),
+        key=lambda item: (color_order.get(item[0][0], 9), item[0][1], item[0][2], item[0][3], item[0][4] or ""),
+    ):
+        entry: dict[str, Any] = {
+            "color": color,
+            "amount": amount,
+            "retention": retention,
+        }
+        if snow:
+            entry["snow"] = True
+        if treasure:
+            entry["treasure"] = True
+        if label:
+            entry["restriction_label"] = label
+        result.append(entry)
+    return result
+
+
 def _commander_damage_rows(
     state: GameState,
     received: Mapping[str, int],
@@ -819,6 +860,11 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         if decision.kind == "priority" and capability.actor and principal == f"pilot:{capability.actor}":
             if self.priority_offer_presenter is not None:
                 self.priority_offer_presenter(capability.actor, legal_actions)
+            from .mana_undo import project_mana_undo_state
+
+            mana_undo = project_mana_undo_state(self.state, capability.actor, legal_actions)
+            if mana_undo is not None:
+                context["mana_undo"] = mana_undo
         if (decision.kind == "priority" and "pass" in capability.allowed_actions
                 and manual_main_priority(self.state, capability.actor)):
             context["manual_main_priority"] = True
@@ -1319,6 +1365,9 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             restricted_mana = p.stats.get("restricted_mana")
             if restricted_mana:
                 summary["restricted_mana"] = restricted_mana
+            mana_detail = _public_mana_detail(p)
+            if mana_detail:
+                summary["mana_detail"] = mana_detail
             if not p.in_game:
                 publicly_known_left = [
                     card

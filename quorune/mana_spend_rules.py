@@ -318,3 +318,82 @@ def consume_paid_mana_haste(stats) -> PaidManaHasteLifetime | None:
     if _PAID_MANA_HASTE_FIELD not in stats:
         return None
     return PaidManaHasteLifetime(stats.pop(_PAID_MANA_HASTE_FIELD))
+
+
+_COLOR_LABELS = {
+    "W": "white",
+    "U": "blue",
+    "B": "black",
+    "R": "red",
+    "G": "green",
+}
+
+_SPEND_RULE_LABELS: dict[ManaSpendRuleKind, str] = {
+    ManaSpendRuleKind.NONCAST_PAYMENT: "Non-cast payments only",
+    ManaSpendRuleKind.CAST_FROM_EXILE: "Spells cast from exile only",
+    ManaSpendRuleKind.MULTICOLORED_SPELL: "Multicolored spells only",
+    ManaSpendRuleKind.INSTANT_OR_SORCERY_UNCOUNTERABLE: "Instant or sorcery (can't be countered)",
+    ManaSpendRuleKind.CREATURE_SPELL_OR_BATTLEFIELD_ABILITY: "Creature spells or battlefield abilities only",
+    ManaSpendRuleKind.CREATURE_HASTE: "Creature gains haste",
+    ManaSpendRuleKind.CREATURE_TEMPORARY_HASTE: "Creature gains haste until end of turn",
+    ManaSpendRuleKind.DRAGON_CREATURE_TEMPORARY_HASTE: "Dragon gains haste until end of turn",
+    ManaSpendRuleKind.CREATURE_ENTRY_COUNTER: "Creature enters with a +1/+1 counter",
+    ManaSpendRuleKind.DRAGON_CAST_LIFE_GAIN: "Gain life when casting a Dragon",
+}
+
+
+def public_mana_restriction_label(value: str | None) -> str | None:
+    """Return a sanitized, public human-readable label for a mana lot restriction."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        return "Restricted mana"
+    if is_source_bound_cast_mana(value):
+        try:
+            decoded = decode_source_bound_cast_mana(value)
+        except ValueError:
+            return "Restricted mana"
+        return decoded.label if decoded is not None else "Restricted mana"
+    if is_typed_mana_spend_rule(value):
+        try:
+            rule = decode_mana_spend_rule(value)
+        except ValueError:
+            return "Restricted mana"
+        if rule is None:
+            return "Restricted mana"
+        if rule.kind in _SPEND_RULE_LABELS:
+            return _SPEND_RULE_LABELS[rule.kind]
+        if rule.kind is ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL:
+            color = _COLOR_LABELS.get(rule.chosen_type or "")
+            return f"Monocolored {color} spells only" if color else "Chosen monocolored spells only"
+        chosen = rule.chosen_type.replace("_", " ").capitalize() if rule.chosen_type else "Chosen"
+        if rule.kind is ManaSpendRuleKind.CHOSEN_CREATURE:
+            return f"{chosen} creature spells only"
+        if rule.kind is ManaSpendRuleKind.CHOSEN_CREATURE_OR_ABILITY:
+            return f"{chosen} creatures or abilities only"
+        if rule.kind is ManaSpendRuleKind.CHOSEN_OR_LEGENDARY_CREATURE:
+            return f"{chosen} or legendary creatures only"
+        if rule.kind is ManaSpendRuleKind.CHOSEN_CREATURE_UNCOUNTERABLE:
+            return f"{chosen} creature (can't be countered)"
+        if rule.kind is ManaSpendRuleKind.CHOSEN_SUBTYPE_SPELL_OR_ABILITY:
+            return f"{chosen} spells or abilities only"
+        return "Restricted mana"
+    if value.startswith("mana-restriction-v1|"):
+        from .mana_restriction_model import _typed_restriction
+
+        clauses = _typed_restriction(value)
+        if not clauses:
+            return "Restricted mana"
+        parts: list[str] = []
+        for kind, axis, values in clauses:
+            joined = "/".join(sorted(v.replace("_", " ") for v in values))
+            if axis == "any":
+                parts.append(kind.replace("_", " "))
+            elif axis.endswith("_none"):
+                parts.append(f"non-{joined} {kind}")
+            else:
+                parts.append(f"{joined} {kind}")
+        return (" or ".join(parts) + " only").capitalize()
+    if value.startswith("mana-") or any(ch in value for ch in "|[]{}'\""):
+        return "Restricted mana"
+    return value.replace("_", " ").capitalize()

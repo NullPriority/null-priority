@@ -89,7 +89,7 @@ class ManaProvenanceLot:
             raise ManaProvenanceError(str(exc)) from exc
         if rule is not None and rule.is_template:
             raise ManaProvenanceError("A mana lot requires its production-bound choice")
-        if self.retention not in {None, "end_of_combat", "end_of_turn"}:
+        if self.retention not in {None, "end_of_combat", "end_of_turn", "indefinite"}:
             raise ManaProvenanceError("mana provenance retention is invalid")
         if (
             not self.snow
@@ -337,6 +337,60 @@ def add_mana(
             lots.append(lot)
     player.mana_pool = pool
     _store_lots(player, lots)
+
+
+def append_mana_lots(
+    player: Any,
+    entries: Sequence[tuple[Mapping[str, int], Mapping[str, Any]]],
+) -> None:
+    """Batch-credit mana pool and provenance lots in one load/store pass."""
+    if not entries:
+        return
+    lots = list(mana_origin_lots(player))
+    pool = normalize_mana_bundle(player.mana_pool)
+    changed = False
+    for bundle, traits in entries:
+        normalized = normalize_mana_bundle(bundle)
+        if not any(normalized.values()):
+            continue
+        changed = True
+        for color in _COLORS:
+            pool[color] += normalized[color]
+        snow = bool(traits.get("snow", False))
+        restriction = traits.get("restriction")
+        retention = traits.get("retention")
+        treasure = bool(traits.get("treasure", False))
+        source_ref = traits.get("source_ref")
+        producer_identity = traits.get("producer_identity")
+        if (
+            snow
+            or restriction is not None
+            or retention is not None
+            or treasure
+            or source_ref is not None
+            or producer_identity is not None
+        ):
+            lot = ManaProvenanceLot.create(
+                normalized,
+                snow=snow,
+                restriction=restriction,
+                retention=retention,
+                treasure=treasure,
+                source_ref=source_ref,
+                producer_identity=producer_identity,
+            )
+            if lots and replace(lots[-1], bundle=lot.bundle) == lot:
+                merged = normalize_mana_bundle(dict(lots[-1].bundle))
+                for color, amount in lot.bundle:
+                    merged[color] += amount
+                lots[-1] = replace(
+                    lot, bundle=tuple((c, merged[c]) for c in _COLORS if merged[c])
+                )
+            else:
+                lots.append(lot)
+    if changed:
+        player.mana_pool = pool
+        _store_lots(player, lots)
 
 
 def mark_existing_mana_restricted(
@@ -633,6 +687,165 @@ def undo_production_balance(
 
 def reverse_mana_production(player: Any, source_ref: str, bundle: Mapping[str, int]) -> None:
     result = undo_production_balance(player, source_ref, bundle)
+    if result is None:
+        raise ManaProvenanceError("Mana production is no longer reversible")
+    lots = mana_origin_lots(result)
+    player.mana_pool = result.mana_pool
+    _store_lots(player, lots)
+
+
+def diff_consumed_lots(
+    before: Sequence[ManaProvenanceLot],
+    after: Sequence[ManaProvenanceLot],
+) -> tuple[dict[str, Any], ...]:
+    """Compute exact provenance lots consumed between `before` and `after`."""
+    rem: dict[tuple, dict[str, int]] = {}
+    order: list[tuple] = []
+    meta: dict[tuple, ManaProvenanceLot] = {}
+    for lot in before:
+        key = (lot.snow, lot.restriction, lot.retention, lot.treasure, lot.source_ref, lot.producer_identity)
+        if key not in rem:
+            rem[key] = normalize_mana_bundle(None)
+            order.append(key)
+            meta[key] = lot
+        for color, amt in lot.bundle:
+            rem[key][color] += amt
+    for lot in after:
+        key = (lot.snow, lot.restriction, lot.retention, lot.treasure, lot.source_ref, lot.producer_identity)
+        if key in rem:
+            for color, amt in lot.bundle:
+                rem[key][color] -= amt
+    consumed: list[dict[str, Any]] = []
+    for key in order:
+        positive = {c: v for c, v in rem[key].items() if v > 0}
+        if positive:
+            template = meta[key]
+            consumed.append(
+                replace(
+                    template,
+                    bundle=tuple((c, positive[c]) for c in _COLORS if positive.get(c)),
+                ).to_dict()
+            )
+    return tuple(consumed)
+
+
+def _lots_match_traits(
+    lot: ManaProvenanceLot,
+    *,
+    snow: bool,
+    treasure: bool,
+    restriction: str | None,
+) -> bool:
+    return (
+        lot.snow == snow
+        and lot.treasure == treasure
+        and lot.restriction == restriction
+        and lot.retention is None
+    )
+
+
+def undo_chain_balance(
+    player: Any,
+    source_ref: str,
+    bundle: Mapping[str, int],
+    *,
+    spent_allocation: tuple[tuple[str, int], ...] = (),
+    spent_lots: tuple[Mapping[str, Any], ...] = (),
+    produced_snow: bool = False,
+    produced_treasure: bool = False,
+    produced_restriction: str | None = None,
+    source_order: tuple[str, ...] = (),
+) -> PlanningManaPool | None:
+    """Preview CR 734.1 v2 chain reversal (removing produced lot and restoring spent lots)."""
+    lots = list(mana_origin_lots(player))
+    pool = normalize_mana_bundle(player.mana_pool)
+    requested = normalize_mana_bundle(bundle)
+    if any(requested.values()):
+        if (
+            not lots
+            or lots[-1].source_ref != source_ref
+            or not _lots_match_traits(
+                lots[-1],
+                snow=produced_snow,
+                treasure=produced_treasure,
+                restriction=produced_restriction,
+            )
+        ):
+            return None
+        last = lots[-1]
+        remaining = normalize_mana_bundle(dict(last.bundle))
+        for color, count in requested.items():
+            if count > remaining[color]:
+                return None
+            remaining[color] -= count
+            pool[color] -= count
+        lots.pop()
+        if any(remaining.values()):
+            lots.append(
+                replace(
+                    last,
+                    bundle=tuple((c, remaining[c]) for c in _COLORS if remaining[c]),
+                )
+            )
+    # Restore spent mana units and provenance lots in original order.
+    for color, count in spent_allocation:
+        pool[color] += count
+    order_rank = {ref: idx for idx, ref in enumerate(source_order)}
+    for raw_lot in spent_lots:
+        restored = ManaProvenanceLot.from_dict(raw_lot)
+        match_idx = next(
+            (i for i, lot in enumerate(lots) if replace(lot, bundle=restored.bundle) == restored),
+            None,
+        )
+        if match_idx is not None:
+            merged = normalize_mana_bundle(dict(lots[match_idx].bundle))
+            for color, amount in restored.bundle:
+                merged[color] += amount
+            lots[match_idx] = replace(
+                restored,
+                bundle=tuple((c, merged[c]) for c in _COLORS if merged[c]),
+            )
+        elif order_rank:
+            target_rank = order_rank.get(restored.source_ref)
+            insert_at = len(lots)
+            for i, lot in enumerate(lots):
+                existing_rank = order_rank.get(lot.source_ref)
+                if existing_rank is None:
+                    continue
+                if target_rank is None or existing_rank > target_rank:
+                    insert_at = i
+                    break
+            lots.insert(insert_at, restored)
+        else:
+            lots.append(restored)
+    result = PlanningManaPool(pool, {})
+    _store_lots(result, lots)
+    return result
+
+
+def reverse_mana_production_with_restore(
+    player: Any,
+    source_ref: str,
+    bundle: Mapping[str, int],
+    *,
+    spent_allocation: tuple[tuple[str, int], ...] = (),
+    spent_lots: tuple[Mapping[str, Any], ...] = (),
+    produced_snow: bool = False,
+    produced_treasure: bool = False,
+    produced_restriction: str | None = None,
+    source_order: tuple[str, ...] = (),
+) -> None:
+    result = undo_chain_balance(
+        player,
+        source_ref,
+        bundle,
+        spent_allocation=spent_allocation,
+        spent_lots=spent_lots,
+        produced_snow=produced_snow,
+        produced_treasure=produced_treasure,
+        produced_restriction=produced_restriction,
+        source_order=source_order,
+    )
     if result is None:
         raise ManaProvenanceError("Mana production is no longer reversible")
     lots = mana_origin_lots(result)

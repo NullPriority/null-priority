@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ProjectedFocus } from "./scene/ProjectedFocus";
 import { interfaceSound } from "./audio/interfaceSound";
-import { CommanderDamage } from "../TableStatus";
+import { CommanderDamage, SeatManaPool } from "../TableStatus";
 import { list,record } from "../choices";
 import { usePrintContinuity } from "./motion/usePrintContinuity";
 import { useMatchBoardPrints, type BoardPrint } from "../MatchArtwork";
@@ -782,6 +782,9 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
                 </span>;
               })}
             </span>}
+            {seat.mana && Object.keys(seat.mana).length > 0 && (
+              <SeatManaPool seat={seat.id} pool={seat.mana} detail={seat.manaDetail} compact />
+            )}
             <CommanderDamage seat={seat.id} value={(seat.damage ?? []).map(entry =>
               ({ cid: entry.ref, owner: entry.seat, n: entry.name, amount: entry.amount }))} />
           </div>
